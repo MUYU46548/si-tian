@@ -140,6 +140,62 @@ function drawLine(buf, w, h, a, b, rgb) {
   }
 }
 
+function fillRings(buf, w, h, rings, rgb) {
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const ring of rings) {
+    for (let i = 0; i < ring.length; i++) {
+      const y = ring[i].y;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  const y0 = Math.max(0, Math.floor(minY));
+  const y1 = Math.min(h - 1, Math.ceil(maxY));
+  const xs = [];
+  for (let y = y0; y <= y1; y++) {
+    const yc = y + 0.5;
+    xs.length = 0;
+    for (const ring of rings) {
+      const n = ring.length;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const yA = ring[j].y;
+        const yB = ring[i].y;
+        if ((yA <= yc && yB > yc) || (yB <= yc && yA > yc)) {
+          const t = (yc - yA) / (yB - yA);
+          xs.push(ring[j].x + t * (ring[i].x - ring[j].x));
+        }
+      }
+    }
+    xs.sort((a, b) => a - b);
+    // even-odd：外环 + 洞一起数交点，配对填。
+    // 跨度向外取整（floor/ceil）而不是向内（ceil/floor）：相邻省共用同一条边时，
+    // 向内取整会在岔口漏掉 1px 的像素（实测 176 个"海色针孔"）；向外取整只会重叠，
+    // 重叠由后画的省和描边覆盖 —— 宁可重叠，不可漏缝。
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const xa = Math.max(0, Math.floor(xs[k]));
+      const xb = Math.min(w - 1, Math.ceil(xs[k + 1]));
+      for (let x = xa; x <= xb; x++) {
+        const idx = (y * w + x) * 3;
+        buf[idx] = rgb[0];
+        buf[idx + 1] = rgb[1];
+        buf[idx + 2] = rgb[2];
+      }
+    }
+  }
+}
+
+function strokeRings(buf, w, h, rings, rgb) {
+  for (const ring of rings) {
+    const n = ring.length;
+    for (let i = 0; i < n; i++) {
+      const a = ring[i];
+      const b = ring[(i + 1) % n];
+      drawLine(buf, w, h, a, b, rgb);
+    }
+  }
+}
+
 function writePpm(file, w, h, buf) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const header = Buffer.from(`P6\n${w} ${h}\n255\n`, 'ascii');
@@ -181,7 +237,7 @@ async function main() {
   const { buildCells } = await import(pathToFileURL(path.join(TMP, 'provinceGen', 'cells.js')).href);
   const { buildTerrain } = await import(pathToFileURL(path.join(TMP, 'provinceGen', 'terrain.js')).href);
   const { growProvinces } = await import(pathToFileURL(path.join(TMP, 'provinceGen', 'provinces.js')).href);
-  const { buildProvinceBorders } = await import(pathToFileURL(path.join(TMP, 'provinceGen', 'borders.js')).href);
+  const { buildProvinceBorders, buildProvinceRings } = await import(pathToFileURL(path.join(TMP, 'provinceGen', 'borders.js')).href);
 
   const t0 = Date.now();
   const cells = buildCells({
@@ -199,8 +255,35 @@ async function main() {
 
   const t3 = Date.now();
   const borders = buildProvinceBorders(cells, provinces.labels, { smoothIters: SMOOTH });
+  const ringSet = buildProvinceRings(cells, provinces.labels, borders);
   const coloring = colorProvinces(cells, provinces.labels, provinces.count);
   const tBorder = Date.now() - t3;
+
+  // 环面积 vs 格面积：环必须把本省的地完整圈住（这是"填色与描边同源"的数值判据）
+  const cellAreaByProv = new Float64Array(ringSet.rings.length);
+  for (let i = 0; i < cells.count; i++) {
+    const p = provinces.labels[i];
+    if (p >= 0) cellAreaByProv[p] += cells.area[i];
+  }
+  let areaErrMax = 0;
+  let areaErrCount = 0;
+  for (let p = 0; p < ringSet.rings.length; p++) {
+    const rs = ringSet.rings[p];
+    if (!rs.length) continue;
+    let ringArea = 0;
+    for (const ring of rs) {
+      let s = 0;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        s += ring[j].x * ring[i].y - ring[i].x * ring[j].y;
+      }
+      ringArea += s / 2;
+    }
+    const cellArea = cellAreaByProv[p];
+    // 环的整体朝向不参与 even-odd 填充，但面积的绝对值必须等于本省格面积
+    const err = Math.abs(Math.abs(ringArea) - cellArea) / Math.max(1e-6, cellArea);
+    if (err > areaErrMax) areaErrMax = err;
+    if (err > 0.02) areaErrCount++;
+  }
 
   const out = {
     params: { w: W, h: H, spacing: SPACING, land: LAND, provinces: PROVINCES, seed: SEED },
@@ -214,14 +297,13 @@ async function main() {
     terrain: { ms: tTerrain, stats: terrain.stats },
     provinces: { ms: tProv, stats: provinces.stats },
     borders: { ms: tBorder, stats: borders.stats, colors: coloring.colors },
+    rings: { stats: ringSet.stats, areaErrMax, areaErrCount },
     totalMs: Date.now() - t0,
   };
 
   if (PPM_OUT) {
     const t4 = Date.now();
-    let maxLen = 8;
-    for (let i = 0; i < cells.count; i++) if (cells.polys[i].length > maxLen) maxLen = cells.polys[i].length;
-    const tp = new Float64Array(maxLen);
+    const tr = [];
     const renderTo = (file, scale, ox, oy, outW, outH) => {
       const buf = new Uint8Array(outW * outH * 3);
       for (let i = 0; i < outW * outH; i++) {
@@ -229,15 +311,21 @@ async function main() {
         buf[i * 3 + 1] = SEA[1];
         buf[i * 3 + 2] = SEA[2];
       }
-      for (let i = 0; i < cells.count; i++) {
-        const lab = provinces.labels[i];
-        if (lab < 0) continue;
-        const poly = cells.polys[i];
-        for (let k = 0; k < poly.length; k += 2) {
-          tp[k] = (poly[k] - ox) * scale;
-          tp[k + 1] = (poly[k + 1] - oy) * scale;
+      // 填色走**省环**（与描边同一份平滑链）；不再按格填 —— 那正是"颜色出界"的来源
+      for (let p = 0; p < ringSet.rings.length; p++) {
+        const rs = ringSet.rings[p];
+        if (!rs.length) continue;
+        tr.length = 0;
+        for (const ring of rs) {
+          const out = new Array(ring.length);
+          for (let i = 0; i < ring.length; i++) {
+            out[i] = { x: (ring[i].x - ox) * scale, y: (ring[i].y - oy) * scale };
+          }
+          tr.push(out);
         }
-        fillPoly(buf, outW, outH, tp.subarray(0, poly.length), PALETTE[coloring.color[lab] % PALETTE.length]);
+        fillRings(buf, outW, outH, tr, PALETTE[coloring.color[p] % PALETTE.length]);
+        // 同色描一圈：光栅化在岔口会留下 1–2px 针孔（194 个），同色边盖掉（画布层同法）
+        strokeRings(buf, outW, outH, tr, PALETTE[coloring.color[p] % PALETTE.length]);
       }
       const a = { x: 0, y: 0 };
       const b = { x: 0, y: 0 };
@@ -275,7 +363,12 @@ async function main() {
     const oy = (ln ? ly / ln : H / 2) - rh / 2;
     const regionFile = PPM_OUT.replace(/\.ppm$/i, '') + '-region.ppm';
     renderTo(regionFile, rScale, ox, oy, rw * rScale, rh * rScale);
-    out.image = { file: PPM_OUT, region: regionFile, ms: Date.now() - t4 };
+    // 8× 局部：用来肉眼确认"颜色是否老实待在边界内"
+    const zoomFile = PPM_OUT.replace(/\.ppm$/i, '') + '-zoom.ppm';
+    const zw = 200;
+    const zh = 125;
+    renderTo(zoomFile, 8, ox + rw / 2 - zw / 2, oy + rh / 2 - zh / 2, zw * 8, zh * 8);
+    out.image = { file: PPM_OUT, region: regionFile, zoom: zoomFile, ms: Date.now() - t4 };
   }
 
   fs.mkdirSync(path.dirname(JSON_OUT), { recursive: true });

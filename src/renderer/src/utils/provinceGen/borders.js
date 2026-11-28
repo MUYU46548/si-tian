@@ -1,13 +1,14 @@
-// utils/provinceGen/borders.js — 省界：cells 共边 → 链 → 只平滑一次（P2，2026-11-28）
+// utils/provinceGen/borders.js — 省界：cells 共边 → 链 → 只平滑一次 → 省环（P2，2026-11-28）
 //
-// 这条链是"缝/洞"的根治点：
-//   旧管线每省一圈多边形，各自 Chaikin → 同一条共边被两侧**各切各的**，
-//   切出来的曲线不重合，于是 1–2px 米色缝 / 米色楔形缝（用户 2026-11-26..28 反复报障）。
-//   这里先把"两侧 label 不同"的共边挑出来，接成**链**（chain），每条链只平滑一次，
-//   填色仍用逐格多边形（cells 本来就无缝铺满），描边用链 —— 几何只有一份。
+// 这条链是"颜色出界 / 缝 / 洞"的根治点（用户 2026-11-28：「依然有颜色不老老实实待在边界内」）：
+//   旧管线每省一圈多边形，各自 Chaikin → 同一条共边被两侧**各切各的**：
+//     · 填色用原始格边、描边用平滑曲线，两条曲线差 1–2px → 颜色"出界"；
+//     · 相邻两省各平滑一次，曲线不重合 → 米色缝。
+//   这里：共边 → 接成链 → **每条链只平滑一次** → 每个省的环由这些链**拼**出来。
+//   于是填色、描边、导出、命中测试用的是**同一份点**。
 //
-// 结构参照 Azgaar FMG 的 province border（沿着 cells 边取边界、再接成 polyline）；
-// **代码自写**：链的连通判定用端点量化键 + 度数（2 = 继续，≠2 = 岔口就断开）。
+// 结构参照 Azgaar FMG 的 province border（沿 cells 边取边界、接 polyline、每省由边界围成 ring）；
+// **代码自写**：链的连通判定用端点量化键 + 度数，环的拼接用"每个岔口把本省的两条链配对"。
 
 const QUANT = 1e-3;
 const keyOf = (x, y) => `${Math.round(x / QUANT)}|${Math.round(y / QUANT)}`;
@@ -17,12 +18,9 @@ const keyOf = (x, y) => `${Math.round(x / QUANT)}|${Math.round(y / QUANT)}`;
  *
  * 一段共边算省界，当且仅当两侧"主人"不同，且至少一侧是省（label ≥ 0）：
  *   · 省 ↔ 省（不同省）→ 省界；
- *   · 省 ↔ 海/无主（-1）→ 海岸（也归这里，保证海岸与省界同一份几何）。
+ *   · 省 ↔ 海/无主（-1）→ 海岸（同一份几何，保证海岸与省界对得上）。
  *
- * @param {object} cells `buildCells` 产物
- * @param {Int32Array} labels 每格省号（-1 = 海/无主）
- * @returns {{edges:Array<{a:{x:number,y:number}, b:{x:number,y:number}}>,
- *   coast:number, inner:number}}
+ * @returns {{edges:Array<{a:object,b:object,ca:number,cb:number,la:number,lb:number}>, coast:number, inner:number}}
  */
 export function provinceBorderEdges(cells, labels) {
   const seg = cells.segments;
@@ -30,31 +28,30 @@ export function provinceBorderEdges(cells, labels) {
   let coast = 0;
   let inner = 0;
   for (let s = 0; s < seg.length; s += 6) {
-    const c0 = seg[s + 4];
-    const c1 = seg[s + 5];
-    const l0 = c0 >= 0 ? labels[c0] : -1;
-    const l1 = c1 >= 0 ? labels[c1] : -1;
-    if (l0 === l1) continue;                    // 同一条边两侧同主：内部边，不画
-    if (l0 < 0 && l1 < 0) continue;             // 海—海/图幅边界：不算省界
+    const ca = seg[s + 4];
+    const cb = seg[s + 5];
+    const la = ca >= 0 ? labels[ca] : -1;
+    const lb = cb >= 0 ? labels[cb] : -1;
+    if (la === lb) continue;                    // 同主：内部边
+    if (la < 0 && lb < 0) continue;             // 海—海/图幅边界
     edges.push({
       a: { x: seg[s], y: seg[s + 1] },
       b: { x: seg[s + 2], y: seg[s + 3] },
+      ca, cb, la, lb,
     });
-    if (l0 < 0 || l1 < 0) coast++; else inner++;
+    if (la < 0 || lb < 0) coast++; else inner++;
   }
   return { edges, coast, inner };
 }
 
 /**
  * 边 → 链。端点量化后按度数接续：度数 2 继续走，≠2（岔口/断头）就断开。
- *
- * @param {Array<{a:{x:number,y:number}, b:{x:number,y:number}}>} edges
- * @returns {Array<{points:Array<{x:number,y:number}>, closed:boolean}>}
+ * 链上保留 `segs`（组成它的边下标），后面用来查"这条链两侧是谁"。
  */
 export function chainEdges(edges) {
   const n = edges.length;
   if (!n) return [];
-  const nodeEdges = new Map();          // 端点键 → 边下标数组
+  const nodeEdges = new Map();
   const ids = new Array(n * 2);
   for (let i = 0; i < n; i++) {
     const ka = keyOf(edges[i].a.x, edges[i].a.y);
@@ -76,17 +73,17 @@ export function chainEdges(edges) {
     return { x: Number(gx) * QUANT, y: Number(gy) * QUANT };
   };
 
-  // 从一条边出发，向两端各走一步，直到岔口/断头/闭合
-  const extend = (keys, atEnd) => {
+  const extend = (keys, segs, atEnd) => {
     let guard = 0;
     while (guard++ < n + 4) {
       const curKey = atEnd ? keys[keys.length - 1] : keys[0];
       const inc = nodeEdges.get(curKey) || [];
-      if (inc.length !== 2) break;                    // 岔口/断头：链在这里结束
+      if (inc.length !== 2) break;
       const cand = inc.filter((e) => !used[e]);
-      if (cand.length !== 1) break;                   // 无未用边（闭合回来）或多于一条（异常）
+      if (cand.length !== 1) break;
       const e = cand[0];
       used[e] = 1;
+      segs.push(e);
       const otherKey = ids[e * 2] === curKey ? ids[e * 2 + 1] : ids[e * 2];
       if (atEnd) keys.push(otherKey); else keys.unshift(otherKey);
     }
@@ -96,11 +93,13 @@ export function chainEdges(edges) {
     if (used[i]) continue;
     used[i] = 1;
     const keys = [ids[i * 2], ids[i * 2 + 1]];
-    extend(keys, true);
-    extend(keys, false);
+    const segs = [i];
+    extend(keys, segs, true);
+    extend(keys, segs, false);
     chains.push({
       points: keys.map(pointOf),
       closed: keys[0] === keys[keys.length - 1],
+      segs,
     });
   }
   return chains;
@@ -136,23 +135,26 @@ export function smoothChain(points, closed = false, iters = 2) {
 }
 
 /**
- * 省界全链：取边 → 接链 → 每链平滑一次。
- *
- * @param {object} cells
- * @param {Int32Array} labels
- * @param {{smoothIters?:number}} [o]
- * @returns {{edges:Array, chains:Array<{points:Array, closed:boolean}>, stats:object}}
+ * 省界全链：取边 → 接链 → 每链平滑一次。链上带两侧的省号与格号（组装环要用）。
  */
 export function buildProvinceBorders(cells, labels, o = {}) {
   const t0 = Date.now();
   const { edges, coast, inner } = provinceBorderEdges(cells, labels);
   const raw = chainEdges(edges);
-  const iters = Number.isFinite(o.smoothIters) ? o.smoothIters : 2;
+  const iters = Number.isFinite(o.smoothIters) ? o.smoothIters : 1;
   let pts = 0;
   const chains = raw.map((ch) => {
     const points = smoothChain(ch.points, ch.closed, iters);
     pts += points.length;
-    return { points, closed: ch.closed };
+    const seg = edges[ch.segs[0]] || null;
+    return {
+      points,
+      closed: ch.closed,
+      ca: seg ? seg.ca : -1,
+      cb: seg ? seg.cb : -1,
+      la: seg ? seg.la : -1,
+      lb: seg ? seg.lb : -1,
+    };
   });
   return {
     edges,
@@ -163,6 +165,163 @@ export function buildProvinceBorders(cells, labels, o = {}) {
       innerSegments: inner,
       chains: chains.length,
       smoothedPoints: pts,
+      elapsedMs: Date.now() - t0,
+    },
+  };
+}
+
+// ── 环的组装 ──────────────────────────────────────────────────────────────
+
+/** 把一条链按"省 P 在左侧"定向；已定向返回 false。 */
+function chainNeedsReverse(chain, cellCentroid) {
+  const p0 = chain.points[0];
+  const p1 = chain.points[1] || chain.points[0];
+  const d = { x: p1.x - p0.x, y: p1.y - p0.y };
+  const v = { x: cellCentroid.x - (p0.x + p1.x) / 2, y: cellCentroid.y - (p0.y + p1.y) / 2 };
+  const cross = d.x * v.y - d.y * v.x;
+  return cross < 0;                            // P 在右侧 → 要反向
+}
+
+const endKeyOf = (rec, side) => `${rec.ci}:${side}`;
+
+/**
+ * 由"每条链只平滑一次"的结果，组装每个省的多环（外环 + 洞）。
+ *
+ * 做法：
+ *   1. 每条链按两侧省号，给每个省各定向一次（省在左）；
+ *   2. 同一个省在某个岔口上通常正好有两个链端 → 配对；
+ *      （四端重合这种罕见情况按"方向最相反"配对）
+ *   3. 顺着配对走圈 → 一个环。
+ *
+ * @returns {{rings:Array<Array<Array<{x,y}>>>, stats:object}}
+ */
+export function buildProvinceRings(cells, labels, borders) {
+  const t0 = Date.now();
+  const chains = borders.chains;
+  let maxLabel = -1;
+  for (let i = 0; i < labels.length; i++) if (labels[i] > maxLabel) maxLabel = labels[i];
+  const rings = Array.from({ length: maxLabel + 1 }, () => []);
+
+  // 省 P 的链端集合。每项：{ci, side, pts, startKey, endKey, dirS, dirE}
+  const byProv = new Map();
+  const pushEnd = (p, rec) => {
+    let arr = byProv.get(p);
+    if (!arr) { arr = []; byProv.set(p, arr); }
+    arr.push(rec);
+  };
+
+  for (let ci = 0; ci < chains.length; ci++) {
+    const ch = chains[ci];
+    const sides = [];
+    if (ch.la >= 0) sides.push({ p: ch.la, cell: ch.ca });
+    if (ch.lb >= 0) sides.push({ p: ch.lb, cell: ch.cb });
+    for (const { p, cell } of sides) {
+      let pts = ch.points;
+      const cen = { x: cells.centroid[cell * 2], y: cells.centroid[cell * 2 + 1] };
+      if (chainNeedsReverse(ch, cen)) pts = pts.slice().reverse();
+      if (ch.closed) {
+        rings[p].push(pts);
+        continue;
+      }
+      const n = pts.length;
+      pushEnd(p, {
+        ci, side: 'S', pts,
+        startKey: keyOf(pts[0].x, pts[0].y),
+        endKey: keyOf(pts[n - 1].x, pts[n - 1].y),
+        dirS: { x: pts[1].x - pts[0].x, y: pts[1].y - pts[0].y },
+        dirE: { x: pts[n - 2].x - pts[n - 1].x, y: pts[n - 2].y - pts[n - 1].y },
+      });
+    }
+  }
+
+  let openRings = 0;
+  for (const [p, list] of byProv) {
+    // 1) 按节点分组，配对
+    const byNode = new Map();
+    for (const rec of list) {
+      for (const side of ['S', 'E']) {
+        const k = side === 'S' ? rec.startKey : rec.endKey;
+        let arr = byNode.get(k);
+        if (!arr) { arr = []; byNode.set(k, arr); }
+        arr.push({ rec, side });
+      }
+    }
+    const partner = new Map();                 // "ci:side" -> {rec, side}
+    for (const arr of byNode.values()) {
+      if (arr.length === 2) {
+        partner.set(endKeyOf(arr[0].rec, arr[0].side), arr[1]);
+        partner.set(endKeyOf(arr[1].rec, arr[1].side), arr[0]);
+      } else if (arr.length > 2) {
+        // 罕见：四端重合。按"方向最相反"贪心配对（保持沿边走，不回头）
+        const pool = arr.slice();
+        while (pool.length >= 2) {
+          const a = pool.shift();
+          const dirA = a.side === 'S' ? a.rec.dirS : a.rec.dirE;
+          let best = 0;
+          let bestDot = Infinity;
+          for (let i = 0; i < pool.length; i++) {
+            const b = pool[i];
+            const dirB = b.side === 'S' ? b.rec.dirS : b.rec.dirE;
+            const dot = dirA.x * dirB.x + dirA.y * dirB.y;
+            if (dot < bestDot) { bestDot = dot; best = i; }
+          }
+          const b = pool.splice(best, 1)[0];
+          partner.set(endKeyOf(a.rec, a.side), b);
+          partner.set(endKeyOf(b.rec, b.side), a);
+        }
+      }
+    }
+
+    // 2) 顺着配对走圈
+    const used = new Set();
+    const walk = (startRec, startSide) => {
+      const ring = [];
+      let rec = startRec;
+      let side = startSide;
+      let guard = 0;
+      const limit = list.length * 2 + 8;
+      while (guard++ < limit) {
+        const enter = endKeyOf(rec, side);
+        const exitSide = side === 'S' ? 'E' : 'S';
+        const exit = endKeyOf(rec, exitSide);
+        if (used.has(enter) && ring.length) break;   // 回到起点
+        used.add(enter);
+        used.add(exit);
+        const seq = side === 'S' ? rec.pts : rec.pts.slice().reverse();
+        for (let i = 0; i < seq.length; i++) {
+          if (ring.length && i === 0) continue;      // 共享端点不重复
+          ring.push(seq[i]);
+        }
+        const nxt = partner.get(exit);
+        if (!nxt) break;                             // 断头：开链（不该发生在成环的省上）
+        if (nxt.rec === startRec && nxt.side === startSide) break;
+        rec = nxt.rec;
+        side = nxt.side;
+      }
+      return ring;
+    };
+
+    for (const rec of list) {
+      if (used.has(endKeyOf(rec, 'S'))) continue;
+      const ring = walk(rec, 'S');
+      if (ring.length >= 3) rings[p].push(ring);
+      else openRings++;
+    }
+  }
+
+  let ringCount = 0;
+  let pointCount = 0;
+  for (const arr of rings) {
+    ringCount += arr.length;
+    for (const r of arr) pointCount += r.length;
+  }
+  return {
+    rings,
+    stats: {
+      provinces: rings.length,
+      rings: ringCount,
+      points: pointCount,
+      openRings,
       elapsedMs: Date.now() - t0,
     },
   };
