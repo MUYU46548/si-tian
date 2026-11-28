@@ -300,12 +300,18 @@ function boxInsideNode(raster, w, h, box, node) {
  * 字号是窄带（√面积只给温和基准），不再忽大忽小。
  */
 function planLabels(entries, o) {
-  const { raster, outW, outH, scale, ox, oy, minAreaPx, minSize, maxSize, factor = 0.08, nameOf, avoid = [], pad = 3, gap = 6 } = o;
+  const {
+    raster, outW, outH, scale, ox, oy, minAreaPx, minSize, maxSize,
+    factor = 0.08, nameOf, avoid = [], pad = 3, gap = 6,
+    maxCount = Infinity, letterSpacing = 0,
+  } = o;
   const pxOf = (e) => (e.areaPx != null ? e.areaPx : e.area * scale * scale);
   const sorted = entries.slice().sort((a, b) => pxOf(b) - pxOf(a));
   const placed = avoid.slice();
   const out = [];
+  const charW = (size) => size * (1.02 + letterSpacing);
   for (const e of sorted) {
+    if (out.length >= maxCount) break;
     const areaPx = pxOf(e);
     if (areaPx < minAreaPx) continue;
     const text = nameOf(e.key);
@@ -324,7 +330,7 @@ function planLabels(entries, o) {
           let maxLen = 0;
           for (const line of lines) if (line.length > maxLen) maxLen = line.length;
           const lineHeight = size * 1.15;
-          const w = maxLen * size * 1.02;
+          const w = maxLen * charW(size);
           const h = lines.length * lineHeight;
           if (cx - w / 2 < pad || cy - h / 2 < pad || cx + w / 2 > outW - pad || cy + h / 2 > outH - pad) continue;
           const box = { x: cx - w / 2, y: cy - h / 2, w, h };
@@ -359,6 +365,7 @@ function planLabels(entries, o) {
       y: chosen.y,
       size: chosen.size,
       ...(chosen.lines ? { lines: chosen.lines, lineHeight: chosen.lineHeight } : {}),
+      ...(letterSpacing ? { letterSpacing } : {}),
     });
   }
   return out;
@@ -382,7 +389,7 @@ function labelBox(l, gap = 6) {
   let maxLen = 0;
   for (const line of lines) if (line.length > maxLen) maxLen = line.length;
   const lineHeight = l.lineHeight || l.size * 1.15;
-  const w = maxLen * l.size * 1.02;
+  const w = maxLen * l.size * (1.02 + (l.letterSpacing || 0));
   const h = lines.length * lineHeight;
   return { x: l.x - w / 2 - gap, y: l.y - h / 2 - gap, w: w + gap * 2, h: h + gap * 2 };
 }
@@ -900,46 +907,90 @@ async function main() {
       });
     }
 
-    // 归属光栅（逐像素判据用）：省/势力各一张，区域档与放大档各一套
+    // 归属光栅（逐像素判据用）：省/势力各一张；世界/区域/放大三档各一套
     const provIdentity = Array.from({ length: provinces.count }, (_, i) => i);
+    const worldProvRaster = rasterizeNodes(ringSet.rings, provIdentity, 1, 0, 0, W, H);
+    const worldPolRaster = rasterizeNodes(ringSet.rings, pol.polityOf, 1, 0, 0, W, H);
     const regionProvRaster = rasterizeNodes(ringSet.rings, provIdentity, rScale, ox, oy, rw * rScale, rh * rScale);
     const regionPolRaster = rasterizeNodes(ringSet.rings, pol.polityOf, rScale, ox, oy, rw * rScale, rh * rScale);
     const zoomProvRaster = rasterizeNodes(ringSet.rings, provIdentity, zScale, zx, zy, zw * zScale, zh * zScale);
     const zoomPolRaster = rasterizeNodes(ringSet.rings, pol.polityOf, zScale, zx, zy, zw * zScale, zh * zScale);
     // 可见像素数 = 这个档位看得见的地盘；字号按它给（全局面积会给"只露一角的大国"过大字号）
-    const regionProvPx = countVisible(regionProvRaster, provinces.count);
-    const regionPolPx = countVisible(regionPolRaster, pol.count);
-    const zoomProvPx = countVisible(zoomProvRaster, provinces.count);
-    const zoomPolPx = countVisible(zoomPolRaster, pol.count);
     const withPx = (entries, px) => entries.map((e) => ({ ...e, areaPx: px[e.node] }));
 
-    const labelsRegionPol = planLabels(withPx(polEntries, regionPolPx), {
-      raster: regionPolRaster, scale: rScale, ox, oy, outW: rw * rScale, outH: rh * rScale,
-      minAreaPx: 900, minSize: 14, maxSize: 30, factor: 0.07, nameOf: NAMES_POL,
-    });
-    const labelsZoomPol = planLabels(withPx(polEntries, zoomPolPx), {
-      raster: zoomPolRaster, scale: zScale, ox: zx, oy: zy, outW: zw * zScale, outH: zh * zScale,
-      minAreaPx: 300, minSize: 14, maxSize: 28, factor: 0.07, nameOf: NAMES_POL,
-    });
-    const labelsZoomProv = planLabels(withPx(provEntries, zoomProvPx), {
-      raster: zoomProvRaster, scale: zScale, ox: zx, oy: zy, outW: zw * zScale, outH: zh * zScale,
-      minAreaPx: 1200, minSize: 12, maxSize: 12, factor: 0, nameOf: NAMES_PROV,
-      avoid: boxesOf(labelsZoomPol),
-    });
+    // ★ 一张 LOD 阶梯表（EU4 口径）：由"这一档能看见多少省"决定显示哪层/字号区间/上限。
+    //   不再给每个缩放各调一套参数 —— 所有档位都从这张表查。
+    const labelLodBand = (visible) => {
+      if (visible > 800) {
+        return { name: 'world', polity: { min: 12, max: 20, maxCount: 32, ls: 0.06 }, province: null };
+      }
+      if (visible > 250) {
+        return { name: 'region', polity: { min: 16, max: 30, maxCount: 60, ls: 0.08 }, province: null };
+      }
+      if (visible > 60) {
+        return {
+          name: 'province',
+          polity: { min: 18, max: 28, maxCount: 40, ls: 0.08 },
+          province: { min: 12, max: 12, maxCount: 120, ls: 0 },
+        };
+      }
+      return {
+        name: 'local',
+        polity: { min: 18, max: 26, maxCount: 30, ls: 0.08 },
+        province: { min: 13, max: 13, maxCount: 200, ls: 0 },
+      };
+    };
+    const visibleProvinceCount = (px) => {
+      let n = 0;
+      for (let i = 0; i < px.length; i++) if (px[i] > 150) n++;
+      return n;
+    };
+    const planView = (rProv, rPol, scale, ox2, oy2, outW, outH) => {
+      const provPx = countVisible(rProv, provinces.count);
+      const polPx = countVisible(rPol, pol.count);
+      const visible = visibleProvinceCount(provPx);
+      const band = labelLodBand(visible);
+      const polities = planLabels(withPx(polEntries, polPx), {
+        raster: rPol, scale, ox: ox2, oy: oy2, outW, outH,
+        minAreaPx: band.name === 'world' ? 400 : 300,
+        minSize: band.polity.min, maxSize: band.polity.max,
+        maxCount: band.polity.maxCount, letterSpacing: band.polity.ls,
+        factor: 0.07, nameOf: NAMES_POL,
+      });
+      const provincesOut = band.province
+        ? planLabels(withPx(provEntries, provPx), {
+          raster: rProv, scale, ox: ox2, oy: oy2, outW, outH,
+          minAreaPx: 1200, minSize: band.province.min, maxSize: band.province.max,
+          maxCount: band.province.maxCount, letterSpacing: band.province.ls,
+          factor: 0, nameOf: NAMES_PROV, avoid: boxesOf(polities),
+        })
+        : [];
+      return { band: band.name, visible, polities, provinces: provincesOut };
+    };
+
+    const labelsWorld = planView(worldProvRaster, worldPolRaster, 1, 0, 0, W, H);
+    const labelsRegion = planView(regionProvRaster, regionPolRaster, rScale, ox, oy, rw * rScale, rh * rScale);
+    const labelsZoom = planView(zoomProvRaster, zoomPolRaster, zScale, zx, zy, zw * zScale, zh * zScale);
+
     const labelDir = path.dirname(PPM_OUT);
-    const regionLabelFile = path.join(labelDir, `${path.basename(PPM_OUT, '.ppm')}-labels-region.json`);
-    const zoomLabelFile = path.join(labelDir, `${path.basename(PPM_OUT, '.ppm')}-labels-zoom.json`);
-    fs.writeFileSync(regionLabelFile, JSON.stringify(labelsRegionPol, null, 1));
-    fs.writeFileSync(zoomLabelFile, JSON.stringify({
-      polities: labelsZoomPol,
-      provinces: labelsZoomProv,
-    }, null, 1));
+    const baseName = path.basename(PPM_OUT, '.ppm');
+    const worldLabelFile = path.join(labelDir, `${baseName}-labels-world.json`);
+    const regionLabelFile = path.join(labelDir, `${baseName}-labels-region.json`);
+    const zoomLabelFile = path.join(labelDir, `${baseName}-labels-zoom.json`);
+    fs.writeFileSync(worldLabelFile, JSON.stringify(labelsWorld, null, 1));
+    fs.writeFileSync(regionLabelFile, JSON.stringify(labelsRegion, null, 1));
+    fs.writeFileSync(zoomLabelFile, JSON.stringify(labelsZoom, null, 1));
 
     out.labels = {
-      regionPolities: labelsRegionPol.length,
-      zoomPolities: labelsZoomPol.length,
-      zoomProvinces: labelsZoomProv.length,
-      files: [regionLabelFile, zoomLabelFile],
+      world: { band: labelsWorld.band, visible: labelsWorld.visible, polities: labelsWorld.polities.length },
+      region: { band: labelsRegion.band, visible: labelsRegion.visible, polities: labelsRegion.polities.length },
+      zoom: {
+        band: labelsZoom.band,
+        visible: labelsZoom.visible,
+        polities: labelsZoom.polities.length,
+        provinces: labelsZoom.provinces.length,
+      },
+      files: [worldLabelFile, regionLabelFile, zoomLabelFile],
     };
 
     out.image = {
@@ -948,6 +999,7 @@ async function main() {
       zoom: zoomFile,
       political: polWorld,
       politicalRegion: polRegion,
+      labelsWorld: worldLabelFile,
       labelsRegion: regionLabelFile,
       labelsZoom: zoomLabelFile,
       ms: Date.now() - t4,

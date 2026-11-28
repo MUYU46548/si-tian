@@ -42,13 +42,24 @@ def parse_color(s):
     return tuple(parts[:3])
 
 
+def draw_line(draw, x, y, text, font, fill, size, letter_spacing):
+    if not letter_spacing:
+        draw.text((x, y), text, font=font, fill=fill, anchor="mm")
+        return
+    step = size * (1 + letter_spacing)
+    x0 = x - step * (len(text) - 1) / 2
+    for i, ch in enumerate(text):
+        draw.text((x0 + i * step, y), ch, font=font, fill=fill, anchor="mm")
+
+
 def draw_item(draw, item, color, bold):
     font = load_font(int(item["size"]), bold=bold)
     lines = item.get("lines") or [item["text"]]
     line_h = item.get("lineHeight") or item["size"] * 1.15
+    ls = float(item.get("letterSpacing") or 0)
     y0 = item["y"] - (len(lines) - 1) * line_h / 2
     for i, line in enumerate(lines):
-        draw.text((item["x"], y0 + i * line_h), line, font=font, fill=color, anchor="mm")
+        draw_line(draw, item["x"], y0 + i * line_h, line, font, color, int(item["size"]), ls)
 
 
 def main():
@@ -56,8 +67,8 @@ def main():
         print(__doc__)
         return 2
     src, labels_path, out = sys.argv[1], sys.argv[2], sys.argv[3]
-    pol_color = (28, 22, 15)
-    prov_color = (46, 38, 30)
+    pol_color = (24, 18, 12)          # 国名：近黑
+    prov_color = (74, 64, 54)         # 省名：浅一档，弱于国名
     args = sys.argv[4:]
     for i, a in enumerate(args):
         if a == "--color" and i + 1 < len(args):
