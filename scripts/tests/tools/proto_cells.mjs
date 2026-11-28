@@ -191,10 +191,10 @@ function labelAnchors(cells, nodeOf, nodeCount, topK = 3) {
   return out;
 }
 
-/** 造名字（原型用；产品里用用户自己起的名字）。确定性、不碰真实地名。 */
-function makeNameGen(seed) {
+/** 造名字（原型用；产品里用用户自己起的名字）。省名与国名**用两套后缀**，避免撞名。 */
+function makeNameGen(seed, suffixes) {
   const A = ['北', '南', '东', '西', '上', '下', '新', '大', '小', '高', '平', '安', '清', '长', '广', '宁'];
-  const B = ['原', '川', '山', '林', '泽', '丘', '谷', '港', '城', '邦', '州', '郡', '阳', '阴', '海', '关'];
+  const B = suffixes;
   const h = (i) => {
     let x = Math.imul(i + 1, 2654435761) ^ Math.imul(seed | 0, 40503);
     x ^= x >>> 15;
@@ -209,6 +209,11 @@ function makeNameGen(seed) {
     return h(i * 11 + 3) % 3 === 0 && c !== b ? `${a}${b}${c}` : `${a}${b}`;
   };
 }
+
+/** 省名后缀：地理词 */
+const PROVINCE_SUFFIX = ['原', '川', '山', '林', '泽', '丘', '谷', '港', '城', '关', '阳', '阴', '海', '野', '洲', '浦'];
+/** 国名后缀：政体词（与省名不重叠，避免"同一个名字既是国又是省"） */
+const POLITY_SUFFIX = ['邦', '国', '郡', '州', '府', '盟', '道', '邑', '畿', '镇', '部', '庭'];
 
 /**
  * 把"每个像素属于哪个节点"光栅化出来（-1 = 海/无主）。
@@ -256,6 +261,16 @@ function rasterizeNodes(rings, nodeOf, scale, ox, oy, outW, outH) {
   return raster;
 }
 
+/** 统计每个节点在**当前视口**里占多少像素（字号按"看得见的地盘"给，而不是全局面积）。 */
+function countVisible(raster, n) {
+  const counts = new Int32Array(n);
+  for (let i = 0; i < raster.length; i++) {
+    const k = raster[i];
+    if (k >= 0) counts[k]++;
+  }
+  return counts;
+}
+
 /** 标签框是否逐像素落在自己领地里（四边逐像素 + 内部每 4px 采样）。 */
 function boxInsideNode(raster, w, h, box, node) {
   const x0 = Math.max(0, Math.round(box.x));
@@ -286,11 +301,12 @@ function boxInsideNode(raster, w, h, box, node) {
  */
 function planLabels(entries, o) {
   const { raster, outW, outH, scale, ox, oy, minAreaPx, minSize, maxSize, factor = 0.08, nameOf, avoid = [], pad = 3, gap = 6 } = o;
-  const sorted = entries.slice().sort((a, b) => b.area - a.area);
+  const pxOf = (e) => (e.areaPx != null ? e.areaPx : e.area * scale * scale);
+  const sorted = entries.slice().sort((a, b) => pxOf(b) - pxOf(a));
   const placed = avoid.slice();
   const out = [];
   for (const e of sorted) {
-    const areaPx = e.area * scale * scale;
+    const areaPx = pxOf(e);
     if (areaPx < minAreaPx) continue;
     const text = nameOf(e.key);
     // 窄带字号：面积只给一个温和的基准（+10 是给小领地一个可读起点），
@@ -847,7 +863,8 @@ async function main() {
     renderPoliticalTo(polRegion, rScale, ox, oy, rw * rScale, rh * rScale);
 
     // 标签规划（节点二）：区域档只放国名；放大档先放国名、再放省名（省名避开国名）
-    const NAMES = makeNameGen(SEED);
+    const NAMES_POL = makeNameGen(SEED + 202, POLITY_SUFFIX);
+    const NAMES_PROV = makeNameGen(SEED + 101, PROVINCE_SUFFIX);
     // 锚点 = 最大内切圆的圆心（离边界最远的格），不是形心；半径决定可用宽度
     const provNodeOf = new Int32Array(cells.count).fill(-1);
     const polNodeOf = new Int32Array(cells.count).fill(-1);
@@ -889,18 +906,24 @@ async function main() {
     const regionPolRaster = rasterizeNodes(ringSet.rings, pol.polityOf, rScale, ox, oy, rw * rScale, rh * rScale);
     const zoomProvRaster = rasterizeNodes(ringSet.rings, provIdentity, zScale, zx, zy, zw * zScale, zh * zScale);
     const zoomPolRaster = rasterizeNodes(ringSet.rings, pol.polityOf, zScale, zx, zy, zw * zScale, zh * zScale);
+    // 可见像素数 = 这个档位看得见的地盘；字号按它给（全局面积会给"只露一角的大国"过大字号）
+    const regionProvPx = countVisible(regionProvRaster, provinces.count);
+    const regionPolPx = countVisible(regionPolRaster, pol.count);
+    const zoomProvPx = countVisible(zoomProvRaster, provinces.count);
+    const zoomPolPx = countVisible(zoomPolRaster, pol.count);
+    const withPx = (entries, px) => entries.map((e) => ({ ...e, areaPx: px[e.node] }));
 
-    const labelsRegionPol = planLabels(polEntries, {
+    const labelsRegionPol = planLabels(withPx(polEntries, regionPolPx), {
       raster: regionPolRaster, scale: rScale, ox, oy, outW: rw * rScale, outH: rh * rScale,
-      minAreaPx: 900, minSize: 14, maxSize: 30, factor: 0.07, nameOf: NAMES,
+      minAreaPx: 900, minSize: 14, maxSize: 30, factor: 0.07, nameOf: NAMES_POL,
     });
-    const labelsZoomPol = planLabels(polEntries, {
+    const labelsZoomPol = planLabels(withPx(polEntries, zoomPolPx), {
       raster: zoomPolRaster, scale: zScale, ox: zx, oy: zy, outW: zw * zScale, outH: zh * zScale,
-      minAreaPx: 300, minSize: 14, maxSize: 34, factor: 0.07, nameOf: NAMES,
+      minAreaPx: 300, minSize: 14, maxSize: 28, factor: 0.07, nameOf: NAMES_POL,
     });
-    const labelsZoomProv = planLabels(provEntries, {
+    const labelsZoomProv = planLabels(withPx(provEntries, zoomProvPx), {
       raster: zoomProvRaster, scale: zScale, ox: zx, oy: zy, outW: zw * zScale, outH: zh * zScale,
-      minAreaPx: 1200, minSize: 12, maxSize: 12, factor: 0, nameOf: NAMES,
+      minAreaPx: 1200, minSize: 12, maxSize: 12, factor: 0, nameOf: NAMES_PROV,
       avoid: boxesOf(labelsZoomPol),
     });
     const labelDir = path.dirname(PPM_OUT);
