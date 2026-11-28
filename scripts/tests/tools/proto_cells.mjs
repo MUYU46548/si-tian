@@ -145,6 +145,48 @@ function drawLine(buf, w, h, a, b, rgb) {
   }
 }
 
+/**
+ * 每个节点（省/势力）的"最大内切圆"：从边界格向内 BFS，取离边界最远的格当锚点，
+ * 步数×格距 ≈ 内切半径。锚点居中，半径直接决定"这块地能放多宽的字"。
+ */
+function labelAnchors(cells, nodeOf, nodeCount) {
+  const n = cells.count;
+  const dist = new Int32Array(n).fill(-1);
+  const queue = new Int32Array(n);
+  let head = 0;
+  let tail = 0;
+  for (let i = 0; i < n; i++) {
+    if (nodeOf[i] < 0) continue;
+    const nb = cells.neighbors[i];
+    let boundary = false;
+    for (let k = 0; k < nb.length; k++) {
+      if (nodeOf[nb[k]] !== nodeOf[i]) { boundary = true; break; }
+    }
+    if (boundary) {
+      dist[i] = 0;
+      queue[tail++] = i;
+    }
+  }
+  while (head < tail) {
+    const c = queue[head++];
+    const nb = cells.neighbors[c];
+    for (let k = 0; k < nb.length; k++) {
+      const j = nb[k];
+      if (nodeOf[j] !== nodeOf[c] || dist[j] >= 0) continue;
+      dist[j] = dist[c] + 1;
+      queue[tail++] = j;
+    }
+  }
+  const bestD = new Int32Array(nodeCount).fill(-1);
+  const bestC = new Int32Array(nodeCount).fill(-1);
+  for (let i = 0; i < n; i++) {
+    const k = nodeOf[i];
+    if (k < 0 || dist[i] < 0) continue;
+    if (dist[i] > bestD[k]) { bestD[k] = dist[i]; bestC[k] = i; }
+  }
+  return { bestD, bestC };
+}
+
 /** 造名字（原型用；产品里用用户自己起的名字）。确定性、不碰真实地名。 */
 function makeNameGen(seed) {
   const A = ['北', '南', '东', '西', '上', '下', '新', '大', '小', '高', '平', '安', '清', '长', '广', '宁'];
@@ -169,19 +211,24 @@ function makeNameGen(seed) {
  * 字号由**领土屏幕面积**决定（sqrt），不是写死的档位。
  */
 function planLabels(entries, o) {
-  const { scale, ox, oy, outW, outH, minAreaPx, minSize, maxSize, factor = 0.11, nameOf, avoid = [], pad = 3, fitToArea = false, gap = 4 } = o;
+  const { scale, ox, oy, outW, outH, minAreaPx, minSize, maxSize, factor = 0.11, nameOf, avoid = [], pad = 3, fitToArea = false, gap = 6 } = o;
   const sorted = entries.slice().sort((a, b) => b.area - a.area);
   const placed = avoid.slice();
   const out = [];
   for (const e of sorted) {
     const areaPx = e.area * scale * scale;
     if (areaPx < minAreaPx) continue;
-    const size = Math.max(minSize, Math.min(maxSize, Math.sqrt(areaPx) * factor));
     const text = nameOf(e.key);
+    const sizeByArea = Math.sqrt(areaPx) * factor;
+    // 可用宽度 = 内切圆直径（字宽 ≤ 直径就一定落在领地内，而不是压到邻国/海里）
+    const diameterPx = Number.isFinite(e.inradius) && e.inradius > 0
+      ? e.inradius * 2 * scale * 0.80
+      : Infinity;
+    const sizeByFit = diameterPx / (text.length * 1.02);
+    const size = Math.min(maxSize, Math.min(sizeByArea, sizeByFit));
+    if (!(size >= minSize)) continue;           // 小于可读下限：这一档不显示，不硬塞
     const w = text.length * size * 1.02;
     const h = size * 1.32;
-    // 省名不许宽过自己的地盘（小省写长名会压到邻省；宁可这一档不显示）
-    if (fitToArea && w > Math.sqrt(areaPx) * 1.15) continue;
     const cx = (e.x - ox) * scale;
     const cy = (e.y - oy) * scale;
     if (cx - w / 2 < pad || cy - h / 2 < pad || cx + w / 2 > outW - pad || cy + h / 2 > outH - pad) continue;
@@ -278,6 +325,8 @@ function checkBorderSides(buf, w, h, chains, scale, ox, oy, colorOf, seaRGB, bor
   let samples = 0;
   let bad = 0;
   let borderHit = 0;
+  let fringe = 0;
+  let fringeSamples = 0;
   for (const ch of chains) {
     const pts = ch.points;
     if (pts.length < 2) continue;
@@ -297,21 +346,37 @@ function checkBorderSides(buf, w, h, chains, scale, ox, oy, colorOf, seaRGB, bor
       dy /= len;
       const nx = -dy;
       const ny = dx;
-      for (const s of [1, -1]) {
-        const wx = mx + nx * (3 / scale) * s;
-        const wy = my + ny * (3 / scale) * s;
-        const px = Math.round((wx - ox) * scale);
-        const py = Math.round((wy - oy) * scale);
-        if (px < 0 || py < 0 || px >= w || py >= h) continue;
-        const k = (py * w + px) * 3;
-        const got = [buf[k], buf[k + 1], buf[k + 2]];
-        samples++;
-        if (eq(got, borderRGB)) { borderHit++; continue; }
-        if (!eq(got, ca) && !eq(got, cb)) bad++;
+      for (const dist of [1, 3]) {
+        for (const s of [1, -1]) {
+          const wx = mx + nx * (dist / scale) * s;
+          const wy = my + ny * (dist / scale) * s;
+          const px = Math.round((wx - ox) * scale);
+          const py = Math.round((wy - oy) * scale);
+          if (px < 0 || py < 0 || px >= w || py >= h) continue;
+          const k = (py * w + px) * 3;
+          const got = [buf[k], buf[k + 1], buf[k + 2]];
+          if (dist < 2) {
+            // 1.5px 处必须是边界色（膨胀之后）；不是 = 填充色从边界缝里露出来了
+            fringeSamples++;
+            if (!eq(got, borderRGB)) fringe++;
+            continue;
+          }
+          samples++;
+          if (eq(got, borderRGB)) { borderHit++; continue; }
+          if (!eq(got, ca) && !eq(got, cb)) bad++;
+        }
       }
     }
   }
-  return { samples, bad, borderHit, badPct: samples ? (bad / samples) * 100 : 0 };
+  return {
+    samples,
+    bad,
+    borderHit,
+    badPct: samples ? (bad / samples) * 100 : 0,
+    fringe,
+    fringeSamples,
+    fringePct: fringeSamples ? (fringe / fringeSamples) * 100 : 0,
+  };
 }
 
 /** 清针孔：把"被陆地完全包围的海色像素"填成邻域主色（1–2px 光栅化缝，不是真湖）。 */
@@ -363,6 +428,35 @@ function despeckleSea(buf, w, h, seaRGB) {
       changed++;
     }
     if (!changed) break;
+  }
+}
+
+/**
+ * 边界膨胀 1px：整数 Bresenham 的 2px 笔有一侧只盖到 0..+1，另一侧填充色会露出 1px。
+ * 向两侧各胀 1px（只覆盖非边界像素）→ 边界两侧各 1px 一定是边界色。
+ * 产品侧用 Canvas 居中描边 + 抗锯齿，不需要这一手。
+ */
+function dilateBorder(buf, w, h, rgb) {
+  const isB = (i) => buf[i * 3] === rgb[0] && buf[i * 3 + 1] === rgb[1] && buf[i * 3 + 2] === rgb[2];
+  const src = [];
+  for (let i = 0; i < w * h; i++) if (isB(i)) src.push(i);
+  for (let k = 0; k < src.length; k++) {
+    const i = src[k];
+    const x = i % w;
+    const y = (i / w) | 0;
+    for (let oy = -1; oy <= 1; oy++) {
+      const ny = y + oy;
+      if (ny < 0 || ny >= h) continue;
+      for (let ox = -1; ox <= 1; ox++) {
+        const nx = x + ox;
+        if (nx < 0 || nx >= w) continue;
+        const j = ny * w + nx;
+        if (isB(j)) continue;
+        buf[j * 3] = rgb[0];
+        buf[j * 3 + 1] = rgb[1];
+        buf[j * 3 + 2] = rgb[2];
+      }
+    }
   }
 }
 
@@ -546,6 +640,7 @@ async function main() {
           drawLineWide(buf, outW, outH, a, b, BORDER, 2);
         }
       }
+      dilateBorder(buf, outW, outH, BORDER);
       despeckleSea(buf, outW, outH, SEA);
       writePpm(file, outW, outH, buf);
       return buf;
@@ -622,6 +717,7 @@ async function main() {
           drawLineWide(buf, outW, outH, a, b, BORDER, 2);
         }
       }
+      dilateBorder(buf, outW, outH, BORDER);
       despeckleSea(buf, outW, outH, SEA);
       writePpm(file, outW, outH, buf);
     };
@@ -632,27 +728,52 @@ async function main() {
 
     // 标签规划（节点二）：区域档只放国名；放大档先放国名、再放省名（省名避开国名）
     const NAMES = makeNameGen(SEED);
-    const polEntries = polityInfo.map((pi, k) => ({ key: k, area: pi.area, x: pi.x, y: pi.y }));
+    // 锚点 = 最大内切圆的圆心（离边界最远的格），不是形心；半径决定可用宽度
+    const provNodeOf = new Int32Array(cells.count).fill(-1);
+    const polNodeOf = new Int32Array(cells.count).fill(-1);
+    for (let i = 0; i < cells.count; i++) {
+      const lab = provinces.labels[i];
+      if (lab < 0) continue;
+      provNodeOf[i] = lab;
+      polNodeOf[i] = pol.polityOf[lab];
+    }
+    const provAnchors = labelAnchors(cells, provNodeOf, provinces.count);
+    const polAnchors = labelAnchors(cells, polNodeOf, pol.count);
+    const anchorOf = (anchors, k, fbX, fbY) => {
+      const c = anchors.bestC[k];
+      if (c < 0) return { x: fbX, y: fbY, inradius: 0 };
+      return {
+        x: cells.points[c * 2],
+        y: cells.points[c * 2 + 1],
+        // BFS 是曼哈顿步数，比欧氏半径最多高估 √2；乘 0.72 取保守值，
+        // 宁可字小一号，也不让国名压过边界。
+        inradius: (anchors.bestD[k] + 0.5) * cells.spacing * 0.72,
+      };
+    };
+    const polEntries = polityInfo.map((pi, k) => ({
+      key: k,
+      area: pi.area,
+      ...anchorOf(polAnchors, k, pi.x, pi.y),
+    }));
     const provEntries = [];
     for (let p = 0; p < provinces.count; p++) {
       provEntries.push({
         key: p,
         area: provinces.areaSum[p] || 0,
-        x: provinces.centroids[p * 2],
-        y: provinces.centroids[p * 2 + 1],
+        ...anchorOf(provAnchors, p, provinces.centroids[p * 2], provinces.centroids[p * 2 + 1]),
       });
     }
     const labelsRegionPol = planLabels(polEntries, {
       scale: rScale, ox, oy, outW: rw * rScale, outH: rh * rScale,
-      minAreaPx: 900, minSize: 11, maxSize: 46, factor: 0.105, nameOf: NAMES,
+      minAreaPx: 900, minSize: 13, maxSize: 42, factor: 0.105, nameOf: NAMES,
     });
     const labelsZoomPol = planLabels(polEntries, {
       scale: zScale, ox: zx, oy: zy, outW: zw * zScale, outH: zh * zScale,
-      minAreaPx: 300, minSize: 10, maxSize: 52, factor: 0.10, nameOf: NAMES,
+      minAreaPx: 300, minSize: 12, maxSize: 46, factor: 0.10, nameOf: NAMES,
     });
     const labelsZoomProv = planLabels(provEntries, {
       scale: zScale, ox: zx, oy: zy, outW: zw * zScale, outH: zh * zScale,
-      minAreaPx: 2600, minSize: 9, maxSize: 15, factor: 0.10, nameOf: NAMES,
+      minAreaPx: 1200, minSize: 11, maxSize: 14, factor: 0.14, nameOf: NAMES,
       avoid: boxesOf(labelsZoomPol),
       fitToArea: true,
     });
