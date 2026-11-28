@@ -168,13 +168,11 @@ function fillRings(buf, w, h, rings, rgb) {
       }
     }
     xs.sort((a, b) => a - b);
-    // even-odd：外环 + 洞一起数交点，配对填。
-    // 跨度向外取整（floor/ceil）而不是向内（ceil/floor）：相邻省共用同一条边时，
-    // 向内取整会在岔口漏掉 1px 的像素（实测 176 个"海色针孔"）；向外取整只会重叠，
-    // 重叠由后画的省和描边覆盖 —— 宁可重叠，不可漏缝。
+    // 精确取整（不向外扩）：填充严格落在环内，颜色不许越过边界线。
+    // 岔口那 1px 的缝交给"2px 深色边界盖住"，而不是靠颜色外扩去补。
     for (let k = 0; k + 1 < xs.length; k += 2) {
-      const xa = Math.max(0, Math.floor(xs[k]));
-      const xb = Math.min(w - 1, Math.ceil(xs[k + 1]));
+      const xa = Math.max(0, Math.ceil(xs[k] - 0.5));
+      const xb = Math.min(w - 1, Math.floor(xs[k + 1] - 0.5));
       for (let x = xa; x <= xb; x++) {
         const idx = (y * w + x) * 3;
         buf[idx] = rgb[0];
@@ -193,6 +191,110 @@ function strokeRings(buf, w, h, rings, rgb) {
       const b = ring[(i + 1) % n];
       drawLine(buf, w, h, a, b, rgb);
     }
+  }
+}
+
+function drawLineWide(buf, w, h, a, b, rgb, width = 2) {
+  const offs = width >= 2 ? [[0, 0], [1, 0], [0, 1], [1, 1]] : [[0, 0]];
+  for (const [ox, oy] of offs) {
+    drawLine(buf, w, h, { x: a.x + ox, y: a.y + oy }, { x: b.x + ox, y: b.y + oy }, rgb);
+  }
+}
+
+/**
+ * 沿每条省界两侧各 3px 采样：必须是**这条边两侧那两个省**的颜色（或海色）。
+ * 出现第三种颜色 = 颜色出界（这正是用户反复报的那个现象）。
+ */
+function checkBorderSides(buf, w, h, chains, scale, ox, oy, colorOf, seaRGB, borderRGB) {
+  const eq = (c, d) => c[0] === d[0] && c[1] === d[1] && c[2] === d[2];
+  let samples = 0;
+  let bad = 0;
+  let borderHit = 0;
+  for (const ch of chains) {
+    const pts = ch.points;
+    if (pts.length < 2) continue;
+    const ca = ch.la >= 0 ? colorOf(ch.la) : seaRGB;
+    const cb = ch.lb >= 0 ? colorOf(ch.lb) : seaRGB;
+    const step = Math.max(1, Math.floor(pts.length / 20));
+    // 跳过链两端（岔口）：那里本来就该出现第三省的颜色，不算出界
+    for (let i = 2; i + 3 < pts.length; i += step) {
+      const p = pts[i];
+      const q = pts[i + 1];
+      const mx = (p.x + q.x) / 2;
+      const my = (p.y + q.y) / 2;
+      let dx = q.x - p.x;
+      let dy = q.y - p.y;
+      const len = Math.hypot(dx, dy) || 1;
+      dx /= len;
+      dy /= len;
+      const nx = -dy;
+      const ny = dx;
+      for (const s of [1, -1]) {
+        const wx = mx + nx * (3 / scale) * s;
+        const wy = my + ny * (3 / scale) * s;
+        const px = Math.round((wx - ox) * scale);
+        const py = Math.round((wy - oy) * scale);
+        if (px < 0 || py < 0 || px >= w || py >= h) continue;
+        const k = (py * w + px) * 3;
+        const got = [buf[k], buf[k + 1], buf[k + 2]];
+        samples++;
+        if (eq(got, borderRGB)) { borderHit++; continue; }
+        if (!eq(got, ca) && !eq(got, cb)) bad++;
+      }
+    }
+  }
+  return { samples, bad, borderHit, badPct: samples ? (bad / samples) * 100 : 0 };
+}
+
+/** 清针孔：把"被陆地完全包围的海色像素"填成邻域主色（1–2px 光栅化缝，不是真湖）。 */
+function despeckleSea(buf, w, h, seaRGB) {
+  const sea = (i) => buf[i * 3] === seaRGB[0] && buf[i * 3 + 1] === seaRGB[1] && buf[i * 3 + 2] === seaRGB[2];
+  for (let pass = 0; pass < 3; pass++) {
+    const vis = new Uint8Array(w * h);
+    const stack = new Int32Array(w * h);
+    let top = 0;
+    const push = (i) => { if (!vis[i] && sea(i)) { vis[i] = 1; stack[top++] = i; } };
+    for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
+    for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
+    while (top > 0) {
+      const i = stack[--top];
+      const x = i % w;
+      const y = (i / w) | 0;
+      if (x > 0) push(i - 1);
+      if (x + 1 < w) push(i + 1);
+      if (y > 0) push(i - w);
+      if (y + 1 < h) push(i + w);
+    }
+    let changed = 0;
+    for (let i = 0; i < w * h; i++) {
+      if (vis[i] || !sea(i)) continue;
+      // 8 邻域里出现最多的非海色
+      const counts = new Map();
+      const x = i % w;
+      const y = (i / w) | 0;
+      for (let oy = -1; oy <= 1; oy++) {
+        for (let ox = -1; ox <= 1; ox++) {
+          if (!ox && !oy) continue;
+          const nx = x + ox;
+          const ny = y + oy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const j = ny * w + nx;
+          if (sea(j)) continue;
+          const key = `${buf[j * 3]},${buf[j * 3 + 1]},${buf[j * 3 + 2]}`;
+          counts.set(key, (counts.get(key) || 0) + 1);
+        }
+      }
+      let best = null;
+      let bestN = 0;
+      for (const [k, n] of counts) if (n > bestN) { bestN = n; best = k; }
+      if (!best) continue;
+      const [r, g, b] = best.split(',').map(Number);
+      buf[i * 3] = r;
+      buf[i * 3 + 1] = g;
+      buf[i * 3 + 2] = b;
+      changed++;
+    }
+    if (!changed) break;
   }
 }
 
@@ -324,8 +426,6 @@ async function main() {
           tr.push(out);
         }
         fillRings(buf, outW, outH, tr, PALETTE[coloring.color[p] % PALETTE.length]);
-        // 同色描一圈：光栅化在岔口会留下 1–2px 针孔（194 个），同色边盖掉（画布层同法）
-        strokeRings(buf, outW, outH, tr, PALETTE[coloring.color[p] % PALETTE.length]);
       }
       const a = { x: 0, y: 0 };
       const b = { x: 0, y: 0 };
@@ -334,15 +434,17 @@ async function main() {
         for (let k = 0; k + 1 < pts.length; k++) {
           a.x = (pts[k].x - ox) * scale; a.y = (pts[k].y - oy) * scale;
           b.x = (pts[k + 1].x - ox) * scale; b.y = (pts[k + 1].y - oy) * scale;
-          drawLine(buf, outW, outH, a, b, BORDER);
+          drawLineWide(buf, outW, outH, a, b, BORDER, 2);
         }
         if (ch.closed && pts.length > 2) {
           a.x = (pts[pts.length - 1].x - ox) * scale; a.y = (pts[pts.length - 1].y - oy) * scale;
           b.x = (pts[0].x - ox) * scale; b.y = (pts[0].y - oy) * scale;
-          drawLine(buf, outW, outH, a, b, BORDER);
+          drawLineWide(buf, outW, outH, a, b, BORDER, 2);
         }
       }
+      despeckleSea(buf, outW, outH, SEA);
       writePpm(file, outW, outH, buf);
+      return buf;
     };
 
     renderTo(PPM_OUT, 1, 0, 0, W, H);
@@ -362,13 +464,18 @@ async function main() {
     const ox = (ln ? lx / ln : W / 2) - rw / 2;
     const oy = (ln ? ly / ln : H / 2) - rh / 2;
     const regionFile = PPM_OUT.replace(/\.ppm$/i, '') + '-region.ppm';
-    renderTo(regionFile, rScale, ox, oy, rw * rScale, rh * rScale);
+    const regionBuf = renderTo(regionFile, rScale, ox, oy, rw * rScale, rh * rScale);
     // 8× 局部：用来肉眼确认"颜色是否老实待在边界内"
     const zoomFile = PPM_OUT.replace(/\.ppm$/i, '') + '-zoom.ppm';
     const zw = 200;
     const zh = 125;
     renderTo(zoomFile, 8, ox + rw / 2 - zw / 2, oy + rh / 2 - zh / 2, zw * 8, zh * 8);
-    out.image = { file: PPM_OUT, region: regionFile, zoom: zoomFile, ms: Date.now() - t4 };
+    // 颜色出界直判：沿每条省界两侧 3px 采样，出现第三省颜色即计数
+    const colorOfP = (p) => PALETTE[coloring.color[p] % PALETTE.length];
+    const bleed = checkBorderSides(
+      regionBuf, rw * rScale, rh * rScale, borders.chains, rScale, ox, oy, colorOfP, SEA, BORDER,
+    );
+    out.image = { file: PPM_OUT, region: regionFile, zoom: zoomFile, ms: Date.now() - t4, bleed };
   }
 
   fs.mkdirSync(path.dirname(JSON_OUT), { recursive: true });
