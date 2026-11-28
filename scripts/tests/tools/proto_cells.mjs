@@ -271,12 +271,12 @@ function countVisible(raster, n) {
   return counts;
 }
 
-/** 标签框是否逐像素落在自己领地里（四边逐像素 + 内部每 4px 采样）。 */
-function boxInsideNode(raster, w, h, box, node) {
-  const x0 = Math.max(0, Math.round(box.x));
-  const y0 = Math.max(0, Math.round(box.y));
-  const x1 = Math.min(w - 1, Math.round(box.x + box.w));
-  const y1 = Math.min(h - 1, Math.round(box.y + box.h));
+/** 标签框（外扩 margin px）是否逐像素落在自己领地里：margin 保证字不贴边界线。 */
+function boxInsideNode(raster, w, h, box, node, margin = 0) {
+  const x0 = Math.max(0, Math.round(box.x - margin));
+  const y0 = Math.max(0, Math.round(box.y - margin));
+  const x1 = Math.min(w - 1, Math.round(box.x + box.w + margin));
+  const y1 = Math.min(h - 1, Math.round(box.y + box.h + margin));
   if (x0 > x1 || y0 > y1) return false;
   for (let x = x0; x <= x1; x++) {
     if (raster[y0 * w + x] !== node) return false;
@@ -303,7 +303,7 @@ function planLabels(entries, o) {
   const {
     raster, outW, outH, scale, ox, oy, minAreaPx, minSize, maxSize,
     factor = 0.08, nameOf, avoid = [], pad = 3, gap = 6,
-    maxCount = Infinity, letterSpacing = 0,
+    maxCount = Infinity, letterSpacing = 0, sizeFn = null,
   } = o;
   const pxOf = (e) => (e.areaPx != null ? e.areaPx : e.area * scale * scale);
   const sorted = entries.slice().sort((a, b) => pxOf(b) - pxOf(a));
@@ -315,9 +315,9 @@ function planLabels(entries, o) {
     const areaPx = pxOf(e);
     if (areaPx < minAreaPx) continue;
     const text = nameOf(e.key);
-    // 窄带字号：面积只给一个温和的基准（+10 是给小领地一个可读起点），
-    // 不再让 sqrt(面积) 直接把字号拉到几十 px（"忽大忽小"的根因）。
-    const base = Math.max(minSize, Math.min(maxSize, Math.sqrt(areaPx) * factor + 10));
+    // 字号：优先用连续函数 sizeFn（同一个国跨档平滑变化，不跳变）；否则退回窄带公式
+    const base = Math.max(minSize, Math.min(maxSize,
+      sizeFn ? sizeFn(areaPx) : Math.sqrt(areaPx) * factor + 10));
     const anchors = e.anchors && e.anchors.length ? e.anchors : [{ x: e.x, y: e.y }];
     let chosen = null;
     for (const a of anchors) {
@@ -334,8 +334,8 @@ function planLabels(entries, o) {
           const h = lines.length * lineHeight;
           if (cx - w / 2 < pad || cy - h / 2 < pad || cx + w / 2 > outW - pad || cy + h / 2 > outH - pad) continue;
           const box = { x: cx - w / 2, y: cy - h / 2, w, h };
-          // ★ 逐像素判据：整框必须全是本节点（不是靠"半径估算"猜）
-          if (!boxInsideNode(raster, outW, outH, box, e.node)) continue;
+          // ★ 逐像素判据 + 2px 安全边：字不贴边界线（对比度最差的那例就是贴在线上）
+          if (!boxInsideNode(raster, outW, outH, box, e.node, 2)) continue;
           const cbox = { x: box.x - gap, y: box.y - gap, w: box.w + gap * 2, h: box.h + gap * 2 };
           let hit = false;
           for (const p of placed) {
@@ -918,27 +918,17 @@ async function main() {
     // 可见像素数 = 这个档位看得见的地盘；字号按它给（全局面积会给"只露一角的大国"过大字号）
     const withPx = (entries, px) => entries.map((e) => ({ ...e, areaPx: px[e.node] }));
 
-    // ★ 一张 LOD 阶梯表（EU4 口径）：由"这一档能看见多少省"决定显示哪层/字号区间/上限。
-    //   不再给每个缩放各调一套参数 —— 所有档位都从这张表查。
+    // ★ 一张 LOD 阶梯表（EU4 口径）：档位只决定**显示哪层/最多几个**，
+    //   字号由连续函数给（同一个国跨档平滑变化）—— 不再有"20→30"那种跳变。
     const labelLodBand = (visible) => {
-      if (visible > 800) {
-        return { name: 'world', polity: { min: 12, max: 20, maxCount: 32, ls: 0.06 }, province: null };
-      }
-      if (visible > 250) {
-        return { name: 'region', polity: { min: 16, max: 30, maxCount: 60, ls: 0.08 }, province: null };
-      }
-      if (visible > 60) {
-        return {
-          name: 'province',
-          polity: { min: 18, max: 28, maxCount: 40, ls: 0.08 },
-          province: { min: 12, max: 12, maxCount: 120, ls: 0 },
-        };
-      }
-      return {
-        name: 'local',
-        polity: { min: 18, max: 26, maxCount: 30, ls: 0.08 },
-        province: { min: 13, max: 13, maxCount: 200, ls: 0 },
-      };
+      if (visible > 800) return { name: 'world', showProvince: false, polityMaxCount: 32, provinceMaxCount: 0, provinceSize: 0 };
+      if (visible > 250) return { name: 'region', showProvince: false, polityMaxCount: 60, provinceMaxCount: 0, provinceSize: 0 };
+      if (visible > 60) return { name: 'province', showProvince: true, polityMaxCount: 40, provinceMaxCount: 120, provinceSize: 12 };
+      return { name: 'local', showProvince: true, polityMaxCount: 30, provinceMaxCount: 200, provinceSize: 13 };
+    };
+    const politySizeFn = (px) => {
+      const t = Math.max(0, Math.min(1, (Math.log10(Math.max(10, px)) - 2) / 2.2));
+      return 12 + 18 * t;                       // 100px²→12；10 万px²→30（连续，无档位跳变）
     };
     const visibleProvinceCount = (px) => {
       let n = 0;
@@ -953,16 +943,16 @@ async function main() {
       const polities = planLabels(withPx(polEntries, polPx), {
         raster: rPol, scale, ox: ox2, oy: oy2, outW, outH,
         minAreaPx: band.name === 'world' ? 400 : 300,
-        minSize: band.polity.min, maxSize: band.polity.max,
-        maxCount: band.polity.maxCount, letterSpacing: band.polity.ls,
-        factor: 0.07, nameOf: NAMES_POL,
+        minSize: 12, maxSize: 30, sizeFn: politySizeFn,
+        maxCount: band.polityMaxCount, letterSpacing: 0.08,
+        nameOf: NAMES_POL,
       });
-      const provincesOut = band.province
+      const provincesOut = band.showProvince
         ? planLabels(withPx(provEntries, provPx), {
           raster: rProv, scale, ox: ox2, oy: oy2, outW, outH,
-          minAreaPx: 1200, minSize: band.province.min, maxSize: band.province.max,
-          maxCount: band.province.maxCount, letterSpacing: band.province.ls,
-          factor: 0, nameOf: NAMES_PROV, avoid: boxesOf(polities),
+          minAreaPx: 1200, minSize: band.provinceSize, maxSize: band.provinceSize,
+          sizeFn: () => band.provinceSize, maxCount: band.provinceMaxCount,
+          nameOf: NAMES_PROV, avoid: boxesOf(polities),
         })
         : [];
       return { band: band.name, visible, polities, provinces: provincesOut };
