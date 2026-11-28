@@ -326,3 +326,20 @@ export function buildProvinceRings(cells, labels, borders) {
     },
   };
 }
+
+/**
+ * 海岸环：只取「陆地↔海」的双侧边，走同一套 degree-2 接链 + Chaikin 闭合。
+ * 与省界**同源同几何** —— 产品里的海岸描边若用高度图等值线，就会和陆地轮廓各过各的。
+ */
+export function buildCoastRings(cells, labels, o = {}) {
+  const smoothIters = o.smoothIters == null ? 1 : o.smoothIters;
+  const { edges } = provinceBorderEdges(cells, labels);
+  const coastal = edges.filter((e) => (e.la < 0) !== (e.lb < 0));
+  const chains = chainEdges(coastal);
+  const rings = [];
+  for (const ch of chains) {
+    if (!ch || !ch.points || ch.points.length < 4) continue;
+    rings.push(ch.closed ? smoothChain(ch.points, true, smoothIters) : ch.points.slice());
+  }
+  return rings;
+}

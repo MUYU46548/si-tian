@@ -10,7 +10,7 @@ import { guardWrite } from '../writeGate';
 import { buildCells } from '../../utils/provinceGen/cells';
 import { buildTerrain } from '../../utils/provinceGen/terrain';
 import { growProvinces } from '../../utils/provinceGen/provinces';
-import { buildProvinceBorders, buildProvinceRings } from '../../utils/provinceGen/borders';
+import { buildProvinceBorders, buildProvinceRings, buildCoastRings } from '../../utils/provinceGen/borders';
 import { provinceAdjacency, growPolities } from '../../utils/provinceGen/polities';
 import { buildScenarioPayload } from '../../utils/provinceGen/scenario';
 import { createFmgRandom } from '../../utils/fmg/rng';
@@ -5170,6 +5170,8 @@ export function createScenarioEditingModule(ctx) {
     const provinces = growProvinces(cells, terrain, { count: provinceCount, rng: createFmgRandom(seed + 1) });
     const borders = buildProvinceBorders(cells, provinces.labels, { smoothIters: 1 });
     const rings = buildProvinceRings(cells, provinces.labels, borders);
+    // 海岸环：同一批 cell 边（陆地↔海），给产品的海岸描边/海深掩膜用
+    const coastRings = buildCoastRings(cells, provinces.labels, { smoothIters: 1 });
     const padj = provinceAdjacency(cells, provinces.labels, provinces.count);
     const polities = growPolities(padj, { count: polityCount, rng: createFmgRandom(seed + 2) });
 
@@ -5179,6 +5181,7 @@ export function createScenarioEditingModule(ctx) {
       '#7a6bc9', '#b45fa0'];
     const payload = buildScenarioPayload({
       cells, terrain, provinces, polities, rings,
+      coastRings,
       provinceNameOf: (i) => `新省 ${i + 1}`,
       polityNameOf: (k) => `势力 ${k + 1}`,
       colorOfProvince: (i) => PROV_COLORS[i % PROV_COLORS.length],
@@ -5199,7 +5202,8 @@ export function createScenarioEditingModule(ctx) {
       terrainLabels: [],
       // 🔴 旧海岸环（landFeatures）是"高精度海岸"的唯一来源，新地图上叠着旧海岸 =
       //    「一张图套了好几种渲染」。城镇坐标同理，一并清掉。
-      landFeatures: [],
+      //    新海岸环来自同一批 cell 边（与省界同源），不再用高度图等值线。
+      landFeatures: payload.landFeatures,
       burgs: [],
       updatedAt: now,
     };

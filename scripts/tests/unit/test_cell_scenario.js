@@ -68,7 +68,7 @@ async function main() {
   const { buildCells } = await import(pathToFileURL(path.join(TMP, 'provinceGen', 'cells.js')).href);
   const { buildTerrain } = await import(pathToFileURL(path.join(TMP, 'provinceGen', 'terrain.js')).href);
   const { growProvinces } = await import(pathToFileURL(path.join(TMP, 'provinceGen', 'provinces.js')).href);
-  const { buildProvinceBorders, buildProvinceRings } = await import(pathToFileURL(path.join(TMP, 'provinceGen', 'borders.js')).href);
+  const { buildProvinceBorders, buildProvinceRings, buildCoastRings } = await import(pathToFileURL(path.join(TMP, 'provinceGen', 'borders.js')).href);
   const { provinceAdjacency, growPolities } = await import(pathToFileURL(path.join(TMP, 'provinceGen', 'polities.js')).href);
   const { buildScenarioPayload } = await import(pathToFileURL(path.join(TMP, 'provinceGen', 'scenario.js')).href);
 
@@ -77,11 +77,13 @@ async function main() {
   const provinces = growProvinces(cells, terrain, { count: 40, rng: mulberry32(8) });
   const borders = buildProvinceBorders(cells, provinces.labels, { smoothIters: 1 });
   const rings = buildProvinceRings(cells, provinces.labels, borders);
+  const coastRings = buildCoastRings(cells, provinces.labels, { smoothIters: 1 });
   const padj = provinceAdjacency(cells, provinces.labels, provinces.count);
   const polities = growPolities(padj, { count: 6, rng: mulberry32(9) });
 
   const payload = buildScenarioPayload({
     cells, terrain, provinces, polities, rings,
+    coastRings,
     provinceNameOf: (i) => `省${i}`,
     polityNameOf: (k) => `国${k}`,
     colorOfProvince: () => '#887766',
@@ -165,6 +167,17 @@ async function main() {
     eq(m.polities, payload.polities.length, 'polities');
     near(m.spacing, cells.spacing, 1e-9, 'spacing');
     return JSON.stringify(m);
+  });
+
+  check('s7 海岸环：来自同一批 cell 边，环数 > 0 且每环 ≥3 点', () => {
+    assert(Array.isArray(payload.landFeatures), 'landFeatures 不是数组');
+    assert(payload.landFeatures.length > 0, '一条海岸环都没有');
+    for (const f of payload.landFeatures) {
+      assert(f.points && f.points.length >= 3, '海岸环点数不足');
+      for (const q of f.points) assert(Number.isFinite(q.x) && Number.isFinite(q.y), '海岸环坐标非数');
+    }
+    eq(payload.meta.coastRings, payload.landFeatures.length, 'coastRings 计数');
+    return `${payload.landFeatures.length} 环 / ${payload.landFeatures.reduce((s, f) => s + f.points.length, 0)} 点`;
   });
 
   const failed = results.filter((r) => !r.ok);

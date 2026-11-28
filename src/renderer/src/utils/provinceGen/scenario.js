@@ -80,16 +80,23 @@ export function buildScenarioPayload(o) {
 
   let landCells = 0;
   for (let i = 0; i < cells.count; i++) landCells += terrain.land[i];
+  // 海岸环（来自同一批 cell 边）：产品用它画海岸描边/海深掩膜，
+  // 与省界同源才不会出现「蓝线跟陆地轮廓各过各的」。
+  const landFeatures = (o.coastRings || [])
+    .filter((r) => r && r.length >= 3)
+    .map((r) => ({ points: r.map((q) => ({ x: q.x, y: q.y })) }));
   return {
     heightmap,
     terrain: outTerrain,
     polities: outPolities,
     ownership,
+    landFeatures,
     meta: {
       generator: 'cells',
       cells: cells.count,
       provinces: outTerrain.length,
       polities: outPolities.length,
+      coastRings: landFeatures.length,
       landCells,
       width: cells.width,
       height: cells.height,
