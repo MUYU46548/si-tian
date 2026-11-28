@@ -146,10 +146,10 @@ function drawLine(buf, w, h, a, b, rgb) {
 }
 
 /**
- * 每个节点（省/势力）的"最大内切圆"：从边界格向内 BFS，取离边界最远的格当锚点，
- * 步数×格距 ≈ 内切半径。锚点居中，半径直接决定"这块地能放多宽的字"。
+ * 每个节点的候选锚点（最多 3 个）：从边界格向内 BFS，按"离边界最远"排序。
+ * 步数×格距 ≈ 内切半径；BFS 是曼哈顿距离，调用方再乘 0.72 取保守值。
  */
-function labelAnchors(cells, nodeOf, nodeCount) {
+function labelAnchors(cells, nodeOf, nodeCount, topK = 3) {
   const n = cells.count;
   const dist = new Int32Array(n).fill(-1);
   const queue = new Int32Array(n);
@@ -177,14 +177,18 @@ function labelAnchors(cells, nodeOf, nodeCount) {
       queue[tail++] = j;
     }
   }
-  const bestD = new Int32Array(nodeCount).fill(-1);
-  const bestC = new Int32Array(nodeCount).fill(-1);
+  const buckets = Array.from({ length: nodeCount }, () => []);
   for (let i = 0; i < n; i++) {
     const k = nodeOf[i];
     if (k < 0 || dist[i] < 0) continue;
-    if (dist[i] > bestD[k]) { bestD[k] = dist[i]; bestC[k] = i; }
+    buckets[k].push({ c: i, d: dist[i] });
   }
-  return { bestD, bestC };
+  const out = new Array(nodeCount);
+  for (let k = 0; k < nodeCount; k++) {
+    buckets[k].sort((a, b) => b.d - a.d);
+    out[k] = buckets[k].slice(0, topK);
+  }
+  return out;
 }
 
 /** 造名字（原型用；产品里用用户自己起的名字）。确定性、不碰真实地名。 */
@@ -207,11 +211,81 @@ function makeNameGen(seed) {
 }
 
 /**
- * 标签规划（纯函数）：先按面积降序，再逐个做碰撞剔除与贴边裁切。
- * 字号由**领土屏幕面积**决定（sqrt），不是写死的档位。
+ * 把"每个像素属于哪个节点"光栅化出来（-1 = 海/无主）。
+ * 标签框是否真的在领地内，用它逐像素判 —— 不再靠半径估算猜。
+ */
+function rasterizeNodes(rings, nodeOf, scale, ox, oy, outW, outH) {
+  const raster = new Int32Array(outW * outH).fill(-1);
+  const xs = [];
+  for (let p = 0; p < rings.length; p++) {
+    const rs = rings[p];
+    if (!rs.length) continue;
+    const node = nodeOf[p];
+    if (node < 0) continue;
+    const tr = rs.map((ring) => ring.map((q) => ({ x: (q.x - ox) * scale, y: (q.y - oy) * scale })));
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const ring of tr) {
+      for (const q of ring) { if (q.y < minY) minY = q.y; if (q.y > maxY) maxY = q.y; }
+    }
+    const y0 = Math.max(0, Math.floor(minY));
+    const y1 = Math.min(outH - 1, Math.ceil(maxY));
+    for (let y = y0; y <= y1; y++) {
+      const yc = y + 0.5;
+      xs.length = 0;
+      for (const ring of tr) {
+        const n = ring.length;
+        for (let i = 0, j = n - 1; i < n; j = i++) {
+          const yA = ring[j].y;
+          const yB = ring[i].y;
+          if ((yA <= yc && yB > yc) || (yB <= yc && yA > yc)) {
+            const t = (yc - yA) / (yB - yA);
+            xs.push(ring[j].x + t * (ring[i].x - ring[j].x));
+          }
+        }
+      }
+      xs.sort((a, b) => a - b);
+      const row = y * outW;
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const xa = Math.max(0, Math.ceil(xs[k] - 0.5));
+        const xb = Math.min(outW - 1, Math.floor(xs[k + 1] - 0.5));
+        for (let x = xa; x <= xb; x++) raster[row + x] = node;
+      }
+    }
+  }
+  return raster;
+}
+
+/** 标签框是否逐像素落在自己领地里（四边逐像素 + 内部每 4px 采样）。 */
+function boxInsideNode(raster, w, h, box, node) {
+  const x0 = Math.max(0, Math.round(box.x));
+  const y0 = Math.max(0, Math.round(box.y));
+  const x1 = Math.min(w - 1, Math.round(box.x + box.w));
+  const y1 = Math.min(h - 1, Math.round(box.y + box.h));
+  if (x0 > x1 || y0 > y1) return false;
+  for (let x = x0; x <= x1; x++) {
+    if (raster[y0 * w + x] !== node) return false;
+    if (raster[y1 * w + x] !== node) return false;
+  }
+  for (let y = y0; y <= y1; y++) {
+    if (raster[y * w + x0] !== node) return false;
+    if (raster[y * w + x1] !== node) return false;
+  }
+  for (let y = y0; y <= y1; y += 4) {
+    for (let x = x0; x <= x1; x += 4) {
+      if (raster[y * w + x] !== node) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * 标签规划：按面积降序，逐个试最多 3 个锚点 × 从基准字号往下降，
+ * 直到"整框在领地内 + 不与已放标签重叠"；降不到可读下限就不显示。
+ * 字号是窄带（√面积只给温和基准），不再忽大忽小。
  */
 function planLabels(entries, o) {
-  const { scale, ox, oy, outW, outH, minAreaPx, minSize, maxSize, factor = 0.11, nameOf, avoid = [], pad = 3, fitToArea = false, gap = 6 } = o;
+  const { raster, outW, outH, scale, ox, oy, minAreaPx, minSize, maxSize, factor = 0.08, nameOf, avoid = [], pad = 3, gap = 6 } = o;
   const sorted = entries.slice().sort((a, b) => b.area - a.area);
   const placed = avoid.slice();
   const out = [];
@@ -219,34 +293,41 @@ function planLabels(entries, o) {
     const areaPx = e.area * scale * scale;
     if (areaPx < minAreaPx) continue;
     const text = nameOf(e.key);
-    const sizeByArea = Math.sqrt(areaPx) * factor;
-    // 可用宽度 = 内切圆直径（字宽 ≤ 直径就一定落在领地内，而不是压到邻国/海里）
-    const diameterPx = Number.isFinite(e.inradius) && e.inradius > 0
-      ? e.inradius * 2 * scale * 0.80
-      : Infinity;
-    const sizeByFit = diameterPx / (text.length * 1.02);
-    const size = Math.min(maxSize, Math.min(sizeByArea, sizeByFit));
-    if (!(size >= minSize)) continue;           // 小于可读下限：这一档不显示，不硬塞
-    const w = text.length * size * 1.02;
-    const h = size * 1.32;
-    const cx = (e.x - ox) * scale;
-    const cy = (e.y - oy) * scale;
-    if (cx - w / 2 < pad || cy - h / 2 < pad || cx + w / 2 > outW - pad || cy + h / 2 > outH - pad) continue;
-    // 碰撞框比字形再放大 gap：两块文字贴在一起会被读成一串（"宁川"+"川…" 看成 "宁川川"）
-    const box = { x: cx - w / 2 - gap, y: cy - h / 2 - gap, w: w + gap * 2, h: h + gap * 2 };
-    let hit = false;
-    for (const p of placed) {
-      if (!(box.x + box.w < p.x || p.x + p.w < box.x || box.y + box.h < p.y || p.y + p.h < box.y)) { hit = true; break; }
+    // 窄带字号：面积只给一个温和的基准（+10 是给小领地一个可读起点），
+    // 不再让 sqrt(面积) 直接把字号拉到几十 px（"忽大忽小"的根因）。
+    const base = Math.max(minSize, Math.min(maxSize, Math.sqrt(areaPx) * factor + 10));
+    const anchors = e.anchors && e.anchors.length ? e.anchors : [{ x: e.x, y: e.y }];
+    let chosen = null;
+    for (const a of anchors) {
+      const cx = (a.x - ox) * scale;
+      const cy = (a.y - oy) * scale;
+      for (let size = Math.round(base); size >= minSize; size -= 1) {
+        const w = text.length * size * 1.02;
+        const h = size * 1.32;
+        if (cx - w / 2 < pad || cy - h / 2 < pad || cx + w / 2 > outW - pad || cy + h / 2 > outH - pad) continue;
+        const box = { x: cx - w / 2, y: cy - h / 2, w, h };
+        // ★ 逐像素判据：整框必须全是本节点（不是靠"半径估算"猜）
+        if (!boxInsideNode(raster, outW, outH, box, e.node)) continue;
+        const cbox = { x: box.x - gap, y: box.y - gap, w: box.w + gap * 2, h: box.h + gap * 2 };
+        let hit = false;
+        for (const p of placed) {
+          if (!(cbox.x + cbox.w < p.x || p.x + p.w < cbox.x || cbox.y + cbox.h < p.y || p.y + p.h < cbox.y)) { hit = true; break; }
+        }
+        if (hit) continue;
+        chosen = { text, x: Math.round(cx), y: Math.round(cy), size, box: cbox };
+        break;
+      }
+      if (chosen) break;
     }
-    if (hit) continue;
-    placed.push(box);
-    out.push({ text, x: Math.round(cx), y: Math.round(cy), size: Math.round(size) });
+    if (!chosen) continue;                      // 三个锚点都放不下 → 这一档不显示
+    placed.push(chosen.box);
+    out.push({ text: chosen.text, x: chosen.x, y: chosen.y, size: chosen.size });
   }
   return out;
 }
 
 function boxesOf(labels) {
-  const gap = 4;
+  const gap = 6;
   return labels.map((l) => ({
     x: l.x - (l.text.length * l.size * 1.02) / 2 - gap,
     y: l.y - (l.size * 1.32) / 2 - gap,
@@ -739,43 +820,49 @@ async function main() {
     }
     const provAnchors = labelAnchors(cells, provNodeOf, provinces.count);
     const polAnchors = labelAnchors(cells, polNodeOf, pol.count);
-    const anchorOf = (anchors, k, fbX, fbY) => {
-      const c = anchors.bestC[k];
-      if (c < 0) return { x: fbX, y: fbY, inradius: 0 };
-      return {
-        x: cells.points[c * 2],
-        y: cells.points[c * 2 + 1],
-        // BFS 是曼哈顿步数，比欧氏半径最多高估 √2；乘 0.72 取保守值，
-        // 宁可字小一号，也不让国名压过边界。
-        inradius: (anchors.bestD[k] + 0.5) * cells.spacing * 0.72,
-      };
+    const anchorsOf = (anchors, k, fbX, fbY) => {
+      const list = (anchors[k] || []).map((a) => ({
+        x: cells.points[a.c * 2],
+        y: cells.points[a.c * 2 + 1],
+        d: a.d,
+      }));
+      return list.length ? list : [{ x: fbX, y: fbY, d: 0 }];
     };
     const polEntries = polityInfo.map((pi, k) => ({
       key: k,
+      node: k,
       area: pi.area,
-      ...anchorOf(polAnchors, k, pi.x, pi.y),
+      anchors: anchorsOf(polAnchors, k, pi.x, pi.y),
     }));
     const provEntries = [];
     for (let p = 0; p < provinces.count; p++) {
       provEntries.push({
         key: p,
+        node: p,
         area: provinces.areaSum[p] || 0,
-        ...anchorOf(provAnchors, p, provinces.centroids[p * 2], provinces.centroids[p * 2 + 1]),
+        anchors: anchorsOf(provAnchors, p, provinces.centroids[p * 2], provinces.centroids[p * 2 + 1]),
       });
     }
+
+    // 归属光栅（逐像素判据用）：省/势力各一张，区域档与放大档各一套
+    const provIdentity = Array.from({ length: provinces.count }, (_, i) => i);
+    const regionProvRaster = rasterizeNodes(ringSet.rings, provIdentity, rScale, ox, oy, rw * rScale, rh * rScale);
+    const regionPolRaster = rasterizeNodes(ringSet.rings, pol.polityOf, rScale, ox, oy, rw * rScale, rh * rScale);
+    const zoomProvRaster = rasterizeNodes(ringSet.rings, provIdentity, zScale, zx, zy, zw * zScale, zh * zScale);
+    const zoomPolRaster = rasterizeNodes(ringSet.rings, pol.polityOf, zScale, zx, zy, zw * zScale, zh * zScale);
+
     const labelsRegionPol = planLabels(polEntries, {
-      scale: rScale, ox, oy, outW: rw * rScale, outH: rh * rScale,
-      minAreaPx: 900, minSize: 13, maxSize: 42, factor: 0.105, nameOf: NAMES,
+      raster: regionPolRaster, scale: rScale, ox, oy, outW: rw * rScale, outH: rh * rScale,
+      minAreaPx: 900, minSize: 14, maxSize: 30, factor: 0.07, nameOf: NAMES,
     });
     const labelsZoomPol = planLabels(polEntries, {
-      scale: zScale, ox: zx, oy: zy, outW: zw * zScale, outH: zh * zScale,
-      minAreaPx: 300, minSize: 12, maxSize: 46, factor: 0.10, nameOf: NAMES,
+      raster: zoomPolRaster, scale: zScale, ox: zx, oy: zy, outW: zw * zScale, outH: zh * zScale,
+      minAreaPx: 300, minSize: 14, maxSize: 34, factor: 0.07, nameOf: NAMES,
     });
     const labelsZoomProv = planLabels(provEntries, {
-      scale: zScale, ox: zx, oy: zy, outW: zw * zScale, outH: zh * zScale,
-      minAreaPx: 1200, minSize: 11, maxSize: 14, factor: 0.14, nameOf: NAMES,
+      raster: zoomProvRaster, scale: zScale, ox: zx, oy: zy, outW: zw * zScale, outH: zh * zScale,
+      minAreaPx: 1200, minSize: 12, maxSize: 12, factor: 0, nameOf: NAMES,
       avoid: boxesOf(labelsZoomPol),
-      fitToArea: true,
     });
     const labelDir = path.dirname(PPM_OUT);
     const regionLabelFile = path.join(labelDir, `${path.basename(PPM_OUT, '.ppm')}-labels-region.json`);

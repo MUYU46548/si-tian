@@ -15,16 +15,20 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-FONT_CANDIDATES = [
+FONT_REGULAR = [
     r"C:\Windows\Fonts\msyh.ttc",
-    r"C:\Windows\Fonts\msyhbd.ttc",
     r"C:\Windows\Fonts\simhei.ttf",
     r"C:\Windows\Fonts\simsun.ttc",
 ]
+FONT_BOLD = [
+    r"C:\Windows\Fonts\msyhbd.ttc",
+    r"C:\Windows\Fonts\simhei.ttf",
+    r"C:\Windows\Fonts\msyh.ttc",
+]
 
 
-def load_font(size):
-    for path in FONT_CANDIDATES:
+def load_font(size, bold=False):
+    for path in (FONT_BOLD if bold else FONT_REGULAR):
         if Path(path).exists():
             try:
                 return ImageFont.truetype(path, size)
@@ -59,12 +63,12 @@ def main():
     im = Image.open(src).convert("RGB")
     draw = ImageDraw.Draw(im)
 
-    # 先画省名（小字），国名压在上面
+    # 先画省名（常规体、小字），国名压在上面（粗体、大字）
     for item in data.get("provinces", []):
-        font = load_font(int(item["size"]))
+        font = load_font(int(item["size"]), bold=False)
         draw.text((item["x"], item["y"]), item["text"], font=font, fill=prov_color, anchor="mm")
     for item in data.get("polities", []):
-        font = load_font(int(item["size"]))
+        font = load_font(int(item["size"]), bold=True)
         draw.text((item["x"], item["y"]), item["text"], font=font, fill=pol_color, anchor="mm")
 
     im.save(out)
