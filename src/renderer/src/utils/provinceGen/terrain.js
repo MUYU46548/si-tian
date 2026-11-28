@@ -1,0 +1,303 @@
+// utils/provinceGen/terrain.js — cell 上的地形场（P1，2026-11-28）
+//
+// 口径（与 M1=A / S1=C 一致）：
+//   cells 是唯一底座 → 地形必须**逐格**给出，而不是先画一张栅格再去采样。
+//   本模块只做四件纯函数的事：噪声高程 → 海平面 → 填洼 → 坡度/流向/汇流。
+//   侵蚀与河网渲染在后续步骤接（`terrainErosion` 与 P1.3），这里先把"地形骨架"定下来。
+//
+// 结构参照 Azgaar FMG：cells 上有 h（0..100、海平面 20）、洼地填平、按高程降序累计汇流。
+// **代码自写**：噪声用值噪声 fBm（不是 simplex）、填洼用 priority-flood 最小堆、
+// 汇流用"降序累加 + 最陡下降"，没有复制上游实现。
+//
+// 输出的 `filled` 与 `h` 刻意分开：
+//   · h 是"真实地形"（有洼地，湖会积水）；
+//   · filled 是"填平后的排水面"（保证每条河都能走出去）；
+//   渲染与省生长用 h，汇流/河用 filled —— 与 FMG 的 cells.h / 排水面的分工同型。
+
+import { MinHeap } from './heap.js';
+
+/** 海平面（与司天既有高度标尺一致：0..100，海平面 20） */
+export const SEA_LEVEL = 20;
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const smoothstep = (t) => {
+  const x = clamp(t, 0, 1);
+  return x * x * (3 - 2 * x);
+};
+
+function hash2(ix, iy, s) {
+  let h = Math.imul(ix | 0, 374761393) ^ Math.imul(iy | 0, 668265263) ^ Math.imul(s | 0, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function vnoise(x, y, s) {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const u = smoothstep(fx);
+  const v = smoothstep(fy);
+  const a = hash2(ix, iy, s);
+  const b = hash2(ix + 1, iy, s);
+  const c = hash2(ix, iy + 1, s);
+  const d = hash2(ix + 1, iy + 1, s);
+  return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v;
+}
+
+function fbm(x, y, s, oct = 5) {
+  let sum = 0;
+  let amp = 0.5;
+  let f = 1;
+  let norm = 0;
+  for (let i = 0; i < oct; i++) {
+    sum += amp * vnoise(x * f, y * f, s + i * 131);
+    norm += amp;
+    amp *= 0.5;
+    f *= 2.02;
+  }
+  return sum / norm;
+}
+
+/**
+ * 在 cells 上生成地形骨架。
+ *
+ * @param {object} cells `buildCells` 的产物
+ * @param {object} [o]
+ * @param {number|string} [o.seed=1]
+ * @param {number} [o.landRatio=0.35] 目标陆地占比（按分位数命中，不靠平移）
+ * @param {number} [o.relief=1] 陆地起伏强度（1 = 100 标尺拉满）
+ * @param {number} [o.riverFlux=20] 河源阈值（归一化汇流量）
+ * @returns {{h:Float32Array, filled:Float32Array, land:Uint8Array, slope:Float32Array,
+ *   flux:Float64Array, fluxUnits:Float32Array, lake:Uint8Array, river:Uint8Array,
+ *   seaLevel:number, stats:object}}
+ */
+export function buildTerrain(cells, o = {}) {
+  const t0 = Date.now();
+  const n = cells.count;
+  if (!n) throw new Error('buildTerrain: cells 为空');
+  const width = cells.width;
+  const height = cells.height;
+  const spacing = cells.spacing;
+  const seed = o.seed == null ? 1 : o.seed;
+  const landRatio = clamp(Number(o.landRatio) || 0.35, 0.02, 0.95);
+  const relief = Number.isFinite(o.relief) ? Number(o.relief) : 1;
+  const riverFlux = Number.isFinite(o.riverFlux) ? Number(o.riverFlux) : 20;
+
+  const px = (i) => cells.points[i * 2];
+  const py = (i) => cells.points[i * 2 + 1];
+
+  // ── 1. 大陆核（椭圆）+ 域扭曲细节 + 覆盖率校准 + 边缘乘性闭合 ──────────
+  // 三次原型的教训（2026-11-28，别再来一遍）：
+  //   ① 只用噪声 + 边缘衰减 → 海岸贴着图幅方框（等值线成了矩形）；
+  //   ② 只用椭圆核 + 核外噪声 → 核覆盖率不足时，分位阈值落到 0，"核外"也判成陆；
+  //   ③ 边缘只减常数 → 高噪声区仍能顶穿边界。
+  // 现在：核决定大陆、噪声只做海岸细节、**先把核放大到覆盖率足够**、边缘用乘性闭合。
+  const seedN = typeof seed === 'number' ? seed : 1;
+  const hash01 = (k) => hash2(k, 0, seedN);
+  const blobCount = 3 + Math.floor(hash01(101) * 3);
+  const blobs = [];
+  for (let k = 0; k < blobCount; k++) {
+    for (let tryIdx = 0; tryIdx < 40; tryIdx++) {
+      const u = hash01(200 + k * 40 + tryIdx * 3);
+      const v = hash01(201 + k * 40 + tryIdx * 3);
+      const s = hash01(202 + k * 40 + tryIdx * 3);
+      const rx = width * (0.12 + 0.09 * s);
+      const ry = rx * (0.62 + 0.55 * hash01(203 + k * 40 + tryIdx * 3));
+      const cx = width * (0.16 + 0.68 * u);
+      const cy = height * (0.16 + 0.68 * v);
+      let ok = true;
+      for (const b of blobs) {
+        const d = Math.hypot(cx - b.cx, cy - b.cy);
+        if (d < Math.min(rx, ry) + Math.min(b.rx, b.ry) * 0.35) { ok = false; break; }
+      }
+      if (!ok) continue;
+      blobs.push({ cx, cy, rx, ry });
+      break;
+    }
+  }
+  const maskAt = (x, y) => {
+    let m = 0;
+    for (let b = 0; b < blobs.length; b++) {
+      const bl = blobs[b];
+      const dx = (x - bl.cx) / bl.rx;
+      const dy = (y - bl.cy) / bl.ry;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < 1) {
+        const g = 1 - d2;
+        if (g > m) m = g;
+      }
+    }
+    return m;
+  };
+  // 覆盖率校准：核至少覆盖 1.35×目标陆地占比（否则阈值会落到 0）
+  for (let pass = 0; pass < 3; pass++) {
+    let cover = 0;
+    for (let i = 0; i < n; i++) if (maskAt(px(i), py(i)) > 0) cover++;
+    const ratio = cover / n;
+    if (ratio >= landRatio * 1.12 || !blobs.length) break;
+    const scale = Math.min(1.35, Math.sqrt((landRatio * 1.2) / Math.max(1e-6, ratio)));
+    for (const b of blobs) { b.rx *= scale; b.ry *= scale; }
+  }
+
+  const score = new Float64Array(n);
+  let maxScore = -Infinity;
+  let minScore = Infinity;
+  for (let i = 0; i < n; i++) {
+    const x = px(i);
+    const y = py(i);
+    const nx = x / width;
+    const ny = y / height;
+    const wx = fbm(nx * 2.4 + 11.3, ny * 2.4 + 3.7, seedN + 1, 4) - 0.5;
+    const wy = fbm(nx * 2.4 + 7.9, ny * 2.4 + 19.2, seedN + 2, 4) - 0.5;
+    const detail = fbm(nx * 4.2 + wx * 0.9, ny * 4.2 + wy * 0.9, seedN + 3, 5) - 0.5;
+    const mask = maskAt(x, y);
+    // 海岸由两者共同决定：核给大陆，细节给海湾/半岛。细节必须放大到与核同量级，
+    // 否则 fBm 的方差太小（±0.1），海岸仍是一圈光滑椭圆（2026-11-28 前两版就是这样）。
+    let v = mask * 0.8 + detail * 2.4;
+    const edgeDist = Math.min(x, width - x, y, height - y) / Math.min(width, height);
+    const edgeK = smoothstep(edgeDist / 0.04);
+    v = v * edgeK - (1 - edgeK) * 3.0;      // 边缘乘性闭合：再高的噪声也顶不出去
+    score[i] = v;
+    if (v > maxScore) maxScore = v;
+    if (v < minScore) minScore = v;
+  }
+
+  // ── 2. 分位数定海平面（双峰分布下平移命中不了目标占比）───────────────
+  const sorted = Float64Array.from(score).sort();
+  const thrIdx = clamp(Math.floor((1 - landRatio) * n), 0, n - 1);
+  const thr = sorted[thrIdx];
+
+  // ── 3. 高度：陆上 20..100，海里 0..20 ─────────────────────────────────
+  const h = new Float32Array(n);
+  const land = new Uint8Array(n);
+  const span = Math.max(1e-6, maxScore - thr);
+  const seaSpan = Math.max(1e-6, thr - minScore);
+  for (let i = 0; i < n; i++) {
+    if (score[i] >= thr) {
+      const t = clamp((score[i] - thr) / span, 0, 1);
+      h[i] = clamp(SEA_LEVEL + Math.pow(t, 1.25) * (100 - SEA_LEVEL) * relief, SEA_LEVEL, 100);
+      land[i] = 1;
+    } else {
+      const t = clamp((score[i] - minScore) / seaSpan, 0, 1);
+      h[i] = clamp(SEA_LEVEL * t * 0.95, 0, SEA_LEVEL - 0.001);
+      land[i] = 0;
+    }
+  }
+
+  // ── 4. 填洼（priority-flood）：从海与图幅边界向内泛洪 ─────────────────
+  const filled = Float32Array.from(h);
+  const visited = new Uint8Array(n);
+  const heap = new MinHeap(Math.max(1024, Math.min(n, 1 << 16)));
+  for (let i = 0; i < n; i++) {
+    if (h[i] < SEA_LEVEL) {
+      visited[i] = 1;
+      heap.push(h[i], i);
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    if (visited[i]) continue;
+    const x = px(i);
+    const y = py(i);
+    if (x < spacing * 1.5 || y < spacing * 1.5 || x > width - spacing * 1.5 || y > height - spacing * 1.5) {
+      visited[i] = 1;
+      heap.push(h[i], i);
+    }
+  }
+  while (heap.pop()) {
+    const level = heap.lastKey;
+    const c = heap.lastValue;
+    const nb = cells.neighbors[c];
+    for (let k = 0; k < nb.length; k++) {
+      const j = nb[k];
+      if (visited[j]) continue;
+      visited[j] = 1;
+      const raised = Math.max(h[j], level + 1e-4);
+      filled[j] = raised;
+      heap.push(raised, j);
+    }
+  }
+
+  // ── 5. 湖：填洼抬高了的地（积水），只记标记不动高度 ──────────────────
+  const lake = new Uint8Array(n);
+  let lakeCells = 0;
+  for (let i = 0; i < n; i++) {
+    if (land[i] === 1 && filled[i] > h[i] + 0.5) {
+      lake[i] = 1;
+      lakeCells++;
+    }
+  }
+
+  // ── 6. 坡度（最陡下降 / 距离；归一化到 0..1）─────────────────────────
+  const slope = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const nb = cells.neighbors[i];
+    let best = 0;
+    for (let k = 0; k < nb.length; k++) {
+      const j = nb[k];
+      const dx = px(j) - px(i);
+      const dy = py(j) - py(i);
+      const dist = Math.max(0.5, Math.hypot(dx, dy));
+      const drop = (filled[i] - filled[j]) / dist;
+      if (drop > best) best = drop;
+    }
+    slope[i] = clamp(best / 2.2, 0, 1);      // 2.2 ≈ 陡崖一档，超出按 1 计
+  }
+
+  // ── 7. 汇流：按 filled 降序累加（上游先处理）──────────────────────────
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => filled[b] - filled[a]);
+  const flux = new Float64Array(n);
+  for (let i = 0; i < n; i++) flux[i] = cells.area[i] > 0 ? cells.area[i] : 1;
+  for (let k = 0; k < order.length; k++) {
+    const c = order[k];
+    if (land[c] !== 1) continue;
+    const nb = cells.neighbors[c];
+    let best = -1;
+    let bestDrop = 1e-6;
+    for (let m = 0; m < nb.length; m++) {
+      const j = nb[m];
+      const drop = filled[c] - filled[j];
+      if (drop > bestDrop) { bestDrop = drop; best = j; }
+    }
+    if (best >= 0) flux[best] += flux[c];
+  }
+  const areas = Array.from(cells.area).filter((a) => a > 0).sort((a, b) => a - b);
+  const medianArea = areas.length ? areas[(areas.length / 2) | 0] : 1;
+  const fluxUnits = new Float32Array(n);
+  for (let i = 0; i < n; i++) fluxUnits[i] = flux[i] / Math.max(1e-9, medianArea);
+
+  // ── 8. 河：陆上、非湖、汇流量过阈 ─────────────────────────────────────
+  const river = new Uint8Array(n);
+  let riverCells = 0;
+  for (let i = 0; i < n; i++) {
+    if (land[i] === 1 && lake[i] === 0 && fluxUnits[i] >= riverFlux) {
+      river[i] = 1;
+      riverCells++;
+    }
+  }
+
+  let landCells = 0;
+  for (let i = 0; i < n; i++) landCells += land[i];
+  let maxFluxUnits = 0;
+  for (let i = 0; i < n; i++) if (fluxUnits[i] > maxFluxUnits) maxFluxUnits = fluxUnits[i];
+
+  return {
+    h,
+    filled,
+    land,
+    slope,
+    flux,
+    fluxUnits,
+    lake,
+    river,
+    seaLevel: SEA_LEVEL,
+    stats: {
+      landCells,
+      landRatio: landCells / n,
+      lakeCells,
+      riverCells,
+      maxFluxUnits,
+      elapsedMs: Date.now() - t0,
+    },
+  };
+}
