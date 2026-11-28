@@ -302,38 +302,77 @@ function planLabels(entries, o) {
       const cx = (a.x - ox) * scale;
       const cy = (a.y - oy) * scale;
       for (let size = Math.round(base); size >= minSize; size -= 1) {
-        const w = text.length * size * 1.02;
-        const h = size * 1.32;
-        if (cx - w / 2 < pad || cy - h / 2 < pad || cx + w / 2 > outW - pad || cy + h / 2 > outH - pad) continue;
-        const box = { x: cx - w / 2, y: cy - h / 2, w, h };
-        // ★ 逐像素判据：整框必须全是本节点（不是靠"半径估算"猜）
-        if (!boxInsideNode(raster, outW, outH, box, e.node)) continue;
-        const cbox = { x: box.x - gap, y: box.y - gap, w: box.w + gap * 2, h: box.h + gap * 2 };
-        let hit = false;
-        for (const p of placed) {
-          if (!(cbox.x + cbox.w < p.x || p.x + p.w < cbox.x || cbox.y + cbox.h < p.y || p.y + p.h < cbox.y)) { hit = true; break; }
+        for (const layout of LABEL_LAYOUTS) {
+          const lines = layout(text);
+          if (!lines) continue;
+          let maxLen = 0;
+          for (const line of lines) if (line.length > maxLen) maxLen = line.length;
+          const lineHeight = size * 1.15;
+          const w = maxLen * size * 1.02;
+          const h = lines.length * lineHeight;
+          if (cx - w / 2 < pad || cy - h / 2 < pad || cx + w / 2 > outW - pad || cy + h / 2 > outH - pad) continue;
+          const box = { x: cx - w / 2, y: cy - h / 2, w, h };
+          // ★ 逐像素判据：整框必须全是本节点（不是靠"半径估算"猜）
+          if (!boxInsideNode(raster, outW, outH, box, e.node)) continue;
+          const cbox = { x: box.x - gap, y: box.y - gap, w: box.w + gap * 2, h: box.h + gap * 2 };
+          let hit = false;
+          for (const p of placed) {
+            if (!(cbox.x + cbox.w < p.x || p.x + p.w < cbox.x || cbox.y + cbox.h < p.y || p.y + p.h < cbox.y)) { hit = true; break; }
+          }
+          if (hit) continue;
+          chosen = {
+            text,
+            x: Math.round(cx),
+            y: Math.round(cy),
+            size,
+            lines: lines.length > 1 ? lines : undefined,
+            lineHeight: Math.round(lineHeight),
+            box: cbox,
+          };
+          break;
         }
-        if (hit) continue;
-        chosen = { text, x: Math.round(cx), y: Math.round(cy), size, box: cbox };
-        break;
+        if (chosen) break;
       }
       if (chosen) break;
     }
     if (!chosen) continue;                      // 三个锚点都放不下 → 这一档不显示
     placed.push(chosen.box);
-    out.push({ text: chosen.text, x: chosen.x, y: chosen.y, size: chosen.size });
+    out.push({
+      text: chosen.text,
+      x: chosen.x,
+      y: chosen.y,
+      size: chosen.size,
+      ...(chosen.lines ? { lines: chosen.lines, lineHeight: chosen.lineHeight } : {}),
+    });
   }
   return out;
 }
 
+/** 单行 / 两行（均分）/ 竖排。放不下的布局不返回。 */
+const LABEL_LAYOUTS = [
+  (text) => [text],
+  (text) => {
+    const n = text.length;
+    if (n < 2) return null;
+    const cut = Math.ceil(n / 2);
+    return [text.slice(0, cut), text.slice(cut)];
+  },
+  (text) => (text.length >= 2 ? text.split('') : null),
+];
+
+/** 由标签记录还原碰撞框（两行/竖排按 lines 算）。 */
+function labelBox(l, gap = 6) {
+  const lines = l.lines && l.lines.length ? l.lines : [l.text];
+  let maxLen = 0;
+  for (const line of lines) if (line.length > maxLen) maxLen = line.length;
+  const lineHeight = l.lineHeight || l.size * 1.15;
+  const w = maxLen * l.size * 1.02;
+  const h = lines.length * lineHeight;
+  return { x: l.x - w / 2 - gap, y: l.y - h / 2 - gap, w: w + gap * 2, h: h + gap * 2 };
+}
+
 function boxesOf(labels) {
-  const gap = 6;
-  return labels.map((l) => ({
-    x: l.x - (l.text.length * l.size * 1.02) / 2 - gap,
-    y: l.y - (l.size * 1.32) / 2 - gap,
-    w: l.text.length * l.size * 1.02 + gap * 2,
-    h: l.size * 1.32 + gap * 2,
-  }));
+  return labels.map((l) => labelBox(l, 6));
 }
 
 function fillRings(buf, w, h, rings, rgb) {

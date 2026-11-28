@@ -42,6 +42,15 @@ def parse_color(s):
     return tuple(parts[:3])
 
 
+def draw_item(draw, item, color, bold):
+    font = load_font(int(item["size"]), bold=bold)
+    lines = item.get("lines") or [item["text"]]
+    line_h = item.get("lineHeight") or item["size"] * 1.15
+    y0 = item["y"] - (len(lines) - 1) * line_h / 2
+    for i, line in enumerate(lines):
+        draw.text((item["x"], y0 + i * line_h), line, font=font, fill=color, anchor="mm")
+
+
 def main():
     if len(sys.argv) < 4:
         print(__doc__)
@@ -65,11 +74,9 @@ def main():
 
     # 先画省名（常规体、小字），国名压在上面（粗体、大字）
     for item in data.get("provinces", []):
-        font = load_font(int(item["size"]), bold=False)
-        draw.text((item["x"], item["y"]), item["text"], font=font, fill=prov_color, anchor="mm")
+        draw_item(draw, item, prov_color, bold=False)
     for item in data.get("polities", []):
-        font = load_font(int(item["size"]), bold=True)
-        draw.text((item["x"], item["y"]), item["text"], font=font, fill=pol_color, anchor="mm")
+        draw_item(draw, item, pol_color, bold=True)
 
     im.save(out)
     print(f"labels drawn: polities={len(data.get('polities', []))} provinces={len(data.get('provinces', []))} -> {out}")
