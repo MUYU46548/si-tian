@@ -145,6 +145,69 @@ function drawLine(buf, w, h, a, b, rgb) {
   }
 }
 
+/** 造名字（原型用；产品里用用户自己起的名字）。确定性、不碰真实地名。 */
+function makeNameGen(seed) {
+  const A = ['北', '南', '东', '西', '上', '下', '新', '大', '小', '高', '平', '安', '清', '长', '广', '宁'];
+  const B = ['原', '川', '山', '林', '泽', '丘', '谷', '港', '城', '邦', '州', '郡', '阳', '阴', '海', '关'];
+  const h = (i) => {
+    let x = Math.imul(i + 1, 2654435761) ^ Math.imul(seed | 0, 40503);
+    x ^= x >>> 15;
+    x = Math.imul(x, 2246822507);
+    x ^= x >>> 13;
+    return (x >>> 0);
+  };
+  return (i) => {
+    const a = A[h(i * 3 + 1) % A.length];
+    const b = B[h(i * 5 + 7) % B.length];
+    const c = B[h(i * 17 + 9) % B.length];
+    return h(i * 11 + 3) % 3 === 0 && c !== b ? `${a}${b}${c}` : `${a}${b}`;
+  };
+}
+
+/**
+ * 标签规划（纯函数）：先按面积降序，再逐个做碰撞剔除与贴边裁切。
+ * 字号由**领土屏幕面积**决定（sqrt），不是写死的档位。
+ */
+function planLabels(entries, o) {
+  const { scale, ox, oy, outW, outH, minAreaPx, minSize, maxSize, factor = 0.11, nameOf, avoid = [], pad = 3, fitToArea = false, gap = 4 } = o;
+  const sorted = entries.slice().sort((a, b) => b.area - a.area);
+  const placed = avoid.slice();
+  const out = [];
+  for (const e of sorted) {
+    const areaPx = e.area * scale * scale;
+    if (areaPx < minAreaPx) continue;
+    const size = Math.max(minSize, Math.min(maxSize, Math.sqrt(areaPx) * factor));
+    const text = nameOf(e.key);
+    const w = text.length * size * 1.02;
+    const h = size * 1.32;
+    // 省名不许宽过自己的地盘（小省写长名会压到邻省；宁可这一档不显示）
+    if (fitToArea && w > Math.sqrt(areaPx) * 1.15) continue;
+    const cx = (e.x - ox) * scale;
+    const cy = (e.y - oy) * scale;
+    if (cx - w / 2 < pad || cy - h / 2 < pad || cx + w / 2 > outW - pad || cy + h / 2 > outH - pad) continue;
+    // 碰撞框比字形再放大 gap：两块文字贴在一起会被读成一串（"宁川"+"川…" 看成 "宁川川"）
+    const box = { x: cx - w / 2 - gap, y: cy - h / 2 - gap, w: w + gap * 2, h: h + gap * 2 };
+    let hit = false;
+    for (const p of placed) {
+      if (!(box.x + box.w < p.x || p.x + p.w < box.x || box.y + box.h < p.y || p.y + p.h < box.y)) { hit = true; break; }
+    }
+    if (hit) continue;
+    placed.push(box);
+    out.push({ text, x: Math.round(cx), y: Math.round(cy), size: Math.round(size) });
+  }
+  return out;
+}
+
+function boxesOf(labels) {
+  const gap = 4;
+  return labels.map((l) => ({
+    x: l.x - (l.text.length * l.size * 1.02) / 2 - gap,
+    y: l.y - (l.size * 1.32) / 2 - gap,
+    w: l.text.length * l.size * 1.02 + gap * 2,
+    h: l.size * 1.32 + gap * 2,
+  }));
+}
+
 function fillRings(buf, w, h, rings, rgb) {
   let minY = Infinity;
   let maxY = -Infinity;
@@ -385,6 +448,21 @@ async function main() {
     for (const b of pAdj[a]) if (b > a && polityColor.color[a] === polityColor.color[b]) politySameColorAdj++;
   }
 
+  // 势力面积/形心（标签落点与字号都用它；形心按省面积加权）
+  const polityInfo = Array.from({ length: pol.count }, () => ({ area: 0, x: 0, y: 0 }));
+  for (let p = 0; p < provinces.count; p++) {
+    const k = pol.polityOf[p];
+    if (k < 0) continue;
+    const a = provinces.areaSum[p] || 0;
+    const pi = polityInfo[k];
+    pi.area += a;
+    pi.x += provinces.centroids[p * 2] * a;
+    pi.y += provinces.centroids[p * 2 + 1] * a;
+  }
+  for (const pi of polityInfo) {
+    if (pi.area > 0) { pi.x /= pi.area; pi.y /= pi.area; }
+  }
+
   // 环面积 vs 格面积：环必须把本省的地完整圈住（这是"填色与描边同源"的数值判据）
   const cellAreaByProv = new Float64Array(ringSet.rings.length);
   for (let i = 0; i < cells.count; i++) {
@@ -493,9 +571,12 @@ async function main() {
     const regionBuf = renderTo(regionFile, rScale, ox, oy, rw * rScale, rh * rScale);
     // 8× 局部：用来肉眼确认"颜色是否老实待在边界内"
     const zoomFile = PPM_OUT.replace(/\.ppm$/i, '') + '-zoom.ppm';
+    const zScale = 8;
     const zw = 200;
     const zh = 125;
-    renderTo(zoomFile, 8, ox + rw / 2 - zw / 2, oy + rh / 2 - zh / 2, zw * 8, zh * 8);
+    const zx = ox + rw / 2 - zw / 2;
+    const zy = oy + rh / 2 - zh / 2;
+    renderTo(zoomFile, zScale, zx, zy, zw * zScale, zh * zScale);
     // 颜色出界直判：沿每条省界两侧 3px 采样，出现第三省颜色即计数
     const colorOfP = (p) => PALETTE[coloring.color[p] % PALETTE.length];
     const bleed = checkBorderSides(
@@ -549,12 +630,56 @@ async function main() {
     renderPoliticalTo(polWorld, 1, 0, 0, W, H);
     renderPoliticalTo(polRegion, rScale, ox, oy, rw * rScale, rh * rScale);
 
+    // 标签规划（节点二）：区域档只放国名；放大档先放国名、再放省名（省名避开国名）
+    const NAMES = makeNameGen(SEED);
+    const polEntries = polityInfo.map((pi, k) => ({ key: k, area: pi.area, x: pi.x, y: pi.y }));
+    const provEntries = [];
+    for (let p = 0; p < provinces.count; p++) {
+      provEntries.push({
+        key: p,
+        area: provinces.areaSum[p] || 0,
+        x: provinces.centroids[p * 2],
+        y: provinces.centroids[p * 2 + 1],
+      });
+    }
+    const labelsRegionPol = planLabels(polEntries, {
+      scale: rScale, ox, oy, outW: rw * rScale, outH: rh * rScale,
+      minAreaPx: 900, minSize: 11, maxSize: 46, factor: 0.105, nameOf: NAMES,
+    });
+    const labelsZoomPol = planLabels(polEntries, {
+      scale: zScale, ox: zx, oy: zy, outW: zw * zScale, outH: zh * zScale,
+      minAreaPx: 300, minSize: 10, maxSize: 52, factor: 0.10, nameOf: NAMES,
+    });
+    const labelsZoomProv = planLabels(provEntries, {
+      scale: zScale, ox: zx, oy: zy, outW: zw * zScale, outH: zh * zScale,
+      minAreaPx: 2600, minSize: 9, maxSize: 15, factor: 0.10, nameOf: NAMES,
+      avoid: boxesOf(labelsZoomPol),
+      fitToArea: true,
+    });
+    const labelDir = path.dirname(PPM_OUT);
+    const regionLabelFile = path.join(labelDir, `${path.basename(PPM_OUT, '.ppm')}-labels-region.json`);
+    const zoomLabelFile = path.join(labelDir, `${path.basename(PPM_OUT, '.ppm')}-labels-zoom.json`);
+    fs.writeFileSync(regionLabelFile, JSON.stringify(labelsRegionPol, null, 1));
+    fs.writeFileSync(zoomLabelFile, JSON.stringify({
+      polities: labelsZoomPol,
+      provinces: labelsZoomProv,
+    }, null, 1));
+
+    out.labels = {
+      regionPolities: labelsRegionPol.length,
+      zoomPolities: labelsZoomPol.length,
+      zoomProvinces: labelsZoomProv.length,
+      files: [regionLabelFile, zoomLabelFile],
+    };
+
     out.image = {
       file: PPM_OUT,
       region: regionFile,
       zoom: zoomFile,
       political: polWorld,
       politicalRegion: polRegion,
+      labelsRegion: regionLabelFile,
+      labelsZoom: zoomLabelFile,
       ms: Date.now() - t4,
       bleed,
     };
