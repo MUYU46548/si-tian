@@ -133,6 +133,7 @@ def main():
         cdp.send('Page.enable')
         wait_for(cdp, "!!document.querySelector('#app')", timeout=90, desc='页面挂载')
         cdp.eval("localStorage.setItem('sitian-first-run-complete', 'true');"
+                 "localStorage.setItem('sitian_disclaimer_ack_v1.3.0', new Date().toISOString());"
                  "localStorage.removeItem('sitian-session-backup');"
                  "localStorage.setItem('sitian-clean-shutdown', 'true'); 1")
         cdp.send('Page.reload')
@@ -190,6 +191,41 @@ def main():
         if done in (None, 'null') or json.loads(done).get('ok') is not True:
             return 3
 
+        # 进剧本视图（截图要有地图，不能停在世界观页）
+        nav1, _ = ask(cdp, """(() => {
+          const b = Array.from(document.querySelectorAll('button')).find(x => (x.textContent || '').includes('历史剧本'));
+          if (b) { b.click(); return 'clicked'; } return 'no-btn';
+        })()""")
+        print('点历史剧本：%s' % nav1)
+        time.sleep(1.2)
+        nav2, _ = ask(cdp, """(() => {
+          const b = Array.from(document.querySelectorAll('button')).find(x => (x.textContent || '').includes('进入编辑器'));
+          if (b) { b.click(); return 'clicked'; } return 'no-btn';
+        })()""")
+        print('点进入编辑器：%s' % nav2)
+        time.sleep(1.5)
+        # 关掉“剧本管理”浮层（它默认盖住地图），再适屏
+        closed, _ = ask(cdp, """(() => {
+          const btns = Array.from(document.querySelectorAll('button'));
+          const x = btns.find(b => (b.textContent || '').trim() === '×' || (b.getAttribute('title') || '').includes('关闭'));
+          if (x) { x.click(); return 'closed'; }
+          return 'no-close';
+        })()""")
+        print('关浮层：%s' % closed)
+        time.sleep(0.8)
+        fit, _ = ask(cdp, """(() => {
+          const b = Array.from(document.querySelectorAll('button')).find(x => (x.textContent || '').includes('适屏'));
+          if (b) { b.click(); return 'fit'; } return 'no-fit';
+        })()""")
+        print('适屏：%s' % fit)
+        # 等画布出现（进剧本后是 canvas）
+        for _ in range(40):
+            time.sleep(0.5)
+            has, _ = ask(cdp, "!!document.querySelector('canvas')")
+            if has:
+                break
+        time.sleep(1.0)
+
         disk_before = disk_counts(read_disk_project(project), 'sample_land', None)
         state0, err = ask(cdp, """(() => {
           const app = document.querySelector('#app').__vue_app__;
@@ -235,12 +271,19 @@ def main():
             and d.get('polities') == stats.get('polities'))
         print('磁盘（生成后）：%s ok=%s' % (disk_after, disk_after_ok))
 
-        # 页面截图（人眼可看）
+        # 页面截图（人眼可看）：宽画布整页截图慢，把 CDP 超时放宽到 90s；
+        # 先关掉同步烘焙（__SITIAN_RASTER_SYNC__=false），否则截图会和整幅烘焙抢主线程
         try:
-            png = cdp.send('Page.captureScreenshot', {'format': 'png', 'fromSurface': False})
+            cdp.eval("window.__SITIAN_RASTER_SYNC__ = false; 1")
+            has_canvas, _ = ask(cdp, "!!document.querySelector('canvas')")
+            print('画布存在：%s' % has_canvas)
+            time.sleep(3.0)
+            cdp.ws.settimeout(90)
+            png = cdp.send('Page.captureScreenshot', {'format': 'png', 'fromSurface': True})
             import base64
             with open(os.path.join(outdir, '页面.png'), 'wb') as f:
                 f.write(base64.b64decode(png['data']))
+            print('截图 → %s' % os.path.join(outdir, '页面.png'))
         except Exception as e:                            # noqa: BLE001
             print('截图失败（不算判据）：%s' % e)
 
