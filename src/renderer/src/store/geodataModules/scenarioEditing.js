@@ -5156,9 +5156,14 @@ export function createScenarioEditingModule(ctx) {
     const provinceCount = Math.max(2, Math.floor(Number(opts.provinces) || 5000));
     const polityCount = Math.max(1, Math.floor(Number(opts.polities) || 300));
     const seed = Number.isFinite(opts.seed) ? Number(opts.seed) : 7;
+    // 格距：省数决定"每省多少格"，但**地形/海深/浮雕是拿高度图渲染的** ——
+    // 只按省数给会让 300 省变成 78×46 的粗网格，海深渐变被插值放大成大片色雾
+    //（用户实测："颜色出界，像一张图套了好几种渲染"）。所以再按"至少 24k 格"兜底。
+    const byProvince = Math.sqrt((width * height) / Math.max(1, provinceCount * 12));
+    const byCells = Math.sqrt((width * height) / 24000);
     const spacing = Number(opts.spacing) > 0
       ? Number(opts.spacing)
-      : Math.sqrt((width * height) / Math.max(1, provinceCount * 12));
+      : Math.min(byProvince, byCells);
 
     const cells = buildCells({ width, height, spacing, jitter: 0.9, rng: createFmgRandom(seed) });
     const terrain = buildTerrain(cells, { seed, landRatio: Number(opts.landRatio) || 0.4 });
@@ -5192,6 +5197,10 @@ export function createScenarioEditingModule(ctx) {
       rivers: [],
       // 旧地形注记同理：山系/海域/平原名还指着旧地形的坐标
       terrainLabels: [],
+      // 🔴 旧海岸环（landFeatures）是"高精度海岸"的唯一来源，新地图上叠着旧海岸 =
+      //    「一张图套了好几种渲染」。城镇坐标同理，一并清掉。
+      landFeatures: [],
+      burgs: [],
       updatedAt: now,
     };
     const afterSc = { ...sc, polities: payload.polities, ownership: payload.ownership, updatedAt: now };

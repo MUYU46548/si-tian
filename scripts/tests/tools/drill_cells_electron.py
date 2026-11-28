@@ -37,6 +37,10 @@ def arg(name, default):
     return default
 
 
+def flag(name):
+    return ('--' + name) in sys.argv[1:]
+
+
 def ask(cdp, expr):
     r = cdp.eval(expr)
     if isinstance(r, dict) and '__err__' in r:
@@ -273,6 +277,9 @@ def main():
 
         # 页面截图：优先抓**画布本身**（toDataURL，不经过整页合成，烘焙期也不会超时）
         try:
+            if flag('no-relief'):
+                cdp.eval("window.__SITIAN_SCENARIO_RELIEF__ = false; 1")
+                time.sleep(1.0)
             cdp.eval("window.__SITIAN_RASTER_SYNC__ = false; 1")
             time.sleep(4.0)
             data, derr = ask(cdp, """(() => {
@@ -284,9 +291,10 @@ def main():
             })()""")
             if not derr and isinstance(data, str) and data.startswith('data:image/png;base64,'):
                 import base64
-                with open(os.path.join(outdir, '页面.png'), 'wb') as f:
+                shot_name = '页面-无浮雕.png' if flag('no-relief') else '页面.png'
+                with open(os.path.join(outdir, shot_name), 'wb') as f:
                     f.write(base64.b64decode(data.split(',', 1)[1]))
-                print('画布截图 → %s（%d 字节）' % (os.path.join(outdir, '页面.png'), len(data)))
+                print('画布截图 → %s（%d 字节）' % (os.path.join(outdir, shot_name), len(data)))
             else:
                 print('画布截图失败：%s / %s' % (derr, str(data)[:80]))
         except Exception as e:                            # noqa: BLE001
