@@ -271,21 +271,26 @@ def main():
             and d.get('polities') == stats.get('polities'))
         print('磁盘（生成后）：%s ok=%s' % (disk_after, disk_after_ok))
 
-        # 页面截图（人眼可看）：宽画布整页截图慢，把 CDP 超时放宽到 90s；
-        # 先关掉同步烘焙（__SITIAN_RASTER_SYNC__=false），否则截图会和整幅烘焙抢主线程
+        # 页面截图：优先抓**画布本身**（toDataURL，不经过整页合成，烘焙期也不会超时）
         try:
             cdp.eval("window.__SITIAN_RASTER_SYNC__ = false; 1")
-            has_canvas, _ = ask(cdp, "!!document.querySelector('canvas')")
-            print('画布存在：%s' % has_canvas)
-            time.sleep(3.0)
-            cdp.ws.settimeout(90)
-            png = cdp.send('Page.captureScreenshot', {'format': 'png', 'fromSurface': True})
-            import base64
-            with open(os.path.join(outdir, '页面.png'), 'wb') as f:
-                f.write(base64.b64decode(png['data']))
-            print('截图 → %s' % os.path.join(outdir, '页面.png'))
+            time.sleep(4.0)
+            data, derr = ask(cdp, """(() => {
+              const cs = Array.from(document.querySelectorAll('canvas'))
+                .filter(c => c.width > 200 && c.height > 200);
+              const c = cs.sort((a, b) => b.width * b.height - a.width * a.height)[0];
+              if (!c) return 'NO-CANVAS';
+              return c.toDataURL('image/png');
+            })()""")
+            if not derr and isinstance(data, str) and data.startswith('data:image/png;base64,'):
+                import base64
+                with open(os.path.join(outdir, '页面.png'), 'wb') as f:
+                    f.write(base64.b64decode(data.split(',', 1)[1]))
+                print('画布截图 → %s（%d 字节）' % (os.path.join(outdir, '页面.png'), len(data)))
+            else:
+                print('画布截图失败：%s / %s' % (derr, str(data)[:80]))
         except Exception as e:                            # noqa: BLE001
-            print('截图失败（不算判据）：%s' % e)
+            print('画布截图异常（不算判据）：%s' % e)
 
         undo, err = ask(cdp, """(() => {
           const app = document.querySelector('#app').__vue_app__;

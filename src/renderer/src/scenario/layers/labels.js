@@ -218,7 +218,11 @@ export function createLabelLayers() {
           // 改为按**视口宽**比例 + 48px 硬顶：字号与"用户眼前这块屏"挂钩，换多大项目都一样。
           const cap = Math.max(20, Math.min(48, W * 0.055));
           const byArea = Math.max(18, Math.min(cap, Math.sqrt(Math.max(1, areaPx)) * 0.32));
-          style = { ...style, fontSize: Math.min(60, byArea * fontScale) };
+          // 🔴 2026-11-28：还要**放得下** —— 字宽 ≤ 领土屏幕直径的 90%；
+          //    否则面积给的大字号会撑出省界、压住邻国名（5000 省实测截图）
+          const chars = Array.from(String(lb.text || '')).length;
+          const byFit = Math.sqrt(Math.max(1, lb.area)) * scale * 0.9 / Math.max(1, chars);
+          style = { ...style, fontSize: Math.min(60, Math.max(12, Math.min(byArea, byFit)) * fontScale) };
         }
         // C2：超大国名沿领土主轴排、超宽折两行
         let shape = null;

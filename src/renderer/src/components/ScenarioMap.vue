@@ -2488,6 +2488,7 @@ watch([tlDiffMode, tlAxisMode], () => { render(); });
 // ⚠️ 这两个必须在 onMounted 里注册：setup 期调用 watch(computedRef) 会**立刻求值一次**，
 //    而 sortedScenarios 在本行位置尚未定义（TDZ ReferenceError）。
 onMounted(() => {
+  window.addEventListener('sitian:map-generated', () => { try { setTimeout(fitToView, 60); } catch (_) { /* 卸载后忽略 */ } });
   watch(sortedScenarios, (list) => {
     if (!list || !list.length) return;
     // 剧情数据被编辑（拖顶点/上色/undo）后重指向最新对象，否则选中态会悬在旧对象上

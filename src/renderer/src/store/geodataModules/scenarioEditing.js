@@ -5183,7 +5183,17 @@ export function createScenarioEditingModule(ctx) {
     const now = new Date().toISOString();
     const beforeBm = bm;
     const beforeSc = sc;
-    const afterBm = { ...bm, heightmap: payload.heightmap, terrain: payload.terrain, updatedAt: now };
+    const afterBm = {
+      ...bm,
+      heightmap: payload.heightmap,
+      terrain: payload.terrain,
+      // 🔴 旧河流是按旧高度图生成的，与新地形/新省界对不上 —— 同一条 undo 里清掉
+      //    （河网从 cells 地形重生成是后续一刀，别让两套地形叠在一起）
+      rivers: [],
+      // 旧地形注记同理：山系/海域/平原名还指着旧地形的坐标
+      terrainLabels: [],
+      updatedAt: now,
+    };
     const afterSc = { ...sc, polities: payload.polities, ownership: payload.ownership, updatedAt: now };
     execute({
       type: 'generate-cells-provinces',
@@ -5198,6 +5208,10 @@ export function createScenarioEditingModule(ctx) {
       },
     });
     saveScenarios();
+    // 新地图换了图幅/省数：通知画布重新适屏（ScenarioMap 里监听；省数变化本身不再自动适屏）
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('sitian:map-generated', { detail: { baseMapKey } }));
+    }
     return {
       ok: true,
       baseMapKey,
