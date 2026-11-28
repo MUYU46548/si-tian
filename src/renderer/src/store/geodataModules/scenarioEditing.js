@@ -5208,6 +5208,7 @@ export function createScenarioEditingModule(ctx) {
   }
 
   return {
+    baseMaps,
     getHeightmapFor,
     commitHeightmap,
     createBaseMapHeightmap,

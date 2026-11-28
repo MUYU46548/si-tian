@@ -64,9 +64,14 @@ def read_disk_project(path):
 def disk_counts(doc, key, scId):
     if not isinstance(doc, dict) or '__err__' in doc:
         return {'err': (doc or {}).get('__err__', 'bad-json')}
-    scenario = (doc.get('scenarios') or {}).get(scId) or {}
-    scenModule = doc.get('scenarioEditing') or {}
-    baseMaps = doc.get('baseMaps') or scenModule.get('baseMaps') or {}
+    # 项目文件结构：顶层 `scenarios` = 剧本模块状态 {version, baseMaps, scenarios, ...}
+    mod = doc.get('scenarioEditing')
+    if not isinstance(mod, dict):
+        cand = doc.get('scenarios')
+        mod = cand if isinstance(cand, dict) and 'baseMaps' in cand else {}
+    baseMaps = doc.get('baseMaps') or mod.get('baseMaps') or {}
+    scenMap = mod.get('scenarios') if isinstance(mod.get('scenarios'), dict) else (doc.get('scenarios') if 'baseMaps' not in (doc.get('scenarios') or {}) else {})
+    scenario = (scenMap or {}).get(scId) or {}
     bm = baseMaps.get(key) or {}
     return {
         'terrain': len(bm.get('terrain') or []),
@@ -97,12 +102,16 @@ def main():
 
     exe = electron_exe()
     env = dict(os.environ)
+    # 与 drill_quit_flush.py#App 同一套：非 development → loadFile(dist)；GPU 三件套防崩
+    env.pop('NODE_ENV', None)
+    env.pop('OPEN_DEVTOOLS', None)
     env.pop('ELECTRON_RUN_AS_NODE', None)
-    env['SITIAN_USER_DATA'] = profile
     proc = subprocess.Popen([
-        exe, '--remote-debugging-port=%d' % cdp_port,
+        exe, '.',
+        '--remote-debugging-port=%d' % cdp_port,
+        '--disable-gpu', '--disable-software-rasterizer', '--in-process-gpu',
+        '--remote-allow-origins=*',
         '--user-data-dir=%s' % profile,
-        '--no-sandbox', '--no-first-run', '.',
     ], cwd=rt.ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     cdp = None
     try:
@@ -115,11 +124,21 @@ def main():
                  "localStorage.removeItem('sitian-session-backup');"
                  "localStorage.setItem('sitian-clean-shutdown', 'true'); 1")
         cdp.send('Page.reload')
-        wait_for(cdp, "!!document.querySelector('.app-layout')", timeout=90, desc='重载')
+        # 🔴 reload 是异步的：直接等 `.app-layout` 会命中**重载前的旧 DOM**（之前 NO-VUE 就是这么来的）
+        time.sleep(2.0)
+        wait_for(cdp, "!!(document.querySelector('#app') && document.querySelector('#app').__vue_app__"
+                      " && document.querySelector('.app-layout'))", timeout=60, desc='重载后挂载')
         wait_for(cdp, "!document.querySelector('.onboarding-overlay')", timeout=30, desc='引导层')
 
         started, err = ask(cdp, """(async () => {
           try {
+            // 🔴 隐藏/未聚焦窗口里 rAF 会被节流，而 openProject 里 `nextPaint()` 等两帧 rAF
+            //    → 永远不 resolve（实测 openProject 挂死 30s）。演练里把 rAF 降级成 setTimeout，
+            //    只影响调度粒度，不改任何产品逻辑。
+            if (!window.__rafPatched) {
+              window.__rafPatched = true;
+              window.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 0);
+            }
             const el = document.querySelector('#app');
             const app = (el && el.__vue_app__) || window.__vue_app__;
             if (!app) {
@@ -142,11 +161,19 @@ def main():
             print('openProject 发起失败：%s' % (err or started))
             return 3
         done = 'null'
-        for _ in range(120):
+        for i in range(160):
             time.sleep(0.25)
             done, _ = ask(cdp, "JSON.stringify(window.__openDone)")
             if done and done != 'null':
                 break
+            if i and i % 20 == 0:
+                st, _ = ask(cdp, """(() => {
+                  const app = document.querySelector('#app').__vue_app__;
+                  const p = app.config.globalProperties.$pinia._s.get('project');
+                  return JSON.stringify({ cur: (p.currentProject && (p.currentProject.id || p.currentProject.name)) || '',
+                    busy: !!p.busy, dirty: !!p.dirty, err: (p.lastError || '') + '' });
+                })()""")
+                print('等待中：%s' % st)
         print('openProject：%s' % done)
         if done in (None, 'null') or json.loads(done).get('ok') is not True:
             return 3
