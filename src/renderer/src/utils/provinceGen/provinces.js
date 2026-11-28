@@ -17,9 +17,9 @@ import { MinHeap } from './heap.js';
 /** 生长代价默认值（可按观感调；P2 阶段用离线图对比后再定档） */
 export const DEFAULT_GROW_COST = Object.freeze({
   base: 1.0,          // 每跨一格的基础代价（平地近似等面积）
-  heightWeight: 6.0,  // 高程（0..100 归一化后）× 权重 → 高地贵
-  slopeWeight: 3.0,   // 坡度 0..1 → 陡坡贵
-  riverCost: 0.9,     // 过河略贵 → 省界倾向沿河
+  heightWeight: 8.0,  // 高程（0..100 归一化后）× 权重 → 高地贵
+  slopeWeight: 4.5,   // 坡度 0..1 → 陡坡贵
+  riverCost: 1.1,     // 过河略贵 → 省界倾向沿河
   lakeCost: 6.0,      // 湖面很贵 → 省界不切湖
 });
 
@@ -49,13 +49,37 @@ export function growProvinces(cells, terrain, o = {}) {
     throw new Error(`growProvinces: 陆地格 ${landIdx.length} 少于省数 ${want}，加大 cells 密度或减省`);
   }
 
-  // ── 1. 种子：按最小间距拒绝采样（蓝噪声近似），避免两个省挤成一格 ──────────
+  // ── 1. 种子：按"宜居度"加权抽样（低地/河边密 → 城邦；高山疏 → 大邦）──────
+  // 为什么不再等间距：等间距 + 相近代价 = 等面积拼块（用户 2026-11-26..28 反复否定的观感）。
+  // 权重只决定"哪里更容易建制"；省的实际大小由种子密度 + 生长代价共同决定。
   let landArea = 0;
   for (let k = 0; k < landIdx.length; k++) landArea += cells.area[landIdx[k]] || 1;
-  const minDist = Math.sqrt(landArea / want) * 0.62;
+  const weights = new Float64Array(landIdx.length);
+  const cum = new Float64Array(landIdx.length);
+  let totalW = 0;
+  for (let k = 0; k < landIdx.length; k++) {
+    const i = landIdx[k];
+    const low = 1 - terrain.h[i] / 100;
+    const w = 0.05 + 1.8 * low * low + (terrain.river[i] ? 0.8 : 0) - terrain.slope[i] * 0.9;
+    weights[k] = Math.max(0.02, w);
+    totalW += weights[k];
+    cum[k] = totalW;
+  }
+  const pickWeighted = () => {
+    const r = rng.next() * totalW;
+    let lo = 0;
+    let hi = cum.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cum[mid] < r) lo = mid + 1; else hi = mid;
+    }
+    return lo;
+  };
+  const minDist = Math.sqrt(landArea / want) * 0.3;   // 只防"两省同格/贴脸"，不再强制等间距
   const gridCell = Math.max(1, minDist);
   const buckets = new Map();
   const seeds = [];
+  const picked = new Set();
   const keyOf = (x, y) => `${Math.floor(x / gridCell)}|${Math.floor(y / gridCell)}`;
   const tooClose = (x, y) => {
     const gx = Math.floor(x / gridCell);
@@ -75,19 +99,23 @@ export function growProvinces(cells, terrain, o = {}) {
   };
   let guard = 0;
   while (seeds.length < want && guard++ < want * 40) {
-    const c = landIdx[Math.floor(rng.next() * landIdx.length)];
+    const c = landIdx[pickWeighted()];
+    if (picked.has(c)) continue;
     const x = cells.points[c * 2];
     const y = cells.points[c * 2 + 1];
     if (tooClose(x, y)) continue;
     const k = keyOf(x, y);
     const arr = buckets.get(k);
     if (arr) arr.push(c); else buckets.set(k, [c]);
+    picked.add(c);
     seeds.push(c);
   }
-  // 间距太大导致凑不满时，放宽到纯随机补齐（保持"省数"这个验收口径）
+  // 极小间距导致凑不满时，放宽到纯加权补齐（保持"省数"这个验收口径）
   while (seeds.length < want) {
-    const c = landIdx[Math.floor(rng.next() * landIdx.length)];
-    if (!seeds.includes(c)) seeds.push(c);
+    const c = landIdx[pickWeighted()];
+    if (picked.has(c)) continue;
+    picked.add(c);
+    seeds.push(c);
   }
 
   // ── 2. 多源 Dijkstra：每个种子一个源，累计代价最小者赢得该格 ──────────────
@@ -154,6 +182,17 @@ export function growProvinces(cells, terrain, o = {}) {
     centroids[s * 2 + 1] = sy[s] / a;
   }
 
+  // 大小分布（"大邦 + 城邦"的机器判据：p90/p10 越大越分化；1.0 = 等面积拼块）
+  const sortedSizes = [];
+  for (let s = 0; s < sizes.length; s++) if (sizes[s] > 0) sortedSizes.push(sizes[s]);
+  sortedSizes.sort((a, b) => a - b);
+  const q = (p) => (sortedSizes.length
+    ? sortedSizes[Math.min(sortedSizes.length - 1, Math.floor(p * sortedSizes.length))]
+    : 0);
+  const sizeP10 = q(0.1);
+  const sizeP50 = q(0.5);
+  const sizeP90 = q(0.9);
+
   return {
     labels,
     seeds: Int32Array.from(seeds),
@@ -168,6 +207,10 @@ export function growProvinces(cells, terrain, o = {}) {
       minSize: Number.isFinite(minSize) ? minSize : 0,
       maxSize,
       meanSize: used ? assigned / used : 0,
+      sizeP10: Number.isFinite(sizeP10) ? sizeP10 : 0,
+      sizeP50: Number.isFinite(sizeP50) ? sizeP50 : 0,
+      sizeP90: Number.isFinite(sizeP90) ? sizeP90 : 0,
+      sizeRatio: sizeP10 > 0 ? sizeP90 / sizeP10 : 0,
       elapsedMs: Date.now() - t0,
     },
   };

@@ -36,6 +36,7 @@ const H = Number(arg('h', 1000)) || 1000;
 const SPACING = Number(arg('spacing', 3.2)) || 3.2;
 const LAND = Number(arg('land', 0.4)) || 0.4;
 const PROVINCES = Number(arg('provinces', 5000)) || 5000;
+const POLITIES = Number(arg('polities', 300)) || 300;
 const SEED = Number(arg('seed', 7)) || 7;
 const JSON_OUT = String(arg('json', path.join(ROOT, 'build', 'cellgen', 'stats.json')));
 const PPM_OUT = typeof arg('ppm', '') === 'string' ? String(arg('ppm', '')) : '';
@@ -52,8 +53,23 @@ const PALETTE = [
 const SEA = [124, 140, 145];
 const BORDER = [40, 32, 24];
 
+function colorGraph(n, adj) {
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => adj[b].size - adj[a].size);
+  const color = new Int32Array(n).fill(-1);
+  let maxColor = 0;
+  for (const i of order) {
+    const used = new Set();
+    for (const j of adj[i]) if (color[j] >= 0) used.add(color[j]);
+    let c = 0;
+    while (used.has(c)) c++;
+    color[i] = c;
+    if (c > maxColor) maxColor = c;
+  }
+  return { color, colors: maxColor + 1 };
+}
+
 function colorProvinces(cells, labels, count) {
-  const sets = Array.from({ length: count }, () => new Set());
+  const adj = Array.from({ length: count }, () => new Set());
   const seg = cells.segments;
   for (let s = 0; s < seg.length; s += 6) {
     const c0 = seg[s + 4];
@@ -62,21 +78,10 @@ function colorProvinces(cells, labels, count) {
     const a = labels[c0];
     const b = labels[c1];
     if (a < 0 || b < 0 || a === b) continue;
-    sets[a].add(b);
-    sets[b].add(a);
+    adj[a].add(b);
+    adj[b].add(a);
   }
-  const order = Array.from({ length: count }, (_, i) => i).sort((a, b) => sets[b].size - sets[a].size);
-  const color = new Int32Array(count).fill(-1);
-  let maxColor = 0;
-  for (const i of order) {
-    const used = new Set();
-    for (const j of sets[i]) if (color[j] >= 0) used.add(color[j]);
-    let c = 0;
-    while (used.has(c)) c++;
-    color[i] = c;
-    if (c > maxColor) maxColor = c;
-  }
-  return { color, colors: maxColor + 1 };
+  return colorGraph(count, adj);
 }
 
 function fillPoly(buf, w, h, poly, rgb) {
@@ -326,6 +331,7 @@ function stageSources() {
     ['provinceGen/terrain.js', 'provinceGen/terrain.js'],
     ['provinceGen/provinces.js', 'provinceGen/provinces.js'],
     ['provinceGen/borders.js', 'provinceGen/borders.js'],
+    ['provinceGen/polities.js', 'provinceGen/polities.js'],
     ['fmg/lattice.js', 'fmg/lattice.js'],
   ];
   for (const [from, to] of pairs) {
@@ -340,6 +346,7 @@ async function main() {
   const { buildTerrain } = await import(pathToFileURL(path.join(TMP, 'provinceGen', 'terrain.js')).href);
   const { growProvinces } = await import(pathToFileURL(path.join(TMP, 'provinceGen', 'provinces.js')).href);
   const { buildProvinceBorders, buildProvinceRings } = await import(pathToFileURL(path.join(TMP, 'provinceGen', 'borders.js')).href);
+  const { provinceAdjacency, growPolities, polityAdjacency } = await import(pathToFileURL(path.join(TMP, 'provinceGen', 'polities.js')).href);
 
   const t0 = Date.now();
   const cells = buildCells({
@@ -360,6 +367,23 @@ async function main() {
   const ringSet = buildProvinceRings(cells, provinces.labels, borders);
   const coloring = colorProvinces(cells, provinces.labels, provinces.count);
   const tBorder = Date.now() - t3;
+
+  const t3b = Date.now();
+  const padj = provinceAdjacency(cells, provinces.labels, provinces.count);
+  const pol = growPolities(padj, { count: POLITIES, rng: mulberry32(SEED + 2) });
+  const polityColor = colorGraph(pol.count, polityAdjacency(padj, pol.polityOf));
+  const tPolity = Date.now() - t3b;
+
+  // 同色相邻 = 0（参考图最刺眼的一条：邻国撞色会读成同一个国家）
+  let provSameColorAdj = 0;
+  for (let p = 0; p < provinces.count; p++) {
+    for (const q of padj[p]) if (q > p && coloring.color[p] === coloring.color[q]) provSameColorAdj++;
+  }
+  const pAdj = polityAdjacency(padj, pol.polityOf);
+  let politySameColorAdj = 0;
+  for (let a = 0; a < pol.count; a++) {
+    for (const b of pAdj[a]) if (b > a && polityColor.color[a] === polityColor.color[b]) politySameColorAdj++;
+  }
 
   // 环面积 vs 格面积：环必须把本省的地完整圈住（这是"填色与描边同源"的数值判据）
   const cellAreaByProv = new Float64Array(ringSet.rings.length);
@@ -399,6 +423,8 @@ async function main() {
     terrain: { ms: tTerrain, stats: terrain.stats },
     provinces: { ms: tProv, stats: provinces.stats },
     borders: { ms: tBorder, stats: borders.stats, colors: coloring.colors },
+    polities: { ms: tPolity, stats: pol.stats, colors: polityColor.colors, sameColorAdj: politySameColorAdj },
+    provinceSameColorAdj: provSameColorAdj,
     rings: { stats: ringSet.stats, areaErrMax, areaErrCount },
     totalMs: Date.now() - t0,
   };
@@ -475,7 +501,63 @@ async function main() {
     const bleed = checkBorderSides(
       regionBuf, rw * rScale, rh * rScale, borders.chains, rScale, ox, oy, colorOfP, SEA, BORDER,
     );
-    out.image = { file: PPM_OUT, region: regionFile, zoom: zoomFile, ms: Date.now() - t4, bleed };
+    // 政治档：同国不画省界（HRE 参考图口径），只画国界；颜色按势力
+    const polColorOf = (p) => PALETTE[polityColor.color[pol.polityOf[p]] % PALETTE.length];
+    const renderPoliticalTo = (file, scale, ox, oy, outW, outH) => {
+      const buf = new Uint8Array(outW * outH * 3);
+      for (let i = 0; i < outW * outH; i++) {
+        buf[i * 3] = SEA[0];
+        buf[i * 3 + 1] = SEA[1];
+        buf[i * 3 + 2] = SEA[2];
+      }
+      for (let p = 0; p < ringSet.rings.length; p++) {
+        const rs = ringSet.rings[p];
+        if (!rs.length) continue;
+        tr.length = 0;
+        for (const ring of rs) {
+          const out = new Array(ring.length);
+          for (let i = 0; i < ring.length; i++) {
+            out[i] = { x: (ring[i].x - ox) * scale, y: (ring[i].y - oy) * scale };
+          }
+          tr.push(out);
+        }
+        fillRings(buf, outW, outH, tr, polColorOf(p));
+      }
+      const a = { x: 0, y: 0 };
+      const b = { x: 0, y: 0 };
+      for (const ch of borders.chains) {
+        const pa = ch.la >= 0 ? pol.polityOf[ch.la] : -1;
+        const pb = ch.lb >= 0 ? pol.polityOf[ch.lb] : -1;
+        if (pa === pb) continue;
+        const pts = ch.points;
+        for (let k = 0; k + 1 < pts.length; k++) {
+          a.x = (pts[k].x - ox) * scale; a.y = (pts[k].y - oy) * scale;
+          b.x = (pts[k + 1].x - ox) * scale; b.y = (pts[k + 1].y - oy) * scale;
+          drawLineWide(buf, outW, outH, a, b, BORDER, 2);
+        }
+        if (ch.closed && pts.length > 2) {
+          a.x = (pts[pts.length - 1].x - ox) * scale; a.y = (pts[pts.length - 1].y - oy) * scale;
+          b.x = (pts[0].x - ox) * scale; b.y = (pts[0].y - oy) * scale;
+          drawLineWide(buf, outW, outH, a, b, BORDER, 2);
+        }
+      }
+      despeckleSea(buf, outW, outH, SEA);
+      writePpm(file, outW, outH, buf);
+    };
+    const polWorld = PPM_OUT.replace(/\.ppm$/i, '') + '-pol.ppm';
+    const polRegion = PPM_OUT.replace(/\.ppm$/i, '') + '-pol-region.ppm';
+    renderPoliticalTo(polWorld, 1, 0, 0, W, H);
+    renderPoliticalTo(polRegion, rScale, ox, oy, rw * rScale, rh * rScale);
+
+    out.image = {
+      file: PPM_OUT,
+      region: regionFile,
+      zoom: zoomFile,
+      political: polWorld,
+      politicalRegion: polRegion,
+      ms: Date.now() - t4,
+      bleed,
+    };
   }
 
   fs.mkdirSync(path.dirname(JSON_OUT), { recursive: true });
