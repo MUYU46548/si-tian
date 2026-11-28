@@ -7,6 +7,13 @@ import { ref, toRaw } from 'vue';
 // 内存编辑闸门：本模块有 2 个“不走 execute()”的直接写（剧本导入 / .map 图层同步），只读态必须同样拦
 import { normalizeNotePath } from '../../utils/noteBinding';
 import { guardWrite } from '../writeGate';
+import { buildCells } from '../../utils/provinceGen/cells';
+import { buildTerrain } from '../../utils/provinceGen/terrain';
+import { growProvinces } from '../../utils/provinceGen/provinces';
+import { buildProvinceBorders, buildProvinceRings } from '../../utils/provinceGen/borders';
+import { provinceAdjacency, growPolities } from '../../utils/provinceGen/polities';
+import { buildScenarioPayload } from '../../utils/provinceGen/scenario';
+import { createFmgRandom } from '../../utils/fmg/rng';
 
 // ── A1/M1（2026-09-24）：高度图归属访问 ──────────────────────────────────────
 // 规则与理由见 utils/heightmapAccess.js 与 docs/A1_DATA_MODEL_DECISION.md。
@@ -5096,8 +5103,111 @@ export function createScenarioEditingModule(ctx) {
     return { ...derived, climate: { latitudeSpanDeg: climate.latitudeSpanDeg, maxOceanCells: climate.maxOceanCells }, reason: climate.reason };
   }
 
+  /**
+   * 生成省（cells 引擎，P5-b，2026-11-28）—— 把 D-275 的 cells 管线接进产品。
+   *
+   * 一条 undo 同写两处：
+   *   · 底图：`heightmap` + `terrain`（省 = cells 生成的环，产品原有形状）；
+   *   · 剧本：`polities` + `ownership`（势力与归属）。
+   * 撤销 → 底图与剧本一起回到生成前；重做 → 一起写回。
+   *
+   * 口径（与卡片一致）：
+   *   · 已有省且未显式 `force` → 拒绝（不静默覆盖手改省界）；
+   *   · 图幅：优先 opts.width/height，其次已有省包围盒，最后 1600×1000；
+   *   · 命名/配色是**占位**（`新省 N` / `势力 N`），等标签/配色阶段再换。
+   *
+   * @param {string} baseMapKey
+   * @param {{provinces?:number, polities?:number, seed?:number, spacing?:number,
+   *   landRatio?:number, width?:number, height?:number, scenarioId?:string, force?:boolean}} [opts]
+   */
+  function generateCellsProvinces(baseMapKey, opts = {}) {
+    const gate = guardWrite('生成省（cells）');
+    if (!gate.ok) return { ok: false, reason: 'readonly', message: '只读：未打开项目' };
+    const bm = baseMaps.value[baseMapKey];
+    if (!bm) return { ok: false, reason: 'no-basemap', message: `没有这张底图：${baseMapKey}` };
+    const scenarioId = opts.scenarioId || Object.keys(scenarios.value)[0];
+    const sc = scenarioId ? scenarios.value[scenarioId] : null;
+    if (!sc) {
+      return { ok: false, reason: 'no-scenario', message: '当前没有剧本 —— 先生成一个剧本，再生成省。' };
+    }
+    if ((bm.terrain || []).length && !opts.force) {
+      return {
+        ok: false,
+        reason: 'has-provinces',
+        message: `这张底图已有 ${bm.terrain.length} 块省 —— 再生成会覆盖它们（想覆盖请显式 force）。`,
+      };
+    }
+
+    // 图幅：显式参数 > 已有省包围盒 > 默认
+    let width = Number(opts.width) || 0;
+    let height = Number(opts.height) || 0;
+    if (!(width > 0 && height > 0)) {
+      let maxX = 0;
+      let maxY = 0;
+      for (const p of bm.terrain || []) {
+        for (const q of p.points || []) {
+          if (Number(q.x) > maxX) maxX = Number(q.x);
+          if (Number(q.y) > maxY) maxY = Number(q.y);
+        }
+      }
+      width = maxX > 0 ? maxX : 1600;
+      height = maxY > 0 ? maxY : 1000;
+    }
+    const provinceCount = Math.max(2, Math.floor(Number(opts.provinces) || 5000));
+    const polityCount = Math.max(1, Math.floor(Number(opts.polities) || 300));
+    const seed = Number.isFinite(opts.seed) ? Number(opts.seed) : 7;
+    const spacing = Number(opts.spacing) > 0
+      ? Number(opts.spacing)
+      : Math.sqrt((width * height) / Math.max(1, provinceCount * 12));
+
+    const cells = buildCells({ width, height, spacing, jitter: 0.9, rng: createFmgRandom(seed) });
+    const terrain = buildTerrain(cells, { seed, landRatio: Number(opts.landRatio) || 0.4 });
+    const provinces = growProvinces(cells, terrain, { count: provinceCount, rng: createFmgRandom(seed + 1) });
+    const borders = buildProvinceBorders(cells, provinces.labels, { smoothIters: 1 });
+    const rings = buildProvinceRings(cells, provinces.labels, borders);
+    const padj = provinceAdjacency(cells, provinces.labels, provinces.count);
+    const polities = growPolities(padj, { count: polityCount, rng: createFmgRandom(seed + 2) });
+
+    const PROV_COLORS = ['#b9776b', '#c79a5f', '#c9bf6d', '#8fae7b', '#6fa79a', '#6f8dbf',
+      '#8a7dbf', '#b0799f', '#8f8470', '#7fb0c2', '#a8b56b'];
+    const POL_COLORS = ['#c94f4f', '#d98b3f', '#d9c04a', '#7fb069', '#4f9d8f', '#4f7fc9',
+      '#7a6bc9', '#b45fa0'];
+    const payload = buildScenarioPayload({
+      cells, terrain, provinces, polities, rings,
+      provinceNameOf: (i) => `新省 ${i + 1}`,
+      polityNameOf: (k) => `势力 ${k + 1}`,
+      colorOfProvince: (i) => PROV_COLORS[i % PROV_COLORS.length],
+      colorOfPolity: (k) => POL_COLORS[k % POL_COLORS.length],
+    });
+
+    const now = new Date().toISOString();
+    const beforeBm = bm;
+    const beforeSc = sc;
+    const afterBm = { ...bm, heightmap: payload.heightmap, terrain: payload.terrain, updatedAt: now };
+    const afterSc = { ...sc, polities: payload.polities, ownership: payload.ownership, updatedAt: now };
+    execute({
+      type: 'generate-cells-provinces',
+      label: `生成省（cells）：${payload.meta.provinces} 省 / ${payload.meta.polities} 势力`,
+      undo: () => {
+        baseMaps.value = { ...baseMaps.value, [baseMapKey]: beforeBm };
+        scenarios.value = { ...scenarios.value, [scenarioId]: beforeSc };
+      },
+      redo: () => {
+        baseMaps.value = { ...baseMaps.value, [baseMapKey]: afterBm };
+        scenarios.value = { ...scenarios.value, [scenarioId]: afterSc };
+      },
+    });
+    saveScenarios();
+    return {
+      ok: true,
+      baseMapKey,
+      scenarioId,
+      stats: payload.meta,
+      message: `已生成 ${payload.meta.provinces} 省 / ${payload.meta.polities} 势力（一条 Ctrl+Z 可撤回）`,
+    };
+  }
+
   return {
-    baseMaps,
     getHeightmapFor,
     commitHeightmap,
     createBaseMapHeightmap,
@@ -5148,6 +5258,7 @@ export function createScenarioEditingModule(ctx) {
     applyHeightBrush, applyBiomeBrush, getHeightAt, generateRivers, deriveAllLayers,
     // 2026-10-17 第八修·改向：自建底图的**本地地形起点**（按陆地轮廓生成，落库进 undo）
     synthesizeBaseMapTerrain,
+    generateCellsProvinces,
     // A6（2026-10-29）：行星侧同一个实现（目标只是"容器不同"，推演/手绘/气候不复制）
     synthesizePlanetTerrain,
     // 2026-10-25（P0-1）：参数化预览（**只读**，返回 1~4 张候选给面板画缩略图；不写任何数据）

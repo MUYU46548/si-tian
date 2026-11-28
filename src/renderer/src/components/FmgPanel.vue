@@ -76,6 +76,11 @@
       <button class="fmg-btn primary" :disabled="busy || !candidates.length" data-testid="fmg-apply" @click="apply">
         {{ busy ? '生成中…' : '应用所选（一条撤销）' }}
       </button>
+      <button class="fmg-btn" :disabled="busy" data-testid="cells-generate"
+        title="用 cells 引擎生成省与势力（5000 省 / 约 300 势力；一条 Ctrl+Z 可撤回）"
+        @click="generateCells">
+        生成省（cells）
+      </button>
       <button class="fmg-btn" data-testid="fmg-cancel" @click="$emit('close')">取消</button>
     </div>
     <div class="fmg-note">
@@ -169,6 +174,33 @@ function drawAll() {
 function dice() {
   params.seed = Math.max(1, (Math.floor(params.seed * 1.6180339887) % 997) + 1);
   runPreview();
+}
+
+/**
+ * 生成省（cells 引擎，P5-b）：一次写底图的省与剧本的势力/归属（一条 Ctrl+Z 可撤回）。
+ * 行星侧暂不支持（cells 目前只接剧本底图）。
+ */
+function generateCells() {
+  if (isPlanet.value) { warn.value = '行星侧暂不支持 cells 生成省 —— 请在剧本底图上用。'; return; }
+  if (!props.baseMapKey) { warn.value = '先打开一张底图'; return; }
+  busy.value = true;
+  warn.value = '';
+  nextTick(() => {
+    let r = null;
+    try {
+      r = store.generateCellsProvinces(props.baseMapKey, {
+        provinces: 5000,
+        polities: 300,
+        seed: params.seed,
+      });
+    } catch (err) {
+      r = { ok: false, message: `生成失败：${(err && err.message) || err}` };
+    }
+    busy.value = false;
+    if (!r || r.ok === false) { warn.value = (r && r.message) || '生成失败'; return; }
+    warn.value = r.message;
+    emit('close');            // 关面板，让用户直接看到新地图
+  });
 }
 
 function apply() {
