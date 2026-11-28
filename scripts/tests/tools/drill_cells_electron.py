@@ -81,6 +81,18 @@ def disk_counts(doc, key, scId):
     }
 
 
+def wait_disk(path, key, scId, cond, timeout=60.0):
+    """轮询项目文件直到条件成立（大载荷落盘可能远超 3s，固定 sleep 会误判）。"""
+    end = time.time() + timeout
+    last = None
+    while time.time() < end:
+        last = disk_counts(read_disk_project(path), key, scId)
+        if cond(last):
+            return last, True
+        time.sleep(0.5)
+    return last, False
+
+
 def main():
     provinces = int(arg('provinces', '300'))
     sample = os.path.join(rt.ROOT, 'sample', '示例世界.sitian')
@@ -217,9 +229,11 @@ def main():
         g = json.loads(gen)
         stats = g['r'].get('stats') or {}
 
-        time.sleep(3.0)                                   # 等自动保存链落盘
-        disk_after = disk_counts(read_disk_project(project), before['key'], before['scId'])
-        print('磁盘（生成后）：%s' % disk_after)
+        disk_after, disk_after_ok = wait_disk(
+            project, before['key'], before['scId'],
+            lambda d: d.get('terrain') == stats.get('provinces')
+            and d.get('polities') == stats.get('polities'))
+        print('磁盘（生成后）：%s ok=%s' % (disk_after, disk_after_ok))
 
         # 页面截图（人眼可看）
         try:
@@ -243,9 +257,10 @@ def main():
         })()""")
         print('undo：%s' % (err or undo))
         u = json.loads(undo) if undo and not err else {}
-        time.sleep(3.0)
-        disk_undo = disk_counts(read_disk_project(project), before['key'], before['scId'])
-        print('磁盘（undo 后）：%s' % disk_undo)
+        disk_undo, disk_undo_ok = wait_disk(
+            project, before['key'], before['scId'],
+            lambda d: d.get('terrain') == before['terrain'] and d.get('polities') == before['polities'])
+        print('磁盘（undo 后）：%s ok=%s' % (disk_undo, disk_undo_ok))
 
         checks = [
             ('e2 生成返回 ok', bool(g['r']['ok']) and stats.get('provinces', 0) > 0,
@@ -257,18 +272,18 @@ def main():
              'terrain=%s polities=%s owners=%s h=%s' % (
                  g['after']['terrain'], g['after']['polities'], g['after']['owners'], g['after']['h'])),
             ('e4 磁盘已是新值',
-             disk_after.get('terrain') == stats.get('provinces')
+             disk_after_ok and disk_after.get('terrain') == stats.get('provinces')
              and disk_after.get('polities') == stats.get('polities'),
-             '%s' % disk_after),
+             '%s ok=%s' % (disk_after, disk_after_ok)),
             ('e5 undo 后内存回原状',
              u.get('terrain') == before['terrain'] and u.get('polities') == before['polities']
              and u.get('h') == before['h'],
              'terrain %s→%s / polities %s→%s' % (
                  g['after']['terrain'], u.get('terrain'), g['after']['polities'], u.get('polities'))),
             ('e6 undo 后磁盘回原状',
-             disk_undo.get('terrain') == before['terrain']
+             disk_undo_ok and disk_undo.get('terrain') == before['terrain']
              and disk_undo.get('polities') == before['polities'],
-             '%s（生成前 %s）' % (disk_undo, before)),
+             '%s（生成前 %s）ok=%s' % (disk_undo, before, disk_undo_ok)),
         ]
         failed = [c for c in checks if not c[1]]
         lines = []
