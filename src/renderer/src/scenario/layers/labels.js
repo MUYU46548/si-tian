@@ -250,10 +250,9 @@ export function createLabelLayers() {
           provL = (Number(lb.obbLength) || 0) * scale || Math.max(wPx, hPx);
           // 2026-11-29：有效厚度用 min(OBB 厚度, 2×内切半径) —— 凹形省不再被 OBB 高估成大字
           provT = (Number(lb.effThickness) || Number(lb.obbThickness) || 0) * scale || Math.min(wPx, hPx);
-          // 字高受两件事约束：省的厚度（0.6×T）与“名字横着要能塞进长边”（0.92×L/字数）。
-          // 硬界 24~40：参考图里能读的省名约 30px；16~21px 的“能塞下”用户实测仍然读不清，
-          // 所以宁可**丢弃**（见下）也不把字压到 20 以下。
-          provFs = Math.max(24, Math.min(40, Math.min(provT * 0.6, (provL * 0.92) / chars)));
+          // 字高受两件事约束：省的厚度（0.65×T）与“名字横着要能塞进长边”（0.95×L/字数）。
+          // 硬界 28~42：24~30px 用户实测仍偏小；再往下就是丢弃，不是压小。
+          provFs = Math.max(28, Math.min(42, Math.min(provT * 0.65, (provL * 0.95) / chars)));
           style = { ...PROVINCE_LABEL_STYLE, fontSize: provFs };
         }
         // 势力名字号按**领土屏幕面积**给；sqrt 让面积翻 4 倍字号才翻倍，避免碎国名糊成一片
@@ -317,14 +316,14 @@ export function createLabelLayers() {
           }
           if (!shape) {
             // ② 直排（沿主轴转）→ ③ 竖排 → ④ 两行；都不行就丢弃。
-            // 留 10% 余量：文字压在省界上/贴边也算“装不下”，丢。
-            const canStraight = textW <= provL * 0.9 && provFs * 1.2 <= provT * 0.9;
-            const canVertical = provT >= provFs * 1.05
-              && provL >= chars.length * provFs * 1.12 * 0.95;
-            const two = splitLabelLines(lb.text, provL * 0.9, provFs, { maxLines: 2 });
+            // 留 5% 余量：文字压在省界上/贴边也算“装不下”，丢。
+            const canStraight = textW <= provL * 0.95 && provFs * 1.15 <= provT;
+            const canVertical = provT >= provFs * 1.1
+              && provL >= chars.length * provFs * 1.12;
+            const two = splitLabelLines(lb.text, provL * 0.95, provFs, { maxLines: 2 });
             const twoW = Math.max(0, ...two.map((l) => estimateTextWidth(l, provFs)));
-            const canTwo = two.length > 1 && twoW <= provL * 0.9
-              && two.length * provFs * 1.12 <= provT * 0.9;
+            const canTwo = two.length > 1 && twoW <= provL * 0.95
+              && two.length * provFs * 1.12 <= provT;
             if (canStraight) {
               shape = { lines: null, rotate: provinceRotate(lb.axis, lb.elongation) };
             } else if (canVertical) {

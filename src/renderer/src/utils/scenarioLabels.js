@@ -125,7 +125,9 @@ export function collectScenarioLabels({
         axis: shape.angle, elongation: shape.elongation,
         obbLength: obb.length, obbThickness: obb.thickness,
         innerRadius: anchor.r,
-        effThickness: Math.min(obb.thickness, anchor.r * 2),
+        // 2026-11-29（用户「又太小了」）：内切半径太保守（凹形省普遍只有 OBB 的一半），
+        // 放宽 1.8× 再取 min —— 只裁掉"真的比局部厚度大很多"的极端值，不让整批字缩水。
+        effThickness: Math.min(obb.thickness, anchor.r * 2 * 1.8),
         ringPoints: ring.points,
         spine: geom.spine,
       });
