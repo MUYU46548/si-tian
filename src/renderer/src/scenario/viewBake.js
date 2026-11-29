@@ -16,12 +16,11 @@
 //
 // 排障口：`window.__SITIAN_VIEW_BAKE__ = { state, lastMs, patches, skipped }`
 
-import { buildHeightmapRaster } from '../utils/heightmapRaster';
+import { buildHeightmapRaster, reliefStyleKey } from '../utils/heightmapRaster';
 import { isInteractionActive } from '../utils/interactionGate';
 import { rasterProgressiveOpts, bakeWidthFor, worldWidthOf, notifyRerender, bakeHeightmap } from './rasterRefine';
-
-/** 浮雕底的取色参数（与 `ScenarioMap#getReliefRaster` 同一份 —— 不许各写一份） */
-export const RELIEF_BAKE_OPTS = Object.freeze({ shade: 0.85, min: 0.9, max: 1.02 });
+// 浮雕取色参数 + 陆地掩膜与整幅栅格**同一份**（`reliefRasterSlot.js`；不许各写一份）
+import { RELIEF_BAKE_OPTS, reliefLandRingsFor } from './reliefRasterSlot';
 
 const IDLE_MS = 260;        // 相机静止多久才开烘
 const PATCH_MAX_PX = 1024;  // 视口块的最大边长（像素）
@@ -67,6 +66,8 @@ function cameraKey(view) {
   return [
     Math.round(view.cameraX), Math.round(view.cameraY),
     Number(view.cameraScale).toFixed(3), view.w, view.h,
+    // 色带/掩膜口径变了也要作废重烘（2026-11-29；同 reliefRasterSlot 的 styleKey 纪律）
+    reliefStyleKey(),
   ].join('|');
 }
 
@@ -98,6 +99,7 @@ function bake(view, rect) {
       ...RELIEF_BAKE_OPTS,
       view: rect,
       bakeWidth: pxW,
+      landRings: reliefLandRingsFor(view.baseMap),   // 与整幅栅格同一条海岸线（cells 地图）
       progressive: {
         ...rasterProgressiveOpts(16),
         onDone: () => {

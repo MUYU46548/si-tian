@@ -17,6 +17,17 @@
 import { buildHeightmapRaster, reliefStyleKey } from '../utils/heightmapRaster';
 import { reliefLandRings, reliefMaskEnabled } from '../utils/reliefLandMask';
 
+/**
+ * 浮雕烘焙的取色参数（**唯一一份**）：整幅栅格与视口块（`viewBake.js`）必须同口径，
+ * 否则放大后的那一块会比底图更亮/更暗（2026-11-04 那圈"阴影"就是这么来的）。
+ */
+export const RELIEF_BAKE_OPTS = Object.freeze({ shade: 0.85, min: 0.9, max: 1.02 });
+
+/** 当前底图要不要给浮雕陆地掩膜（cells 地图才给；排障口 `__SITIAN_RELIEF_MASK__ = false` 关） */
+export function reliefLandRingsFor(baseMap) {
+  return reliefMaskEnabled() ? reliefLandRings(baseMap) : null;
+}
+
 let slot = { hm: null, width: 0, styleKey: '', raster: null };
 
 /**
@@ -34,8 +45,8 @@ let slot = { hm: null, width: 0, styleKey: '', raster: null };
  */
 export function reliefRasterForBaseMap(hm, need, baseMap) {
   return reliefRasterFor(hm, need, reliefStyleKey(), (width) => buildHeightmapRaster(hm, 'relief', {
-    shade: 0.85, min: 0.9, max: 1.02, bakeWidth: width,
-    landRings: reliefMaskEnabled() ? reliefLandRings(baseMap) : null,
+    ...RELIEF_BAKE_OPTS, bakeWidth: width,
+    landRings: reliefLandRingsFor(baseMap),
   }));
 }
 
