@@ -29,7 +29,10 @@ import {
 } from '../../utils/mapTextStyles';
 import { collectBurgLabels, collectRiverLabels } from '../../utils/scenarioTextPlacement';
 import { collectScenarioLabels } from '../../utils/scenarioLabels';
-import { planPolityShape, planProvinceShape } from '../../utils/labelOrient';
+import {
+  planPolityShape, estimateTextWidth, spineStraightness, splitLabelLines,
+  pointInRing, PROVINCE_MAX_ROTATE,
+} from '../../utils/labelOrient';
 import { provinceRings, ringPointsForRender } from '../../utils/provinceShape';
 
 // 河名抬离河道中线的屏幕像素数：字压在水线上，河本身就看不清了
@@ -39,6 +42,22 @@ const RIVER_NAME_NORMAL_OFFSET = 7;
 function scaleStyle(style, k) {
   if (!style || !(k > 0) || Math.abs(k - 1) < 1e-6) return style;
   return { ...style, fontSize: (Number(style.fontSize) || 12) * k };
+}
+
+/** 屏幕折线长度（省名脊线用；`textOnPath` 的 pathLength 在模块外） */
+function screenPolylineLength(pts) {
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  return total;
+}
+
+/** 省名直排的旋转：细长才转、夹 ±45°（与 `planProvinceShape` 同口径） */
+function provinceRotate(axis, elongation) {
+  if (Number.isFinite(axis) && Number.isFinite(elongation)
+    && elongation >= 1.5 && Math.abs(axis) <= Math.PI / 3) {
+    return Math.max(-PROVINCE_MAX_ROTATE, Math.min(PROVINCE_MAX_ROTATE, axis));
+  }
+  return 0;
 }
 
 /**
@@ -191,31 +210,50 @@ export function createLabelLayers() {
         });
       }
       const { ownerRefOf, polityOfEra } = view.polityLabelSources();
-      const labels = collectScenarioLabels({
+      let labels = collectScenarioLabels({
         provinces,
         tier: view.polityLabelTier,
         scale,
         ownerRefOf,
         polityOfEra,
         highlightOwnerId: view.selectedPolity?.id || null,
+        rect: worldRect,
         // C3：只显示已命名省（占位名整层不画；判据与导出链同一份）
         skipPlaceholderProvinces: view.showNamedProvincesOnly,
       });
+      // 2026-11-29（P1 密度上限）：一屏最多标 N 个省名（按面积从大到小）。
+      // 5000 省一屏几千个候选、每个都“装得下”时，排布会密密麻麻糊成一片；
+      // 宁可按面积留 N 个大的，其余丢弃（用户：糊成一片比不显示更糟）。
+      const provCands = labels.filter((l) => l.kind === 'province');
+      const cap = Math.max(60, Math.min(400, Math.round((W * H) / 9000)));
+      if (provCands.length > cap) {
+        const keep = new Set(provCands.slice()
+          .sort((a, b) => (Number(b.area) || 0) - (Number(a.area) || 0))
+          .slice(0, cap));
+        labels = labels.filter((l) => l.kind !== 'province' || keep.has(l));
+      }
+      let provSeen = 0, provCurved = 0, provDropped = 0;
       for (const lb of labels) {
         if (lb.kind === 'polity' && !view.showPolityLabels) continue;
         if (lb.kind === 'province' && !view.showProvinceNames) continue;
         const sp = toScreen(lb.x, lb.y);
+        if (lb.kind === 'province') provSeen += 1;
         const baseStyle = lb.kind === 'province' ? PROVINCE_LABEL_STYLE : POLITY_LABEL_STYLE;
         let style = scaleStyle(baseStyle, fontScale);
-        // 2026-11-29（参考图 refs/src/20261129-02-eu4-中档省名.png + 用户实测「字太小太细」）：
-        // 省名字号按**省的屏幕尺寸**给（不是按名字长度），15~32px、粗体；
-        // 这样大省的字大、小省的字小，和参考图一致；2 字名在大省里就是短一行，不硬撑满。
+        // 2026-11-29（P1，用户 12:42）：字号 = 省的**屏幕厚度**（OBB 法向）× 0.6，硬界 16/38。
+        // 细长/凹陷的省不再被 `sqrt(面积)` 高估，碎省也不再被硬顶压成 12px；放不下就丢弃（见下）。
+        let provFs = 12, provL = 0, provT = 0;
         if (lb.kind === 'province') {
           const wPx = (Number(lb.bboxW) || 0) * scale;
           const hPx = (Number(lb.bboxH) || 0) * scale;
-          const sizePx = Math.sqrt(Math.max(1, wPx * hPx));
-          const fs = Math.max(15, Math.min(32, sizePx * 0.21));
-          style = { ...PROVINCE_LABEL_STYLE, fontSize: fs };
+          const chars = Math.max(1, Array.from(String(lb.text || '')).length);
+          provL = (Number(lb.obbLength) || 0) * scale || Math.max(wPx, hPx);
+          provT = (Number(lb.obbThickness) || 0) * scale || Math.min(wPx, hPx);
+          // 字高受两件事约束：省的厚度（0.6×T）与“名字横着要能塞进长边”（0.92×L/字数）。
+          // 硬界 24~40：参考图里能读的省名约 30px；16~21px 的“能塞下”用户实测仍然读不清，
+          // 所以宁可**丢弃**（见下）也不把字压到 20 以下。
+          provFs = Math.max(24, Math.min(40, Math.min(provT * 0.6, (provL * 0.92) / chars)));
+          style = { ...PROVINCE_LABEL_STYLE, fontSize: provFs };
         }
         // 势力名字号按**领土屏幕面积**给；sqrt 让面积翻 4 倍字号才翻倍，避免碎国名糊成一片
         if (lb.kind === 'polity' && Number.isFinite(lb.area) && lb.area > 0) {
@@ -235,8 +273,11 @@ export function createLabelLayers() {
           style = { ...style, fontSize: Math.min(60, Math.max(12, Math.min(byArea, byFit)) * fontScale) };
         }
         // C2：超大国名沿领土主轴排、超宽折两行
-        // 2026-11-29（节点二）：省名也做形状决策 —— 高瘦省竖排、扁宽省折两行（不旋转）
+        // 2026-11-29（P1/P2）：省名先试**沿脊线弯排**（明显弯才用），再直排/竖排/两行；
+        // 都装不下就 **丢弃** —— 用户拍板：宁可少标，不要糊成一片。
         let shape = null;
+        let curved = false;
+        let anchorX = sp.x, anchorY = sp.y;
         if (lb.kind === 'polity' && Number.isFinite(lb.area) && lb.area > 0) {
           shape = planPolityShape({
             text: lb.text,
@@ -246,29 +287,77 @@ export function createLabelLayers() {
             elongation: lb.elongation,
           });
         } else if (lb.kind === 'province') {
-          shape = planProvinceShape({
-            text: lb.text,
-            fontSize: style.fontSize,
-            widthPx: (Number(lb.bboxW) || 0) * scale,
-            heightPx: (Number(lb.bboxH) || 0) * scale,
-            axis: lb.axis,
-            elongation: lb.elongation,
-          });
+          const chars = Array.from(String(lb.text || ''));
+          const textW = estimateTextWidth(lb.text, provFs);
+          const ringScreen = Array.isArray(lb.ringPoints) && lb.ringPoints.length >= 3
+            ? lb.ringPoints.map((p) => toScreen(p.x, p.y)) : null;
+          const spineScreen = Array.isArray(lb.spine) && lb.spine.length >= 3
+            ? lb.spine.map((p) => toScreen(p.x, p.y)) : null;
+          // ① 弯排：脊线明显不直、够长、逐字都落在省内
+          if (ringScreen && spineScreen && spineStraightness(spineScreen) < 0.96) {
+            const spineLen = screenPolylineLength(spineScreen);
+            if (spineLen >= textW * 1.08) {
+              const lay = layoutTextAlongPath(lb.text, spineScreen, {
+                fontSize: provFs,
+                letterSpacing: 1.5,
+                maxTiltDeg: 55,
+                measure: (ch) => Math.max(2, measureTextWithStyle(ch, style).w - 6),
+              });
+              const inside = lay.placed.length === chars.length
+                && lay.placed.every((p) => pointInRing(p.x, p.y, ringScreen));
+              if (lay.ok && inside) {
+                shape = { lines: null, rotate: 0 };
+                curved = true;
+                provCurved += 1;
+                const mid = spineScreen[Math.floor(spineScreen.length / 2)];
+                anchorX = mid.x; anchorY = mid.y;
+              }
+            }
+          }
+          if (!shape) {
+            // ② 直排（沿主轴转）→ ③ 竖排 → ④ 两行；都不行就丢弃。
+            // 留 10% 余量：文字压在省界上/贴边也算“装不下”，丢。
+            const canStraight = textW <= provL * 0.9 && provFs * 1.2 <= provT * 0.9;
+            const canVertical = provT >= provFs * 1.05
+              && provL >= chars.length * provFs * 1.12 * 0.95;
+            const two = splitLabelLines(lb.text, provL * 0.9, provFs, { maxLines: 2 });
+            const twoW = Math.max(0, ...two.map((l) => estimateTextWidth(l, provFs)));
+            const canTwo = two.length > 1 && twoW <= provL * 0.9
+              && two.length * provFs * 1.12 <= provT * 0.9;
+            if (canStraight) {
+              shape = { lines: null, rotate: provinceRotate(lb.axis, lb.elongation) };
+            } else if (canVertical) {
+              shape = { lines: chars, rotate: 0 };
+            } else if (canTwo) {
+              shape = { lines: two, rotate: 0 };
+            } else {
+              provDropped += 1;
+              continue;                       // 丢弃：这个缩放下省小到装不下 16px 的字
+            }
+          }
         }
         cands.push({
           id: lb.kind + ':' + lb.text,
           kind: lb.kind,          // 'province' | 'polity'
           text: lb.text,
-          x: sp.x, y: sp.y,
+          x: anchorX, y: anchorY,
           style,
           highlight: lb.highlight,
           lines: shape ? shape.lines : null,
           rotate: shape && shape.rotate ? shape.rotate : 0,
+          spine: curved ? lb.spine : null,
           // 势力名/省名是**面状大字**：城市圆点不该把它挡掉（EU4 里国名直接压在城市上）
           ignoreSoftObstacles: true,
-          // 省名放不下时在面内挪一点（势力名优先级更高，会先占住形心）
-          placements: lb.kind === 'province' ? AREA_LABEL_PLACEMENTS : undefined,
+          // 省名放不下时在面内挪一点（弯排固定在脊线中点，不挪）
+          placements: (!curved && lb.kind === 'province') ? AREA_LABEL_PLACEMENTS : undefined,
         });
+      }
+      // 排障口（只记摘要）：这一档看到几个省名、几个走弯排、几个被丢弃
+      if (typeof window !== 'undefined') {
+        window.__SITIAN_LABEL_STATS__ = {
+          tier: view.polityLabelTier, provinces: provSeen, curved: provCurved,
+          dropped: provDropped, candidates: cands.filter((c) => c.kind === 'province').length,
+        };
       }
     }
 
@@ -331,10 +420,40 @@ export function createLabelLayers() {
       wy: (p.cy - view.cameraY) / scale,
       lines: p.lines || null,
       rotate: p.rotate || 0,
+      spine: p.spine || null,
       path: p.kind === 'river' ? (p.path || null) : null,
     }));
     planCache = { refs, nums, plan };
     return plan;
+  }
+
+  /**
+   * 省名沿脊线逐字排（P2，2026-11-29）：与河名共用 `layoutTextAlongPath` / `drawTextAlongPath`。
+   * 排布阶段已经验证过“脊线够长、逐字都在省内”，这里只负责画；画不出来返回 false，退回直排。
+   */
+  function drawProvinceNameAlongSpine(c, view, lb, scale) {
+    const pts = lb.spine;
+    if (!Array.isArray(pts) || pts.length < 3 || !(scale > 0)) return false;
+    const style = lb.style;
+    const chars = Array.from(String(lb.text || ''));
+    if (!chars.length) return false;
+    const measure = (ch) => Math.max(2, measureTextWithStyle(ch, style).w - 6);
+    const scr = pts.map((p) => ({ x: view.cameraX + p.x * scale, y: view.cameraY + p.y * scale }));
+    const layout = layoutTextAlongPath(lb.text, scr, {
+      fontSize: style.fontSize,
+      letterSpacing: 1.5,
+      maxTiltDeg: 55,
+      measure,
+    });
+    if (!layout.ok || layout.placed.length < chars.length) return false;
+    const placedWorld = layout.placed.map((p) => ({
+      ch: p.ch,
+      x: (p.x - view.cameraX) / scale,
+      y: (p.y - view.cameraY) / scale,
+      angle: p.angle,
+    }));
+    drawTextAlongPath(c, placedWorld, style, { screenScale: scale });
+    return true;
   }
 
   /**
@@ -407,6 +526,10 @@ export function createLabelLayers() {
       if (kinds.indexOf(lb.kind) < 0) continue;
       // 河名沿河：能沿折线排就沿，排不下才退回水平字（宁可横着，也别丢名字）
       if (lb.kind === 'river' && drawRiverNameAlongPath(c, view, lb, scale)) continue;
+      // 省名沿脊线（P2）：排布阶段已验过“逐字在省内”，这里只负责画；失败退回直排
+      if (lb.kind === 'province' && Array.isArray(lb.spine) && lb.spine.length >= 3) {
+        if (drawProvinceNameAlongSpine(c, view, lb, scale)) continue;
+      }
       drawStyledLabel(c, lb.text, lb.wx, lb.wy, lb.style, {
         align: 'center',
         baseline: 'middle',

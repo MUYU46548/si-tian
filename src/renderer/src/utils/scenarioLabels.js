@@ -2,6 +2,8 @@ import {
   aggregateTerritories, ringAreaCentroid, labelTextFor, labelFitsOnScreen, LABEL_MIN_AREA_PX,
   isPlaceholderProvinceName,
 } from './polityLabels';
+// 2026-11-29（P1/P2）：OBB 的“厚”给字号、脊线给“转弯”；主轴数学与国名共用
+import { principalAxisAngle, obbOf, provinceSpine } from './labelOrient';
 
 /**
  * 剧本标签的**唯一判定**（2026-10-01）—— 回答“该写哪些字、写在哪个坐标、多大档位”，
@@ -50,6 +52,9 @@ function ringBox(points) {
 export function collectScenarioLabels({
   provinces, tier, scale, ownerRefOf, polityOfEra, highlightOwnerId = null,
   minAreaPx = LABEL_MIN_AREA_PX,
+  // 2026-11-29（P1）：只看视口内的省 —— 5000 省时全图 3104 个候选，绝大多数在屏外，
+  // 白白占排布预算，还会把"密度上限"用在屏外的省上。
+  rect = null,
   // C3（2026-10-29）：只显示**已命名**的省。判据（`isPlaceholderProvinceName`）本来就只有一份，
   // 之前只有导出链在用；画布这边加个开关，用户才能在 415 个“新省份 N”里看清自己起过名的那些。
   skipPlaceholderProvinces = false,
@@ -103,12 +108,24 @@ export function collectScenarioLabels({
       const ring = mainRing(prov);
       if (!ring || ring.kind === 'sea') continue;
       const { area, cx, cy } = ringAreaCentroid(ring.points);
+      if (rect && (cx < rect.minX || cx > rect.maxX || cy < rect.minY || cy > rect.maxY)) continue;
       if (!labelFitsOnScreen(area, scale, minAreaPx.province)) continue;
       const box = ringBox(ring.points);
+      const shape = principalAxisAngle(ring.points);
+      // 2026-11-29（P1/P2）：OBB 的“厚”给字号（屏幕厚度 = thickness × scale），脊线给“转弯”。
+      // 只有明显细长（长/厚 ≥1.35）的省才值得算脊线；圆滚滚的省直接用直线。
+      const obb = obbOf(ring.points);
+      const spine = obb.length > 0 && obb.thickness > 0 && obb.length / obb.thickness >= 1.35
+        ? provinceSpine(ring.points) : null;
       out.push({
         kind: 'province', text: name, x: cx, y: cy, owner: null, era: -1, highlight: false,
-        // 2026-11-29（节点二）：省名的竖排/折行要看包围盒（屏幕尺寸由调用方乘 scale）
+        // 2026-11-29（节点二）：省名的竖排/折行要看包围盒，倾斜要看主轴（屏幕尺寸由调用方乘 scale）
         bboxW: box.w, bboxH: box.h,
+        area,
+        axis: shape.angle, elongation: shape.elongation,
+        obbLength: obb.length, obbThickness: obb.thickness,
+        ringPoints: ring.points,
+        spine,
       });
     }
   }

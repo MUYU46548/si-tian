@@ -365,6 +365,33 @@ async function main() {
     return `省名档 ${zoomed.length} 条 / 势力档 ${mid.length} 条`;
   });
 
+  check('t16 P1/P2：OBB 厚度 / 脊线 / 点在环内（字号与转弯的几何底座）', () => {
+    // 100×20 的横条：主轴贴 x、长 100、厚 20
+    const bar = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 20 }, { x: 0, y: 20 }];
+    const obb = LO.obbOf(bar);
+    assert(Math.abs(obb.length - 100) < 1e-6, `长应为 100：${obb.length}`);
+    assert(Math.abs(obb.thickness - 20) < 1e-6, `厚应为 20：${obb.thickness}`);
+    // 弯折的环（L 形）：脊线至少 3 点、不算直
+    const bent = [
+      { x: 0, y: 0 }, { x: 160, y: 0 }, { x: 160, y: 40 }, { x: 80, y: 40 },
+      { x: 80, y: 140 }, { x: 0, y: 140 },
+    ];
+    const spine = LO.provinceSpine(bent);
+    assert(spine.length >= 3, `弯环应出脊线：${spine.length}`);
+    const straight = LO.spineStraightness(spine);
+    assert(straight < 0.98, `L 形脊线不该是直线：${straight}`);
+    // 点在内 / 在外
+    eq(LO.pointInRing(50, 10, bar), true, '中心应在环内');
+    eq(LO.pointInRing(150, 50, bar), false, '外侧不在环内');
+    // 退化输入不崩
+    for (const bad of [null, [], [{ x: 1, y: 1 }]]) {
+      const r = LO.obbOf(bad);
+      assert(r.length === 0 && r.thickness === 0, `退化 OBB：${JSON.stringify(r)}`);
+      assert(Array.isArray(LO.provinceSpine(bad)) && LO.provinceSpine(bad).length === 0, '退化脊线应为空');
+    }
+    return `OBB ${obb.length}×${obb.thickness} / 脊线 ${spine.length} 点（直度 ${straight.toFixed(2)}）`;
+  });
+
   // ---------- 汇总 ----------
   const failed = results.filter((r) => !r.ok);
   for (const r of results) {

@@ -21,6 +21,136 @@ export function charWidthEm(ch) {
   return CJK_RE.test(ch) ? 1 : 0.55;
 }
 
+function pointXY(p) {
+  return {
+    x: Array.isArray(p) ? Number(p[0]) : Number(p && p.x),
+    y: Array.isArray(p) ? Number(p[1]) : Number(p && p.y),
+  };
+}
+
+/** 折线长度（局部实现：本模块不依赖 textOnPath，避免画布侧循环引用） */
+function polylineLength(pts) {
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  }
+  return total;
+}
+
+/**
+ * 环的有向包围盒（OBB）：沿主轴的 **长 (length)** 与 **厚 (thickness)**，世界单位。
+ *
+ * 2026-11-29（用户 12:42）：字号不能用 `sqrt(包围盒面积)` —— 细长/凹陷的省会被估成
+ * "平均厚度"，碎省又被硬顶压住，于是同一张图里有的太大有的太小。
+ * 唯一稳定的量是**省在当前屏幕上的厚度**：`thickness * cameraScale` → 字号。
+ *
+ * @param {Array} points 环顶点（[x,y] 或 {x,y}）
+ * @returns {{angle:number, length:number, thickness:number}}
+ */
+export function obbOf(points) {
+  const pts = (Array.isArray(points) ? points : []).map(pointXY)
+    .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+  if (pts.length < 3) return { angle: 0, length: 0, thickness: 0 };
+  const { angle } = principalAxisAngle(pts);
+  const ca = Math.cos(angle), sa = Math.sin(angle);
+  let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+  for (const p of pts) {
+    const u = p.x * ca + p.y * sa;
+    const v = -p.x * sa + p.y * ca;
+    if (u < minU) minU = u;
+    if (u > maxU) maxU = u;
+    if (v < minV) minV = v;
+    if (v > maxV) maxV = v;
+  }
+  return { angle, length: Math.max(0, maxU - minU), thickness: Math.max(0, maxV - minV) };
+}
+
+/** 点是否在环内（射线法；边界上算里） */
+export function pointInRing(x, y, points) {
+  const pts = (Array.isArray(points) ? points : []).map(pointXY)
+    .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+  if (pts.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i].x, yi = pts[i].y, xj = pts[j].x, yj = pts[j].y;
+    if (((yi > y) !== (yj > y)) && (x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-12) + xi)) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/**
+ * 省的**脊线**：沿主轴等距取 n 条垂线，与省界求交，取**最长弦的中点**连成折线。
+ * 2026-11-29（P2「会转弯」）：把这条折线喂给 `layoutTextAlongPath`，省名就能逐字转弯。
+ *
+ * 对凸/微凹省稳；L 形/多腔省会退化成一条偏直的线 —— 调用方用"直不直"判断，
+ * 不够弯就退回直线旋转（`planProvinceShape`），不硬弯。
+ *
+ * @param {Array} points 环顶点
+ * @param {{samples?:number}} [opts]
+ * @returns {Array<{x:number,y:number}>} 世界坐标点列（已平滑）；退化时返回 []
+ */
+export function provinceSpine(points, opts = {}) {
+  const pts = (Array.isArray(points) ? points : []).map(pointXY)
+    .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+  if (pts.length < 3) return [];
+  const { angle } = principalAxisAngle(pts);
+  const ca = Math.cos(angle), sa = Math.sin(angle);
+  const uv = pts.map((p) => ({ u: p.x * ca + p.y * sa, v: -p.x * sa + p.y * ca }));
+  let minU = Infinity, maxU = -Infinity;
+  for (const p of uv) {
+    if (p.u < minU) minU = p.u;
+    if (p.u > maxU) maxU = p.u;
+  }
+  const span = maxU - minU;
+  if (!(span > 0)) return [];
+  const n = Math.max(3, Math.min(9, Math.floor(Number(opts.samples) || 7)));
+  const mids = [];
+  for (let i = 0; i < n; i++) {
+    const u = minU + (span * (i + 0.5)) / n;
+    const vs = [];
+    for (let j = 0; j < uv.length; j++) {
+      const a = uv[j], b = uv[(j + 1) % uv.length];
+      if (Math.abs(b.u - a.u) < 1e-9) continue;
+      if ((a.u - u) * (b.u - u) > 0) continue;
+      const t = (u - a.u) / (b.u - a.u);
+      if (t >= 0 && t <= 1) vs.push(a.v + (b.v - a.v) * t);
+    }
+    if (vs.length < 2) continue;
+    vs.sort((a, b) => a - b);
+    // 偶数交点两两成弦；取**最长**那段的中点（多腔省不至于跟到小碎段里）
+    let best = null;
+    for (let k = 0; k + 1 < vs.length; k += 2) {
+      const seg = vs[k + 1] - vs[k];
+      if (!(seg > 0)) continue;
+      if (!best || seg > best.seg) best = { seg, mid: (vs[k] + vs[k + 1]) / 2 };
+    }
+    if (best) mids.push({ u, v: best.mid });
+  }
+  if (mids.length < 3) return [];
+  // Chaikin 一次（开放折线，端点不动）
+  const smooth = [mids[0]];
+  for (let i = 0; i < mids.length - 1; i++) {
+    const a = mids[i], b = mids[i + 1];
+    smooth.push({ u: a.u * 0.75 + b.u * 0.25, v: a.v * 0.75 + b.v * 0.25 });
+    smooth.push({ u: a.u * 0.25 + b.u * 0.75, v: a.v * 0.25 + b.v * 0.75 });
+  }
+  smooth.push(mids[mids.length - 1]);
+  return smooth.map((p) => ({ x: p.u * ca - p.v * sa, y: p.u * sa + p.v * ca }));
+}
+
+/** 折线"直不直"：净位移 / 弧长（1 = 直线） */
+export function spineStraightness(points) {
+  const pts = (Array.isArray(points) ? points : []).map(pointXY)
+    .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+  if (pts.length < 2) return 1;
+  const total = polylineLength(pts);
+  if (!(total > 0)) return 1;
+  const net = Math.hypot(pts[pts.length - 1].x - pts[0].x, pts[pts.length - 1].y - pts[0].y);
+  return net / total;
+}
+
 /** 文本估算宽度（px） */
 export function estimateTextWidth(text, fontSize) {
   const s = String(text == null ? '' : text);
