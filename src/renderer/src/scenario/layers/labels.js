@@ -64,20 +64,58 @@ function provinceRotate(axis, elongation) {
  * 文本盒（宽 w × 高 h、绕中心转 angle）是否整个落在环内。
  * 2026-11-29（用户「文字出界，没呆在自己的色块里」）：挪位之前先验盒，不许挪到邻省色块上。
  */
-function textBoxInsideRing(cx, cy, w, h, angle, ring, tol = 0) {
-  if (!ring || ring.length < 3) return false;
+/** 文本盒（9 点）到环的**最小有符号边距**：正=盒在省内，负=越界。 */
+function boxMargin(cx, cy, w, h, angle, ring) {
+  if (!ring || ring.length < 3) return -Infinity;
   const ca = Math.cos(angle || 0), sa = Math.sin(angle || 0);
   const hw = w / 2, hh = h / 2;
   const pts = [
     [-hw, -hh], [0, -hh], [hw, -hh], [hw, 0], [hw, hh],
     [0, hh], [-hw, hh], [-hw, 0], [0, 0],
   ];
+  let min = Infinity;
   for (const [dx, dy] of pts) {
     const x = cx + dx * ca - dy * sa;
     const y = cy + dx * sa + dy * ca;
-    if (!pointInRing(x, y, ring) && distanceToRing(x, y, ring) > tol) return false;
+    const d = distanceToRing(x, y, ring);
+    const m = pointInRing(x, y, ring) ? d : -d;
+    if (m < min) min = m;
   }
-  return true;
+  return min;
+}
+
+/**
+ * 给文本盒找**最靠内**的落点（省名专用，2026-11-29）：
+ * 在环 bbox 里 7×7 采样 + 给定的锚点，取“9 点最小边距”最大的位置。
+ * 边距 < -1.5px 视为放不下（不硬塞）。
+ */
+function bestBoxAnchor(ring, w, h, angle, fallback, grid = 7) {
+  if (!ring || ring.length < 3) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of ring) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const n = Math.max(3, Math.min(11, grid));
+  let best = null;
+  const consider = (x, y) => {
+    if (!pointInRing(x, y, ring)) return;
+    const m = boxMargin(x, y, w, h, angle, ring);
+    if (!best || m > best.m) best = { x, y, m };
+  };
+  if (fallback && Number.isFinite(fallback.x) && Number.isFinite(fallback.y)) {
+    consider(fallback.x, fallback.y);
+  }
+  for (let i = 0; i < n; i++) {
+    const x = minX + ((maxX - minX) * (i + 0.5)) / n;
+    for (let j = 0; j < n; j++) {
+      const y = minY + ((maxY - minY) * (j + 0.5)) / n;
+      consider(x, y);
+    }
+  }
+  return best && best.m >= -1.5 ? best : null;
 }
 
 /**
@@ -296,7 +334,6 @@ export function createLabelLayers() {
         // 都装不下就 **丢弃** —— 用户拍板：宁可少标，不要糊成一片。
         let shape = null;
         let curved = false;
-        let provPlacements;
         let anchorX = sp.x, anchorY = sp.y;
         if (lb.kind === 'polity' && Number.isFinite(lb.area) && lb.area > 0) {
           shape = planPolityShape({
@@ -335,56 +372,55 @@ export function createLabelLayers() {
             }
           }
           if (!shape) {
-            // 2026-11-29（用户「该大的不大，该小的不小」「玉丘小一点再竖排」）：
-            // 字号先按省给；每个模式都**验过文本盒在省内**才采用，装不下就试下一种：
-            // 直排 → 竖排（缩到省宽能放下，≥20px）→ 两行（同样缩）→ 丢弃。
-            const tryPlace = (cand, fs) => {
+            // 2026-11-29（用户「该大的不大，该小的不小」「玉丘小一点再竖排」「文字出界」）：
+            // 字号按省给；每种排列都找**文本盒最靠内**的落点（bestBoxAnchor），放不下就换下一种：
+            // 直排 → 竖排（缩到省宽能放下，≥18px）→ 两行（同样缩）→ 丢弃。
+            const place = (cand, fs) => {
               const lines = Array.isArray(cand.lines) && cand.lines.length ? cand.lines : [lb.text];
               const boxW = Math.max(...lines.map((l) => estimateTextWidth(l, fs)));
               const boxH = Math.max(1, lines.length) * fs * 1.12;
-              const ang = cand.rotate || 0;
-              const offs = [
-                [0, 0],
-                [0, -fs * 0.9], [0, fs * 0.9],
-                [-fs * 1.3, 0], [fs * 1.3, 0],
-                [0, -fs * 1.8], [0, fs * 1.8],
-              ];
-              const valid = offs.filter(([dx, dy]) => textBoxInsideRing(
-                anchorX + dx, anchorY + dy, boxW, boxH, ang, ringScreen, fs * 0.25));
-              return valid.length ? valid.map(([dx, dy]) => ({ dx, dy })) : null;
+              return bestBoxAnchor(ringScreen, boxW, boxH, cand.rotate || 0,
+                { x: anchorX, y: anchorY });
             };
-            let pv = null;
+            let at = null;
             // ② 直排
             if (textW <= provL * 0.95 && provFs * 1.15 <= provT) {
               const cand = { lines: null, rotate: provinceRotate(lb.axis, lb.elongation) };
-              pv = tryPlace(cand, provFs);
-              if (pv) { shape = cand; provPlacements = pv; }
+              at = place(cand, provFs);
+              if (at) { shape = cand; anchorX = at.x; anchorY = at.y; }
             }
-            // ③ 竖排（窄省：缩小 + 竖排）
+            // ③ 竖排（窄省：缩小 + 竖排；按实际盒形**逐档缩到能放**，不是只试最大字号）
             if (!shape) {
-              const fsV = Math.min(provFs, provT * 0.9, provL / (chars.length * 1.12));
-              const cand = { lines: chars, rotate: 0 };
-              pv = fsV >= 20 ? tryPlace(cand, fsV) : null;
-              if (pv) {
-                provFs = fsV;
-                style = { ...style, fontSize: provFs };
-                shape = cand;
-                provPlacements = pv;
+              let fsV = Math.min(provFs, provT * 0.9, provL / (chars.length * 1.12));
+              while (fsV >= 18 && !shape) {
+                const cand = { lines: chars, rotate: 0 };
+                at = place(cand, fsV);
+                if (at) {
+                  provFs = fsV;
+                  style = { ...style, fontSize: provFs };
+                  shape = cand;
+                  anchorX = at.x; anchorY = at.y;
+                } else {
+                  fsV *= 0.85;
+                }
               }
             }
-            // ④ 两行
+            // ④ 两行（同样逐档缩）
             if (!shape) {
-              const two = splitLabelLines(lb.text, provL * 0.95, provFs, { maxLines: 2 });
-              const longest = Math.max(1, ...two.map((l) => Array.from(l).length));
-              const fsL = Math.min(provFs, (provL * 0.95) / longest,
-                provT / (Math.max(1, two.length) * 1.12));
-              const cand = { lines: two, rotate: 0 };
-              pv = (two.length > 1 && fsL >= 20) ? tryPlace(cand, fsL) : null;
-              if (pv) {
-                provFs = fsL;
-                style = { ...style, fontSize: provFs };
-                shape = cand;
-                provPlacements = pv;
+              let fsL = Math.min(provFs, provT);
+              while (fsL >= 18 && !shape) {
+                const two = splitLabelLines(lb.text, provL * 0.95, fsL, { maxLines: 2 });
+                if (two.length > 1) {
+                  const cand = { lines: two, rotate: 0 };
+                  at = place(cand, fsL);
+                  if (at) {
+                    provFs = fsL;
+                    style = { ...style, fontSize: provFs };
+                    shape = cand;
+                    anchorX = at.x; anchorY = at.y;
+                  }
+                }
+                if (!shape) fsL *= 0.85;
               }
             }
             if (!shape) {
@@ -405,9 +441,9 @@ export function createLabelLayers() {
           spine: curved ? lb.spine : null,
           // 势力名/省名是**面状大字**：城市圆点不该把它挡掉（EU4 里国名直接压在城市上）
           ignoreSoftObstacles: true,
-          // 2026-11-29（用户「文字出界，没呆在自己的色块里」）：只允许**验过在省内**的挪位
-          //（上面 `textBoxInsideRing` 过滤）；原地或任何候选位都不在省内 → 已丢弃。
-          placements: provPlacements,
+          // 2026-11-29（用户「文字出界，没呆在自己的色块里」）：落点已经由 bestBoxAnchor
+          // 选在"文本盒最靠内"的位置，不再用固定偏移挪；挪出去就丢。
+          placements: undefined,
         });
       }
       // 排障口（只记摘要）：这一档看到几个省名、几个走弯排、几个被丢弃
