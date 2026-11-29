@@ -470,7 +470,10 @@ export function useScenarioExport({
     //    真实 415 省项目里 415 条全是它，旧过滤只认 `Province N` / `feature_`，
     //    于是导出图上糊满 "新省份 35"（这正是“文本显示效果很差”的主因）。
     //    落点用**面积加权形心**（与画布 `ringAreaCentroid` 同口径）。
-    if (flags.labels !== false) {
+    // 2026-11-29（档位互斥）：整图导出 = 画布适屏档（ratio≈1.5）→ 只出势力名；
+    // 省名只在省名档（ratio≤0.55）出，整图导出永远不是那一档。这里不再硬塞省名，
+    // 否则导出图和画布是两套图层叠在一起（要省名得等“区域导出”，未做）。
+    if (flags.labels !== false && polityLabelTier(1) === 'province') {
       for (let i = 0; i < terrain.length; i++) {
         const prov = terrain[i];
         const nm = prov.name || provinceNames.value?.[prov.id];
@@ -503,7 +506,7 @@ export function useScenarioExport({
       polityOfEra: (era, owner) => tl.scenarios[era]?.polities?.find((p) => p.id === owner) || null,
     });
     for (const lb of labels) {
-      if (lb.kind !== 'polity') continue;        // 省名上面已收进候选（带占位名过滤）
+      if (lb.kind !== 'polity') continue;        // 省名按档位不再收进候选（整图 = 势力名档）
       // 2026-10-27：与画布同一条“领土面积 → 字号”口径（EU4 参考图），
       // 上限 = 地图宽度的 10%，所以同一张大图在画布和导出里的相对大小一致。
       let style = POLITY_LABEL_STYLE;
