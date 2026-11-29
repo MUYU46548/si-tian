@@ -19,6 +19,7 @@
 
 import {
   PROVINCE_LABEL_STYLE, POLITY_LABEL_STYLE,
+  ringAreaCentroid, labelFitsOnScreen, LABEL_MIN_AREA_PX,
 } from '../../utils/polityLabels';
 import { drawStyledLabel, fontString, drawTextAlongPath } from '../../utils/labelStyles';
 import { layoutTextAlongPath, slicePathAroundPoint, pathLength } from '../../utils/textOnPath';
@@ -28,7 +29,7 @@ import {
   scenarioLabelTextStyle, burgLabelTextStyle, riverLabelTextStyle, terrainLabelTextStyle,
 } from '../../utils/mapTextStyles';
 import { collectBurgLabels, collectRiverLabels } from '../../utils/scenarioTextPlacement';
-import { collectScenarioLabels } from '../../utils/scenarioLabels';
+import { collectScenarioLabels, ringWorldInfo } from '../../utils/scenarioLabels';
 import {
   planPolityShape, estimateTextWidth, spineStraightness, splitLabelLines,
   pointInRing, distanceToRing, ringFlat, ringSignedDistanceFlat, PROVINCE_MAX_ROTATE,
@@ -290,13 +291,26 @@ export function createLabelLayers() {
     //    一个省名都画不出来；而约定是“画布 → 保留，导出 → 过滤”。现在画布照约定保留。
     if ((view.showPolityLabels || view.showProvinceNames) && terrainRef && terrainRef.length) {
       const provinces = [];
+      // 2026-11-29（5000 提速）：省名档先按**渲染环**的包围盒/面积预筛视口，只把可见省交给
+      // collectScenarioLabels。必须用 ringPointsForRender（collect 里也是它），否则边缘省会因
+      // 原始环与平滑环的差异被漏掉（之前丢过 3 个）。势力/简称档不做，国名要全图领土聚合。
+      const provinceOnly = view.polityLabelTier === 'province';
       for (const prov of terrainRef) {
         if (!prov) continue;
         const r0 = provinceRings(prov)[0];
+        if (!r0 || r0.kind === 'sea' || !Array.isArray(r0.points) || r0.points.length < 3) continue;
+        const pts = ringPointsForRender(r0);
+        if (!pts || pts.length < 3) continue;
+        if (provinceOnly) {
+          const info = ringWorldInfo(pts);
+          if (worldRect && (info.box.maxX < worldRect.minX || info.box.minX > worldRect.maxX
+            || info.box.maxY < worldRect.minY || info.box.minY > worldRect.maxY)) continue;
+          if (!labelFitsOnScreen(info.area, scale, LABEL_MIN_AREA_PX.province)) continue;
+        }
         provinces.push({
           id: prov.id,
           name: prov.name,
-          rings: r0 ? [{ kind: r0.kind, points: ringPointsForRender(r0) }] : [],
+          rings: [{ kind: r0.kind, points: pts }],
         });
       }
       const { ownerRefOf, polityOfEra } = view.polityLabelSources();

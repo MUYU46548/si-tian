@@ -49,6 +49,22 @@ function ringBox(points) {
   return { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY };
 }
 
+// 2026-11-29（5000 省 collect 提速）：世界空间 bbox/面积按**渲染环顶点数组引用**缓存。
+// 这些量与相机无关；5000 省每帧重扫 40 点 × 2 是 collect 约 8ms 的主要来源。
+const ringWorldInfoCache = new WeakMap();
+
+export function ringWorldInfo(points) {
+  if (Array.isArray(points)) {
+    const hit = ringWorldInfoCache.get(points);
+    if (hit) return hit;
+  }
+  const box = ringBox(points || []);
+  const { area, cx, cy } = ringAreaCentroid(points || []);
+  const info = { box, area, cx, cy };
+  if (Array.isArray(points)) ringWorldInfoCache.set(points, info);
+  return info;
+}
+
 export function collectScenarioLabels({
   provinces, tier, scale, ownerRefOf, polityOfEra, highlightOwnerId = null,
   minAreaPx = LABEL_MIN_AREA_PX,
@@ -107,8 +123,9 @@ export function collectScenarioLabels({
       if (skipPlaceholderProvinces && isPlaceholderProvinceName(name)) continue;
       const ring = mainRing(prov);
       if (!ring || ring.kind === 'sea') continue;
-      const { area, cx, cy } = ringAreaCentroid(ring.points);
-      const box = ringBox(ring.points);
+      const info = ringWorldInfo(ring.points);
+      const { area, cx, cy } = info;
+      const box = info.box;
       // 2026-11-29（5.2× 丢字）：视口按**包围盒相交**判，不再要求形心在屏内 ——
       // 边缘省只露一半时形心常在屏外，会被整条漏掉（玉丘那种）。
       if (rect && (box.maxX < rect.minX || box.minX > rect.maxX

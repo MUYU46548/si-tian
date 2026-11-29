@@ -371,12 +371,12 @@ const renderRingCache = new WeakMap();
 export function ringPointsForRender(ring) {
   if (!ring || !Array.isArray(ring.points)) return null;
   if (!ring.fromGrid) return ring.points;
-  for (const q of ring.points) if (q && (q.controlOut || q.controlIn)) return ring.points;
-  // 2026-11-29（提速）：平滑结果按**原始顶点数组引用**缓存 —— 之前每次 plan 都 new 一个
-  // 平滑数组，`provinceGeometry` 的 WeakMap 按顶点数组缓存就永远不命中（5000 省每帧重算几何）。
+  // 2026-11-29（提速）：先查缓存，再扫 40 点控制柄 —— 之前每次 plan 都给 5000 省扫一遍
+  // 控制点（200k 次）才命中缓存，collect 的 8ms 有一半在这里。
   const key = ring.points;
   const hit = renderRingCache.get(key);
   if (hit) return hit;
+  for (const q of ring.points) if (q && (q.controlOut || q.controlIn)) return ring.points;
   const out = smoothRing(ring.points, 2);
   renderRingCache.set(key, out);
   return out;
