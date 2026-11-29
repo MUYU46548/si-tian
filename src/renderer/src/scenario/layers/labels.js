@@ -307,9 +307,9 @@ export function createLabelLayers() {
           provL = (Number(lb.obbLength) || 0) * scale || Math.max(wPx, hPx);
           // 2026-11-29：有效厚度用 min(OBB 厚度, 2×内切半径) —— 凹形省不再被 OBB 高估成大字
           provT = (Number(lb.effThickness) || Number(lb.obbThickness) || 0) * scale || Math.min(wPx, hPx);
-          // 2026-11-29（用户「该大的不大，该小的不小」）：字号**只由省的屏幕厚度决定**（20~44），
-          // 不再拿“名字长度”去压字号 —— 长名字改用竖排/两行，字号保持与省的比例。
-          provFs = Math.max(20, Math.min(44, provT * 0.62));
+          // 2026-11-29（用户「该大的不大，该小的不小」+ 新参考图 4/5）：字号只由省的屏幕厚度决定，
+          // 上限放到 56（参考图最大档省名约占屏宽 4~5%，大省该有 50+），下限 20。
+          provFs = Math.max(20, Math.min(56, provT * 0.62));
           style = { ...PROVINCE_LABEL_STYLE, fontSize: provFs };
         }
         // 势力名字号按**领土屏幕面积**给；sqrt 让面积翻 4 倍字号才翻倍，避免碎国名糊成一片
@@ -383,11 +383,25 @@ export function createLabelLayers() {
                 { x: anchorX, y: anchorY });
             };
             let at = null;
-            // ② 直排
-            if (textW <= provL * 0.95 && provFs * 1.15 <= provT) {
-              const cand = { lines: null, rotate: provinceRotate(lb.axis, lb.elongation) };
-              at = place(cand, provFs);
-              if (at) { shape = cand; anchorX = at.x; anchorY = at.y; }
+            // ② 直排：从省给的字号往下试，**先保横排**（参考图里绝大多数省名是横/斜的），
+            //    缩到 0.68× 或 24px 还放不下才转竖排。
+            if (!shape) {
+              let fsH = provFs;
+              const fsMin = Math.max(24, provFs * 0.68);
+              while (fsH >= fsMin && !shape) {
+                const tw = estimateTextWidth(lb.text, fsH);
+                if (tw <= provL * 0.95 && fsH * 1.15 <= provT) {
+                  const cand = { lines: null, rotate: provinceRotate(lb.axis, lb.elongation) };
+                  at = place(cand, fsH);
+                  if (at) {
+                    provFs = fsH;
+                    style = { ...style, fontSize: provFs };
+                    shape = cand;
+                    anchorX = at.x; anchorY = at.y;
+                  }
+                }
+                if (!shape) fsH *= 0.9;
+              }
             }
             // ③ 竖排（窄省：缩小 + 竖排；按实际盒形**逐档缩到能放**，不是只试最大字号）
             if (!shape) {
