@@ -57,13 +57,13 @@ export function collectScenarioLabels({
   const out = [];
   if (!Array.isArray(provinces) || !provinces.length) return out;
 
-  // ── 势力名 / 简称：**每一档都画** ──────────────────────────────────────────
-  // 🔴 2026-10-27（用户实测“放大后看不到省名、也看不到势力名”）：
-  //    旧实现在最详档**只**返回省名（势力名被 `labelTextFor(..., 'province')` 返回 ''）
-  //    → 放大到能看省名的那一刻，整张图的国家名集体消失。
-  //    Paradox/EU4 的读法是“国家名永远在，省名放大才加”——所以这里不再互斥。
-  const polityTier = tier === 'province' ? 'polity' : tier;
-  if (polityTier !== 'province') {
+  // ── 势力名 / 简称：**只在非省名档画**（2026-11-29 用户定）──────────────────
+  // 🟢 EU4 的分档是**互斥**的：缩小只看见势力名，放大只看见省名。
+  // ⚠️ 这里以前写的是“每一档都画”（2026-10-27 把“放大后看不到省名、也看不到势力名”
+  //    读成了“国家名不该消失”）。用户 2026-11-29 更正：放大档就不该有势力名 ——
+  //    省名档的可见性靠省名自己保证（真地名 + 面积门槛），不靠势力名兜底。
+  if (tier !== 'province') {
+    const polityTier = tier;                       // 'polity' | 'abbr'
     const items = [];
     for (const prov of provinces) {
       if (!prov) continue;

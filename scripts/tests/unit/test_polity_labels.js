@@ -330,6 +330,25 @@ async function main() {
     return `竖排 ${tall.lines.length} 字 / 折 ${flat.lines.length} 行`;
   });
 
+  check('t15 档位互斥（2026-11-29 用户定）：省名档只有省名、势力档只有势力名', () => {
+    const prov = (id, name, x) => ({ id, name, rings: [{ kind: 'land', points: rect(x, 0, 1000, 1000) }] });
+    const provinces = [prov('p1', '长安', 0), prov('p2', '洛阳', 2000)];
+    const owned = {
+      provinces, scale: 1,
+      ownerRefOf: () => ({ owner: 'A', era: 0 }),
+      polityOfEra: () => ({ id: 'A', name: '甲午王朝' }),
+    };
+    const zoomed = SL.collectScenarioLabels({ ...owned, tier: 'province' });
+    assert(zoomed.length > 0, '省名档不该是空的');
+    assert(zoomed.every((l) => l.kind === 'province'), '省名档里出现了势力名');
+    const mid = SL.collectScenarioLabels({ ...owned, tier: 'polity' });
+    assert(mid.length > 0, '势力档不该是空的');
+    assert(mid.every((l) => l.kind === 'polity'), '势力档里出现了省名');
+    const far = SL.collectScenarioLabels({ ...owned, tier: 'abbr' });
+    assert(far.every((l) => l.kind === 'polity'), '简称档里出现了省名');
+    return `省名档 ${zoomed.length} 条 / 势力档 ${mid.length} 条`;
+  });
+
   // ---------- 汇总 ----------
   const failed = results.filter((r) => !r.ok);
   for (const r of results) {
