@@ -73,13 +73,21 @@ function boxMargin(cx, cy, w, h, angle, ring) {
     [-hw, -hh], [0, -hh], [hw, -hh], [hw, 0], [hw, hh],
     [0, hh], [-hw, hh], [-hw, 0], [0, 0],
   ];
-  // 2026-11-29（提速）：环只解码一次；9 个点各扫一遍，不再每次 map/filter 分配新数组
-  const flat = ringFlat(ring);
+  // 2026-11-29（提速）：环只解码一次；9 个点各扫一遍，不再每次 map/filter 分配新数组。
+  // `__SITIAN_LABEL_LEGACY_BOX__` 保留旧路径（A/B 同图对比用，生产不设）。
+  const legacy = typeof window !== 'undefined' && !!window.__SITIAN_LABEL_LEGACY_BOX__;
+  const flat = legacy ? null : ringFlat(ring);
   let min = Infinity;
   for (const [dx, dy] of pts) {
     const x = cx + dx * ca - dy * sa;
     const y = cy + dx * sa + dy * ca;
-    const m = ringSignedDistanceFlat(x, y, flat);
+    let m;
+    if (legacy) {
+      const d = distanceToRing(x, y, ring);
+      m = pointInRing(x, y, ring) ? d : -d;
+    } else {
+      m = ringSignedDistanceFlat(x, y, flat);
+    }
     if (m < min) min = m;
   }
   return min;
@@ -252,6 +260,7 @@ export function createLabelLayers() {
       view.eraIndex, view.date, view.diffMode,
       // 档位与字号必须进缓存键：滚轮跨档时“候选集/字号”都变，漏了就会画面不动（假"没反应"）
       view.labelDetail(), view.labelScale().toFixed(3), view.polityLabelTier,
+      (typeof window !== 'undefined' && window.__SITIAN_LABEL_LEGACY_BOX__) ? 1 : 0,
       // 地形注记的保留区（显示开关 + 档位）也改变排布结论
       view.showTerrainNames ? 1 : 0,
     ];
