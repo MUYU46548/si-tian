@@ -571,12 +571,31 @@ export function createLabelLayers() {
       remaining = remaining.filter((c) => !extraIds.has(c.id));
     }
     const placed = placedAll;
-    // 5.2× 丢字诊断：排布阶段到底丢了多少省名（cands → placed）
+    // 2026-11-29（用户：没字的省不能接受）：缩到 18px 仍撞的省名**强制放在落点**（允许压字），
+    // 不再整条丢。放在 plan 里、不进 layout 的碰撞表 —— 只影响这几条，不传染已排好的。
+    const forced = [];
+    for (const c of remaining) {
+      forced.push({
+        kind: c.kind,
+        text: c.text,
+        style: { ...c.style, fontSize: Math.max(16, Number(c.style && c.style.fontSize) || 18) },
+        highlight: !!c.highlight,
+        wx: (c.x - view.cameraX) / scale,
+        wy: (c.y - view.cameraY) / scale,
+        lines: c.lines || null,
+        rotate: c.rotate || 0,
+        spine: c.spine || null,
+        path: null,
+        forced: true,
+      });
+    }
+    // 5.2× 丢字诊断：排布阶段到底丢了多少省名（cands → placed，含强制放入的）
     if (typeof window !== 'undefined' && window.__SITIAN_LABEL_STATS__) {
       const pc = cands.filter((c) => c.kind === 'province').length;
       const pp = placed.filter((p) => p.kind === 'province').length;
-      window.__SITIAN_LABEL_STATS__.placed = pp;
-      window.__SITIAN_LABEL_STATS__.layoutDropped = pc - pp;
+      window.__SITIAN_LABEL_STATS__.placed = pp + forced.length;
+      window.__SITIAN_LABEL_STATS__.layoutDropped = Math.max(0, pc - pp - forced.length);
+      window.__SITIAN_LABEL_STATS__.forced = forced.length;
     }
     const plan = placed.map((p) => ({
       kind: p.kind,
@@ -590,6 +609,7 @@ export function createLabelLayers() {
       spine: p.spine || null,
       path: p.kind === 'river' ? (p.path || null) : null,
     }));
+    plan.push(...forced);
     planCache = { refs, nums, plan };
     if (typeof window !== 'undefined' && window.__SITIAN_LABEL_STATS__
       && typeof performance !== 'undefined') {
