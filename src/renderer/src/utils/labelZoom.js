@@ -34,8 +34,9 @@ export const ZOOM_DETAILS = Object.freeze(['close', 'near', 'mid', 'far']);
 /**
  * 档位阈值（ratio 上沿）：
  * `close ≤0.35 < near ≤0.6 < mid ≤2.2 < far`。
- * `close` 与 `polityLabels.POLITY_LABEL_THRESHOLDS.provinceVisibleRatio` 同一数值 ——
- * “省名出现”与“最详档”本来就该是同一刻。
+ * ⚠️ 2026-11-29：`close` **不再**等于 `polityLabels.POLITY_LABEL_THRESHOLDS.provinceVisibleRatio`
+ *    （后者 0.35 → 0.55，参考图 2 区域档就出省名）。两者故意分开：省名先出（0.55），
+ *    城镇/河流细节后出（0.35）；否则区域档会先糊上一堆城镇名。
  *
  * ⚠️ mid 的上沿取 2.2（而不是 1.6）：地图占视口 62%（ratio 1.62）时仍然"整图看得见"，
  *    这时候还把首都名一起收掉就太激进了（`test_149` 的适屏刚好落在 1.62，当场红）。

@@ -17,12 +17,16 @@ import { axisFromMoments } from './labelOrient';
 
 /**
  * 档位阈值。`visibleRatio = 视口可见世界宽度 / 地图世界宽度`。
- * ≤0.35 → 放大（只看得到三分之一以内的地图）→ 省名
+ * ≤0.55 → 放大（看得到一半左右的地图以内）→ 省名
  * ≤1.2  → 中档（大致整图 ~ 略超整图）    → 势力名
  * >1.2  → 缩小（地图只占视口一小块）      → 势力简称
+ *
+ * ⚠️ 2026-11-29（参考图 `20261129-02`：区域档就是省名）：省名阈值 0.35 → **0.55**。
+ * 0.35 太晚 —— 5.2×（ratio 0.43）还是国名，而参考图同档已经全是省名。
+ * `labelZoom` 的 close 档（0.35，管城镇/河流细节）**故意不跟**：省名先出、细节后出。
  */
 export const POLITY_LABEL_THRESHOLDS = Object.freeze({
-  provinceVisibleRatio: 0.35,
+  provinceVisibleRatio: 0.55,
   polityVisibleRatio: 1.2,
 });
 
