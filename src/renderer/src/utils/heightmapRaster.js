@@ -22,6 +22,12 @@
 
 import { CHANNEL_KEYS, CHANNEL_UNASSIGNED_HEX } from './heightmapChannels';
 import { buildSeaDepth } from './seaDepth';
+// 🔴 2026-11-29：浮雕色带**唯一定义**搬到 `landmassRelief.js`（那里同时拥有造陆面板那份）。
+//    本文件不再自带一份同名常量 —— 11-28 就是因为两份同名 `RELIEF_LAND_STOPS`，
+//    "去沙黄"改在了面板那份上，剧本画布一个像素都没变。
+import {
+  SCENARIO_RELIEF_STOPS, scenarioReliefStops, reliefRampName,
+} from './landmassRelief';
 
 // ── 陆海底色（无主省份本色 / 海洋底）───────────────────────────────────────
 export const LAND_BASE_COLOR = [220, 216, 207];   // #dcd8cf
@@ -51,24 +57,16 @@ export const TERRAIN_LAND_STOPS = Object.freeze([
   [100, 244, 246, 248],
 ]);
 /**
- * 剧本视图「浮雕底」专用色带（2026-11-03）。
+ * 剧本视图「浮雕底」专用色带（2026-11-03；2026-11-29 定义搬到 `landmassRelief.js`）。
+ *
+ * 这里保留同名导出只为兼容既有引用（`scripts/tests/tools/_audit_erosion.mjs` 读 `HR.RELIEF_LAND_STOPS`）——
+ * **定义只有一份**，改颜色请去 `utils/landmassRelief.js`（`SCENARIO_RELIEF_STOPS`）。
  *
  * 为什么不直接用 `TERRAIN_LAND_STOPS`：那条是给**地形图**自己看的（绿得比较足），
  * 铺在政治色下面当"纸"时会把省份颜色带偏（一片红省看起来发橄榄）。EU4 的地形底是
  * **低饱和的灰绿→灰褐**，饱和度全留给政治色 —— 所以这条色带的绿/棕都往灰里压了一档。
  */
-export const RELIEF_LAND_STOPS = Object.freeze([
-  // 2026-11-04（暮雨：“奇怪的阴影，尤其是海岸边界”）：底部原来 [92,98,82] 是**灰橄榄**，
-  // 海岸那圈陆格恰好落在最低档 → 沿岸一条灰带；双线性再把它糊进海里，看起来像投影。
-  // 改成暖砂/湿地色（仍然低饱和，不抢政治色），海岸读起来是“滩涂”而不是“脏影”。
-  [0, 176, 158, 122],
-  [25, 182, 166, 130],
-  [50, 172, 158, 124],
-  [70, 173, 166, 135],
-  [84, 180, 170, 149],
-  [93, 199, 193, 183],
-  [100, 238, 239, 240],
-]);
+export const RELIEF_LAND_STOPS = SCENARIO_RELIEF_STOPS;
 /** FMG 13 群系色（顺序 = `heightMath.BIOME_KEYS`，与 SP-1025 `BIOME_COLORS` 同表） */
 export const BIOME_RGB = Object.freeze([
   [70, 110, 171], [251, 231, 159], [181, 184, 135], [210, 208, 130],
@@ -295,7 +293,7 @@ export function cellColor(kind, i, hm, palette, ctx) {
       // 若按 t=1 取到色带末端就是近黑（用户截图里的"黑海"）。0.7 落在海蓝/深蓝之间。
       return oceanDepthColor(0.06 + 0.64 * clamp01(tt));
     }
-    if (kind === 'relief') return sampleStops(RELIEF_LAND_STOPS, hs);
+    if (kind === 'relief') return sampleStops(scenarioReliefStops(), hs);
     if (kind === 'terrain') return sampleStops(TERRAIN_LAND_STOPS, hs);
     return satelliteLandColor(hs, hm.biome ? hm.biome[i] : 4);
   }
@@ -608,6 +606,75 @@ function cellRgbFor(hm, key, build) {
 }
 
 /**
+ * 把陆地环栅格化成**逐输出像素**的 0/1 掩膜（2026-11-29）。
+ *
+ * 为什么是栅格化而不是逐像素点判定：`cw×ch` 在 4096 宽时约 1,000 万像素，
+ * 逐像素做多边形判定是秒级；而"一次 Path2D 填充 + 分块读回"是几十毫秒。
+ *
+ * @param {Array<Array<{x:number,y:number}|number[]>>} rings 世界坐标闭合环
+ * @param {number} minX @param {number} minY 输出画布左上角的世界坐标
+ * @param {number} ppu 每世界单位像素数
+ * @param {number} cw @param {number} ch 输出尺寸
+ * @returns {Uint8Array|null} 长度 cw*ch，1 = 陆（环内）；失败返回 null（调用方退回旧口径）
+ */
+function buildLandMaskRaster(rings, minX, minY, ppu, cw, ch) {
+  if (typeof document === 'undefined' || !document) return null;
+  try {
+    const cv = document.createElement('canvas');
+    cv.width = cw;
+    cv.height = ch;
+    const rc = cv.getContext('2d', { willReadFrequently: true });
+    if (!rc) return null;
+    // 世界坐标 → 画布像素：px = (x - minX) * ppu
+    rc.setTransform(ppu, 0, 0, ppu, -minX * ppu, -minY * ppu);
+    const xy = (p) => (Array.isArray(p)
+      ? [Number(p[0]), Number(p[1])]
+      : [Number(p && p.x), Number(p && p.y)]);
+    rc.beginPath();
+    let any = false;
+    for (let r = 0; r < rings.length; r++) {
+      const ring = rings[r];
+      if (!ring || ring.length < 3) continue;
+      const p0 = xy(ring[0]);
+      if (!Number.isFinite(p0[0]) || !Number.isFinite(p0[1])) continue;
+      rc.moveTo(p0[0], p0[1]);
+      for (let i = 1; i < ring.length; i++) {
+        const p = xy(ring[i]);
+        if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) continue;
+        rc.lineTo(p[0], p[1]);
+      }
+      rc.closePath();
+      any = true;
+    }
+    if (!any) return null;
+    rc.fillStyle = '#fff';
+    rc.fill();
+    // 分块读回：整张 getImageData 在 4096 宽时是 40 MB 的一次性分配，分块只要 1/8 左右。
+    const mask = new Uint8Array(cw * ch);
+    const CHUNK = 256;
+    for (let y0 = 0; y0 < ch; y0 += CHUNK) {
+      const rows = Math.min(CHUNK, ch - y0);
+      const d = rc.getImageData(0, y0, cw, rows).data;
+      const base = y0 * cw;
+      for (let i = 0; i < cw * rows; i++) mask[base + i] = d[i * 4 + 3] >= 128 ? 1 : 0;
+    }
+    return mask;
+  } catch (_) {
+    return null;      // 超大画布 / 安全限制：宁可退回旧口径，也不要整张浮雕画不出来
+  }
+}
+
+/**
+ * 浮雕栅格的**样式键**（缓存失效用，2026-11-29）：
+ * 色带候选（`paper` / `cool`）+ 掩膜开关。改这两个排障口必须让缓存重烘，
+ * 否则"改了没反应"（本项目反复踩的那条坑）。
+ */
+export function reliefStyleKey() {
+  const maskOff = typeof window !== 'undefined' && window && window.__SITIAN_RELIEF_MASK__ === false;
+  return reliefRampName() + '|m' + (maskOff ? 0 : 1);
+}
+
+/**
  * 平滑档：格分辨率 RGB → 子格双线性上采样。
  *
  * **分辨率口径（2026-11-08 用户拍板）**：底档按**固定宽度**烘焙（`opts.bakeWidth`，
@@ -637,7 +704,7 @@ function buildSmoothRaster(kind, hm, values, palette, spacing, p0, cols, rows, m
   // 🔴 2026-11-08 晚：**按高度图对象缓存**。视口块 + 整幅底图 + 粗档一次开图要烘 3–4 张，
   //    每张都在这里花 100ms 重算同一份逐格颜色（154k 格实测 105ms/次）—— 三张就是 300ms 白烧。
   //    同一个 hm 对象（写口一律换对象 → 引用变即失效）+ 同一档/同一阴影参数 = 同一份颜色。
-  const cellRgb = cellRgbFor(hm, `${kind}|${cols}x${rows}|sh${shade ? 1 : 0}|${ctx && ctx.landAsSea ? 1 : 0}`, () => {
+  const cellRgb = cellRgbFor(hm, `${kind}|${cols}x${rows}|sh${shade ? 1 : 0}|${ctx && ctx.landAsSea ? 1 : 0}|rp${kind === 'relief' ? reliefRampName() : ''}`, () => {
     const arr = new Uint8Array(n * 3);
     for (let i = 0; i < n; i++) {
       const c = cellColor(kind, i, hm, palette, ctx);
@@ -666,6 +733,14 @@ function buildSmoothRaster(kind, hm, values, palette, spacing, p0, cols, rows, m
   const vv = contour ? new Float32Array(cw * ch) : null;
 
   const cMax = cols - 1, rMax = rows - 1;
+
+  // ── 陆地掩膜（2026-11-29，cells 地图）──────────────────────────────────────
+  // 把海岸环栅格化成逐像素 0/1：浮雕的海陆分界**照画出来的海岸线**，不再照
+  // "插值高度 ≥ 20"（后者最多外溢半格，在省色块外露一条沙滩带 —— 用户 11-28 报的那个）。
+  // 掩膜只在调用方显式给 `landRings` 时启用（`utils/reliefLandMask.js` 决定给不给）。
+  const landMask = (opts && Array.isArray(opts.landRings) && opts.landRings.length)
+    ? buildLandMaskRaster(opts.landRings, minX, minY, ppu, cw, ch)
+    : null;
 
   /** 逐行填充（同步与分块共用这一段 —— 两份实现必然漂移） */
   function fillRows(sy0, sy1) {
@@ -712,10 +787,14 @@ function buildSmoothRaster(kind, hm, values, palette, spacing, p0, cols, rows, m
       // 🔴 现象：海岸一圈灰蓝“脏影”。原因是四邻双线性把**陆格（暖褐）**与**海格（青）**
       //    混成一种中间色，而混色带的宽度 = 一格（真实项目 9.16 世界单位 ≈ 30px @336%）。
       //    早先试过“少数派权重清零再归一化”，因为**格边界**与**矢量海岸线**不是同一条而露出白边。
-      //    这次按**插值高度**分界（`hh < RASTER_SEA_LEVEL` 即海）—— 那是与海岸线等高线同一个阈值，
-      //    所以分界与画出来的海岸线是同一条边；陆侧只从陆格取色，海侧只从海深场取色。
+      //    那次改成按**插值高度**分界；2026-11-29 起，cells 地图进一步用**矢量海岸线掩膜**
+      //    （`landMask`）分界 —— 因为插值高度仍会比省色块外溢最多半格（用户 11-28 的"沙滩带"）。
+      //    陆侧只从陆格取色，海侧只从海深场取色。
       if (kind === 'relief') {
-        if (hh < RASTER_SEA_LEVEL) {
+        // 2026-11-29：海陆分界优先用**矢量海岸线掩膜**（`landMask`），没有掩膜时退回
+        // "插值高度 ≥ 海平面"（老口径，导入图/造陆图保持原样）。
+        const onLand = landMask ? (landMask[sy * cw + sx] === 1) : (hh >= RASTER_SEA_LEVEL);
+        if (!onLand) {
           let tt = 0;
           const seaT = ctx && ctx.sea && ctx.sea.t;
           if (seaT) {

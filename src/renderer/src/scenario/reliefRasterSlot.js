@@ -14,26 +14,61 @@
 // 为什么单独一个模块：`ScenarioMap.vue` 有 6,120 行闸门（`unit/test_scenario_map_split.js` m1），
 // 这段解释与状态放进去就要挤掉别的代码。
 
-let slot = { hm: null, width: 0, raster: null };
+import { buildHeightmapRaster, reliefStyleKey } from '../utils/heightmapRaster';
+import { reliefLandRings, reliefMaskEnabled } from '../utils/reliefLandMask';
+
+let slot = { hm: null, width: 0, styleKey: '', raster: null };
+
+/**
+ * 剧本视图浮雕栅格（`ScenarioMap` 的唯一入口，2026-11-29 从组件里搬出来）。
+ *
+ * 搬出来的原因：`ScenarioMap.vue` 有 6,120 行闸门（`unit/test_scenario_map_split.js` m1），
+ * 而这一刀要加"陆地掩膜 + 色带候选"两个口径 —— 放在组件里就得挤掉别的代码。
+ *
+ * 口径：
+ *   · 色带：`utils/landmassRelief.js`（`paper` 现状 / `cool` 候选；排障口 `__SITIAN_RELIEF_RAMP__`）；
+ *   · 掩膜：cells 地图把浮雕的海陆分界对齐到**画出来的海岸线**（`utils/reliefLandMask.js`；
+ *     排障口 `__SITIAN_RELIEF_MASK__ = false` 关）；
+ *   · 阴影：2026-11-04（暮雨"这些奇怪的阴影，尤其是海岸边界"）把 `shade` 从 1.25 收到 0.85、
+ *     明暗区间 0.90~1.02 —— 阴影只负责"坡向"，不再负责"脏"。
+ */
+export function reliefRasterForBaseMap(hm, need, baseMap) {
+  return reliefRasterFor(hm, need, reliefStyleKey(), (width) => buildHeightmapRaster(hm, 'relief', {
+    shade: 0.85, min: 0.9, max: 1.02, bakeWidth: width,
+    landRings: reliefMaskEnabled() ? reliefLandRings(baseMap) : null,
+  }));
+}
 
 /**
  * 取（必要时烘）浮雕整幅栅格。
  * @param {object} hm 高度图（**对象引用**就是缓存键：换对象 = 内容变了）
  * @param {number} need 当前缩放需要的烘焙宽度（`bakeWidthFor` 算出来的）
+ * @param {string} styleKey 色带/掩膜等**不影响几何但影响像素**的口径（2026-11-29）：
+ *        改候选色带或关掉掩膜时必须重烘，否则"改了没反应"（同 2026-11-16 那条缓存键纪律）。
  * @param {(width:number)=>object} build 烘焙函数（返回 `{canvas,minX,minY,w,h}`）
  * @returns {object|null}
  */
-export function reliefRasterFor(hm, need, build) {
+export function reliefRasterFor(hm, need, styleKey, build) {
   if (!hm) return null;
-  if (slot.hm === hm && slot.raster && slot.width >= need) return slot.raster;
+  const key = String(styleKey || '');
+  if (slot.hm === hm && slot.raster && slot.styleKey === key && slot.width >= need) return slot.raster;
   const built = build(need);
-  if (built) slot = { hm, width: need, raster: built };
+  if (built) slot = { hm, width: need, styleKey: key, raster: built };
   return built;
 }
 
-/** 排障口：当前槽里那张的宽度 / 是不是有货（`window.__SITIAN_RELIEF_SLOT__`） */
+/** 排障口：当前槽里那张的宽度 / 是不是有货 / 烘到哪了（`window.__SITIAN_RELIEF_SLOT__`） */
 export function reliefSlotInfo() {
-  return { hasRaster: !!(slot.raster && slot.raster.canvas), width: slot.width, hm: slot.hm ? 'obj' : null };
+  const cv = slot.raster && slot.raster.canvas;
+  const bake = cv && cv.__sitianBake;      // 分块烘焙时挂的状态（同 heightmapRaster#buildSmoothRaster）
+  return {
+    hasRaster: !!cv,
+    width: slot.width,
+    styleKey: slot.styleKey,
+    done: bake ? !!bake.done : !!cv,       // 同步烘 / 未烘：有画布即视为完成
+    progress: bake ? bake.progress : (cv ? 1 : 0),
+    hm: slot.hm ? 'obj' : null,
+  };
 }
 
 // 排障口挂到 window（2026-11-16）：注释里一直写着 `window.__SITIAN_RELIEF_SLOT__`，但从没挂上过 ——

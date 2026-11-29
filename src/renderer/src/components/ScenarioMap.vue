@@ -995,7 +995,7 @@ import { createLayerRegistry } from '../utils/scenarioLayerRegistry';
 import { drawBackgroundLayer, drawBiomeLegendLayer } from '../scenario/layers/background';
 import { renderProfiler, attachFrameTotal } from '../scenario/renderProfile';
 import { rasterProgressiveOpts, setRasterRefineHandler, bakeWidthFor } from '../scenario/rasterRefine';
-import { reliefRasterFor } from '../scenario/reliefRasterSlot';
+import { reliefRasterForBaseMap } from '../scenario/reliefRasterSlot';
 import { reliefPatchPass } from '../scenario/viewBake';
 import { attachProvinceFillBitmap } from '../scenario/provinceFillBake';   // 规模刀 2：省色块整幅位图
 import { drawSeaDetailLayer, drawPoliticalCoastLayer } from '../scenario/layers/coast';
@@ -1203,7 +1203,7 @@ import {
 // 语义与旧实现**逐字节同义**（靠后的省盖在上面、洞点不中），索引按 terrain 引用缓存。
 import { createProvinceHitCache, hitProvince } from '../utils/provinceHitIndex';
 // 配色单一来源（2026-10-01）：省份色板 / 海域填充与海界 / 陆界 —— 画布与 SVG 导出共用一份
-import { PROVINCE_PALETTE, nextProvinceColor, SEA_FILL, SEA_EDGE, BORDER_COLOR } from '../utils/scenarioPalette';
+import { PROVINCE_PALETTE, nextProvinceColor, SEA_FILL, SEA_EDGE, BORDER_COLOR, politicalWashNow } from '../utils/scenarioPalette';
 // 群系 → 颜色：唯一实现在 `utils/biomeColors.js`（与 PlanetMap 同源，2026-11-05 收口）
 import { BIOME_COLORS } from '../utils/biomeColors';
 // B 方案（批量铺底）：画布里要**实时预览** Voronoi 边界，所以直接复用纯几何层（与 store 同一份实现）
@@ -3933,9 +3933,9 @@ function drawRasterLayer(c, kind, alpha) {
 // 铺在政治色**下面**；省份填色按 `view.politicalWash`（0.42）水洗上去。
 //
 // 只跑政治档（landsea / none）：height/temp/prec 这些栅格档自己就是地形图，再叠一层会糊。
-// 关掉的开关：`window.__SITIAN_SCENARIO_RELIEF__ = false`（排障/对比用，默认 undefined = 开）。
+// 开关（排障/对照用）：`__SITIAN_SCENARIO_RELIEF__ = false` 关整层；掩膜/色带/水洗三个
+// 对照口见 `reliefRasterSlot.js` / `heightmapRaster.js` / `scenarioPalette.js`（默认 undefined = 产品口径）。
 // ══════════════════════════════════════════════════════════════════
-const POLITICAL_WASH = 0.42;
 
 function reliefOn() {
   if (typeof window !== 'undefined' && window.__SITIAN_SCENARIO_RELIEF__ === false) return false;
@@ -3945,19 +3945,10 @@ function reliefOn() {
   return !!(hm && hm.grid && Array.isArray(hm.grid.points) && hm.grid.points.length);
 }
 
-/**
- * 浮雕栅格（与导出共用同一份“只长不缩”槽，见 `scenario/reliefRasterSlot.js`）。
- * 缓存键 = **高度图对象引用**（涂抹/撤销/重采样都会换对象 → 自动失效）。
- */
+/** 浮雕栅格（槽 + 色带/掩膜口径见 `scenario/reliefRasterSlot.js`；缓存键 = 高度图对象引用） */
 function getReliefRaster() {
   const hm = baseMapKey.value ? store.getHeightmapFor(baseMapKey.value) : null;
-  if (!hm) return null;
-  // 🔴 2026-11-04（暮雨：“这些奇怪的阴影，尤其是海岸边界”）：原来写死 `shade: 1.25`，
-  //    在 193×88 的格子上，一格 ≈ 4~5 屏幕像素，再被双线性放大 —— 每座丘陵都变成
-  //    一块几十像素的软斑，海岸那圈更低的高度差直接糊成“投影”。改成 0.85，并把明暗区间
-  //    收到 0.90~1.02（原来是 0.80~1.03）：阴影只负责“坡向”，不再负责“脏”。
-  return reliefRasterFor(hm, bakeWidthFor(hm, cameraScale.value),
-    (need) => buildHeightmapRaster(hm, 'relief', { shade: 0.85, min: 0.9, max: 1.02, bakeWidth: need }));
+  return hm ? reliefRasterForBaseMap(hm, bakeWidthFor(hm, cameraScale.value), baseMap.value) : null;
 }
 
 /**
@@ -4508,7 +4499,7 @@ function makeLayerView(opts) {
     showRelief: relief,
     reliefRaster: getReliefRaster,
     reliefPatch: reliefPatchPass,
-    politicalWash: relief ? POLITICAL_WASH : 1,
+    politicalWash: relief ? politicalWashNow() : 1,
     showBiomes: showBiomes.value,
     timeline: timeline.value,
     eraIndex: tlEra.value,
