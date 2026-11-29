@@ -754,8 +754,8 @@ export function createLabelLayers() {
   }
 
   /** 画出排布结论里的指定档位（世界坐标 → drawStyledLabel） */
-  function drawPlanned(c, view, kinds) {
-    const plan = getPlan(view);
+  function drawPlanned(c, view, kinds, cachedPlan = null) {
+    const plan = Array.isArray(cachedPlan) && cachedPlan.length ? cachedPlan : getPlan(view);
     if (!plan.length) return;
     const scale = view.cameraScale;
     for (const lb of plan) {
@@ -778,13 +778,16 @@ export function createLabelLayers() {
   }
 
   /** 省名 + 势力名（门控在层里：两个开关各自生效） */
-  function drawPolity(c, view) {
+  function drawPolity(c, view, useCachedPlan = false) {
     if (!view.showPolityLabels && !view.showProvinceNames) {
       // 旧实现只判 showPolityLabels；两个开关都在时也得“单开省名”能出字
       if (!view.showProvinceNames) return;
     }
     if (view.mode !== 'scenario') return;
-    drawPlanned(c, view, ['province', 'polity']);
+    // 2026-11-29（高频平移/缩放）：相机移动期不重排，直接画**上一次完整 plan** ——
+    // 世界坐标没变，跟着相机平移/缩放；省名不再整层消失。停稳后 140ms 的 settles 再重排。
+    const cached = useCachedPlan && planCache.plan && planCache.plan.length ? planCache.plan : null;
+    drawPlanned(c, view, ['province', 'polity'], cached);
   }
 
   /**

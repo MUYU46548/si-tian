@@ -4793,8 +4793,8 @@ function renderFrame() {
   if (!strokeBaseBuilding && !cameraMotion) labelLayers.drawTerrain(ctx.value, makeLayerView());
   if (!strokeBaseBuilding && showLabels.value && !cameraMotion) labelLayers.drawScenarioLabels(ctx.value, makeLayerView());
   // A8：势力标注画在用户浮动文本之后（势力名是底层读物，不该被浮字压住）
+  if (!strokeBaseBuilding) labelLayers.drawPolity(ctx.value, makeLayerView(), cameraMotion);
   if (!strokeBaseBuilding && !cameraMotion) {
-    labelLayers.drawPolity(ctx.value, makeLayerView());
     drawReliefIconsLayer(ctx.value, makeLayerView());
     drawScenarioMarkersLayer(ctx.value, makeLayerView());
   }
