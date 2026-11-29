@@ -48,14 +48,14 @@ export const BORDER_COLOR = '#7b5b3f';
 export const EXPORT_OCEAN = '#24455f';
 
 /**
- * 政治水洗比例（2026-11-03 的 `POLITICAL_WASH`，2026-11-29 搬到这里）。
+ * 政治水洗比例（2026-11-03 的 `POLITICAL_WASH`，2026-11-29 搬到 `utils/scenarioPalette.js` 并定为 0.50）。
  *
- * 含义：**浮雕底打开时**省份填色的 alpha（1 = 旧口径不透明；0.42 = EU4 式"地形从政治色下面透出来"）。
- * 对照口：`window.__SITIAN_POLITICAL_WASH__ = 0.50`（出"政治色板 + 浮雕配比"对照图用；
- * 非法值回落 0.42，默认 undefined = 产品口径）。
+ * 含义：**浮雕底打开时**省份填色的 alpha（1 = 旧口径不透明；0.50 = EU4 式"地形从政治色下面透出来"，
+ * 同时让省色比旧值 0.42 更"实"一点）。2026-11-29 用户选 D 组时一并定的。
+ * 对照口：`window.__SITIAN_POLITICAL_WASH__`（非法值回落 0.50，默认 undefined = 产品口径）。
  * 搬出 `ScenarioMap.vue` 的原因之一：那个文件有 6,120 行闸门（`unit/test_scenario_map_split.js` m1）。
  */
-export const POLITICAL_WASH = 0.42;
+export const POLITICAL_WASH = 0.5;
 
 /** 当前政治水洗比例（读对照口；非法值回落产品默认） */
 export function politicalWashNow() {

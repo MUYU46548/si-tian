@@ -3930,11 +3930,11 @@ function drawRasterLayer(c, kind, alpha) {
 // 用户对照《欧陆风云4》的原话：EU4 一屏约 65% 地形纹理 + 25% 政治水洗 + 10% 线字；
 // 我们 90% 是平涂色块 —— 参数怎么调都不像，因为缺的是那 65% 的“地形”。
 // 做法：底图本来就有高度图 → 复用 `heightmapRaster` 的“地形色 + 山体阴影”档，
-// 铺在政治色**下面**；省份填色按 `view.politicalWash`（0.42）水洗上去。
+// 铺在政治色**下面**；省份填色按 `view.politicalWash`（0.50）水洗上去。
 //
 // 只跑政治档（landsea / none）：height/temp/prec 这些栅格档自己就是地形图，再叠一层会糊。
-// 开关（排障/对照用）：`__SITIAN_SCENARIO_RELIEF__ = false` 关整层；掩膜/色带/水洗三个
-// 对照口见 `reliefRasterSlot.js` / `heightmapRaster.js` / `scenarioPalette.js`（默认 undefined = 产品口径）。
+// 开关（排障/对照用）：`__SITIAN_SCENARIO_RELIEF__ = false` 关整层；掩膜/水洗两个
+// 对照口见 `reliefRasterSlot.js` / `scenarioPalette.js`（默认 undefined = 产品口径）。
 // ══════════════════════════════════════════════════════════════════
 
 function reliefOn() {

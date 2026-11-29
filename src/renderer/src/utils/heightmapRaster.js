@@ -26,7 +26,7 @@ import { buildSeaDepth } from './seaDepth';
 //    本文件不再自带一份同名常量 —— 11-28 就是因为两份同名 `RELIEF_LAND_STOPS`，
 //    "去沙黄"改在了面板那份上，剧本画布一个像素都没变。
 import {
-  SCENARIO_RELIEF_STOPS, scenarioReliefStops, reliefRampName,
+  SCENARIO_RELIEF_STOPS,
 } from './landmassRelief';
 
 // ── 陆海底色（无主省份本色 / 海洋底）───────────────────────────────────────
@@ -293,7 +293,7 @@ export function cellColor(kind, i, hm, palette, ctx) {
       // 若按 t=1 取到色带末端就是近黑（用户截图里的"黑海"）。0.7 落在海蓝/深蓝之间。
       return oceanDepthColor(0.06 + 0.64 * clamp01(tt));
     }
-    if (kind === 'relief') return sampleStops(scenarioReliefStops(), hs);
+    if (kind === 'relief') return sampleStops(SCENARIO_RELIEF_STOPS, hs);
     if (kind === 'terrain') return sampleStops(TERRAIN_LAND_STOPS, hs);
     return satelliteLandColor(hs, hm.biome ? hm.biome[i] : 4);
   }
@@ -666,12 +666,13 @@ function buildLandMaskRaster(rings, minX, minY, ppu, cw, ch) {
 
 /**
  * 浮雕栅格的**样式键**（缓存失效用，2026-11-29）：
- * 色带候选（`paper` / `cool`）+ 掩膜开关。改这两个排障口必须让缓存重烘，
- * 否则"改了没反应"（本项目反复踩的那条坑）。
+ * 只有掩膜开关一个口径（色带已固定为 `SCENARIO_RELIEF_STOPS`）。
+ * 改排障口必须让缓存重烘，否则"改了没反应"（本项目反复踩的那条坑）。
  */
 export function reliefStyleKey() {
   const maskOff = typeof window !== 'undefined' && window && window.__SITIAN_RELIEF_MASK__ === false;
-  return reliefRampName() + '|m' + (maskOff ? 0 : 1);
+  const allMaps = typeof window !== 'undefined' && window && window.__SITIAN_RELIEF_MASK_ALL__ === true;
+  return 'm' + (maskOff ? 0 : 1) + (allMaps ? 'a1' : '');
 }
 
 /**
@@ -704,7 +705,7 @@ function buildSmoothRaster(kind, hm, values, palette, spacing, p0, cols, rows, m
   // 🔴 2026-11-08 晚：**按高度图对象缓存**。视口块 + 整幅底图 + 粗档一次开图要烘 3–4 张，
   //    每张都在这里花 100ms 重算同一份逐格颜色（154k 格实测 105ms/次）—— 三张就是 300ms 白烧。
   //    同一个 hm 对象（写口一律换对象 → 引用变即失效）+ 同一档/同一阴影参数 = 同一份颜色。
-  const cellRgb = cellRgbFor(hm, `${kind}|${cols}x${rows}|sh${shade ? 1 : 0}|${ctx && ctx.landAsSea ? 1 : 0}|rp${kind === 'relief' ? reliefRampName() : ''}`, () => {
+  const cellRgb = cellRgbFor(hm, `${kind}|${cols}x${rows}|sh${shade ? 1 : 0}|${ctx && ctx.landAsSea ? 1 : 0}`, () => {
     const arr = new Uint8Array(n * 3);
     for (let i = 0; i < n; i++) {
       const c = cellColor(kind, i, hm, palette, ctx);

@@ -45,14 +45,12 @@ DEV_PORT = 5180
 CDP_PORT = 9222
 
 # 当前像素基线（改动观感后必须重立，并把这里与 AGENTS.md 一起改）
-# 2026-11-08 重立（v20261108k）：**视口块默认开**（`scenario/viewBake.js`）。
-#   适屏档不烘块（ppu 判据），所以**主帧与前两版完全相同**（hash 372350fc / hashNoLabels 4cc0feb0）；
-#   变的只有河层帧（3.5× 放大，那块区域被更清晰的视口块覆盖）：riverHash b7c599ef。
-#   两拍逐字节一致。⚠️ 拍基线前必须等烘焙精修完成（drill 的 `wait_bakes`）。
-#   对比口径（真机 2.5×，开/关两块）：逐像素平均通道差 **4**、8×8 块平均 **1.5** —— 只是变锐，
-#   不是偏色/错位（左图糊、右图锐：build/regen-terrain/patch-ab.png）。
-# 上一版 v20261108j（已作废）：整幅底图宽度上限 1,536、视口块未接。
-DEFAULT_BASELINE = 'v20261108k'
+# 2026-11-29 重立（v20261129d）：用户选 D 组 —— 浮雕陆色带冷灰绿 + 水洗 0.50 + 势力色板 16 色。
+#   三张帧全变是预期（hash 64817aec / hashNoLabels 47f5b7b0 / riverHash 80379f8c）。
+#   ⚠️ 河层帧仍会随视口块烘焙时机在粗档/精修间翻转，见 AGENTS 的 2026-11-16 记录。
+# 上一版 v20261108l（已作废）：hash 9910bd4 / 80b07d44 / riverHash 7be13ef5。
+# 更早 v20261108k（已作废）：视口块默认开，只有河层帧变（riverHash b7c599ef）。
+DEFAULT_BASELINE = 'v20261129d'
 
 STEPS = [
     dict(key='relief', title='浮雕底开/关（同机位两帧必须不同）',

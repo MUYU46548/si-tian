@@ -62,7 +62,7 @@ export function isOpaqueColor(col) {
  */
 export function paintProvinceBodies(c, view, terrain, fills = true) {
   const alpha0 = c.globalAlpha;
-  // 政治水洗（2026-11-03）：默认 1（= 旧口径，不透明）；浮雕底打开时 ~0.42
+  // 政治水洗（2026-11-03）：默认 1（= 旧口径，不透明）；浮雕底打开时 ~0.50（2026-11-29 D 组）
   const wash = view.politicalWash == null ? 1 : view.politicalWash;
   // 线宽/虚线段都是“相机 → 像素”的函数，一帧里不变：提到循环外
   const pxDash = view.px(6), pxGap = view.px(4), pxSea = view.px(1.2);

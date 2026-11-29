@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""cells 地图 · 政治色板 + 浮雕配比 对照图（2026-11-29）
+"""cells 地图 · 浮雕/色板/水洗 对照图（2026-11-29；D 组已落产品）
 
 为什么用真 Electron：上一轮的"浅黄海滩"只有在**产品自己的渲染链**上才复现
 （省色 × 政治水洗 × 浮雕栅格三层混色），mock / 离线光栅都不是同一张图。
 
-同一份数据、同一个机位，出 5 张画布 PNG：
-  0-before                 掩膜关 + 暖砂色带 + 现状省色 + 0.42   ← 复现问题（对照组）
-  A-mask-only              掩膜开 + 暖砂色带 + 现状省色 + 0.42   ← 只修"海岸线外溢"
-  B-cool                   掩膜开 + 冷灰绿   + 现状省色 + 0.42   ← 再换浮雕色带
-  C-cool-wash050           掩膜开 + 冷灰绿   + 现状省色 + 0.50   ← 政治色更实一档
-  D-newpalette-wash050     掩膜开 + 冷灰绿   + 新 16 色板 + 0.50  ← 再换政治色板
+2026-11-29 用户选定 D 组（冷灰绿 + 新 16 色板 + 水洗 0.50）并已落成产品默认；
+这个 drill 保留作**回归/回看**用。同一份数据、同一个机位，出 4 张画布 PNG：
+  0-before         掩膜关（复现"沙滩带"）—— 与 1-product 只差掩膜
+  1-product        产品默认（掩膜开 + 冷灰绿 + 新 16 色 + 0.50）
+  2-wash042        产品默认但水洗回 0.42（旧配比）
+  3-oldpalette     产品默认但势力色回旧 8 色（对照）
 
 判据：
-  p1 5 张的相机（cam）与画布尺寸完全一致（同机位）
-  p2 5 张的省/势力/格数一致（同数据）
+  p1 各张的相机（cam）与画布尺寸完全一致（同机位）
+  p2 4 张的省/势力/格数一致（同数据）
   p3 浮雕槽按样式键重烘（styleKey 与预期一致，done=true）
-  p4 5 张图的 sha256 互不相同（改的东西真的进了画面）
+  p4 4 张图的 sha256 互不相同（改的东西真的进了画面）
 
 用法：
   python scripts/tests/tools/drill_cells_palettes.py [--provinces 300] [--polities 20]
-产物：build/cells-palettes/<ts>/{0-before.png … D-newpalette-wash050.png,result.json,summary.md}
+产物：build/cells-palettes/<ts>/{0-before.png,1-product.png,2-wash042.png,3-oldpalette.png,result.json,summary.md}
 """
 import base64
 import hashlib
@@ -37,12 +37,11 @@ sys.path.insert(0, TESTS)
 import run_tests as rt                                        # noqa: E402
 from lib.cdp import CDP, wait_for                             # noqa: E402
 
-# 新版政治色板（候选）：16 色、亮度接近现状那 8 色（水洗后才不会糊成灰），
-# 只把色相拉开并把条目数翻倍 —— 38 个势力循环 8 色时相邻同色太常见。
-NEW_POL_COLORS = [
-    '#c4544a', '#cf7a3e', '#cfa843', '#9aab4f', '#6fa556', '#4f9484',
-    '#4a80ad', '#5a6fae', '#7669ae', '#9a5f96', '#b5637e', '#a87a5a',
-    '#7f8f9e', '#8a9a63', '#c9a05a', '#8f6f9a',
+# 旧 8 色势力色板（2026-11-29 之前的默认）：只用于"3-oldpalette"对照。
+# 产品默认现在是 16 色（`store/geodataModules/scenarioEditing.js#POL_COLORS`）。
+OLD_POL_COLORS = [
+    '#c94f4f', '#d98b3f', '#d9c04a', '#7fb069', '#4f9d8f', '#4f7fc9',
+    '#7a6bc9', '#b45fa0',
 ]
 
 
@@ -230,17 +229,16 @@ def main():
         time.sleep(2.0)     # 等生成后的自动适屏 + 首批烘焙
 
         shots = [
-            ('0-before',              'paper', True,  0.42, False),
-            ('A-mask-only',           'paper', True,  0.42, False),
-            ('B-cool',                'cool',  True,  0.42, False),
-            ('C-cool-wash050',        'cool',  True,  0.50, False),
-            ('D-newpalette-wash050',  'cool',  True,  0.50, True),
+            ('0-before',     True,  0.50, False),   # mask 会在循环里被强制关掉
+            ('1-product',    True,  0.50, False),
+            ('2-wash042',    True,  0.42, False),
+            ('3-oldpalette', True,  0.50, True),
         ]
         # 0-before 要的是"掩膜关"：它排在第一位，只把 mask 关掉
         manifest = []
         cam0 = None
         px0 = None
-        for name, ramp, mask, wash, new_palette in shots:
+        for name, mask, wash, old_palette in shots:
             if name == '0-before':
                 mask = False
             js = """(() => {
@@ -248,7 +246,6 @@ def main():
               const geo = app.config.globalProperties.$pinia._s.get('geodata');
               const key = Object.keys(geo.baseMaps)[0];
               const scId = Object.keys(geo.scenarios)[0];
-              window.__SITIAN_RELIEF_RAMP__ = %s;
               window.__SITIAN_RELIEF_MASK__ = %s;
               window.__SITIAN_POLITICAL_WASH__ = %s;
               const base = (window.__origPolities || []).map(p => ({ ...p }));
@@ -258,17 +255,17 @@ def main():
                 : base;
               geo.scenarios[scId] = { ...geo.scenarios[scId], polities };
               if (typeof window.__SITIAN_RENDER__ === 'function') window.__SITIAN_RENDER__();
-              return JSON.stringify({ ramp: window.__SITIAN_RELIEF_RAMP__, mask: window.__SITIAN_RELIEF_MASK__,
-                wash: window.__SITIAN_POLITICAL_WASH__, newPalette: %s });
-            })()""" % (json.dumps(ramp), 'true' if mask else 'false', json.dumps(wash),
-                       json.dumps(NEW_POL_COLORS), 'true' if new_palette else 'false',
-                       'true' if new_palette else 'false')
+              return JSON.stringify({ mask: window.__SITIAN_RELIEF_MASK__,
+                wash: window.__SITIAN_POLITICAL_WASH__, oldPalette: %s });
+            })()""" % ('true' if mask else 'false', json.dumps(wash),
+                       json.dumps(OLD_POL_COLORS), 'true' if old_palette else 'false',
+                       'true' if old_palette else 'false')
             applied, aerr = ask(cdp, js)
             print('[%s] 应用：%s' % (name, aerr or applied))
             if aerr:
                 failed.append(name + ': 应用覆盖口失败 ' + str(aerr))
                 continue
-            want_style = '%s|m%d' % (ramp, 1 if mask else 0)
+            want_style = 'm%d' % (1 if mask else 0)
             slot = None
             frame = None
             ok_slot = False
@@ -304,8 +301,8 @@ def main():
                     failed.append('%s: 相机/画布变了 %s vs %s' % (name, frame.get('cam'), cam0))
             manifest.append({
                 'name': name, 'file': os.path.basename(path), 'bytes': len(png),
-                'sha256': sha256_bytes(png), 'ramp': ramp, 'mask': mask, 'wash': wash,
-                'palette': 'new16' if new_palette else 'current',
+                'sha256': sha256_bytes(png), 'mask': mask, 'wash': wash,
+                'palette': 'old8' if old_palette else 'product16',
                 'slot': slot, 'cam': frame.get('cam') if frame else None,
                 'px': frame.get('px') if frame else None,
             })
@@ -334,15 +331,15 @@ def main():
         with open(os.path.join(outdir, 'result.json'), 'w', encoding='utf-8') as f:
             json.dump(result, f, ensure_ascii=False, indent=2)
         with open(os.path.join(outdir, 'summary.md'), 'w', encoding='utf-8') as f:
-            f.write('# cells 色板对照图（%s）\n\n' % stamp)
-            f.write('- 项目副本：`%s`\n- 省/势力：%s / %s（seed 7，一次生成，5 张同数据）\n' % (
-                project, g.get('terrain'), g.get('polities')))
+            f.write('# cells 浮雕/色板对照图（%s）\n\n' % stamp)
+            f.write('- 项目副本：`%s`\n- 省/势力：%s / %s（seed 7，一次生成，%d 张同数据）\n' % (
+                project, g.get('terrain'), g.get('polities'), len(shots)))
             f.write('- 格数：%s / landFeatures：%s\n\n' % (g.get('cells'), g.get('landFeatures')))
-            f.write('| 图 | 浮雕色带 | 掩膜 | 水洗 | 省色板 | sha256 |\n|---|---|---|---|---|---|\n')
+            f.write('| 图 | 掩膜 | 水洗 | 势力色板 | sha256 |\n|---|---|---|---|---|\n')
             for m in manifest:
-                f.write('| `%s` | %s | %s | %s | %s | `%s` |\n' % (
-                    m['file'], m['ramp'], '开' if m['mask'] else '关', m['wash'],
-                    '新色板' if m['palette'] == 'new16' else '现状', m['sha256'][:12]))
+                f.write('| `%s` | %s | %s | %s | `%s` |\n' % (
+                    m['file'], '开' if m['mask'] else '关', m['wash'],
+                    '旧 8 色' if m['palette'] == 'old8' else '产品 16 色', m['sha256'][:12]))
             f.write('\n判据：%s\n' % ('全部通过' if not failed else '失败 → ' + '；'.join(failed)))
         print('\n产物：%s' % outdir)
         if failed:

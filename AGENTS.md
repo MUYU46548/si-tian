@@ -182,8 +182,14 @@
   `--tag after` 再拍一次、`--compare before after` 比 —— 起 Vite(5180)+Edge(9222)，用**自带底图（3 省）**固定取景，
   落 `build/pixel-baseline/<tag>.json`（整图 FNV-1a + **关标注**后的几何层指纹 + camera）与同名 PNG。
   非 0 退出 = 逐像素判据没过。⚠️ 不要与 `run_tests.py` / 其它要 5180/9222 的演练同时跑
-  - **当前基线 = `v20261108l`**（2026-11-08 立，`hash 9910bd4` / `hashNoLabels 80b07d44` /
-    **`riverHash 7be13ef5`**）。变化来自**渲染批处理**（只为性能，不改观感，量的证据见下）：
+  - **当前基线 = `v20261129d`**（2026-11-29 立，`hash 64817aec` / `hashNoLabels 47f5b7b0` /
+    **`riverHash 80379f8c`**）。变化来自**观感**（用户选 D 组）：浮雕陆色带换冷灰绿
+    （`landmassRelief.js#SCENARIO_RELIEF_STOPS`）、政治水洗 0.42 → 0.50（`scenarioPalette.js#POLITICAL_WASH`）、
+    势力色板 8 → 16 色（`scenarioEditing.js#POL_COLORS`）。三张帧全变是预期，不是回归。
+    ⚠️ 河层帧仍会随视口块烘焙时机在粗档/精修两态间翻转（见下方 2026-11-16 记录）——
+    `riverHash` 红了先看 `viewBake.lastMs` / `drawnCoarse` / `drawnSharp`，别直接判回归。
+  - `v20261108l`（`hash 9910bd4` / `hashNoLabels 80b07d44` / **`riverHash 7be13ef5`**）**作废**（D 组观感）。
+    它立的时候的变化来自**渲染批处理**（只为性能，不改观感，量的证据见下）：
     省界第一遍合成一条 `Path2D` 一次描（3000 省 3000 次 `stroke` → 1 次）、导入河按**精确线宽**分桶描。
     两张帧的实测差：主帧 **83 px / 480,600（0.017%）**、最大通道差 **21**、差异只落在共边描边的
     抗锯齿覆盖上（热图 `build/pixel-baseline/diff-v20261108k-v20261108l.png`）；河层帧 5.0 万 px 有差

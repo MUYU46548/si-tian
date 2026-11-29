@@ -26,6 +26,18 @@ export function reliefMaskEnabled() {
   return window.__SITIAN_RELIEF_MASK__ !== false;
 }
 
+/**
+ * **是否把掩膜也套到非 cells 地图**（2026-11-29 导入图验证用的临时口子）。
+ *
+ * 默认关：导入 .map / 造陆图的高度格与矢量海岸线可能差一整格，直接上掩膜有"陆侧一格变海"的风险。
+ * 设 `window.__SITIAN_RELIEF_MASK_ALL__ = true` 可强制启用，用来出 A/B 证据；
+ * 验证结论出来后再决定是删掉这个口子还是把它变成默认。
+ */
+export function reliefMaskAllEnabled() {
+  if (typeof window === 'undefined' || !window) return false;
+  return window.__SITIAN_RELIEF_MASK_ALL__ === true;
+}
+
 /** cells 生成的地图：省份 id 是 `cellprov_<n>`（生成器 `provinceGen/scenario.js` 写死的） */
 function isCellsMap(terrain) {
   if (!Array.isArray(terrain)) return false;
@@ -48,7 +60,8 @@ function isCellsMap(terrain) {
 export function reliefLandRings(baseMap) {
   if (!baseMap) return null;
   const terrain = Array.isArray(baseMap.terrain) ? baseMap.terrain : [];
-  if (!terrain.length || !isCellsMap(terrain)) return null;
+  if (!terrain.length) return null;
+  if (!isCellsMap(terrain) && !reliefMaskAllEnabled()) return null;
 
   const feats = Array.isArray(baseMap.landFeatures) ? baseMap.landFeatures : [];
   const rings = [];
