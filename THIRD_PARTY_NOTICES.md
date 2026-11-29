@@ -1,8 +1,9 @@
 # Third-Party Notices（第三方组件与版权声明）
 
 > 本文件是仓库根的**总清单**；随应用分发的版本是 `src/renderer/public/THIRD_PARTY_NOTICES.txt`
-> （打包后在 `dist/THIRD_PARTY_NOTICES.txt`）。改依赖/字体/移植代码时必须同时更新这两份与
-> [`版权与许可证.md`](版权与许可证.md)。
+> （打包后在 `dist/THIRD_PARTY_NOTICES.txt`）。逐包完整清单（487 个包，含版权行与许可证全文）
+> 由 `scripts/audit-third-party.mjs` 生成到 `src/renderer/public/THIRD_PARTY_LICENSES.txt`；
+> 改依赖/字体/移植代码时必须重新生成并同步本文件与 [`版权与许可证.md`](版权与许可证.md)。
 
 ## 1. Azgaar Fantasy Map Generator（FMG）— MIT
 

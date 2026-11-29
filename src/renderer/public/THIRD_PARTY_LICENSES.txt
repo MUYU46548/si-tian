@@ -1,0 +1,1401 @@
+SiTian — Third-Party Licenses（随包分发的第三方许可证清单）
+========================================================================
+
+生成时间：2026-11-29T10:29:52.854Z
+包数量：487（含 dev —— dist 打包了 reka-ui / clsx / tailwind-merge / cva 等 UI 依赖）
+
+Electron 的 Chromium 许可证随 Electron 运行时自带：
+  LICENSES.chromium.html（应用根目录，Electron/Chromium 的 BSD 类许可全文）
+  LICENSE（Electron 自身的 MIT 许可）
+
+组件清单（名称 @ 版本 / 许可证 / 版权行）
+------------------------------------------------------------------------
+@alloc/quick-lru@5.3.0  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+@babel/helper-string-parser@7.29.7  [MIT]
+    Copyright (c) 2014-present Sebastian McKenzie and other contributors
+@babel/helper-validator-identifier@7.29.7  [MIT]
+    Copyright (c) 2014-present Sebastian McKenzie and other contributors
+@babel/parser@7.29.8  [MIT]
+    Copyright (C) 2012-2014 by various contributors (see AUTHORS)
+@babel/runtime@7.29.7  [MIT]
+    Copyright (c) 2014-present Sebastian McKenzie and other contributors
+@babel/types@7.29.8  [MIT]
+    Copyright (c) 2014-present Sebastian McKenzie and other contributors
+@electron/asar/node_modules/balanced-match@1.0.2  [MIT]
+    Copyright (c) 2013 Julian Gruber &lt;julian@juliangruber.com&gt;
+@electron/asar/node_modules/brace-expansion@1.1.18  [MIT]
+    Copyright (c) 2013 Julian Gruber <julian@juliangruber.com>
+@electron/asar/node_modules/minimatch@3.1.5  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+@electron/asar@3.4.1  [MIT]
+    Copyright (c) 2014 GitHub Inc.
+@electron/fuses/node_modules/fs-extra@9.1.0  [MIT]
+    Copyright (c) 2011-2017 JP Richardson
+@electron/fuses/node_modules/jsonfile@6.2.1  [MIT]
+    Copyright (c) 2012-2015, JP Richardson <jprichardson@gmail.com>
+@electron/fuses/node_modules/universalify@2.0.1  [MIT]
+    Copyright (c) 2017, Ryan Zimmerman <opensrc@ryanzim.com>
+@electron/fuses@1.8.0  [MIT]
+    Copyright (c) 2020 Electron Maintainers.
+@electron/get@2.0.3  [MIT]
+    Copyright (c) Contributors to the Electron project
+@electron/notarize/node_modules/fs-extra@9.1.0  [MIT]
+    Copyright (c) 2011-2017 JP Richardson
+@electron/notarize/node_modules/jsonfile@6.2.1  [MIT]
+    Copyright (c) 2012-2015, JP Richardson <jprichardson@gmail.com>
+@electron/notarize/node_modules/universalify@2.0.1  [MIT]
+    Copyright (c) 2017, Ryan Zimmerman <opensrc@ryanzim.com>
+@electron/notarize@2.5.0  [MIT]
+    Copyright 2018 Samuel Attard and contributors
+@electron/osx-sign/node_modules/fs-extra@10.1.0  [MIT]
+    Copyright (c) 2011-2017 JP Richardson
+@electron/osx-sign/node_modules/isbinaryfile@4.0.10  [MIT]
+    Copyright (c) 2019 Garen J. Torikian
+@electron/osx-sign/node_modules/jsonfile@6.2.1  [MIT]
+    Copyright (c) 2012-2015, JP Richardson <jprichardson@gmail.com>
+@electron/osx-sign/node_modules/universalify@2.0.1  [MIT]
+    Copyright (c) 2017, Ryan Zimmerman <opensrc@ryanzim.com>
+@electron/osx-sign@1.3.3  [BSD-2-Clause]
+    Copyright (c) Electron contributors
+@electron/rebuild@4.2.0  [MIT]
+    Copyright (c) Contributors to the Electron project
+@electron/universal/node_modules/balanced-match@1.0.2  [MIT]
+    Copyright (c) 2013 Julian Gruber &lt;julian@juliangruber.com&gt;
+@electron/universal/node_modules/brace-expansion@2.1.4  [MIT]
+    Copyright (c) 2013 Julian Gruber <julian@juliangruber.com>
+@electron/universal/node_modules/fs-extra@11.4.0  [MIT]
+    Copyright (c) 2011-2024 JP Richardson
+@electron/universal/node_modules/jsonfile@6.2.1  [MIT]
+    Copyright (c) 2012-2015, JP Richardson <jprichardson@gmail.com>
+@electron/universal/node_modules/minimatch@9.0.9  [ISC]
+    Copyright (c) 2011-2023 Isaac Z. Schlueter and Contributors
+@electron/universal/node_modules/universalify@2.0.1  [MIT]
+    Copyright (c) 2017, Ryan Zimmerman <opensrc@ryanzim.com>
+@electron/universal@2.0.3  [MIT]
+    Copyright (c) Contributors to the Electron project
+@electron/windows-sign/node_modules/fs-extra@11.4.0  [MIT]
+    Copyright (c) 2011-2024 JP Richardson
+@electron/windows-sign/node_modules/jsonfile@6.2.1  [MIT]
+    Copyright (c) 2012-2015, JP Richardson <jprichardson@gmail.com>
+@electron/windows-sign/node_modules/universalify@2.0.1  [MIT]
+    Copyright (c) 2017, Ryan Zimmerman <opensrc@ryanzim.com>
+@electron/windows-sign@1.2.2  [BSD-2-Clause]
+    Copyright (c) Felix Rieseberg
+@epic-web/invariant@1.0.0  [MIT]
+    Kent C. Dodds <me@kentcdodds.com> (https://kentcdodds.com/)
+@esbuild/win32-x64@0.21.5  [MIT]
+@floating-ui/core@1.8.0  [MIT]
+    Copyright (c) 2021-present Floating UI contributors
+@floating-ui/dom@1.8.0  [MIT]
+    Copyright (c) 2021-present Floating UI contributors
+@floating-ui/utils@0.2.12  [MIT]
+    Copyright (c) 2021-present Floating UI contributors
+@floating-ui/vue@2.0.1  [MIT]
+    Copyright (c) 2021 Floating UI contributors
+@hapi/hoek@9.3.0  [BSD-3-Clause]
+    Copyright (c) 2011-2020, Sideway Inc, and project contributors
+@hapi/topo@5.1.0  [BSD-3-Clause]
+    Copyright (c) 2012-2020, Sideway Inc, and project contributors
+@internationalized/date@3.12.4  [Apache-2.0]
+    copyright owner or entity authorized by
+@internationalized/number@3.6.8  [Apache-2.0]
+    copyright owner or entity authorized by
+@isaacs/fs-minipass@4.0.1  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+@jridgewell/gen-mapping@0.3.13  [MIT]
+    Copyright 2024 Justin Ridgewell <justin@ridgewell.name>
+@jridgewell/resolve-uri@3.1.2  [MIT]
+    Copyright 2019 Justin Ridgewell <jridgewell@google.com>
+@jridgewell/sourcemap-codec@1.5.5  [MIT]
+    Copyright 2024 Justin Ridgewell <justin@ridgewell.name>
+@jridgewell/trace-mapping@0.3.31  [MIT]
+    Copyright 2024 Justin Ridgewell <justin@ridgewell.name>
+@malept/cross-spawn-promise@2.0.0  [Apache-2.0]
+    copyright owner or entity authorized by
+@malept/flatpak-bundler/node_modules/fs-extra@9.1.0  [MIT]
+    Copyright (c) 2011-2017 JP Richardson
+@malept/flatpak-bundler/node_modules/jsonfile@6.2.1  [MIT]
+    Copyright (c) 2012-2015, JP Richardson <jprichardson@gmail.com>
+@malept/flatpak-bundler/node_modules/universalify@2.0.1  [MIT]
+    Copyright (c) 2017, Ryan Zimmerman <opensrc@ryanzim.com>
+@malept/flatpak-bundler@0.4.0  [MIT]
+    Copyright (c) 2016 Endless Mobile, Inc.
+@noble/hashes@2.3.0  [MIT]
+    Copyright (c) 2022 Paul Miller (https://paulmillr.com)
+@nodelib/fs.scandir@2.1.5  [MIT]
+    Copyright (c) Denis Malinochkin
+@nodelib/fs.stat@2.0.5  [MIT]
+    Copyright (c) Denis Malinochkin
+@nodelib/fs.walk@1.2.8  [MIT]
+    Copyright (c) Denis Malinochkin
+@peculiar/asn1-schema@2.9.0  [MIT]
+    Copyright (c) 2020
+@peculiar/json-schema@1.1.12  [MIT]
+    Copyright (c) 2018
+@peculiar/utils@2.0.3  [MIT]
+    Copyright (c) 2017-2026 Peculiar Ventures, LLC
+@peculiar/webcrypto@1.7.1  [MIT]
+    Copyright (c) 2019-2026 Peculiar Ventures, LLC
+@rollup/rollup-win32-x64-gnu@4.62.3  [MIT]
+    Lukas Taegert-Atkinson
+@rollup/rollup-win32-x64-msvc@4.62.3  [MIT]
+    Lukas Taegert-Atkinson
+@sideway/address@4.1.5  [BSD-3-Clause]
+    Copyright (c) 2019-2020, Sideway, Inc. and Project contributors
+@sideway/formula@3.0.1  [BSD-3-Clause]
+    Copyright (c) 2019-2020, Sideway. Inc, and project contributors
+@sideway/pinpoint@2.0.0  [BSD-3-Clause]
+    Copyright (c) 2019-2020, Sideway. Inc, and project contributors
+@sindresorhus/is@4.6.0  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+@swc/helpers@0.5.23  [Apache-2.0]
+    copyright owner or entity authorized by
+@szmarczak/http-timer@4.0.6  [MIT]
+    Copyright (c) 2018 Szymon Marczak
+@tanstack/virtual-core@3.17.11  [MIT]
+    Copyright (c) 2021-present Tanner Linsley
+@tanstack/vue-virtual@3.13.39  [MIT]
+    Copyright (c) 2021-present Tanner Linsley
+@types/cacheable-request@6.0.3  [MIT]
+    Copyright (c) Microsoft Corporation.
+@types/debug@4.1.13  [MIT]
+    Copyright (c) Microsoft Corporation.
+@types/estree@1.0.9  [MIT]
+    Copyright (c) Microsoft Corporation.
+@types/fs-extra@9.0.13  [MIT]
+    Copyright (c) Microsoft Corporation.
+@types/http-cache-semantics@4.2.0  [MIT]
+    Copyright (c) Microsoft Corporation.
+@types/keyv@3.1.4  [MIT]
+    Copyright (c) Microsoft Corporation.
+@types/ms@2.1.0  [MIT]
+    Copyright (c) Microsoft Corporation.
+@types/node@18.19.130  [MIT]
+    Copyright (c) Microsoft Corporation.
+@types/responselike@1.0.3  [MIT]
+    Copyright (c) Microsoft Corporation.
+@types/web-bluetooth@0.0.21  [MIT]
+    Copyright (c) Microsoft Corporation.
+@types/yauzl@2.10.3  [MIT]
+    Copyright (c) Microsoft Corporation.
+@vitejs/plugin-vue@5.2.4  [MIT]
+    Copyright (c) 2019-present, Yuxi (Evan) You and Vite contributors
+@vue/compiler-core@3.5.40  [MIT]
+    Copyright (c) 2018-present, Yuxi (Evan) You
+@vue/compiler-dom@3.5.40  [MIT]
+    Copyright (c) 2018-present, Yuxi (Evan) You
+@vue/compiler-sfc@3.5.40  [MIT]
+    Copyright (c) 2018-present, Yuxi (Evan) You
+@vue/compiler-ssr@3.5.40  [MIT]
+    Copyright (c) 2018-present, Yuxi (Evan) You
+@vue/devtools-api@6.6.4  [MIT]
+    Guillaume Chau
+@vue/reactivity@3.5.40  [MIT]
+    Copyright (c) 2018-present, Yuxi (Evan) You
+@vue/runtime-core@3.5.40  [MIT]
+    Copyright (c) 2018-present, Yuxi (Evan) You
+@vue/runtime-dom@3.5.40  [MIT]
+    Copyright (c) 2018-present, Yuxi (Evan) You
+@vue/server-renderer@3.5.40  [MIT]
+    Copyright (c) 2018-present, Yuxi (Evan) You
+@vue/shared@3.5.40  [MIT]
+    Copyright (c) 2018-present, Yuxi (Evan) You
+@vueuse/core@14.4.0  [MIT]
+    Copyright (c) 2019-PRESENT Anthony Fu<https://github.com/antfu>
+@vueuse/metadata@14.4.0  [MIT]
+    Copyright (c) 2019-PRESENT Anthony Fu<https://github.com/antfu>
+@vueuse/shared@14.4.0  [MIT]
+    Copyright (c) 2019-PRESENT Anthony Fu<https://github.com/antfu>
+@xmldom/xmldom@0.8.14  [MIT]
+    Copyright 2019 - present Christopher J. Brody and other contributors, as listed in: https://github.com/xmldom/xmldom/graphs/contributors
+abbrev@4.0.0  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+agent-base@6.0.2  [MIT]
+    Nathan Rajlich <nathan@tootallnate.net> (http://n8.io/)
+ajv@8.20.0  [MIT]
+    Copyright (c) 2015-2021 Evgeny Poberezkin
+ansi-regex@5.0.1  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+ansi-styles@4.3.0  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+any-promise@1.3.0  [MIT]
+    Copyright (C) 2014-2016 Kevin Beaty
+anymatch@3.1.3  [ISC]
+    Copyright (c) 2019 Elan Shanker, Paul Miller (https://paulmillr.com)
+app-builder-lib/node_modules/@electron/get/node_modules/fs-extra@8.1.0  [MIT]
+    Copyright (c) 2011-2017 JP Richardson
+app-builder-lib/node_modules/@electron/get/node_modules/semver@6.3.1  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+app-builder-lib/node_modules/@electron/get@3.1.0  [MIT]
+    Copyright (c) Contributors to the Electron project
+app-builder-lib/node_modules/argparse@2.0.1  [Python-2.0]
+    copyright,
+app-builder-lib/node_modules/ci-info@4.3.1  [MIT]
+    Copyright (c) 2016 Thomas Watson Steen
+app-builder-lib/node_modules/fs-extra/node_modules/jsonfile@6.2.1  [MIT]
+    Copyright (c) 2012-2015, JP Richardson <jprichardson@gmail.com>
+app-builder-lib/node_modules/fs-extra/node_modules/universalify@2.0.1  [MIT]
+    Copyright (c) 2017, Ryan Zimmerman <opensrc@ryanzim.com>
+app-builder-lib/node_modules/fs-extra@10.1.0  [MIT]
+    Copyright (c) 2011-2017 JP Richardson
+app-builder-lib/node_modules/isexe@3.1.5  [BlueOak-1.0.0]
+    Copyright
+app-builder-lib/node_modules/js-yaml@4.3.1  [MIT]
+    Copyright (C) 2011-2015 by Vitaly Puzrin
+app-builder-lib/node_modules/semver@7.7.4  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+app-builder-lib/node_modules/which@5.0.0  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+app-builder-lib@26.15.3  [MIT]
+    Vladimir Krivosheev
+arg@5.0.2  [MIT]
+    Copyright (c) 2021 Vercel, Inc.
+argparse@1.0.10  [MIT]
+    Copyright (C) 2012 by Vitaly Puzrin
+aria-hidden@1.2.6  [MIT]
+    Copyright (c) 2017 Anton Korzunov
+asn1js@3.0.10  [BSD-3-Clause]
+    Copyright (c) 2014, GMO GlobalSign
+async-exit-hook@2.0.1  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+async@3.2.6  [MIT]
+    Copyright (c) 2010-2018 Caolan McMahon
+asynckit@0.4.0  [MIT]
+    Copyright (c) 2016 Alex Indigo
+at-least-node@1.0.0  [ISC]
+    Copyright (c) 2020 Ryan Zimmerman <opensrc@ryanzim.com>
+aws4@1.13.2  [MIT]
+    Copyright 2013 Michael Hart (michael.hart.au@gmail.com)
+axios@1.19.0  [MIT]
+    Copyright (c) 2014-present Matt Zabriskie & Collaborators
+balanced-match@4.0.4  [MIT]
+    Copyright Julian Gruber <julian@juliangruber.com>
+base64-js@1.5.1  [MIT]
+    Copyright (c) 2014 Jameson Little
+binary-extensions@2.3.0  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+bluebird@3.7.2  [MIT]
+    Copyright (c) 2013-2018 Petka Antonov
+boolean@3.2.0  [MIT]
+    Copyright (c) 2014-2022 the native web.
+brace-expansion@5.0.9  [MIT]
+    Copyright Julian Gruber <julian@juliangruber.com>
+braces@3.0.3  [MIT]
+    Copyright (c) 2014-present, Jon Schlinkert.
+buffer-crc32@0.2.13  [MIT]
+    Copyright (c) 2013 Brian J. Brennan
+buffer-from@1.1.2  [MIT]
+    Copyright (c) 2016, 2018 Linus Unnebäck
+builder-util-runtime@9.7.0  [MIT]
+    Copyright (c) 2015 Loopline Systems
+builder-util/node_modules/agent-base@7.1.4  [MIT]
+    Copyright (c) 2013 Nathan Rajlich <nathan@tootallnate.net>
+builder-util/node_modules/argparse@2.0.1  [Python-2.0]
+    copyright,
+builder-util/node_modules/fs-extra@10.1.0  [MIT]
+    Copyright (c) 2011-2017 JP Richardson
+builder-util/node_modules/https-proxy-agent@7.0.6  [MIT]
+    Copyright (c) 2013 Nathan Rajlich <nathan@tootallnate.net>
+builder-util/node_modules/js-yaml@4.3.1  [MIT]
+    Copyright (C) 2011-2015 by Vitaly Puzrin
+builder-util/node_modules/jsonfile@6.2.1  [MIT]
+    Copyright (c) 2012-2015, JP Richardson <jprichardson@gmail.com>
+builder-util/node_modules/universalify@2.0.1  [MIT]
+    Copyright (c) 2017, Ryan Zimmerman <opensrc@ryanzim.com>
+builder-util@26.15.3  [MIT]
+    Copyright (c) 2015 Loopline Systems
+bytestreamjs@2.0.1  [BSD-3-Clause]
+    Copyright (c) 2016-2022, Peculiar Ventures
+cacheable-lookup@5.0.4  [MIT]
+    Copyright (c) 2019 Szymon Marczak
+cacheable-request@7.0.4  [MIT]
+    Copyright (c) 2017 Luke Childs
+call-bind-apply-helpers@1.0.2  [MIT]
+    Copyright (c) 2024 Jordan Harband
+camelcase-css@2.0.1  [MIT]
+    Copyright (c) Steven Vachon <contact@svachon.com> (svachon.com)
+chalk/node_modules/supports-color@7.2.0  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+chalk@4.1.2  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+chokidar@3.6.0  [MIT]
+    Copyright (c) 2012-2019 Paul Miller (https://paulmillr.com), Elan Shanker
+chownr@3.0.0  [BlueOak-1.0.0]
+    Copyright
+chromium-pickle-js@0.2.0  [MIT]
+ci-info@4.4.0  [MIT]
+    Copyright (c) 2016 Thomas Watson Steen
+class-variance-authority@0.7.1  [Apache-2.0]
+    copyright owner or entity authorized by
+cliui@8.0.1  [ISC]
+    Copyright (c) 2015, Contributors
+clone-response@1.0.3  [MIT]
+    Copyright (c) 2017 Luke Childs
+clsx@2.1.1  [MIT]
+    Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com)
+color-convert@2.0.1  [MIT]
+    Copyright (c) 2011-2016 Heather Arthur <fayearthur@gmail.com>
+color-name@1.1.4  [MIT]
+    Copyright (c) 2015 Dmitry Ivanov
+combined-stream@1.0.8  [MIT]
+    Copyright (c) 2011 Debuggable Limited <felix@debuggable.com>
+commander@5.1.0  [MIT]
+    Copyright (c) 2011 TJ Holowaychuk <tj@vision-media.ca>
+compare-version@0.1.2  [MIT]
+    Kevin Mårtensson
+concat-map@0.0.1  [MIT]
+    copyright notice and this permission notice shall be included in all
+concurrently@8.2.2  [MIT]
+    Copyright (c) 2015 Kimmo Brunfeldt
+core-util-is@1.0.3  [MIT]
+    Copyright Node.js contributors. All rights reserved.
+cross-dirname@0.1.0  [MIT]
+cross-env@10.1.0  [MIT]
+    Copyright (c) 2017-2025 Kent C. Dodds
+cross-spawn@7.0.6  [MIT]
+    Copyright (c) 2018 Made With MOXY Lda <hello@moxy.studio>
+cssesc@3.0.0  [MIT]
+    Mathias Bynens
+csstype@3.2.3  [MIT]
+    Copyright (c) 2017-2018 Fredrik Nicol
+date-fns@2.30.0  [MIT]
+    Copyright (c) 2021 Sasha Koss and Lesha Koss https://kossnocorp.mit-license.org
+debug@4.4.3  [MIT]
+    Copyright (c) 2014-2017 TJ Holowaychuk <tj@vision-media.ca>
+decompress-response/node_modules/mimic-response@3.1.0  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+decompress-response@6.0.0  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+defer-to-connect@2.0.1  [MIT]
+    Copyright (c) 2018 Szymon Marczak
+define-data-property@1.1.4  [MIT]
+    Copyright (c) 2023 Jordan Harband
+define-properties@1.2.1  [MIT]
+    Copyright (C) 2015 Jordan Harband
+defu@6.1.7  [MIT]
+    Copyright (c) Pooya Parsa <pooya@pi0.io>
+delaunator@5.1.0  [ISC]
+    Copyright (c) 2026, Mapbox
+delayed-stream@1.0.0  [MIT]
+    Copyright (c) 2011 Debuggable Limited <felix@debuggable.com>
+detect-node@2.1.0  [MIT]
+    Copyright (c) 2017 Ilya Kantor
+didyoumean@1.2.2  [Apache-2.0]
+    copyright (c) 2013 Dave Porter.
+dir-compare/node_modules/balanced-match@1.0.2  [MIT]
+    Copyright (c) 2013 Julian Gruber &lt;julian@juliangruber.com&gt;
+dir-compare/node_modules/brace-expansion@1.1.18  [MIT]
+    Copyright (c) 2013 Julian Gruber <julian@juliangruber.com>
+dir-compare/node_modules/minimatch@3.1.5  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+dir-compare@4.2.0  [MIT]
+    Copyright 2014 Liviu Grigorescu (grigoresculiviu@gmail.com)
+dlv@1.1.3  [MIT]
+    Jason Miller <jason@developit.ca> (http://jasonformat.com)
+dmg-builder/node_modules/argparse@2.0.1  [Python-2.0]
+    copyright,
+dmg-builder/node_modules/fs-extra@10.1.0  [MIT]
+    Copyright (c) 2011-2017 JP Richardson
+dmg-builder/node_modules/js-yaml@4.3.1  [MIT]
+    Copyright (C) 2011-2015 by Vitaly Puzrin
+dmg-builder/node_modules/jsonfile@6.2.1  [MIT]
+    Copyright (c) 2012-2015, JP Richardson <jprichardson@gmail.com>
+dmg-builder/node_modules/universalify@2.0.1  [MIT]
+    Copyright (c) 2017, Ryan Zimmerman <opensrc@ryanzim.com>
+dmg-builder@26.15.3  [MIT]
+    Vladimir Krivosheev
+dotenv-expand@11.0.7  [BSD-2-Clause]
+    Copyright (c) 2016, Scott Motte
+dotenv@16.6.1  [BSD-2-Clause]
+    Copyright (c) 2015, Scott Motte
+dunder-proto@1.0.1  [MIT]
+    Copyright (c) 2024 ECMAScript Shims
+duplexer2@0.1.4  [BSD-3-Clause]
+    Copyright (c) 2013, Deoxxa Development
+ejs@3.1.10  [Apache-2.0]
+    copyright owner or entity authorized by
+electron-builder-squirrel-windows@26.15.3  [MIT]
+    Copyright (c) 2015 Loopline Systems
+electron-builder/node_modules/fs-extra@10.1.0  [MIT]
+    Copyright (c) 2011-2017 JP Richardson
+electron-builder/node_modules/jsonfile@6.2.1  [MIT]
+    Copyright (c) 2012-2015, JP Richardson <jprichardson@gmail.com>
+electron-builder/node_modules/universalify@2.0.1  [MIT]
+    Copyright (c) 2017, Ryan Zimmerman <opensrc@ryanzim.com>
+electron-builder@26.15.3  [MIT]
+    Copyright (c) 2015 Loopline Systems
+electron-log@5.4.4  [MIT]
+    Copyright (c) 2016 Alexey Prokhorov
+electron-publish/node_modules/fs-extra@10.1.0  [MIT]
+    Copyright (c) 2011-2017 JP Richardson
+electron-publish/node_modules/jsonfile@6.2.1  [MIT]
+    Copyright (c) 2012-2015, JP Richardson <jprichardson@gmail.com>
+electron-publish/node_modules/universalify@2.0.1  [MIT]
+    Copyright (c) 2017, Ryan Zimmerman <opensrc@ryanzim.com>
+electron-publish@26.15.3  [MIT]
+    Copyright (c) 2015 Loopline Systems
+electron-updater/node_modules/argparse@2.0.1  [Python-2.0]
+    copyright,
+electron-updater/node_modules/fs-extra@10.1.0  [MIT]
+    Copyright (c) 2011-2017 JP Richardson
+electron-updater/node_modules/js-yaml@4.3.1  [MIT]
+    Copyright (C) 2011-2015 by Vitaly Puzrin
+electron-updater/node_modules/jsonfile@6.2.1  [MIT]
+    Copyright (c) 2012-2015, JP Richardson <jprichardson@gmail.com>
+electron-updater/node_modules/semver@7.7.4  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+electron-updater/node_modules/universalify@2.0.1  [MIT]
+    Copyright (c) 2017, Ryan Zimmerman <opensrc@ryanzim.com>
+electron-updater@6.8.9  [MIT]
+    Copyright (c) 2015 Loopline Systems
+electron-winstaller/node_modules/fs-extra@7.0.1  [MIT]
+    Copyright (c) 2011-2017 JP Richardson
+electron-winstaller@5.4.0  [MIT]
+    Copyright (c) 2015 GitHub Inc.
+electron@28.3.3  [MIT]
+    Copyright (c) Electron contributors
+emoji-regex@8.0.0  [MIT]
+    Mathias Bynens
+end-of-stream@1.4.5  [MIT]
+    Copyright (c) 2014 Mathias Buus
+entities@7.0.1  [BSD-2-Clause]
+    Copyright (c) Felix Böhm
+env-paths@2.2.1  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+err-code@2.0.3  [MIT]
+    IndigoUnited <hello@indigounited.com> (http://indigounited.com)
+es-define-property@1.0.1  [MIT]
+    Copyright (c) 2024 Jordan Harband
+es-errors@1.3.0  [MIT]
+    Copyright (c) 2024 Jordan Harband
+es-object-atoms@1.1.2  [MIT]
+    Copyright (c) 2024 Jordan Harband
+es-set-tostringtag@2.1.0  [MIT]
+    Copyright (c) 2022 ECMAScript Shims
+es6-error@4.1.1  [MIT]
+    Copyright (c) 2015 Ben Youngblood
+esbuild@0.21.5  [MIT]
+    Copyright (c) 2020 Evan Wallace
+escalade@3.2.0  [MIT]
+    Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com)
+escape-string-regexp@4.0.0  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+esprima@4.0.1  [BSD-2-Clause]
+    Ariya Hidayat
+estree-walker@2.0.2  [MIT]
+    Copyright (c) 2015-20 [these people](https://github.com/Rich-Harris/estree-walker/graphs/contributors)
+exponential-backoff@3.1.3  [Apache-2.0]
+    copyright owner or entity authorized by
+extend-shallow@2.0.1  [MIT]
+    Copyright (c) 2014-2015, Jon Schlinkert.
+extract-zip@2.0.1  [BSD-2-Clause]
+    Copyright (c) 2014 Max Ogden and other contributors
+fast-deep-equal@3.1.3  [MIT]
+    Copyright (c) 2017 Evgeny Poberezkin
+fast-glob@3.3.3  [MIT]
+    Copyright (c) Denis Malinochkin
+fast-uri@3.1.5  [BSD-3-Clause]
+    Copyright (c) 2011-2021, Gary Court until https://github.com/garycourt/uri-js/commit/a1acf730b4bba3f1097c9f52e7d9d3aba8cdcaae
+fastq@1.20.3  [ISC]
+    Copyright (c) 2015-2020, Matteo Collina <matteo.collina@gmail.com>
+fd-slicer@1.1.0  [MIT]
+    Copyright (c) 2014 Andrew Kelley
+filelist/node_modules/balanced-match@1.0.2  [MIT]
+    Copyright (c) 2013 Julian Gruber &lt;julian@juliangruber.com&gt;
+filelist/node_modules/brace-expansion@2.1.4  [MIT]
+    Copyright (c) 2013 Julian Gruber <julian@juliangruber.com>
+filelist/node_modules/minimatch@5.1.9  [ISC]
+    Copyright (c) 2011-2023 Isaac Z. Schlueter and Contributors
+filelist@1.0.6  [Apache-2.0]
+    Matthew Eernisse <mde@fleegix.org> (http://fleegix.org)
+fill-range@7.1.1  [MIT]
+    Copyright (c) 2014-present, Jon Schlinkert.
+follow-redirects@1.16.0  [MIT]
+    Copyright 2014–present Olivier Lalonde <olalonde@gmail.com>, James Talmage <james@talmage.io>, Ruben Verborgh
+form-data@4.0.6  [MIT]
+    Copyright (c) 2012 Felix Geisendörfer (felix@debuggable.com) and contributors
+fs-extra@8.1.0  [MIT]
+    Copyright (c) 2011-2017 JP Richardson
+fs.realpath@1.0.0  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+function-bind@1.1.2  [MIT]
+    Copyright (c) 2013 Raynos.
+get-caller-file@2.0.5  [ISC]
+    Copyright 2018 Stefan Penner
+get-intrinsic@1.3.0  [MIT]
+    Copyright (c) 2020 Jordan Harband
+get-proto@1.0.1  [MIT]
+    Copyright (c) 2025 Jordan Harband
+get-stream@5.2.0  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+glob-parent@5.1.2  [ISC]
+    Copyright (c) 2015, 2019 Elan Shanker
+glob/node_modules/balanced-match@1.0.2  [MIT]
+    Copyright (c) 2013 Julian Gruber &lt;julian@juliangruber.com&gt;
+glob/node_modules/brace-expansion@1.1.18  [MIT]
+    Copyright (c) 2013 Julian Gruber <julian@juliangruber.com>
+glob/node_modules/minimatch@3.1.5  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+glob@7.2.3  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+global-agent/node_modules/semver@7.8.5  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+global-agent@3.0.0  [BSD-3-Clause]
+    Copyright (c) 2019, Gajus Kuizinas (http://gajus.com/)
+globalthis@1.0.4  [MIT]
+    Copyright (c) 2016 Jordan Harband
+gopd@1.2.0  [MIT]
+    Copyright (c) 2022 Jordan Harband
+got@11.8.6  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+graceful-fs@4.2.11  [ISC]
+    Copyright (c) 2011-2022 Isaac Z. Schlueter, Ben Noordhuis, and Contributors
+gray-matter@4.0.3  [MIT]
+    Copyright (c) 2014-2018, Jon Schlinkert.
+has-flag@4.0.0  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+has-property-descriptors@1.0.2  [MIT]
+    Copyright (c) 2022 Inspect JS
+has-symbols@1.1.0  [MIT]
+    Copyright (c) 2016 Jordan Harband
+has-tostringtag@1.0.2  [MIT]
+    Copyright (c) 2021 Inspect JS
+hasown@2.0.4  [MIT]
+    Copyright (c) Jordan Harband and contributors
+hosted-git-info@4.1.0  [ISC]
+    Copyright (c) 2015, Rebecca Turner
+http-cache-semantics@4.2.0  [BSD-2-Clause]
+    Copyright 2016-2018 Kornel Lesiński
+http-proxy-agent/node_modules/agent-base@7.1.4  [MIT]
+    Copyright (c) 2013 Nathan Rajlich <nathan@tootallnate.net>
+http-proxy-agent@7.0.2  [MIT]
+    Copyright (c) 2013 Nathan Rajlich <nathan@tootallnate.net>
+http2-wrapper@1.0.3  [MIT]
+    Copyright (c) 2018 Szymon Marczak
+https-proxy-agent@5.0.1  [MIT]
+    Nathan Rajlich <nathan@tootallnate.net> (http://n8.io/)
+inflight@1.0.6  [ISC]
+    Copyright (c) Isaac Z. Schlueter
+inherits@2.0.4  [ISC]
+    Copyright (c) Isaac Z. Schlueter
+is-binary-path@2.1.0  [MIT]
+    Copyright (c) 2019 Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com), Paul Miller (https://paulmillr.com)
+is-core-module@2.17.0  [MIT]
+    Copyright (c) 2014 Dave Justice
+is-extendable@0.1.1  [MIT]
+    Copyright (c) 2015, Jon Schlinkert.
+is-extglob@2.1.1  [MIT]
+    Copyright (c) 2014-2016, Jon Schlinkert
+is-fullwidth-code-point@3.0.0  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+is-glob@4.0.3  [MIT]
+    Copyright (c) 2014-2017, Jon Schlinkert.
+is-number@7.0.0  [MIT]
+    Copyright (c) 2014-present, Jon Schlinkert.
+isarray@1.0.0  [MIT]
+    Julian Gruber
+isbinaryfile@5.0.7  [MIT]
+    Copyright (c) 2019 Garen J. Torikian
+isexe@2.0.0  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+jake@10.9.4  [Apache-2.0]
+    Matthew Eernisse <mde@fleegix.org> (http://fleegix.org)
+jiti@2.7.0  [MIT]
+    Copyright (c) Pooya Parsa <pooya@pi0.io>
+joi@17.13.4  [BSD-3-Clause]
+    Copyright (c) 2012-2022, Project contributors.
+js-yaml@3.15.1  [MIT]
+    Copyright (C) 2011-2015 by Vitaly Puzrin
+json-buffer@3.0.1  [MIT]
+    Copyright (c) 2013 Dominic Tarr
+json-schema-traverse@1.0.0  [MIT]
+    Copyright (c) 2017 Evgeny Poberezkin
+json-stringify-safe@5.0.1  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+json5@2.2.3  [MIT]
+    Copyright (c) 2012-2018 Aseem Kishore, and [others].
+jsonfile@4.0.0  [MIT]
+    Copyright (c) 2012-2015, JP Richardson <jprichardson@gmail.com>
+keyv@4.5.4  [MIT]
+    Jared Wray <me@jaredwray.com> (http://jaredwray.com)
+kind-of@6.0.3  [MIT]
+    Copyright (c) 2014-2017, Jon Schlinkert.
+lazy-val@1.0.5  [MIT]
+    Vladimir Krivosheev
+lilconfig@3.1.3  [MIT]
+    Copyright (c) 2022 Anton Kastritskiy
+lines-and-columns@1.2.4  [MIT]
+    Copyright (c) 2015 Brian Donovan
+lodash.escaperegexp@4.1.2  [MIT]
+    Copyright jQuery Foundation and other contributors <https://jquery.org/>
+lodash.isequal@4.5.0  [MIT]
+    Copyright JS Foundation and other contributors <https://js.foundation/>
+lodash@4.18.1  [MIT]
+    Copyright OpenJS Foundation and other contributors <https://openjsf.org/>
+lowercase-keys@2.0.0  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+lru-cache@6.0.0  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+magic-string@0.30.21  [MIT]
+    Copyright 2018 Rich Harris
+marked@18.0.9  [MIT]
+    Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/)
+matcher@3.0.0  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+math-intrinsics@1.1.0  [MIT]
+    Copyright (c) 2024 ECMAScript Shims
+merge2@1.4.1  [MIT]
+    Copyright (c) 2014-2020 Teambition
+micromatch@4.0.8  [MIT]
+    Copyright (c) 2014-present, Jon Schlinkert.
+mime-db@1.52.0  [MIT]
+    Copyright (c) 2014 Jonathan Ong <me@jongleberry.com>
+mime-types@2.1.35  [MIT]
+    Copyright (c) 2014 Jonathan Ong <me@jongleberry.com>
+mime@2.6.0  [MIT]
+    Copyright (c) 2010 Benjamin Thomas, Robert Kieffer
+mimic-response@1.0.1  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+minimatch@10.2.6  [BlueOak-1.0.0]
+    Copyright
+minimist@1.2.8  [MIT]
+    copyright notice and this permission notice shall be included in all
+minipass@7.1.3  [BlueOak-1.0.0]
+    Copyright
+minizlib@3.1.0  [MIT]
+    Copyright (c) 2017-2023 Isaac Z. Schlueter and Contributors
+mkdirp@0.5.6  [MIT]
+    Copyright 2010 James Halliday (mail@substack.net)
+ms@2.1.3  [MIT]
+    Copyright (c) 2020 Vercel, Inc.
+mz@2.7.0  [MIT]
+    Copyright (c) 2014-2016 Jonathan Ong me@jongleberry.com and Contributors
+nanoid@3.3.16  [MIT]
+    Copyright 2017 Andrey Sitnik <andrey@sitnik.ru>
+node-abi/node_modules/semver@7.8.5  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+node-abi@4.33.0  [MIT]
+    Copyright (c) 2016 Lukas Geiger
+node-api-version/node_modules/semver@7.8.5  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+node-api-version@0.2.1  [MIT]
+    Tim Fish <tim@timfish.uk>
+node-gyp/node_modules/isexe@4.0.0  [BlueOak-1.0.0]
+    Copyright
+node-gyp/node_modules/semver@7.8.5  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+node-gyp/node_modules/which@6.0.1  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+node-gyp@12.4.0  [MIT]
+    Copyright (c) 2012 Nathan Rajlich <nathan@tootallnate.net>
+node-int64@0.4.0  [MIT]
+    Copyright (c) 2014 Robert Kieffer
+nopt@9.0.0  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+normalize-path@3.0.0  [MIT]
+    Copyright (c) 2014-2018, Jon Schlinkert.
+normalize-url@6.1.0  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+object-assign@4.1.1  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+object-hash@3.0.0  [MIT]
+    Copyright (c) 2014 object-hash contributors
+object-keys@1.1.1  [MIT]
+    Copyright (C) 2013 Jordan Harband
+ohash@2.0.12  [MIT]
+    Copyright (c) Pooya Parsa <pooya@pi0.io>
+once@1.4.0  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+p-cancelable@2.1.1  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+p-limit@3.1.0  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+path-is-absolute@1.0.1  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+path-key@3.1.1  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+path-parse@1.0.7  [MIT]
+    Copyright (c) 2015 Javier Blanco
+pe-library@0.4.1  [MIT]
+    Copyright (c) 2018 jet
+pend@1.2.0  [MIT]
+    Copyright (c) 2014 Andrew Kelley
+perfect-freehand@1.2.3  [MIT]
+    Copyright (c) 2021 Stephen Ruiz Ltd
+picocolors@1.1.1  [ISC]
+    Copyright (c) 2021-2024 Oleksii Raspopov, Kostiantyn Denysov, Anton Verinov
+picomatch@2.3.2  [MIT]
+    Copyright (c) 2017-present, Jon Schlinkert.
+pinia@2.3.1  [MIT]
+    Copyright (c) 2019-present Eduardo San Martin Morote
+pirates@4.0.7  [MIT]
+    Copyright (c) 2016-2018 Ari Porad
+pkijs/node_modules/@noble/hashes@1.4.0  [MIT]
+    Copyright (c) 2022 Paul Miller (https://paulmillr.com)
+pkijs@3.4.0  [BSD-3-Clause]
+    Copyright (c) 2014, GlobalSign
+plist@3.1.0  [MIT]
+    Copyright (c) 2010-2017 Nathan Rajlich <nathan@tootallnate.net>
+polygon-clipping@0.15.7  [MIT]
+    Copyright (c) 2018 Mike Fogel <mike@fogel.ca> - covers everything not specially attributed to others below.
+postcss-import@15.1.0  [MIT]
+    Copyright (c) 2014 Maxime Thirouin, Jason Campbell & Kevin Mårtensson
+postcss-js@4.1.0  [MIT]
+    Copyright 2015 Andrey Sitnik <andrey@sitnik.ru>
+postcss-load-config@6.0.1  [MIT]
+    Copyright Michael Ciniawsky <michael.ciniawsky@gmail.com>
+postcss-nested@6.2.0  [MIT]
+    Copyright 2014 Andrey Sitnik <andrey@sitnik.ru>
+postcss-selector-parser@6.1.4  [MIT]
+postcss-value-parser@4.2.0  [MIT]
+    Copyright (c) Bogdan Chadkin <trysound@yandex.ru>
+postcss@8.5.25  [MIT]
+    Copyright 2013 Andrey Sitnik <andrey@sitnik.es>
+postject/node_modules/commander@9.5.0  [MIT]
+    Copyright (c) 2011 TJ Holowaychuk <tj@vision-media.ca>
+postject@1.0.0-alpha.6  [MIT]
+    Copyright (c) 2022 Postman, Inc
+proc-log@6.1.0  [ISC]
+    Copyright (c) GitHub, Inc.
+process-nextick-args@2.0.1  [MIT]
+    Copyright (c) 2015 Calvin Metcalf
+progress@2.0.3  [MIT]
+    Copyright (c) 2017 TJ Holowaychuk <tj@vision-media.ca>
+promise-retry@2.0.1  [MIT]
+    Copyright (c) 2014 IndigoUnited
+proper-lockfile@4.1.2  [MIT]
+    Copyright (c) 2018 Made With MOXY Lda <hello@moxy.studio>
+proxy-from-env@2.1.0  [MIT]
+    Copyright (C) 2016-2018 Rob Wu <rob@robwu.nl>
+pump@3.0.4  [MIT]
+    Copyright (c) 2014 Mathias Buus
+pvtsutils@1.3.6  [MIT]
+    Copyright (c) 2017-2024 Peculiar Ventures, LLC
+pvutils@1.2.0  [MIT]
+    Copyright (c) 2016-2019, Peculiar Ventures
+queue-microtask@1.2.3  [MIT]
+    Copyright (c) Feross Aboukhadijeh
+quick-lru@5.1.1  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+read-binary-file-arch@1.0.6  [MIT]
+    Samuel Maddock
+read-cache@1.0.2  [MIT]
+    Copyright 2016 Bogdan Chadkin <opensource@trysound.io>
+readable-stream@2.3.8  [MIT]
+    Copyright Node.js contributors. All rights reserved.
+readdirp@3.6.0  [MIT]
+    Copyright (c) 2012-2019 Thorsten Lorenz, Paul Miller (https://paulmillr.com)
+reka-ui@2.11.0  [MIT]
+    Copyright (c) 2023 UnoVue <https://github.com/unovue>
+require-directory@2.1.1  [MIT]
+    Copyright (c) 2011 Troy Goode <troygoode@gmail.com>
+require-from-string@2.0.2  [MIT]
+    Copyright (c) Vsevolod Strukchinsky <floatdrop@gmail.com> (github.com/floatdrop)
+resedit@1.7.2  [MIT]
+    Copyright (c) 2018 jet
+resolve-alpn@1.2.1  [MIT]
+    Copyright (c) 2018 Szymon Marczak
+resolve@1.22.12  [MIT]
+    Copyright (c) 2012 James Halliday
+responselike@2.0.1  [MIT]
+    Copyright (c) 2017 Luke Childs
+retry@0.12.0  [MIT]
+    Copyright (c) 2011:
+reusify@1.1.0  [MIT]
+    Copyright (c) 2015-2024 Matteo Collina
+rimraf@2.6.3  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+roarr/node_modules/sprintf-js@1.1.3  [BSD-3-Clause]
+    Copyright (c) 2007-present, Alexandru Mărășteanu <hello@alexei.ro>
+roarr@2.15.4  [BSD-3-Clause]
+    Copyright (c) 2019, Gajus Kuizinas (http://gajus.com/)
+robust-predicates@3.0.3  [Unlicense]
+    copyright laws, the author or authors
+rollup@4.62.3  [MIT]
+    Copyright (c) 2017 [these people](https://github.com/rollup/rollup/graphs/contributors)
+run-parallel@1.2.0  [MIT]
+    Copyright (c) Feross Aboukhadijeh
+rxjs@7.8.2  [Apache-2.0]
+    copyright owner or entity authorized by
+safe-buffer@5.1.2  [MIT]
+    Copyright (c) Feross Aboukhadijeh
+sanitize-filename@1.6.4  [WTFPL OR ISC]
+    Copyright (C) 2004 Sam Hocevar \<sam@hocevar.net>
+sax@1.6.1  [BlueOak-1.0.0]
+    Copyright
+section-matter@1.0.0  [MIT]
+    Copyright (c) 2017, Jon Schlinkert.
+semver-compare@1.0.0  [MIT]
+    copyright notice and this permission notice shall be included in all
+semver@6.3.1  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+serialize-error@7.0.1  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+shebang-command@2.0.0  [MIT]
+    Copyright (c) Kevin Mårtensson <kevinmartensson@gmail.com> (github.com/kevva)
+shebang-regex@3.0.0  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+shell-quote@1.10.0  [MIT]
+    Copyright (c) 2013 James Halliday (mail@substack.net)
+signal-exit@3.0.7  [ISC]
+    Copyright (c) 2015, Contributors
+simple-update-notifier/node_modules/semver@7.8.5  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+simple-update-notifier@2.0.0  [MIT]
+    Copyright (c) 2022 Alex Brazier
+source-map-js@1.2.1  [BSD-3-Clause]
+    Copyright (c) 2009-2011, Mozilla Foundation and contributors
+source-map-support@0.5.21  [MIT]
+    Copyright (c) 2014 Evan Wallace
+source-map@0.6.1  [BSD-3-Clause]
+    Copyright (c) 2009-2011, Mozilla Foundation and contributors
+spawn-command@0.0.2  [UNKNOWN]
+    Copyright (C) 2011 by Maciej Małecki
+splaytree@3.2.3  [MIT]
+    Alexander Milevski <info@w8r.name>
+sprintf-js@1.0.3  [BSD-3-Clause]
+    Copyright (c) 2007-2014, Alexandru Marasteanu <hello [at) alexei (dot] ro>
+stat-mode@1.0.0  [MIT]
+    Copyright (c) 2016 Nathan Rajlich <n@n8.io>
+string_decoder@1.1.1  [MIT]
+    Copyright Node.js contributors. All rights reserved.
+string-width@4.2.3  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+strip-ansi@6.0.1  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+strip-bom-string@1.0.0  [MIT]
+    Copyright (c) 2015, 2017, Jon Schlinkert
+sucrase/node_modules/commander@4.1.1  [MIT]
+    Copyright (c) 2011 TJ Holowaychuk <tj@vision-media.ca>
+sucrase@3.35.1  [MIT]
+    Copyright (c) 2012-2018 various contributors (see AUTHORS)
+sumchecker@3.0.1  [Apache-2.0]
+    copyright owner or entity authorized by
+supports-color@8.1.1  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+supports-preserve-symlinks-flag@1.0.0  [MIT]
+    Copyright (c) 2022 Inspect JS
+tailwind-merge@3.7.0  [MIT]
+    Copyright (c) 2021 Dany Castillo
+tailwindcss/node_modules/glob-parent@6.0.2  [ISC]
+    Copyright (c) 2015, 2019 Elan Shanker, 2021 Blaine Bublitz <blaine.bublitz@gmail.com>, Eric Schoffstall <yo@contra.io> and other contributors
+tailwindcss/node_modules/jiti@1.21.7  [MIT]
+    Copyright (c) Pooya Parsa <pooya@pi0.io>
+tailwindcss@3.4.19  [MIT]
+    Copyright (c) Tailwind Labs, Inc.
+tar/node_modules/yallist@5.0.0  [BlueOak-1.0.0]
+    Copyright
+tar@7.5.22  [BlueOak-1.0.0]
+    Copyright
+temp-file/node_modules/fs-extra@10.1.0  [MIT]
+    Copyright (c) 2011-2017 JP Richardson
+temp-file/node_modules/jsonfile@6.2.1  [MIT]
+    Copyright (c) 2012-2015, JP Richardson <jprichardson@gmail.com>
+temp-file/node_modules/universalify@2.0.1  [MIT]
+    Copyright (c) 2017, Ryan Zimmerman <opensrc@ryanzim.com>
+temp-file@3.4.0  [MIT]
+    Vladimir Krivosheev
+temp@0.9.4  [MIT]
+    Copyright (c) 2010-2014 Bruce Williams
+thenify-all@1.6.0  [MIT]
+    Copyright (c) 2014 Jonathan Ong me@jongleberry.com
+thenify@3.3.1  [MIT]
+    Copyright (c) 2014-2016 Jonathan Ong me@jongleberry.com and contributors
+three@0.128.0  [MIT]
+    Copyright © 2010-2021 three.js authors
+tiny-async-pool/node_modules/semver@5.7.2  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+tiny-async-pool@1.3.0  [MIT]
+    Rafael Xavier de Souza
+tiny-typed-emitter@2.1.0  [MIT]
+    Copyright (c) 2020 Zurab Benashvili (binier) <zura.bena@gmail.com>
+tinyglobby/node_modules/fdir@6.5.0  [MIT]
+    Copyright 2023 Abdullah Atta
+tinyglobby/node_modules/picomatch@4.0.5  [MIT]
+    Copyright (c) 2017-present, Jon Schlinkert.
+tinyglobby@0.2.17  [MIT]
+    Copyright (c) 2024 Madeline Gurriarán
+tmp-promise@3.0.3  [MIT]
+    Benjamin Gruenbaum and Collaborators.
+tmp@0.2.7  [MIT]
+    Copyright (c) 2014 KARASZI István
+to-regex-range@5.0.1  [MIT]
+    Copyright (c) 2015-present, Jon Schlinkert.
+tree-kill@1.2.2  [MIT]
+    Copyright (c) 2018 Peter Krumins
+truncate-utf8-bytes@1.0.2  [WTFPL]
+    Carl Xiong <xiongc05@gmail.com>
+ts-interface-checker@0.1.13  [Apache-2.0]
+    copyright owner or entity authorized by
+tslib@2.8.1  [0BSD]
+    Copyright (c) Microsoft Corporation.
+type-fest@0.13.1  [(MIT OR CC0-1.0)]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https:/sindresorhus.com)
+undici-types@5.26.5  [MIT]
+undici@6.28.0  [MIT]
+    Copyright (c) Matteo Collina and Undici contributors
+universalify@0.1.2  [MIT]
+    Copyright (c) 2017, Ryan Zimmerman <opensrc@ryanzim.com>
+unzipper/node_modules/fs-extra@11.3.1  [MIT]
+    Copyright (c) 2011-2024 JP Richardson
+unzipper/node_modules/jsonfile@6.2.1  [MIT]
+    Copyright (c) 2012-2015, JP Richardson <jprichardson@gmail.com>
+unzipper/node_modules/universalify@2.0.1  [MIT]
+    Copyright (c) 2017, Ryan Zimmerman <opensrc@ryanzim.com>
+unzipper@0.12.5  [MIT]
+    Copyright (c) 2012 - 2013 Near Infinity Corporation
+utf8-byte-length@1.0.5  [(WTFPL OR MIT)]
+    Carl Xiong <xiongc05@gmail.com>
+util-deprecate@1.0.2  [MIT]
+    Copyright (c) 2014 Nathan Rajlich <nathan@tootallnate.net>
+vite@5.4.21  [MIT]
+    Copyright (c) 2019-present, VoidZero Inc. and Vite contributors
+vue-demi@0.14.10  [MIT]
+    Copyright (c) 2020-present, Anthony Fu
+vue@3.5.40  [MIT]
+    Copyright (c) 2018-present, Yuxi (Evan) You
+wait-on@7.2.0  [MIT]
+    Copyright (c) 2015 Jeff Barczewski
+webcrypto-core@1.9.2  [MIT]
+    Copyright (c) 2020
+which@2.0.2  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+wrap-ansi@7.0.0  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+wrappy@1.0.2  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+xmlbuilder@15.1.1  [MIT]
+    Copyright (c) 2013 Ozgur Ozcitak
+y18n@5.0.8  [ISC]
+    Copyright (c) 2015, Contributors
+yallist@4.0.0  [ISC]
+    Copyright (c) Isaac Z. Schlueter and Contributors
+yargs-parser@21.1.1  [ISC]
+    Copyright (c) 2016, Contributors
+yargs@17.7.3  [MIT]
+    Copyright 2010 James Halliday (mail@substack.net); Modified work Copyright 2014 Contributors (ben@npmjs.com)
+yauzl@2.10.0  [MIT]
+    Copyright (c) 2014 Josh Wolfe
+yocto-queue@0.1.0  [MIT]
+    Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+
+标准许可证全文
+========================================================================
+
+--- undefined ---
+undefined
+
+
+--- undefined ---
+undefined
+
+
+--- undefined ---
+undefined
+
+
+--- undefined ---
+undefined
+
+
+--- undefined ---
+undefined
+
+
+--- undefined ---
+undefined
+
+
+其它许可证全文
+========================================================================
+
+--- Python-2.0 ---
+A. HISTORY OF THE SOFTWARE
+==========================
+
+Python was created in the early 1990s by Guido van Rossum at Stichting
+Mathematisch Centrum (CWI, see http://www.cwi.nl) in the Netherlands
+as a successor of a language called ABC.  Guido remains Python's
+principal author, although it includes many contributions from others.
+
+In 1995, Guido continued his work on Python at the Corporation for
+National Research Initiatives (CNRI, see http://www.cnri.reston.va.us)
+in Reston, Virginia where he released several versions of the
+software.
+
+In May 2000, Guido and the Python core development team moved to
+BeOpen.com to form the BeOpen PythonLabs team.  In October of the same
+year, the PythonLabs team moved to Digital Creations, which became
+Zope Corporation.  In 2001, the Python Software Foundation (PSF, see
+https://www.python.org/psf/) was formed, a non-profit organization
+created specifically to own Python-related Intellectual Property.
+Zope Corporation was a sponsoring member of the PSF.
+
+All Python releases are Open Source (see http://www.opensource.org for
+the Open Source Definition).  Historically, most, but not all, Python
+releases have also been GPL-compatible; the table below summarizes
+the various releases.
+
+    Release         Derived     Year        Owner       GPL-
+                    from                                compatible? (1)
+
+    0.9.0 thru 1.2              1991-1995   CWI         yes
+    1.3 thru 1.5.2  1.2         1995-1999   CNRI        yes
+    1.6             1.5.2       2000        CNRI        no
+    2.0             1.6         2000        BeOpen.com  no
+    1.6.1           1.6         2001        CNRI        yes (2)
+    2.1             2.0+1.6.1   2001        PSF         no
+    2.0.1           2.0+1.6.1   2001        PSF         yes
+    2.1.1           2.1+2.0.1   2001        PSF         yes
+    2.1.2           2.1.1       2002        PSF         yes
+    2.1.3           2.1.2       2002        PSF         yes
+    2.2 and above   2.1.1       2001-now    PSF         yes
+
+Footnotes:
+
+(1) GPL-compatible doesn't mean that we're distributing Python under
+    the GPL.  All Python licenses, unlike the GPL, let you distribute
+    a modified version without making your changes open source.  The
+    GPL-compatible licenses make it possible to combine Python with
+    other software that is released under the GPL; the others don't.
+
+(2) According to Richard Stallman, 1.6.1 is not GPL-compatible,
+    because its license has a choice of law clause.  According to
+    CNRI, however, Stallman's lawyer has told CNRI's lawyer that 1.6.1
+    is "not incompatible" with the GPL.
+
+Thanks to the many outside volunteers who have worked under Guido's
+direction to make these releases possible.
+
+
+B. TERMS AND CONDITIONS FOR ACCESSING OR OTHERWISE USING PYTHON
+===============================================================
+
+PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2
+--------------------------------------------
+
+1. This LICENSE AGREEMENT is between the Python Software Foundation
+("PSF"), and the Individual or Organization ("Licensee") accessing and
+otherwise using this software ("Python") in source or binary form and
+its associated documentation.
+
+2. Subject to the terms and conditions of this License Agreement, PSF hereby
+grants Licensee a nonexclusive, royalty-free, world-wide license to reproduce,
+analyze, test, perform and/or display publicly, prepare derivative works,
+distribute, and otherwise use Python alone or in any derivative version,
+provided, however, that PSF's License Agreement and PSF's notice of copyright,
+i.e., "Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010,
+2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020 Python Software Foundation;
+All Rights Reserved" are retained in Python alone or in any derivative version
+prepared by Licensee.
+
+3. In the event Licensee prepares a derivative work that is based on
+or incorporates Python or any part thereof, and wants to make
+the derivative work available to others as provided herein, then
+Licensee hereby agrees to include in any such work a brief summary of
+the changes made to Python.
+
+4. PSF is making Python available to Licensee on an "AS IS"
+basis.  PSF MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR
+IMPLIED.  BY WAY OF EXAMPLE, BUT NOT LIMITATION, PSF MAKES NO AND
+DISCLAIMS ANY REPRESENTATION OR WARRANTY OF MERCHANTABILITY OR FITNESS
+FOR ANY PARTICULAR PURPOSE OR THAT THE USE OF PYTHON WILL NOT
+INFRINGE ANY THIRD PARTY RIGHTS.
+
+5. PSF SHALL NOT BE LIABLE TO LICENSEE OR ANY OTHER USERS OF PYTHON
+FOR ANY INCIDENTAL, SPECIAL, OR CONSEQUENTIAL DAMAGES OR LOSS AS
+A RESULT OF MODIFYING, DISTRIBUTING, OR OTHERWISE USING PYTHON,
+OR ANY DERIVATIVE THEREOF, EVEN IF ADVISED OF THE POSSIBILITY THEREOF.
+
+6. This License Agreement will automatically terminate upon a material
+breach of its terms and conditions.
+
+7. Nothing in this License Agreement shall be deemed to create any
+relationship of agency, partnership, or joint venture between PSF and
+Licensee.  This License Agreement does not grant permission to use PSF
+trademarks or trade name in a trademark sense to endorse or promote
+products or services of Licensee, or any third party.
+
+8. By copying, installing or otherwise using Python, Licensee
+agrees to be bound by the terms and conditions of this License
+Agreement.
+
+
+BEOPEN.COM LICENSE AGREEMENT FOR PYTHON 2.0
+-------------------------------------------
+
+BEOPEN PYTHON OPEN SOURCE LICENSE AGREEMENT VERSION 1
+
+1. This LICENSE AGREEMENT is between BeOpen.com ("BeOpen"), having an
+office at 160 Saratoga Avenue, Santa Clara, CA 95051, and the
+Individual or Organization ("Licensee") accessing and otherwise using
+this software in source or binary form and its associated
+documentation ("the Software").
+
+2. Subject to the terms and conditions of this BeOpen Python License
+Agreement, BeOpen hereby grants Licensee a non-exclusive,
+royalty-free, world-wide license to reproduce, analyze, test, perform
+and/or display publicly, prepare derivative works, distribute, and
+otherwise use the Software alone or in any derivative version,
+provided, however, that the BeOpen Python License is retained in the
+Software, alone or in any derivative version prepared by Licensee.
+
+3. BeOpen is making the Software available to Licensee on an "AS IS"
+basis.  BEOPEN MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR
+IMPLIED.  BY WAY OF EXAMPLE, BUT NOT LIMITATION, BEOPEN MAKES NO AND
+DISCLAIMS ANY REPRESENTATION OR WARRANTY OF MERCHANTABILITY OR FITNESS
+FOR ANY PARTICULAR PURPOSE OR THAT THE USE OF THE SOFTWARE WILL NOT
+INFRINGE ANY THIRD PARTY RIGHTS.
+
+4. BEOPEN SHALL NOT BE LIABLE TO LICENSEE OR ANY OTHER USERS OF THE
+SOFTWARE FOR ANY INCIDENTAL, SPECIAL, OR CONSEQUENTIAL DAMAGES OR LOSS
+AS A RESULT OF USING, MODIFYING OR DISTRIBUTING THE SOFTWARE, OR ANY
+DERIVATIVE THEREOF, EVEN IF ADVISED OF THE POSSIBILITY THEREOF.
+
+5. This License Agreement will automatically terminate upon a material
+breach of its terms and conditions.
+
+6. This License Agreement shall be governed by and interpreted in all
+respects by the law of the State of California, excluding conflict of
+law provisions.  Nothing in this License Agreement shall be deemed to
+create any relationship of agency, partnership, or joint venture
+between BeOpen and Licensee.  This License Agreement does not grant
+permission to use BeOpen trademarks or trade names in a trademark
+sense to endorse or promote products or services of Licensee, or any
+third party.  As an exception, the "BeOpen Python" logos available at
+http://www.pythonlabs.com/logos.html may be used according to the
+permissions granted on that web page.
+
+7. By copying, installing or otherwise using the software, Licensee
+agrees to be bound by the terms and conditions of this License
+Agreement.
+
+
+CNRI LICENSE AGREEMENT FOR PYTHON 1.6.1
+---------------------------------------
+
+1. This LICENSE AGREEMENT is between the Corporation for National
+Research Initiatives, having an office at 1895 Preston White Drive,
+Reston, VA 20191 ("CNRI"), and the Individual or Organization
+("Licensee") accessing and otherwise using Python 1.6.1 software in
+source or binary form and its associated documentation.
+
+2. Subject to the terms and conditions of this License Agreement, CNRI
+hereby grants Licensee a nonexclusive, royalty-free, world-wide
+license to reproduce, analyze, test, perform and/or display publicly,
+prepare derivative works, distribute, and otherwise use Python 1.6.1
+alone or in any derivative version, provided, however, that CNRI's
+License Agreement and CNRI's notice of copyright, i.e., "Copyright (c)
+1995-2001 Corporation for National Research Initiatives; All Rights
+Reserved" are retained in Python 1.6.1 alone or in any derivative
+version prepared by Licensee.  Alternately, in lieu of CNRI's License
+Agreement, Licensee may substitute the following text (omitting the
+quotes): "Python 1.6.1 is made available subject to the terms and
+conditions in CNRI's License Agreement.  This Agreement together with
+Python 1.6.1 may be located on the Internet using the following
+unique, persistent identifier (known as a handle): 1895.22/1013.  This
+Agreement may also be obtained from a proxy server on the Internet
+using the following URL: http://hdl.handle.net/1895.22/1013".
+
+3. In the event Licensee prepares a derivative work that is based on
+or incorporates Python 1.6.1 or any part thereof, and wants to make
+the derivative work available to others as provided herein, then
+Licensee hereby agrees to include in any such work a brief summary of
+the changes made to Python 1.6.1.
+
+4. CNRI is making Python 1.6.1 available to Licensee on an "AS IS"
+basis.  CNRI MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR
+IMPLIED.  BY WAY OF EXAMPLE, BUT NOT LIMITATION, CNRI MAKES NO AND
+DISCLAIMS ANY REPRESENTATION OR WARRANTY OF MERCHANTABILITY OR FITNESS
+FOR ANY PARTICULAR PURPOSE OR THAT THE USE OF PYTHON 1.6.1 WILL NOT
+INFRINGE ANY THIRD PARTY RIGHTS.
+
+5. CNRI SHALL NOT BE LIABLE TO LICENSEE OR ANY OTHER USERS OF PYTHON
+1.6.1 FOR ANY INCIDENTAL, SPECIAL, OR CONSEQUENTIAL DAMAGES OR LOSS AS
+A RESULT OF MODIFYING, DISTRIBUTING, OR OTHERWISE USING PYTHON 1.6.1,
+OR ANY DERIVATIVE THEREOF, EVEN IF ADVISED OF THE POSSIBILITY THEREOF.
+
+6. This License Agreement will automatically terminate upon a material
+breach of its terms and conditions.
+
+7. This License Agreement shall be governed by the federal
+intellectual property law of the United States, including without
+limitation the federal copyright law, and, to the extent such
+U.S. federal law does not apply, by the law of the Commonwealth of
+Virginia, excluding Virginia's conflict of law provisions.
+Notwithstanding the foregoing, with regard to derivative works based
+on Python 1.6.1 that incorporate non-separable material that was
+previously distributed under the GNU General Public License (GPL), the
+law of the Commonwealth of Virginia shall govern this License
+Agreement only as to issues arising under or with respect to
+Paragraphs 4, 5, and 7 of this License Agreement.  Nothing in this
+License Agreement shall be deemed to create any relationship of
+agency, partnership, or joint venture between CNRI and Licensee.  This
+License Agreement does not grant permission to use CNRI trademarks or
+trade name in a trademark sense to endorse or promote products or
+services of Licensee, or any third party.
+
+8. By clicking on the "ACCEPT" button where indicated, or by copying,
+installing or otherwise using Python 1.6.1, Licensee agrees to be
+bound by the terms and conditions of this License Agreement.
+
+        ACCEPT
+
+
+CWI LICENSE AGREEMENT FOR PYTHON 0.9.0 THROUGH 1.2
+--------------------------------------------------
+
+Copyright (c) 1991 - 1995, Stichting Mathematisch Centrum Amsterdam,
+The Netherlands.  All rights reserved.
+
+Permission to use, copy, modify, and distribute this software and its
+documentation for any purpose and without fee is hereby granted,
+provided that the above copyright notice appear in all copies and that
+both that copyright notice and this permission notice appear in
+supporting documentation, and that the name of Stichting Mathematisch
+Centrum or CWI not be used in advertising or publicity pertaining to
+distribution of the software without specific, written prior
+permission.
+
+STICHTING MATHEMATISCH CENTRUM DISCLAIMS ALL WARRANTIES WITH REGARD TO
+THIS SOFTWARE, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS, IN NO EVENT SHALL STICHTING MATHEMATISCH CENTRUM BE LIABLE
+FOR ANY SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
+OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+
+--- BlueOak-1.0.0 ---
+# Blue Oak Model License
+
+Version 1.0.0
+
+## Purpose
+
+This license gives everyone as much permission to work with
+this software as possible, while protecting contributors
+from liability.
+
+## Acceptance
+
+In order to receive this license, you must agree to its
+rules.  The rules of this license are both obligations
+under that agreement and conditions to your license.
+You must not do anything with this software that triggers
+a rule that you cannot or will not follow.
+
+## Copyright
+
+Each contributor licenses you to do everything with this
+software that would otherwise infringe that contributor's
+copyright in it.
+
+## Notices
+
+You must ensure that everyone who gets a copy of
+any part of this software from you, with or without
+changes, also gets the text of this license or a link to
+<https://blueoakcouncil.org/license/1.0.0>.
+
+## Excuse
+
+If anyone notifies you in writing that you have not
+complied with [Notices](#notices), you can keep your
+license by taking all practical steps to comply within 30
+days after the notice.  If you do not do so, your license
+ends immediately.
+
+## Patent
+
+Each contributor licenses you to do everything with this
+software that would otherwise infringe any patent claims
+they can license or become able to license.
+
+## Reliability
+
+No contributor can revoke this license.
+
+## No Liability
+
+***As far as the law allows, this software comes as is,
+without any warranty or condition, and no contributor
+will be liable to anyone for any damages related to this
+software or this license, under any kind of legal claim.***
+
+
+--- Unlicense ---
+This is free and unencumbered software released into the public domain.
+
+Anyone is free to copy, modify, publish, use, compile, sell, or
+distribute this software, either in source code form or as a compiled
+binary, for any purpose, commercial or non-commercial, and by any
+means.
+
+In jurisdictions that recognize copyright laws, the author or authors
+of this software dedicate any and all copyright interest in the
+software to the public domain. We make this dedication for the benefit
+of the public at large and to the detriment of our heirs and
+successors. We intend this dedication to be an overt act of
+relinquishment in perpetuity of all present and future rights to this
+software under copyright law.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR
+OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.
+
+For more information, please refer to <http://unlicense.org>
+
+
+--- WTFPL OR ISC ---
+This project is licensed under the [WTFPL][] and [ISC][] licenses.
+
+[WTFPL]: https://en.wikipedia.org/wiki/WTFPL
+[ISC]: https://opensource.org/licenses/ISC
+
+## WTFPL
+
+DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE
+Version 2, December 2004
+
+Copyright (C) 2004 Sam Hocevar \<sam@hocevar.net>
+
+Everyone is permitted to copy and distribute verbatim or modified copies
+of this license document, and changing it is allowed as long as the name
+is changed.
+
+DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE TERMS AND CONDITIONS FOR
+COPYING, DISTRIBUTION AND MODIFICATION
+
+0. You just DO WHAT THE FUCK YOU WANT TO.
+
+## ISC
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+
+--- (MIT OR CC0-1.0) ---
+MIT License
+
+Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https:/sindresorhus.com)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

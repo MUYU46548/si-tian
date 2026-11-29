@@ -242,7 +242,9 @@ python scripts/tests/run_tests.py test_48    # 只跑某个用例
 [MIT License](LICENSE) © 2026 暮雨
 
 随附第三方组件：**Noto Serif SC** 字体（OFL-1.1，完整许可证见 [`src/renderer/src/assets/fonts/OFL.txt`](src/renderer/src/assets/fonts/OFL.txt)）；
-其余运行时/构建依赖清单见 [`版权与许可证.md`](版权与许可证.md)；打包分发时随包另附 `THIRD_PARTY_NOTICES.txt`。
+其余运行时/构建依赖清单见 [`版权与许可证.md`](版权与许可证.md)。打包分发时随包另附
+`THIRD_PARTY_NOTICES.txt`、`THIRD_PARTY_LICENSES.txt`（逐包 487 个组件）、`LICENSE.txt` 与 `版权与许可证.md`。
+清单由 `node scripts/audit-third-party.mjs` 生成，改依赖后必须重跑。
 
 ## 欢迎赞助
 

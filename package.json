@@ -8,11 +8,13 @@
     "dev:watch": "concurrently -k \"vite --config vite.config.js\" \"wait-on tcp:5180 && cross-env NODE_ENV=development electron .\"",
     "dev:watch:debug": "concurrently -k \"vite --config vite.config.js\" \"wait-on tcp:5180 && cross-env NODE_ENV=development OPEN_DEVTOOLS=1 electron .\"",
     "build": "vite build --config vite.config.js",
+    "prebuild": "node scripts/sync-license-files.mjs",
     "extract-data": "node scripts/extract-data.js",
     "migrate-mapdata-keys": "node scripts/migrate-mapdata-keys.js",
     "migrate-vault-attrs": "node scripts/migrate-vault-attrs.js",
     "clean-cache-junk": "node scripts/clean-cache-junk.js",
     "audit-coverage": "node scripts/audit-coverage.js",
+    "audit-third-party": "node scripts/audit-third-party.mjs",
     "audit-project-size": "node scripts/audit-project-size.js",
     "prune-backups": "node scripts/prune-backups.mjs",
     "test": "python scripts/tests/run_tests.py",
@@ -88,6 +90,13 @@
       "!scripts/tests/**/*",
       "!dist/__real_desite.map",
       "node_modules/**/*"
+    ],
+    "extraResources": [
+      { "from": "dist/LICENSE.txt", "to": "licenses/LICENSE.txt" },
+      { "from": "dist/THIRD_PARTY_NOTICES.txt", "to": "licenses/THIRD_PARTY_NOTICES.txt" },
+      { "from": "dist/THIRD_PARTY_LICENSES.txt", "to": "licenses/THIRD_PARTY_LICENSES.txt" },
+      { "from": "dist/版权与许可证.md", "to": "licenses/版权与许可证.md" },
+      { "from": "dist/fonts/OFL.txt", "to": "licenses/OFL.txt" }
     ],
     "win": {
       "target": [

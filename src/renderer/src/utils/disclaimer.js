@@ -210,9 +210,10 @@ export const DISCLAIMER_FULL = [
     blocks: [
       { type: 'p', text: '本软件使用了若干开源第三方组件，主要包括：Electron、Vue 3、Pinia、Vite、reka-ui、Tailwind CSS、marked、gray-matter、chokidar、clsx、tailwind-merge、class-variance-authority、electron-updater、electron-log 等，绝大多数采用 MIT 等宽松许可证。' },
       { type: 'list', items: [
-        '各组件的版权归其各自作者所有，许可证全文见随附清单 `版权与许可证.md`。',
+        '各组件的版权归其各自作者所有，许可证全文见安装目录 `resources/licenses/`（`版权与许可证.md` / `THIRD_PARTY_LICENSES.txt`）。',
+        '地图衬线字体 Noto Serif SC 采用 SIL OFL 1.1，许可证见安装目录 `resources/licenses/OFL.txt`。',
         '你导入或导出内容中若包含第三方素材（图片、字体、地图数据等），请自行确保已获得相应授权。',
-        'Azgaar 幻想地图生成器（Azgaar Fantasy Map Generator）的相关格式与数据来源见其自身许可。',
+        'Azgaar 幻想地图生成器（FMG）的格式/数据来源及其 MIT 移植代码（高度图生成器 / 14 套模板 / 格网 / 河网）的版权与许可见 `resources/licenses/THIRD_PARTY_NOTICES.txt`；P 社数据不进入本仓库。',
       ] },
     ],
   },
