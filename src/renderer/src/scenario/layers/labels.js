@@ -31,7 +31,7 @@ import { collectBurgLabels, collectRiverLabels } from '../../utils/scenarioTextP
 import { collectScenarioLabels } from '../../utils/scenarioLabels';
 import {
   planPolityShape, estimateTextWidth, spineStraightness, splitLabelLines,
-  pointInRing, distanceToRing, PROVINCE_MAX_ROTATE,
+  pointInRing, distanceToRing, ringFlat, ringSignedDistanceFlat, PROVINCE_MAX_ROTATE,
 } from '../../utils/labelOrient';
 import { provinceRings, ringPointsForRender } from '../../utils/provinceShape';
 
@@ -73,12 +73,13 @@ function boxMargin(cx, cy, w, h, angle, ring) {
     [-hw, -hh], [0, -hh], [hw, -hh], [hw, 0], [hw, hh],
     [0, hh], [-hw, hh], [-hw, 0], [0, 0],
   ];
+  // 2026-11-29（提速）：环只解码一次；9 个点各扫一遍，不再每次 map/filter 分配新数组
+  const flat = ringFlat(ring);
   let min = Infinity;
   for (const [dx, dy] of pts) {
     const x = cx + dx * ca - dy * sa;
     const y = cy + dx * sa + dy * ca;
-    const d = distanceToRing(x, y, ring);
-    const m = pointInRing(x, y, ring) ? d : -d;
+    const m = ringSignedDistanceFlat(x, y, flat);
     if (m < min) min = m;
   }
   return min;
@@ -89,7 +90,7 @@ function boxMargin(cx, cy, w, h, angle, ring) {
  * 在环 bbox 里 7×7 采样 + 给定的锚点，取“9 点最小边距”最大的位置。
  * 边距 < -1.5px 视为放不下（不硬塞）。
  */
-function bestBoxAnchor(ring, w, h, angle, fallback, grid = 7) {
+function bestBoxAnchor(ring, w, h, angle, fallback, grid = 5) {
   if (!ring || ring.length < 3) return null;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const p of ring) {
@@ -153,18 +154,28 @@ export function createLabelLayers() {
   let planCanvas = null;
   let planCache = { refs: null, nums: null, plan: [] };
 
+  // 2026-11-29（提速）：量字结果按 (字体串, 字距, 文本) 缓存 —— CJK 24MB 字体的 measureText
+  // 一次 ~0.5ms，95 个省名 × 横/竖/两行几档 × 6 轮重试能攒出几百次。
+  const measureCache = new Map();
+
   function measureTextWithStyle(text, style) {
     if (!planCanvas) planCanvas = document.createElement('canvas');
+    const size = Number(style && style.fontSize) || 12;
+    const em = Number(style && style.letterSpacingEm);
+    const key = `${fontString(style, 1)}|${em > 0 ? em : 0}|${String(text)}`;
+    const hit = measureCache.get(key);
+    if (hit) return hit;
     const mc = planCanvas.getContext('2d');
     mc.font = fontString(style, 1);          // 所有地图标签都是 lockScreenSize:true → 屏幕字号
-    const size = Number(style && style.fontSize) || 12;
     // 与 `drawStyledLabel` 同一口径：有字距就把字距算进宽度（否则排布会少留位置、字压字）
-    const em = Number(style && style.letterSpacingEm);
     if ('letterSpacing' in mc) {
       try { mc.letterSpacing = em > 0 ? `${Math.round(size * em * 100) / 100}px` : '0px'; } catch (e) { /* 忽略 */ }
     }
     // +6 / +2 是**留缝**：纯字宽会把两个标签贴成一行，看起来像一个词
-    return { w: mc.measureText(String(text)).width + 6, h: size * 1.3 + 2 };
+    const out = { w: mc.measureText(String(text)).width + 6, h: size * 1.3 + 2 };
+    if (measureCache.size > 6000) measureCache.clear();
+    measureCache.set(key, out);
+    return out;
   }
 
   /** C2：多行标签的排布盒子（最宽一行 × 行数；行高与 `drawStyledLabel` 同一系数 1.12） */
@@ -220,6 +231,7 @@ export function createLabelLayers() {
   function getPlan(view) {
     if (view.mode !== 'scenario') return [];
     const planT0 = (typeof performance !== 'undefined' ? performance.now() : 0);
+    let tLabels = planT0;
     const baseMapRef = view.baseMap;
     const terrainRef = view.terrain;
     const burgsRef = baseMapRef?.burgs || null;
@@ -290,6 +302,7 @@ export function createLabelLayers() {
         // C3：只显示已命名省（占位名整层不画；判据与导出链同一份）
         skipPlaceholderProvinces: view.showNamedProvincesOnly,
       });
+      tLabels = (typeof performance !== 'undefined' ? performance.now() : 0);
       // 2026-11-29（P1 密度上限）：一屏最多标 N 个省名（按面积从大到小）。
       // 5000 省一屏几千个候选、每个都“装得下”时，排布会密密麻麻糊成一片；
       // 宁可按面积留 N 个大的，其余丢弃（用户：糊成一片比不显示更糟）。
@@ -412,7 +425,7 @@ export function createLabelLayers() {
                     anchorX = at.x; anchorY = at.y;
                   }
                 }
-                if (!shape) fsH *= 0.9;
+                if (!shape) fsH *= 0.85;
               }
             }
             // ③ 竖排（窄省：缩小 + 竖排；按实际盒形**逐档缩到能放**，不是只试最大字号）
@@ -427,7 +440,7 @@ export function createLabelLayers() {
                   shape = cand;
                   anchorX = at.x; anchorY = at.y;
                 } else {
-                  fsV *= 0.85;
+                  fsV *= 0.8;
                 }
               }
             }
@@ -469,7 +482,6 @@ export function createLabelLayers() {
               [0, 0],
               [0, -provFs * 0.6], [0, provFs * 0.6],
               [-provFs * 0.8, 0], [provFs * 0.8, 0],
-              [0, -provFs * 1.2], [0, provFs * 1.2],
             ];
             const valid = offs.filter(([dx, dy]) => boxMargin(
               anchorX + dx, anchorY + dy, boxW, boxH, ang, ringScreen) >= -1.5);
@@ -546,6 +558,7 @@ export function createLabelLayers() {
     const measure = (text, cand) => (cand && Array.isArray(cand.lines) && cand.lines.length > 1
       ? measureTextBlockWithStyle(cand.lines, cand.style)
       : measureTextWithStyle(text, cand.style));
+    const tFit = (typeof performance !== 'undefined' ? performance.now() : 0);
     // 2026-11-29（5.2× 丢字）：边缘省只露一半时标签中心可能落在 6px 内边距外 →
     // 旧 bounds 会把它整条丢；放宽 80px，允许画到屏幕外（canvas 自己裁）。
     const bounds = { minX: -80, minY: -80, maxX: W + 80, maxY: H + 80 };
@@ -618,7 +631,11 @@ export function createLabelLayers() {
     planCache = { refs, nums, plan };
     if (typeof window !== 'undefined' && window.__SITIAN_LABEL_STATS__
       && typeof performance !== 'undefined') {
-      window.__SITIAN_LABEL_STATS__.planMs = Math.round((performance.now() - planT0) * 10) / 10;
+      const tEnd = performance.now();
+      window.__SITIAN_LABEL_STATS__.planMs = Math.round((tEnd - planT0) * 10) / 10;
+      window.__SITIAN_LABEL_STATS__.collectMs = Math.round((tLabels - planT0) * 10) / 10;
+      window.__SITIAN_LABEL_STATS__.fitMs = Math.round((tFit - tLabels) * 10) / 10;
+      window.__SITIAN_LABEL_STATS__.layoutMs = Math.round((tEnd - tFit) * 10) / 10;
     }
     return plan;
   }

@@ -104,6 +104,47 @@ export function distanceToRing(x, y, points) {
 }
 
 /**
+ * 2026-11-29（提速）：把环压成 `[x0,y0,x1,y1,...]` 的扁平数组 —— 一次解码，后面
+ * 上万个 `boxMargin`/`bestBoxAnchor` 采样不再每次 `map(pointXY).filter(...)` 分配新数组。
+ */
+export function ringFlat(points) {
+  const src = Array.isArray(points) ? points : [];
+  const out = [];
+  for (const p of src) {
+    const x = Array.isArray(p) ? Number(p[0]) : Number(p && p.x);
+    const y = Array.isArray(p) ? Number(p[1]) : Number(p && p.y);
+    if (Number.isFinite(x) && Number.isFinite(y)) out.push(x, y);
+  }
+  return out;
+}
+
+/**
+ * 点相对环的**有符号距离**（一次扫描：内部 + 最近边距离）。
+ * 正 = 在环内，负 = 在环外 —— 与 `pointInRing ? distanceToRing : -distanceToRing` 同口径。
+ */
+export function ringSignedDistanceFlat(x, y, flat) {
+  const n = flat.length >> 1;
+  if (n < 3) return 0;
+  let inside = false;
+  let best = Infinity;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = flat[i * 2], yi = flat[i * 2 + 1];
+    const xj = flat[j * 2], yj = flat[j * 2 + 1];
+    if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-12) + xi)) inside = !inside;
+    const dx = xj - xi, dy = yj - yi;
+    const l2 = dx * dx + dy * dy;
+    let t = l2 > 0 ? ((x - xi) * dx + (y - yi) * dy) / l2 : 0;
+    t = t < 0 ? 0 : (t > 1 ? 1 : t);
+    const px = xi + t * dx, py = yi + t * dy;
+    const ex = x - px, ey = y - py;
+    const d2 = ex * ex + ey * ey;
+    if (d2 < best) best = d2;
+  }
+  const d = Math.sqrt(best);
+  return inside ? d : -d;
+}
+
+/**
  * 省名的落点 + **内切半径**（2026-11-29，用户「个别省名偏大、错位」）：
  * 在包围盒里做 9×9 采样，取"离边界最远的内部点"（pole of inaccessibility 的近似）。
  *
