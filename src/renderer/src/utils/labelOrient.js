@@ -122,38 +122,49 @@ export const POLITY_MAX_ROTATE = Math.PI / 6;
 /** 转不转的判据：细长比 ≥ 1.6 才认为是"有走向"的国土 */
 export const POLITY_ROTATE_ELONGATION = 1.6;
 
-/** 省名竖排判据：省包围盒高/宽 ≥ 这个值才认为"高瘦" */
-export const PROVINCE_VERTICAL_RATIO = 1.6;
-
 /**
- * 省名形状决策（2026-11-29，节点二）：
- *   · **竖排**：省明显"高瘦"（高/宽 ≥ 1.6）且横排放不下、字数 ≤ 6 → 每字一行（中文竖排是自然读法）；
- *   · **两行**：横排放不下就按字断成两行（与国名同一个 `splitLabelLines`）；
+ * 省名形状决策（2026-11-29，节点二 + 参考图 refs/src/20261129-01-eu4-近档省名.png）：
+ *   · **竖排**：省明显"高瘦"（高/宽 ≥ 1.6）且横排放不下、字数 ≤ 6 → 每字一行；
+ *   · **旋转**：省有走向（细长比 ≥ 1.5）→ 沿主轴倾斜（夹 ±45°）；EU4 的省名是随省形斜的；
+ *   · **两行**：横排放不下就按字断成两行；
  *   · 否则一行。
- * 与 `planPolityShape` 分开：国名要旋转（沿领土主轴），省名不转 —— 斜着的省名比竖排难读得多。
  *
- * @param {{text:string, fontSize:number, widthPx?:number, heightPx?:number}} o
- *        `widthPx`/`heightPx` = 省包围盒的**屏幕**尺寸（`bbox * cameraScale`）
- * @returns {{lines:string[], vertical:boolean, widthPx:number}}
+ * @param {{text:string, fontSize:number, widthPx?:number, heightPx?:number, axis?:number, elongation?:number}} o
+ *        `widthPx`/`heightPx` = 省包围盒的**屏幕**尺寸；`axis`/`elongation` = `principalAxisAngle` 的结果
+ * @returns {{lines:string[], vertical:boolean, rotate:number, widthPx:number}}
  */
 export function planProvinceShape(o = {}) {
   const text = String((o && o.text) || '').trim();
   const fontSize = Number(o && o.fontSize) > 0 ? Number(o.fontSize) : 12;
   const chars = Array.from(text);
-  if (!chars.length) return { lines: [], vertical: false, widthPx: 0 };
+  if (!chars.length) return { lines: [], vertical: false, rotate: 0, widthPx: 0 };
   const wPx = Number(o && o.widthPx);
   const hPx = Number(o && o.heightPx);
   const fits = Number.isFinite(wPx) && wPx > 0 ? wPx * 0.92 : Infinity;
   const oneLine = estimateTextWidth(text, fontSize);
   if (Number.isFinite(wPx) && Number.isFinite(hPx)
     && hPx > wPx * PROVINCE_VERTICAL_RATIO && oneLine > fits && chars.length <= 6) {
-    return { lines: chars, vertical: true, widthPx: fontSize };
+    return { lines: chars, vertical: true, rotate: 0, widthPx: fontSize };
   }
   const lines = splitLabelLines(text, fits, fontSize, { maxLines: 2 });
   let widthPx = 0;
   for (const l of lines) widthPx = Math.max(widthPx, estimateTextWidth(l, fontSize));
-  return { lines: lines.length ? lines : [text], vertical: false, widthPx };
+  // 沿省的长轴倾斜；接近竖直（>60°）的交给竖排/不转 —— CJK 横躺 90° 比斜 30° 难读得多
+  const angle = Number(o && o.axis);
+  const elongation = Number(o && o.elongation);
+  let rotate = 0;
+  if (Number.isFinite(angle) && Number.isFinite(elongation)
+    && elongation >= 1.5 && Math.abs(angle) <= Math.PI / 3) {
+    rotate = Math.max(-PROVINCE_MAX_ROTATE, Math.min(PROVINCE_MAX_ROTATE, angle));
+  }
+  return { lines: lines.length ? lines : [text], vertical: false, rotate, widthPx };
 }
+
+/** 省名旋转上限：±45°（EU4 参考图里最斜的约 35°） */
+export const PROVINCE_MAX_ROTATE = Math.PI / 4;
+
+/** 省名竖排判据：省包围盒高/宽 ≥ 这个值才认为"高瘦" */
+export const PROVINCE_VERTICAL_RATIO = 1.6;
 
 /**
  * 导演字号**形状决策**（画布与导出共用）：
@@ -167,11 +178,19 @@ export function planPolityShape(o) {
   const maxWidthPx = Number(o && o.maxWidthPx);
   const elongation = Number(o && o.elongation);
   const axis = Number(o && o.axis);
+  const chars = Array.from(text);
+  // 2026-11-29（参考图 refs/src/20261129-03-eu4-远档国名.png）：高瘦国土的国名是**竖排**的
+  //（法兰西那种：字一个一个往下摞），不是把整行字横着转 90°。
+  if (chars.length > 0 && chars.length <= 5
+    && Number.isFinite(elongation) && elongation >= 2.2
+    && Number.isFinite(axis) && Math.abs(axis) >= Math.PI / 3) {
+    return { lines: chars, rotate: 0, vertical: true, widthPx: fontSize };
+  }
   const rotate = (Number.isFinite(elongation) && elongation >= POLITY_ROTATE_ELONGATION && Number.isFinite(axis))
     ? Math.max(-POLITY_MAX_ROTATE, Math.min(POLITY_MAX_ROTATE, axis))
     : 0;
   const lines = splitLabelLines(text, maxWidthPx, fontSize, { maxLines: 2 });
   let widthPx = 0;
   for (const l of lines) widthPx = Math.max(widthPx, estimateTextWidth(l, fontSize));
-  return { lines: lines.length ? lines : [text], rotate, widthPx };
+  return { lines: lines.length ? lines : [text], rotate, vertical: false, widthPx };
 }

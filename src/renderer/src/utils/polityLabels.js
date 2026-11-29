@@ -217,7 +217,9 @@ export const POLITY_LABEL_STYLE = Object.freeze({
   fontSize: 22,
   weight: 'bold',
   color: 'rgba(28, 22, 15, 0.88)',
-  stroke: { enabled: true, color: 'rgba(250, 246, 235, 0.75)', width: 2 },
+  // 2026-11-29（参考图 refs/src/20261129-03-eu4-远档国名.png）：EU4 的国名是**纯墨字**，
+  // 没有光晕/描边；此前 0.75/2px 的白边会在深色国土上读成一圈白框。
+  stroke: { enabled: false, color: 'rgba(250, 246, 235, 0.75)', width: 2 },
   shadow: { enabled: false, color: 'rgba(0,0,0,0.55)', blur: 6 },
   background: { enabled: false, color: '#000000', opacity: 0.32, padding: 4 },
   letterSpacingEm: 0.16,
@@ -227,11 +229,11 @@ export const POLITY_LABEL_STYLE = Object.freeze({
 export const PROVINCE_LABEL_STYLE = Object.freeze({
   key: 'province-name',
   name: '省名',
-  fontFamily: 'sans-serif',
-  // L2（2026-11-28 问卷 D-293 S1：A）—— **黑字 + 极淡亮 halo**。
-  // 旧样式是白字 + 2.6px 深描边：12px 小字下描边把笔画糊成一团黑底药丸
-  // （2026-11-29 节点二截图 `build/cells-labels/20261129-111935/zoom.png` 一眼可见）。
-  // halo 只负责"压在任何底色上都分离"，不抢字本身；透明度低到不出现白边。
+  // 2026-11-29（参考图 refs/src/20261129-01-eu4-近档省名.png）：EU4 的省名是**衬线字**
+  //（宋/楷类），与国名同一族；此前用 sans-serif，笔画没有顿笔，和参考差得一眼能看出。
+  fontFamily: 'serif',
+  // L2（2026-11-28 问卷 D-293 S1：A）→ 2026-11-29 用户二次定调：**黑字、无 halo**
+  //（EU4 根本没有那玩意，也不需要）。两拍试过 2.2px/0.62 与 1.1px/0.32，12px 下都会读成浅底块。
   fontSize: 12,
   weight: 'normal',
   // 2026-11-29 用户二次定调：**不要 halo**（EU4 也没有，纯色字就够）。

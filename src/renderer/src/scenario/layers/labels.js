@@ -207,6 +207,18 @@ export function createLabelLayers() {
         const sp = toScreen(lb.x, lb.y);
         const baseStyle = lb.kind === 'province' ? PROVINCE_LABEL_STYLE : POLITY_LABEL_STYLE;
         let style = scaleStyle(baseStyle, fontScale);
+        // 2026-11-29（参考图 refs/src/20261129-02-eu4-中档省名.png）：省名字号**随省的大小变** ——
+        // 大省的字明显更大，不是所有省一律 12px。按“字宽 ≈ 省宽 72%”给，夹在 1~1.8 倍。
+        if (lb.kind === 'province') {
+          const wPx = (Number(lb.bboxW) || 0) * scale;
+          const hPx = (Number(lb.bboxH) || 0) * scale;
+          const chars = Math.max(1, Array.from(String(lb.text || '')).length);
+          const baseFs = Number(PROVINCE_LABEL_STYLE.fontSize) || 12;
+          const byWidth = wPx > 0 ? (wPx * 0.72) / (chars * baseFs) : 1;
+          const byHeight = hPx > 0 ? (hPx * 0.8) / (baseFs * 1.12) : 1;
+          const k = Math.max(1, Math.min(1.8, byWidth, byHeight));
+          style = scaleStyle(PROVINCE_LABEL_STYLE, fontScale * k);
+        }
         // 势力名字号按**领土屏幕面积**给；sqrt 让面积翻 4 倍字号才翻倍，避免碎国名糊成一片
         if (lb.kind === 'polity' && Number.isFinite(lb.area) && lb.area > 0) {
           const areaPx = lb.area * scale * scale;
@@ -241,6 +253,8 @@ export function createLabelLayers() {
             fontSize: style.fontSize,
             widthPx: (Number(lb.bboxW) || 0) * scale,
             heightPx: (Number(lb.bboxH) || 0) * scale,
+            axis: lb.axis,
+            elongation: lb.elongation,
           });
         }
         cands.push({

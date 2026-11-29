@@ -299,11 +299,16 @@ async function main() {
     const en = LO.planPolityShape({ text: 'Grand Duchy of the North', fontSize: 20, maxWidthPx: 150, axis: 0, elongation: 1 });
     assert(en.lines.every((l) => !l.startsWith(' ')), '英文折行不该留前导空格');
     // 细长 → 转，且夹在 ±30°（转太多就倒着读）
-    const rot = LO.planPolityShape({ text: '长条国', fontSize: 20, maxWidthPx: 500, axis: 1.2, elongation: 3 });
+    const rot = LO.planPolityShape({ text: '长条国', fontSize: 20, maxWidthPx: 500, axis: 0.9, elongation: 3 });
     assert(Math.abs(rot.rotate - Math.PI / 6) < 1e-9, `旋转应夹在 30°：${rot.rotate}`);
     const noRot = LO.planPolityShape({ text: '长条国', fontSize: 20, maxWidthPx: 500, axis: 0.5, elongation: 1.2 });
     eq(noRot.rotate, 0, '不够细长就不转');
-    return `折 ${long.lines.length} 行 / 旋转 ${(rot.rotate * 180 / Math.PI).toFixed(0)}°`;
+    // 2026-11-29（参考图 20261129-03）：高瘦国土的国名竖排（法兰西那种），不横着转 90°
+    const tall = LO.planPolityShape({ text: '法兰西', fontSize: 30, maxWidthPx: 500, axis: Math.PI / 2, elongation: 3 });
+    eq(tall.vertical, true, '高瘦国土应竖排');
+    eq(tall.lines.length, 3, '竖排 = 每字一行');
+    eq(tall.rotate, 0, '竖排不旋转');
+    return `折 ${long.lines.length} 行 / 旋转 ${(rot.rotate * 180 / Math.PI).toFixed(0)}° / 竖排 ${tall.lines.length} 字`;
   });
 
   check('t14 省名形状（节点二）：高瘦省竖排、扁宽省折两行、放得下不折、不旋转', () => {
@@ -320,8 +325,19 @@ async function main() {
     const short = LO.planProvinceShape({ text: '青川', fontSize: 12, widthPx: 80, heightPx: 40 });
     eq(short.lines.length, 1, '放得下不该折');
     eq(short.vertical, false, '放得下不该竖排');
-    // 省名不旋转（与国名分开：斜着的省名更难读）
-    assert(short.rotate === undefined, '省名形状不带 rotate');
+    eq(short.rotate, 0, '没有主轴就不转');
+    // 2026-11-29（参考图 20261129-01）：省有走向 → 沿主轴倾斜（EU4 的省名随省形斜）
+    const slanted = LO.planProvinceShape({
+      text: '巴达霍斯', fontSize: 12, widthPx: 140, heightPx: 60, axis: 0.4, elongation: 2.5,
+    });
+    eq(slanted.vertical, false, '有走向但不高瘦 → 不竖排');
+    assert(Math.abs(slanted.rotate - 0.4) < 1e-9, `省名应沿主轴倾斜：${slanted.rotate}`);
+    // 细长但接近竖直（>60°）不横躺，交给竖排/不转
+    const steep = LO.planProvinceShape({
+      text: '青川原', fontSize: 12, widthPx: 30, heightPx: 120, axis: Math.PI / 2, elongation: 3,
+    });
+    eq(steep.vertical, true, '接近竖直且高瘦 → 竖排');
+    eq(steep.rotate, 0, '竖排不旋转');
     // 脏输入不崩
     for (const bad of [null, {}, { text: '' }]) {
       const r = LO.planProvinceShape(bad);
