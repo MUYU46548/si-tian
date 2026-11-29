@@ -13,6 +13,7 @@ import { growProvinces } from '../../utils/provinceGen/provinces';
 import { buildProvinceBorders, buildProvinceRings, buildCoastRings } from '../../utils/provinceGen/borders';
 import { provinceAdjacency, growPolities } from '../../utils/provinceGen/polities';
 import { buildScenarioPayload } from '../../utils/provinceGen/scenario';
+import { generateNames } from '../../utils/provinceGen/names';
 import { createFmgRandom } from '../../utils/fmg/rng';
 
 // ── A1/M1（2026-09-24）：高度图归属访问 ──────────────────────────────────────
@@ -5174,6 +5175,10 @@ export function createScenarioEditingModule(ctx) {
     const coastRings = buildCoastRings(cells, provinces.labels, { smoothIters: 1 });
     const padj = provinceAdjacency(cells, provinces.labels, provinces.count);
     const polities = growPolities(padj, { count: polityCount, rng: createFmgRandom(seed + 2) });
+    // 节点二（2026-11-29）：真地名，不再用「新省 N / 势力 N」占位名。
+    // 确定性：同一 seed 同一批名字；数量按**实际长出来的**省/势力算（空省种子/孤立省会多出势力）。
+    const provinceNames = generateNames({ count: provinces.count, seed: seed + 3, kind: 'province' });
+    const polityNames = generateNames({ count: polities.count, seed: seed + 4, kind: 'polity' });
 
     const PROV_COLORS = ['#b9776b', '#c79a5f', '#c9bf6d', '#8fae7b', '#6fa79a', '#6f8dbf',
       '#8a7dbf', '#b0799f', '#8f8470', '#7fb0c2', '#a8b56b'];
@@ -5185,8 +5190,8 @@ export function createScenarioEditingModule(ctx) {
     const payload = buildScenarioPayload({
       cells, terrain, provinces, polities, rings,
       coastRings,
-      provinceNameOf: (i) => `新省 ${i + 1}`,
-      polityNameOf: (k) => `势力 ${k + 1}`,
+      provinceNameOf: (i) => provinceNames[i] || `新省 ${i + 1}`,
+      polityNameOf: (k) => polityNames[k] || `势力 ${k + 1}`,
       colorOfProvince: (i) => PROV_COLORS[i % PROV_COLORS.length],
       colorOfPolity: (k) => POL_COLORS[k % POL_COLORS.length],
     });

@@ -306,6 +306,30 @@ async function main() {
     return `折 ${long.lines.length} 行 / 旋转 ${(rot.rotate * 180 / Math.PI).toFixed(0)}°`;
   });
 
+  check('t14 省名形状（节点二）：高瘦省竖排、扁宽省折两行、放得下不折、不旋转', () => {
+    // 高瘦（高/宽 ≥1.6）且横排放不下 → 竖排，每字一行
+    const tall = LO.planProvinceShape({ text: '青川', fontSize: 12, widthPx: 18, heightPx: 60 });
+    eq(tall.vertical, true, '高瘦省该竖排');
+    eq(tall.lines.length, 2, '竖排 = 每字一行');
+    assert(tall.lines.join('') === '青川', '竖排不许丢字/改字');
+    // 扁宽且超宽 → 折两行（横排）
+    const flat = LO.planProvinceShape({ text: '西境原野', fontSize: 12, widthPx: 30, heightPx: 40 });
+    eq(flat.vertical, false, '扁宽省不竖排');
+    eq(flat.lines.length, 2, '超宽应折两行');
+    // 放得下 → 一行
+    const short = LO.planProvinceShape({ text: '青川', fontSize: 12, widthPx: 80, heightPx: 40 });
+    eq(short.lines.length, 1, '放得下不该折');
+    eq(short.vertical, false, '放得下不该竖排');
+    // 省名不旋转（与国名分开：斜着的省名更难读）
+    assert(short.rotate === undefined, '省名形状不带 rotate');
+    // 脏输入不崩
+    for (const bad of [null, {}, { text: '' }]) {
+      const r = LO.planProvinceShape(bad);
+      assert(Array.isArray(r.lines) && r.lines.length === 0, `脏输入应返回空 lines：${JSON.stringify(bad)}`);
+    }
+    return `竖排 ${tall.lines.length} 字 / 折 ${flat.lines.length} 行`;
+  });
+
   // ---------- 汇总 ----------
   const failed = results.filter((r) => !r.ok);
   for (const r of results) {

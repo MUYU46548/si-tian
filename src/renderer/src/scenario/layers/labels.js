@@ -29,7 +29,7 @@ import {
 } from '../../utils/mapTextStyles';
 import { collectBurgLabels, collectRiverLabels } from '../../utils/scenarioTextPlacement';
 import { collectScenarioLabels } from '../../utils/scenarioLabels';
-import { planPolityShape } from '../../utils/labelOrient';
+import { planPolityShape, planProvinceShape } from '../../utils/labelOrient';
 import { provinceRings, ringPointsForRender } from '../../utils/provinceShape';
 
 // 河名抬离河道中线的屏幕像素数：字压在水线上，河本身就看不清了
@@ -225,6 +225,7 @@ export function createLabelLayers() {
           style = { ...style, fontSize: Math.min(60, Math.max(12, Math.min(byArea, byFit)) * fontScale) };
         }
         // C2：超大国名沿领土主轴排、超宽折两行
+        // 2026-11-29（节点二）：省名也做形状决策 —— 高瘦省竖排、扁宽省折两行（不旋转）
         let shape = null;
         if (lb.kind === 'polity' && Number.isFinite(lb.area) && lb.area > 0) {
           shape = planPolityShape({
@@ -233,6 +234,13 @@ export function createLabelLayers() {
             maxWidthPx: Math.sqrt(lb.area) * scale * 0.92,
             axis: lb.axis,
             elongation: lb.elongation,
+          });
+        } else if (lb.kind === 'province') {
+          shape = planProvinceShape({
+            text: lb.text,
+            fontSize: style.fontSize,
+            widthPx: (Number(lb.bboxW) || 0) * scale,
+            heightPx: (Number(lb.bboxH) || 0) * scale,
           });
         }
         cands.push({
@@ -243,7 +251,7 @@ export function createLabelLayers() {
           style,
           highlight: lb.highlight,
           lines: shape ? shape.lines : null,
-          rotate: shape ? shape.rotate : 0,
+          rotate: shape && shape.rotate ? shape.rotate : 0,
           // 势力名/省名是**面状大字**：城市圆点不该把它挡掉（EU4 里国名直接压在城市上）
           ignoreSoftObstacles: true,
           // 省名放不下时在面内挪一点（势力名优先级更高，会先占住形心）

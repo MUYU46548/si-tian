@@ -77,7 +77,7 @@
         {{ busy ? '生成中…' : '应用所选（一条撤销）' }}
       </button>
       <button class="fmg-btn" :disabled="busy" data-testid="cells-generate"
-        title="用 cells 引擎生成省与势力（5000 省 / 约 300 势力；一条 Ctrl+Z 可撤回）"
+        title="用 cells 引擎生成省与势力（按地图大小给 EU4 密度：约 35×35 世界单位一省；一条 Ctrl+Z 可撤回）"
         @click="generateCells">
         生成省（cells）
       </button>
@@ -95,6 +95,8 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import Icon from './Icon.vue';
 import { useGeodataStore } from '../store/geodata';
+// 默认省数按地图面积给（2026-11-29 用户：不做 EU5 超碎地块，EU4 密度够看）
+import { cellsDefaultsForSize } from '../utils/cellsDensity';
 import { TEMPLATE_IDS, HEIGHT_TEMPLATES } from '../utils/fmg/templates';
 import { drawHeightThumb } from '../utils/heightThumb';
 
@@ -177,6 +179,24 @@ function dice() {
 }
 
 /**
+ * 当前底图的世界包围盒。生成省按它算默认规模 —— 与 `generateCellsProvinces` 取 width/height
+ * 的口径一致（已有省时取省包围盒；空底图回落 1600×1000）。
+ */
+function mapSizeForCells() {
+  const bm = (store.baseMaps && store.baseMaps[props.baseMapKey]) || null;
+  let maxX = 0, maxY = 0;
+  for (const p of (bm && bm.terrain) || []) {
+    for (const q of (p && p.points) || []) {
+      const x = Array.isArray(q) ? Number(q[0]) : Number(q && q.x);
+      const y = Array.isArray(q) ? Number(q[1]) : Number(q && q.y);
+      if (Number.isFinite(x) && x > maxX) maxX = x;
+      if (Number.isFinite(y) && y > maxY) maxY = y;
+    }
+  }
+  return { width: maxX, height: maxY };
+}
+
+/**
  * 生成省（cells 引擎，P5-b）：一次写底图的省与剧本的势力/归属（一条 Ctrl+Z 可撤回）。
  * 行星侧暂不支持（cells 目前只接剧本底图）。
  */
@@ -188,9 +208,11 @@ function generateCells() {
   nextTick(() => {
     let r = null;
     try {
+      const size = mapSizeForCells();
+      const defaults = cellsDefaultsForSize(size.width, size.height);
       r = store.generateCellsProvinces(props.baseMapKey, {
-        provinces: 5000,
-        polities: 300,
+        provinces: defaults.provinces,
+        polities: defaults.polities,
         seed: params.seed,
       });
     } catch (err) {

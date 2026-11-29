@@ -31,6 +31,22 @@ function mainRing(prov) {
   return r;
 }
 
+/** 主环包围盒（世界单位）—— 省名竖排/折行要知道这块地"高瘦"还是"扁宽"（2026-11-29） */
+function ringBox(points) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of points) {
+    const x = Array.isArray(p) ? Number(p[0]) : Number(p && p.x);
+    const y = Array.isArray(p) ? Number(p[1]) : Number(p && p.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  if (!Number.isFinite(minX)) return { w: 0, h: 0 };
+  return { w: maxX - minX, h: maxY - minY };
+}
+
 export function collectScenarioLabels({
   provinces, tier, scale, ownerRefOf, polityOfEra, highlightOwnerId = null,
   minAreaPx = LABEL_MIN_AREA_PX,
@@ -88,7 +104,12 @@ export function collectScenarioLabels({
       if (!ring || ring.kind === 'sea') continue;
       const { area, cx, cy } = ringAreaCentroid(ring.points);
       if (!labelFitsOnScreen(area, scale, minAreaPx.province)) continue;
-      out.push({ kind: 'province', text: name, x: cx, y: cy, owner: null, era: -1, highlight: false });
+      const box = ringBox(ring.points);
+      out.push({
+        kind: 'province', text: name, x: cx, y: cy, owner: null, era: -1, highlight: false,
+        // 2026-11-29（节点二）：省名的竖排/折行要看包围盒（屏幕尺寸由调用方乘 scale）
+        bboxW: box.w, bboxH: box.h,
+      });
     }
   }
   return out;

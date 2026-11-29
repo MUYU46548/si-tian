@@ -122,6 +122,39 @@ export const POLITY_MAX_ROTATE = Math.PI / 6;
 /** 转不转的判据：细长比 ≥ 1.6 才认为是"有走向"的国土 */
 export const POLITY_ROTATE_ELONGATION = 1.6;
 
+/** 省名竖排判据：省包围盒高/宽 ≥ 这个值才认为"高瘦" */
+export const PROVINCE_VERTICAL_RATIO = 1.6;
+
+/**
+ * 省名形状决策（2026-11-29，节点二）：
+ *   · **竖排**：省明显"高瘦"（高/宽 ≥ 1.6）且横排放不下、字数 ≤ 6 → 每字一行（中文竖排是自然读法）；
+ *   · **两行**：横排放不下就按字断成两行（与国名同一个 `splitLabelLines`）；
+ *   · 否则一行。
+ * 与 `planPolityShape` 分开：国名要旋转（沿领土主轴），省名不转 —— 斜着的省名比竖排难读得多。
+ *
+ * @param {{text:string, fontSize:number, widthPx?:number, heightPx?:number}} o
+ *        `widthPx`/`heightPx` = 省包围盒的**屏幕**尺寸（`bbox * cameraScale`）
+ * @returns {{lines:string[], vertical:boolean, widthPx:number}}
+ */
+export function planProvinceShape(o = {}) {
+  const text = String((o && o.text) || '').trim();
+  const fontSize = Number(o && o.fontSize) > 0 ? Number(o.fontSize) : 12;
+  const chars = Array.from(text);
+  if (!chars.length) return { lines: [], vertical: false, widthPx: 0 };
+  const wPx = Number(o && o.widthPx);
+  const hPx = Number(o && o.heightPx);
+  const fits = Number.isFinite(wPx) && wPx > 0 ? wPx * 0.92 : Infinity;
+  const oneLine = estimateTextWidth(text, fontSize);
+  if (Number.isFinite(wPx) && Number.isFinite(hPx)
+    && hPx > wPx * PROVINCE_VERTICAL_RATIO && oneLine > fits && chars.length <= 6) {
+    return { lines: chars, vertical: true, widthPx: fontSize };
+  }
+  const lines = splitLabelLines(text, fits, fontSize, { maxLines: 2 });
+  let widthPx = 0;
+  for (const l of lines) widthPx = Math.max(widthPx, estimateTextWidth(l, fontSize));
+  return { lines: lines.length ? lines : [text], vertical: false, widthPx };
+}
+
 /**
  * 导演字号**形状决策**（画布与导出共用）：
  * @param {{text:string, fontSize:number, maxWidthPx:number, axis?:number, elongation?:number}} o

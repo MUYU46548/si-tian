@@ -228,13 +228,16 @@ export const PROVINCE_LABEL_STYLE = Object.freeze({
   key: 'province-name',
   name: '省名',
   fontFamily: 'sans-serif',
-  // 省名保持**白字 + 深描边**（与导出链 `fill="#FFFFFF"` 的既有判据同源）：
-  // 它要同时压在有主省的饱和色与无主省的纸面色上，白字深边是两边都读得出的那一档。
-  // 字号收到 12（EU4 的省名比国家名小一号，不抢主次）。
+  // L2（2026-11-28 问卷 D-293 S1：A）—— **黑字 + 极淡亮 halo**。
+  // 旧样式是白字 + 2.6px 深描边：12px 小字下描边把笔画糊成一团黑底药丸
+  // （2026-11-29 节点二截图 `build/cells-labels/20261129-111935/zoom.png` 一眼可见）。
+  // halo 只负责"压在任何底色上都分离"，不抢字本身；透明度低到不出现白边。
   fontSize: 12,
   weight: 'normal',
-  color: '#FFFFFF',
-  stroke: { enabled: true, color: '#1F2933', width: 2.6 },
+  color: 'rgba(24, 20, 14, 0.92)',
+  // "极淡"是字面意思：12px 小字上 2.2px/0.62 会把笔画之间填满、读成一块奶油底药丸
+  //（2026-11-29 两拍截图都验证过）；1.1px/0.32 只留一圈几乎看不见的柔边。
+  stroke: { enabled: true, color: 'rgba(248, 243, 230, 0.32)', width: 1.1 },
   shadow: { enabled: false, color: 'rgba(0,0,0,0.6)', blur: 6 },
   background: { enabled: false, color: '#000000', opacity: 0.4, padding: 3 },
   lockScreenSize: true,
