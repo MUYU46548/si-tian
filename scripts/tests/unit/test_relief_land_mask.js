@@ -3,9 +3,10 @@
  * Node 单元测试：浮雕陆地掩膜的环来源（src/renderer/src/utils/reliefLandMask.js）
  *
  * 为什么要有这一层判据：
- *   浮雕掩膜只在 **cells 生成的地图**上启用（`cellprov_` id 门槛）。一旦门槛写错：
- *   · 太松 → 导入 .map / 造陆老图（高度格与矢量海岸线可能差整一格）会被裁出"海色陆地"；
- *   · 太紧 → 用户重新打开 cells 地图时沙滩带又回来（本次修复失效）。
+ *   掩膜只认 `baseMap.landFeatures`（D-300 S1：导入图与 cells 图都开；没有海岸环的图不启用）。
+ *   一旦判错：
+ *   · 把没有 landFeatures 的图也套上（例如拿省份多边形兜底）→ 没省的海岸陆地会被刷成海色；
+ *   · 把有 landFeatures 的图漏掉 → 用户重新打开导入图时沙滩带又回来（本次修复失效）。
  *   两种都不会报错，只会"看起来不太对"，所以用纯函数把口径钉死。
  *
  * 用法：node scripts/tests/unit/test_relief_land_mask.js
@@ -35,6 +36,7 @@ function eq(a, b, label) {
 }
 
 const cellsProv = (id) => ({ id, name: id, kind: 'land', points: [[0, 0], [10, 0], [10, 10]] });
+const lf = (pts) => ({ points: pts });
 
 async function main() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sitian-relief-mask-'));
@@ -43,58 +45,49 @@ async function main() {
   const mod = await import(pathToFileURL(dst).href);
   const { reliefLandRings, reliefMaskEnabled } = mod;
 
-  // ── 门槛：只有 cells 地图给环 ────────────────────────────────────────────────
-  check('非 cells 地图（示例项目 id）→ null', () => {
-    const bm = {
-      terrain: [{ id: 'prov_batch_mw7p2rkj_0', kind: 'land', points: [[0, 0], [1, 0], [1, 1]] }],
-      landFeatures: [{ points: [{ x: 0, y: 0 }, { x: 9, y: 0 }, { x: 9, y: 9 }] }],
-    };
-    eq(reliefLandRings(bm), null, '非 cells 返回 null');
-  });
-  check('空底图 / 缺 terrain → null', () => {
-    eq(reliefLandRings(null), null, 'null 底图');
-    eq(reliefLandRings({}), null, '空对象');
-    eq(reliefLandRings({ terrain: [] }), null, '空 terrain');
-  });
-
-  // ── cells 地图：优先 landFeatures ────────────────────────────────────────────
-  check('cells 地图 + landFeatures → 用 landFeatures 的环（原样返回）', () => {
+  // ── 有 landFeatures 就启用（导入图 / cells 图一视同仁）───────────────────────
+  check('非 cells 地图（示例项目 id）+ landFeatures → 启用（原样返回环）', () => {
     const pts = [{ x: 0, y: 0 }, { x: 9, y: 0 }, { x: 9, y: 9 }];
     const bm = {
-      terrain: [cellsProv('cellprov_0'), cellsProv('cellprov_1')],
-      landFeatures: [{ points: pts }, { points: [{ x: 1, y: 1 }, { x: 2, y: 2 }, { x: 3, y: 1 }] }],
+      terrain: [{ id: 'prov_batch_mw7p2rkj_0', kind: 'land', points: [[0, 0], [1, 0], [1, 1]] }],
+      landFeatures: [lf(pts), lf([{ x: 1, y: 1 }, { x: 2, y: 2 }, { x: 3, y: 1 }])],
     };
     const rings = reliefLandRings(bm);
     eq(rings.length, 2, '环数');
     assert(rings[0] === pts, '第一个环应原样返回（同一引用）');
   });
-  check('cells 地图 + 无效 landFeatures（点数 < 3）→ 退回省份环', () => {
+  check('cells 地图 + landFeatures → 用 landFeatures（不是省份环）', () => {
+    const pts = [{ x: 0, y: 0 }, { x: 9, y: 0 }, { x: 9, y: 9 }];
     const bm = {
-      terrain: [cellsProv('cellprov_0'), { id: 'cellprov_1', kind: 'sea', points: [[0, 0], [1, 1], [2, 0]] }],
-      landFeatures: [{ points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] }],
+      terrain: [cellsProv('cellprov_0'), cellsProv('cellprov_1')],
+      landFeatures: [lf(pts)],
     };
     const rings = reliefLandRings(bm);
-    eq(rings.length, 1, '只剩陆地省一个环（海域省不算陆地）');
-    eq(rings[0], bm.terrain[0].points, '用的是一号省的点');
+    eq(rings.length, 1, '只取 landFeatures 的 1 个环');
+    assert(rings[0] === pts, '同一引用');
   });
-  check('cells 地图 + 无 landFeatures → 省份环里排除 sea', () => {
-    const bm = {
-      terrain: [
-        cellsProv('cellprov_0'),
-        { id: 'cellprov_1', kind: 'sea', points: [[0, 0], [1, 1], [2, 0]] },
-        { id: 'cellprov_2', name: 'p2', kind: 'land', points: [[3, 3], [4, 3], [4, 4]] },
-      ],
-    };
-    const rings = reliefLandRings(bm);
-    eq(rings.length, 2, '两个陆地环');
-  });
-  check('cells 地图 + 全都坏 → null（调用方退回旧口径）', () => {
+  check('landFeatures 里的坏环（点数 < 3）被跳过', () => {
     const bm = {
       terrain: [cellsProv('cellprov_0')],
-      landFeatures: [{ points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] }],
+      landFeatures: [lf([{ x: 0, y: 0 }, { x: 1, y: 1 }]), lf([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }])],
     };
-    bm.terrain[0].points = [[0, 0], [1, 1]];
-    eq(reliefLandRings(bm), null, '没有可用环');
+    eq(reliefLandRings(bm).length, 1, '只留 3 点的那个');
+  });
+
+  // ── 没有 landFeatures → 不启用（不许拿省份多边形兜底）──────────────────────
+  check('没有 landFeatures（造陆图 / 老存档）→ null（即使有省份）', () => {
+    const bm = { terrain: [cellsProv('cellprov_0'), cellsProv('cellprov_1')] };
+    eq(reliefLandRings(bm), null, '无海岸环');
+  });
+  check('非 cells 地图、没有 landFeatures → null', () => {
+    const bm = { terrain: [{ id: 'prov_batch_x_0', kind: 'land', points: [[0, 0], [1, 0], [1, 1]] }] };
+    eq(reliefLandRings(bm), null, '无海岸环');
+  });
+  check('空底图 / 缺 terrain / landFeatures 全坏 → null', () => {
+    eq(reliefLandRings(null), null, 'null 底图');
+    eq(reliefLandRings({}), null, '空对象');
+    eq(reliefLandRings({ terrain: [cellsProv('cellprov_0')], landFeatures: [] }), null, '空 landFeatures');
+    eq(reliefLandRings({ landFeatures: [lf([{ x: 0, y: 0 }, { x: 1, y: 1 }])] }), null, '全坏');
   });
 
   // ── 排障口默认值 ───────────────────────────────────────────────────────────

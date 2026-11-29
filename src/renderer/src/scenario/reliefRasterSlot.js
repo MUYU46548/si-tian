@@ -38,8 +38,8 @@ let slot = { hm: null, width: 0, styleKey: '', raster: null };
  *
  * 口径：
  *   · 色带：`utils/landmassRelief.js`（`paper` 现状 / `cool` 候选；排障口 `__SITIAN_RELIEF_RAMP__`）；
- *   · 掩膜：cells 地图把浮雕的海陆分界对齐到**画出来的海岸线**（`utils/reliefLandMask.js`；
- *     排障口 `__SITIAN_RELIEF_MASK__ = false` 关）；
+ *   · 掩膜：有 `landFeatures` 的图（cells / 导入 .map）把浮雕的海陆分界对齐到**画出来的海岸线**
+ *     （`utils/reliefLandMask.js`；排障口 `__SITIAN_RELIEF_MASK__ = false` 关）；
  *   · 阴影：2026-11-04（暮雨"这些奇怪的阴影，尤其是海岸边界"）把 `shade` 从 1.25 收到 0.85、
  *     明暗区间 0.90~1.02 —— 阴影只负责"坡向"，不再负责"脏"。
  */

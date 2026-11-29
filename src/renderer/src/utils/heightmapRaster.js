@@ -671,8 +671,7 @@ function buildLandMaskRaster(rings, minX, minY, ppu, cw, ch) {
  */
 export function reliefStyleKey() {
   const maskOff = typeof window !== 'undefined' && window && window.__SITIAN_RELIEF_MASK__ === false;
-  const allMaps = typeof window !== 'undefined' && window && window.__SITIAN_RELIEF_MASK_ALL__ === true;
-  return 'm' + (maskOff ? 0 : 1) + (allMaps ? 'a1' : '');
+  return 'm' + (maskOff ? 0 : 1);
 }
 
 /**
