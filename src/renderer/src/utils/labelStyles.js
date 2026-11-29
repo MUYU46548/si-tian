@@ -447,13 +447,18 @@ export function drawStyledLabel(ctx, text, x, y, style, opts = {}) {
     if (style.stroke?.enabled) {
       ctx.lineJoin = 'round';
       ctx.miterLimit = 2;
-      ctx.lineWidth = style.stroke.width || 2;
+      // 🔴 2026-11-29（用户：“有的文字描边消失了”）：lockScreenSize 的标签，画布已按 cameraScale
+      // 缩放，字宽/行距都除了 screenScale，**描边宽度也必须除** —— 否则 7.9× 时 1.2px 会画成
+      // 9.5px 的奶油边（直排/旋转字），而沿路径的字是除过的（1.2px），两张字看起来像两套样式。
+      const strokeScale = style.lockScreenSize ? Math.max(screenScale, 1e-6) : 1;
+      ctx.lineWidth = (style.stroke.width || 2) / strokeScale;
       ctx.strokeStyle = style.stroke.color || '#101820';
       ctx.strokeText(lines[li], x, ly);
     }
     if (highlight) {
       ctx.lineJoin = 'round';
-      ctx.lineWidth = (style.stroke?.width || 2) + 1.5;
+      const strokeScale = style.lockScreenSize ? Math.max(screenScale, 1e-6) : 1;
+      ctx.lineWidth = ((style.stroke?.width || 2) + 1.5) / strokeScale;
       ctx.strokeStyle = '#FFD700';
       ctx.strokeText(lines[li], x, ly);
     }

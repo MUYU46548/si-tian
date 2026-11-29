@@ -5035,6 +5035,13 @@ onMounted(async () => {
   if (!cvs) return;
   ctx.value = cvs.getContext('2d');
   setRasterRefineHandler(() => render(), () => (baseMapKey.value ? store.getHeightmapFor(baseMapKey.value) : null)); window.__SITIAN_RENDER__ = render; window.__SITIAN_OPEN_STAGES__ = { t0: (performance.now ? performance.now() : Date.now()), firstFrameStart: null, fullStart: null };
+  // 排障口（2026-11-29）：相机停稳。隐藏窗口里 140ms 的 settle 定时器会被节流，截图脚本
+  // 只能拿到"cameraMotion=true"的帧（标签层整层跳过，看起来像标签没画）。这里清标志 + 立即重绘。
+  window.__SITIAN_CAMERA_SETTLE__ = () => {
+    cameraMotion = false;
+    if (cameraSettleTimer) { clearTimeout(cameraSettleTimer); cameraSettleTimer = null; }
+    render();
+  };
 
   // P0: 恢复上次使用的底图键（全局配置）——但只在**当前项目里确实存在**这张底图时才用
   if (window.sitianAPI?.getCurrentBaseMapKey) {
