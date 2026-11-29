@@ -34,7 +34,7 @@ import {
 } from '../utils/scenarioPalette';
 import {
   polityLabelTier, ringAreaCentroid, POLITY_LABEL_STYLE, PROVINCE_LABEL_STYLE,
-  isPlaceholderProvinceName,
+  isPlaceholderProvinceName, MAP_SERIF_FAMILY,
 } from '../utils/polityLabels';
 // 剧本标签“该写哪些字、写在哪”的唯一判定 —— 画布与 SVG 导出共用
 import { collectScenarioLabels } from '../utils/scenarioLabels';
@@ -76,13 +76,18 @@ const RAD_TO_DEG = 180 / Math.PI;
 /** 河名抬离河道中线的世界单位数（导出 1 单位 ≈ 1px，与画布 7px@zoom1.4 同量级） */
 const RIVER_NAME_OFFSET = 3;
 
+/** 导出侧字体族：与画布 `style.fontFamily` 同源（2026-11-29：裸 serif 在 Windows 落 SimSun，改思源宋） */
+function exportFamilyOf(style) {
+  return String((style && style.fontFamily) || '').includes('serif')
+    ? MAP_SERIF_FAMILY
+    : '"Microsoft YaHei", "PingFang SC", sans-serif';
+}
+
 function exportLabelMeasure(text, cand) {
   if (!exportLabelMeasureCtx) exportLabelMeasureCtx = document.createElement('canvas').getContext('2d');
   const style = cand.style || {};
   const size = Number(style.fontSize) || 12;
-  const family = style.fontFamily === 'serif'
-    ? 'Georgia, "Songti SC", "SimSun", serif'
-    : '"Microsoft YaHei", "PingFang SC", sans-serif';
+  const family = exportFamilyOf(style);
   exportLabelMeasureCtx.font = `${style.weight || 'normal'} ${size}px ${family}`;
   // C2（2026-10-29）：多行标签按**块**量（最宽一行 × 行数），与画布 `measureTextBlockWithStyle` 同口径
   const lines = Array.isArray(cand.lines) && cand.lines.length ? cand.lines : [String(text)];
@@ -103,9 +108,7 @@ function svgLabelTextStyle(style, extra = {}) {
   return {
     fill: style.color,
     'font-size': style.fontSize,
-    'font-family': style.fontFamily === 'serif'
-      ? 'Georgia, "Songti SC", "SimSun", serif'
-      : '"Microsoft YaHei", "PingFang SC", sans-serif',
+    'font-family': exportFamilyOf(style),
     'font-weight': style.weight || 'normal',
     'text-anchor': 'middle',
     'dominant-baseline': 'middle',

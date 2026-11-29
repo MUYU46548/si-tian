@@ -99,11 +99,20 @@ function bestBoxAnchor(ring, w, h, angle, fallback, grid = 7) {
     if (p.y > maxY) maxY = p.y;
   }
   const n = Math.max(3, Math.min(11, grid));
-  let best = null;
+  let bestFit = null;
+  let bestCenter = null;
+  const center = (fallback && Number.isFinite(fallback.x) && Number.isFinite(fallback.y))
+    ? fallback : { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
   const consider = (x, y) => {
     if (!pointInRing(x, y, ring)) return;
     const m = boxMargin(x, y, w, h, angle, ring);
-    if (!best || m > best.m) best = { x, y, m };
+    if (!bestFit || m > bestFit.m) bestFit = { x, y, m };
+    // 2026-11-29（用户「随机丢字/错位」）：放得下时**优先靠近省的视觉中心**（内切锚点），
+    // 别为了多 1px 边距把字甩到省角上；放不下时才退到"边距最大"的位置。
+    if (m >= 0) {
+      const d = (x - center.x) * (x - center.x) + (y - center.y) * (y - center.y);
+      if (!bestCenter || d < bestCenter.d) bestCenter = { x, y, m, d };
+    }
   };
   if (fallback && Number.isFinite(fallback.x) && Number.isFinite(fallback.y)) {
     consider(fallback.x, fallback.y);
@@ -115,7 +124,8 @@ function bestBoxAnchor(ring, w, h, angle, fallback, grid = 7) {
       consider(x, y);
     }
   }
-  return best && best.m >= -1.5 ? best : null;
+  if (bestCenter) return bestCenter;
+  return bestFit && bestFit.m >= -1.5 ? bestFit : null;
 }
 
 /**
@@ -334,6 +344,7 @@ export function createLabelLayers() {
         // 都装不下就 **丢弃** —— 用户拍板：宁可少标，不要糊成一片。
         let shape = null;
         let curved = false;
+        let provPlacements;
         let anchorX = sp.x, anchorY = sp.y;
         if (lb.kind === 'polity' && Number.isFinite(lb.area) && lb.area > 0) {
           shape = planPolityShape({
@@ -442,6 +453,25 @@ export function createLabelLayers() {
               continue;                       // 四种姿势都装不下 → 丢弃
             }
           }
+          // 2026-11-29（用户「随机丢字」）：在最佳落点周围给几个**验过在省内**的小步挪位，
+          // 让 layoutLabels 在撞到别的标签时能微调，而不是整条丢掉。
+          if (!curved && shape && ringScreen) {
+            const lines = Array.isArray(shape.lines) && shape.lines.length ? shape.lines : [lb.text];
+            const boxW = Math.max(...lines.map((l) => estimateTextWidth(l, provFs)));
+            const boxH = Math.max(1, lines.length) * provFs * 1.12;
+            const ang = shape.rotate || 0;
+            const offs = [
+              [0, 0],
+              [0, -provFs * 0.6], [0, provFs * 0.6],
+              [-provFs * 0.8, 0], [provFs * 0.8, 0],
+              [0, -provFs * 1.2], [0, provFs * 1.2],
+            ];
+            const valid = offs.filter(([dx, dy]) => boxMargin(
+              anchorX + dx, anchorY + dy, boxW, boxH, ang, ringScreen) >= -1.5);
+            if (valid.length > 1) {
+              provPlacements = valid.map(([dx, dy]) => ({ dx, dy }));
+            }
+          }
         }
         cands.push({
           id: lb.kind + ':' + lb.text,
@@ -455,9 +485,8 @@ export function createLabelLayers() {
           spine: curved ? lb.spine : null,
           // 势力名/省名是**面状大字**：城市圆点不该把它挡掉（EU4 里国名直接压在城市上）
           ignoreSoftObstacles: true,
-          // 2026-11-29（用户「文字出界，没呆在自己的色块里」）：落点已经由 bestBoxAnchor
-          // 选在"文本盒最靠内"的位置，不再用固定偏移挪；挪出去就丢。
-          placements: undefined,
+          // 2026-11-29：落点由 bestBoxAnchor 选；另给几个验过在省内的小步挪位（防撞丢）
+          placements: provPlacements,
         });
       }
       // 排障口（只记摘要）：这一档看到几个省名、几个走弯排、几个被丢弃

@@ -209,16 +209,26 @@ export function labelFitsOnScreen(areaWorld, scale, minAreaPx) {
   return a * s * s >= minAreaPx;
 }
 
+/**
+ * 地图标签的衬线族。**不要写裸 `serif`**（2026-11-29 用户：字和参考图差远了，
+ * 中文衬线辨识度差）：Chrome 的裸 `serif` 在 Windows 上落到 **SimSun（宋体）**，
+ * 小字号 + 合成粗体时横细竖粗、笔画会断，正是“随机丢字/描边消失”的观感来源。
+ * 本机装了 **Noto Serif SC（思源宋体，OFL）**，参考图的字形就是这一路。
+ * 没装的机器按 Source Han → STSong → SimSun 降级。
+ */
+export const MAP_SERIF_FAMILY = '"Noto Serif SC", "Source Han Serif SC", "STSong", "SimSun", serif';
+
 /** 两个本地样式：与用户预设解耦（预设被调成全透明时“势力名整片消失”是查不出来的） */
 export const POLITY_LABEL_STYLE = Object.freeze({
   key: 'polity-name',
   name: '势力名',
-  fontFamily: 'serif',
+  fontFamily: MAP_SERIF_FAMILY,
   // 🔴 2026-10-27 第三轮（用户附 EU4 截图：“直接抄别人的美术”）：
   //    EU4 的国家名是**大号墨字**、无底框、字距疏、随领土面积变大。
   //    旧样式（15px 白字 + 深色圆角底框）看起来像 tooltip，不像地图注记。
   //    字号不再写死：`getLabelPlan` 按领土屏幕面积给 22~64px（见 `collectScenarioLabels.area`）。
   fontSize: 22,
+  // 2026-11-29：思源宋 VF 只有 400/700 两档（500 会落 400、600 落 700）；参考图是粗宋 → 700
   weight: 'bold',
   color: 'rgba(28, 22, 15, 0.88)',
   // 2026-11-29（参考图 refs/src/20261129-03-eu4-远档国名.png）：EU4 的国名是**纯墨字**，
@@ -235,17 +245,20 @@ export const PROVINCE_LABEL_STYLE = Object.freeze({
   name: '省名',
   // 2026-11-29（参考图 refs/src/20261129-01-eu4-近档省名.png）：EU4 的省名是**衬线字**
   //（宋/楷类），与国名同一族；此前用 sans-serif，笔画没有顿笔，和参考差得一眼能看出。
-  fontFamily: 'serif',
+  fontFamily: MAP_SERIF_FAMILY,
   // L2（2026-11-28 问卷 D-293 S1：A）→ 2026-11-29 用户二次定调：**黑字、无 halo**
   //（EU4 根本没有那玩意，也不需要）。两拍试过 2.2px/0.62 与 1.1px/0.32，12px 下都会读成浅底块。
   fontSize: 12,
+  // 2026-11-29：与国名同族、粗宋（700）
   weight: 'bold',
   // 2026-11-29 用户实测：「文字没了白边看上去更不清楚，很难辨认；省名字太小太细」。
   // 12px 细宋在彩底上确实读不清 —— 参考图里省名是**粗衬线**。两条一起改：
   //   ① 字重 bold、字号按省的大小给（见 `labels.js`，15~32px），不再恒定 12px；
   //   ② 保留一圈**细**亮边（1.2px/0.5）：12px 时它会糊成浅底药丸，20px+ 粗体下只是分离边。
   color: 'rgba(20, 16, 12, 0.95)',
-  stroke: { enabled: true, color: 'rgba(250, 246, 235, 0.5)', width: 1.2 },
+  // 2026-11-29（用户「文字描边随机消失」）：1.2/0.5 在浅黄底上几乎看不见 —— 抬到 1.6/0.72，
+  // 统一一圈细亮边；粗体+思源宋之后不会糊成药丸。
+  stroke: { enabled: true, color: 'rgba(250, 246, 235, 0.72)', width: 1.6 },
   shadow: { enabled: false, color: 'rgba(0,0,0,0.6)', blur: 6 },
   background: { enabled: false, color: '#000000', opacity: 0.4, padding: 3 },
   lockScreenSize: true,
