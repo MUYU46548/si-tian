@@ -234,10 +234,11 @@ export const PROVINCE_LABEL_STYLE = Object.freeze({
   // halo 只负责"压在任何底色上都分离"，不抢字本身；透明度低到不出现白边。
   fontSize: 12,
   weight: 'normal',
+  // 2026-11-29 用户二次定调：**不要 halo**（EU4 也没有，纯色字就够）。
+  // 前两拍试过 2.2px/0.62 与 1.1px/0.32，12px 小字下都会读成一块浅底；直接关掉描边。
+  // 对比度靠 D 组色板本身（低饱和）保证；真机上若在深色省上读不清，改字色/色板，不加光晕。
   color: 'rgba(24, 20, 14, 0.92)',
-  // "极淡"是字面意思：12px 小字上 2.2px/0.62 会把笔画之间填满、读成一块奶油底药丸
-  //（2026-11-29 两拍截图都验证过）；1.1px/0.32 只留一圈几乎看不见的柔边。
-  stroke: { enabled: true, color: 'rgba(248, 243, 230, 0.32)', width: 1.1 },
+  stroke: { enabled: false, color: 'rgba(248, 243, 230, 0.32)', width: 1.1 },
   shadow: { enabled: false, color: 'rgba(0,0,0,0.6)', blur: 6 },
   background: { enabled: false, color: '#000000', opacity: 0.4, padding: 3 },
   lockScreenSize: true,
