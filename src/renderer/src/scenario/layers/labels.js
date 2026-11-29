@@ -266,13 +266,12 @@ export function createLabelLayers() {
         if (lb.kind === 'province') {
           const wPx = (Number(lb.bboxW) || 0) * scale;
           const hPx = (Number(lb.bboxH) || 0) * scale;
-          const chars = Math.max(1, Array.from(String(lb.text || '')).length);
           provL = (Number(lb.obbLength) || 0) * scale || Math.max(wPx, hPx);
           // 2026-11-29：有效厚度用 min(OBB 厚度, 2×内切半径) —— 凹形省不再被 OBB 高估成大字
           provT = (Number(lb.effThickness) || Number(lb.obbThickness) || 0) * scale || Math.min(wPx, hPx);
-          // 字高受两件事约束：省的厚度（0.65×T）与“名字横着要能塞进长边”（0.95×L/字数）。
-          // 硬界 28~42：24~30px 用户实测仍偏小；再往下就是丢弃，不是压小。
-          provFs = Math.max(28, Math.min(42, Math.min(provT * 0.65, (provL * 0.95) / chars)));
+          // 2026-11-29（用户「该大的不大，该小的不小」）：字号**只由省的屏幕厚度决定**（20~44），
+          // 不再拿“名字长度”去压字号 —— 长名字改用竖排/两行，字号保持与省的比例。
+          provFs = Math.max(20, Math.min(44, provT * 0.62));
           style = { ...PROVINCE_LABEL_STYLE, fontSize: provFs };
         }
         // 势力名字号按**领土屏幕面积**给；sqrt 让面积翻 4 倍字号才翻倍，避免碎国名糊成一片
@@ -336,46 +335,62 @@ export function createLabelLayers() {
             }
           }
           if (!shape) {
-            // ② 直排（沿主轴转）→ ③ 竖排 → ④ 两行；都不行就丢弃。
-            // 留 5% 余量：文字压在省界上/贴边也算“装不下”，丢。
-            const canStraight = textW <= provL * 0.95 && provFs * 1.15 <= provT;
-            const canVertical = provT >= provFs * 1.1
-              && provL >= chars.length * provFs * 1.12;
-            const two = splitLabelLines(lb.text, provL * 0.95, provFs, { maxLines: 2 });
-            const twoW = Math.max(0, ...two.map((l) => estimateTextWidth(l, provFs)));
-            const canTwo = two.length > 1 && twoW <= provL * 0.95
-              && two.length * provFs * 1.12 <= provT;
-            if (canStraight) {
-              shape = { lines: null, rotate: provinceRotate(lb.axis, lb.elongation) };
-            } else if (canVertical) {
-              shape = { lines: chars, rotate: 0 };
-            } else if (canTwo) {
-              shape = { lines: two, rotate: 0 };
-            } else {
-              provDropped += 1;
-              continue;                       // 丢弃：这个缩放下省小到装不下 28px 的字
+            // 2026-11-29（用户「该大的不大，该小的不小」「玉丘小一点再竖排」）：
+            // 字号先按省给；每个模式都**验过文本盒在省内**才采用，装不下就试下一种：
+            // 直排 → 竖排（缩到省宽能放下，≥20px）→ 两行（同样缩）→ 丢弃。
+            const tryPlace = (cand, fs) => {
+              const lines = Array.isArray(cand.lines) && cand.lines.length ? cand.lines : [lb.text];
+              const boxW = Math.max(...lines.map((l) => estimateTextWidth(l, fs)));
+              const boxH = Math.max(1, lines.length) * fs * 1.12;
+              const ang = cand.rotate || 0;
+              const offs = [
+                [0, 0],
+                [0, -fs * 0.9], [0, fs * 0.9],
+                [-fs * 1.3, 0], [fs * 1.3, 0],
+                [0, -fs * 1.8], [0, fs * 1.8],
+              ];
+              const valid = offs.filter(([dx, dy]) => textBoxInsideRing(
+                anchorX + dx, anchorY + dy, boxW, boxH, ang, ringScreen, fs * 0.25));
+              return valid.length ? valid.map(([dx, dy]) => ({ dx, dy })) : null;
+            };
+            let pv = null;
+            // ② 直排
+            if (textW <= provL * 0.95 && provFs * 1.15 <= provT) {
+              const cand = { lines: null, rotate: provinceRotate(lb.axis, lb.elongation) };
+              pv = tryPlace(cand, provFs);
+              if (pv) { shape = cand; provPlacements = pv; }
             }
-          }
-          // 2026-11-29（用户「文字出界，没呆在自己的色块里」）：只允许**验过在省内**的挪位；
-          // 原来 AREA_LABEL_PLACEMENTS 会试 ±34/±42/…/±110px，一挪就压到邻省色块上。
-          if (!curved) {
-            const lines = Array.isArray(shape.lines) && shape.lines.length ? shape.lines : [lb.text];
-            const boxW = Math.max(...lines.map((l) => estimateTextWidth(l, provFs)));
-            const boxH = Math.max(1, lines.length) * provFs * 1.12;
-            const ang = shape.rotate || 0;
-            const offs = [
-              [0, 0],
-              [0, -provFs * 0.9], [0, provFs * 0.9],
-              [-provFs * 1.3, 0], [provFs * 1.3, 0],
-              [0, -provFs * 1.8], [0, provFs * 1.8],
-            ];
-            const valid = offs.filter(([dx, dy]) => textBoxInsideRing(
-              anchorX + dx, anchorY + dy, boxW, boxH, ang, ringScreen, provFs * 0.15));
-            if (!valid.length) {
-              provDropped += 1;
-              continue;                       // 连原地都不在省内 → 丢弃，不许出界
+            // ③ 竖排（窄省：缩小 + 竖排）
+            if (!shape) {
+              const fsV = Math.min(provFs, provT * 0.9, provL / (chars.length * 1.12));
+              const cand = { lines: chars, rotate: 0 };
+              pv = fsV >= 20 ? tryPlace(cand, fsV) : null;
+              if (pv) {
+                provFs = fsV;
+                style = { ...style, fontSize: provFs };
+                shape = cand;
+                provPlacements = pv;
+              }
             }
-            provPlacements = valid.map(([dx, dy]) => ({ dx, dy }));
+            // ④ 两行
+            if (!shape) {
+              const two = splitLabelLines(lb.text, provL * 0.95, provFs, { maxLines: 2 });
+              const longest = Math.max(1, ...two.map((l) => Array.from(l).length));
+              const fsL = Math.min(provFs, (provL * 0.95) / longest,
+                provT / (Math.max(1, two.length) * 1.12));
+              const cand = { lines: two, rotate: 0 };
+              pv = (two.length > 1 && fsL >= 20) ? tryPlace(cand, fsL) : null;
+              if (pv) {
+                provFs = fsL;
+                style = { ...style, fontSize: provFs };
+                shape = cand;
+                provPlacements = pv;
+              }
+            }
+            if (!shape) {
+              provDropped += 1;
+              continue;                       // 四种姿势都装不下 → 丢弃
+            }
           }
         }
         cands.push({
