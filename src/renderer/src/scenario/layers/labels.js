@@ -237,8 +237,8 @@ export function createLabelLayers() {
   }
 
   /** 四档标签的候选与排布结论（世界坐标）。缓存键 = 相机数值 + 数据引用 */
-  function getPlan(view) {
-    if (view.mode !== 'scenario') return [];
+  function buildPlanState(view) {
+    if (view.mode !== 'scenario') return { cached: true, plan: [] };
     const planT0 = (typeof performance !== 'undefined' ? performance.now() : 0);
     let tLabels = planT0;
     const baseMapRef = view.baseMap;
@@ -269,7 +269,7 @@ export function createLabelLayers() {
       && refs.every((r, i) => r === planCache.refs[i]);
     const sameNums = planCache.nums && planCache.nums.length === nums.length
       && nums.every((n, i) => n === planCache.nums[i]);
-    if (sameRefs && sameNums) return planCache.plan;
+    if (sameRefs && sameNums) return { cached: true, plan: planCache.plan };
 
     const scale = view.cameraScale;
     const W = view.w;
@@ -289,6 +289,8 @@ export function createLabelLayers() {
     // ① 省名 / 势力名
     //    🔴 2026-10-27：旧代码在这里**跳过占位名**（真实 415 省全叫“新省份 N”）→ 放大到省名档时
     //    一个省名都画不出来；而约定是“画布 → 保留，导出 → 过滤”。现在画布照约定保留。
+    // 状态：collect 结果留给 generator 逐帧 fit（2026-11-29 增量 plan）
+    let collectedLabels = null;
     if ((view.showPolityLabels || view.showProvinceNames) && terrainRef && terrainRef.length) {
       const provinces = [];
       // 2026-11-29（5000 提速）：省名档先按**渲染环**的包围盒/面积预筛视口，只把可见省交给
@@ -337,8 +339,27 @@ export function createLabelLayers() {
           .slice(0, cap));
         labels = labels.filter((l) => l.kind !== 'province' || keep.has(l));
       }
+      collectedLabels = labels;
+    }
+    return {
+      view, refs, nums, planT0, tLabels, scale, W, H, detail, caps, fontScale,
+      toScreen, worldRect, cands, burgsRef, riversRef, collectedLabels,
+    };
+  }
+
+  /**
+   * 排布主体（generator）：省名/势力名逐条 fit，每 8 条让出一帧；
+   * 城镇名/河名、一轮+6 轮收缩、强制兜底都在同一段里，保证与旧 getPlan 完全同序。
+   */
+  function* planWork(st) {
+    const {
+      view, scale, W, H, caps, fontScale, toScreen, worldRect, cands,
+      burgsRef, riversRef, planT0, tLabels, refs, nums, collectedLabels,
+    } = st;
+    let yieldTick = 0;
+    if (collectedLabels) {
       let provSeen = 0, provCurved = 0, provDropped = 0, fitForced = 0;
-      for (const lb of labels) {
+      for (const lb of collectedLabels) {
         if (lb.kind === 'polity' && !view.showPolityLabels) continue;
         if (lb.kind === 'province' && !view.showProvinceNames) continue;
         const sp = toScreen(lb.x, lb.y);
@@ -528,6 +549,7 @@ export function createLabelLayers() {
           // 2026-11-29：落点由 bestBoxAnchor 选；另给几个验过在省内的小步挪位（防撞丢）
           placements: provPlacements,
         });
+        if ((++yieldTick & 7) === 0) yield;
       }
       // 排障口（只记摘要）：这一档看到几个省名、几个走弯排、几个被丢弃
       if (typeof window !== 'undefined') {
@@ -538,7 +560,6 @@ export function createLabelLayers() {
         };
       }
     }
-
     // ② 城镇名（圆点右侧优先，放不下换左/上/下；圆点本身是障碍物）
     if (caps.burgs >= 0 && view.showPlaceNames && view.showBurgs && burgsRef && burgsRef.length) {
       for (const lb of collectBurgLabels(burgsRef, { tier: caps.burgs, rect: worldRect })) {
@@ -663,6 +684,80 @@ export function createLabelLayers() {
     return plan;
   }
 
+  function samePlanKeys(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+
+  let planPending = null;
+  const PLAN_CHUNK_MS = 7;
+
+  function cancelPlanPending() {
+    if (planPending && planPending.timer != null) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(planPending.timer);
+      clearTimeout(planPending.timer);
+    }
+    planPending = null;
+  }
+
+  function schedulePlanChunk() {
+    if (typeof requestAnimationFrame === 'function') {
+      planPending.timer = requestAnimationFrame(runPlanChunk);
+    } else {
+      planPending.timer = setTimeout(runPlanChunk, 16);
+    }
+  }
+
+  function nowMs() {
+    return (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  }
+
+  function runPlanChunk() {
+    const p = planPending;
+    if (!p) return;
+    p.timer = null;
+    const t0 = nowMs();
+    let done = false;
+    while (nowMs() - t0 < PLAN_CHUNK_MS) {
+      if (p.gen.next().done) { done = true; break; }
+    }
+    if (!done) { schedulePlanChunk(); return; }
+    planPending = null;
+    if (typeof window !== 'undefined' && typeof window.__SITIAN_RENDER__ === 'function') {
+      window.__SITIAN_RENDER__();
+    }
+  }
+
+  function getPlan(view) {
+    const st = buildPlanState(view);
+    if (st.cached) return st.plan;
+    const it = planWork(st);
+    let r;
+    do { r = it.next(); } while (!r.done);
+    return r.value;
+  }
+
+  /**
+   * 停稳后的增量 plan：先把**上一份完整 plan** 交给画布，fit 按 7ms 切片跑在后续帧，
+   * 算完触发一帧重绘。相机/数据键一变就取消旧切片（不把半成品塞进画布）。
+   */
+  function getPlanIncremental(view) {
+    if (view.mode !== 'scenario') return [];
+    if (typeof window !== 'undefined' && window.__SITIAN_LABEL_PLAN_SYNC__) return getPlan(view);
+    const st = buildPlanState(view);
+    if (st.cached) return st.plan;
+    if (planPending && samePlanKeys(planPending.refs, st.refs)
+      && samePlanKeys(planPending.nums, st.nums)) {
+      return planCache.plan || [];
+    }
+    cancelPlanPending();
+    const gen = planWork(st);
+    planPending = { gen, refs: st.refs, nums: st.nums, timer: null };
+    schedulePlanChunk();
+    return planCache.plan || [];
+  }
+
   /**
    * 省名沿脊线逐字排（P2，2026-11-29）：与河名共用 `layoutTextAlongPath` / `drawTextAlongPath`。
    * 排布阶段已经验证过“脊线够长、逐字都在省内”，这里只负责画；画不出来返回 false，退回直排。
@@ -754,8 +849,9 @@ export function createLabelLayers() {
   }
 
   /** 画出排布结论里的指定档位（世界坐标 → drawStyledLabel） */
-  function drawPlanned(c, view, kinds, cachedPlan = null) {
-    const plan = Array.isArray(cachedPlan) && cachedPlan.length ? cachedPlan : getPlan(view);
+  function drawPlanned(c, view, kinds, cachedPlan = null, incremental = false) {
+    const plan = Array.isArray(cachedPlan) && cachedPlan.length ? cachedPlan
+      : (incremental ? getPlanIncremental(view) : getPlan(view));
     if (!plan.length) return;
     const scale = view.cameraScale;
     for (const lb of plan) {
@@ -787,7 +883,7 @@ export function createLabelLayers() {
     // 2026-11-29（高频平移/缩放）：相机移动期不重排，直接画**上一次完整 plan** ——
     // 世界坐标没变，跟着相机平移/缩放；省名不再整层消失。停稳后 140ms 的 settles 再重排。
     const cached = useCachedPlan && planCache.plan && planCache.plan.length ? planCache.plan : null;
-    drawPlanned(c, view, ['province', 'polity'], cached);
+    drawPlanned(c, view, ['province', 'polity'], cached, !useCachedPlan);
   }
 
   /**

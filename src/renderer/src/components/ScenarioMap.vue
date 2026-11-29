@@ -4781,7 +4781,7 @@ function renderFrame() {
   if (!blitted && showBurgs.value && (!cameraMotion || strokeBaseBuilding)) drawBurgsLayer(ctx.value, makeLayerView());
   // 城镇名不能进基帧（会冻住名字）：城镇点进基帧，名字每帧在基帧之上重画
   if (!strokeBaseBuilding && showBurgs.value && !cameraMotion && showPlaceNames.value) {
-    labelLayers.drawPlanned(ctx.value, makeLayerView(), ['capital', 'town']);
+    labelLayers.drawPlanned(ctx.value, makeLayerView(), ['capital', 'town'], null, true);
   }
   if (!strokeBaseBuilding && (PROVINCE_GRID_TOOLS.has(tool.value) || tool.value === 'ownerBrush' || tool.value === 'provincePaint')) drawProvinceBrushOverlayLayer(ctx.value, makeLayerView());
   if (!strokeBaseBuilding) drawPreviewOverlayLayer(ctx.value, makePreviewView());
