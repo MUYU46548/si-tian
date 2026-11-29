@@ -45,8 +45,8 @@ function ringBox(points) {
     if (y < minY) minY = y;
     if (y > maxY) maxY = y;
   }
-  if (!Number.isFinite(minX)) return { w: 0, h: 0 };
-  return { w: maxX - minX, h: maxY - minY };
+  if (!Number.isFinite(minX)) return { minX: 0, minY: 0, maxX: 0, maxY: 0, w: 0, h: 0 };
+  return { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY };
 }
 
 export function collectScenarioLabels({
@@ -108,9 +108,12 @@ export function collectScenarioLabels({
       const ring = mainRing(prov);
       if (!ring || ring.kind === 'sea') continue;
       const { area, cx, cy } = ringAreaCentroid(ring.points);
-      if (rect && (cx < rect.minX || cx > rect.maxX || cy < rect.minY || cy > rect.maxY)) continue;
-      if (!labelFitsOnScreen(area, scale, minAreaPx.province)) continue;
       const box = ringBox(ring.points);
+      // 2026-11-29（5.2× 丢字）：视口按**包围盒相交**判，不再要求形心在屏内 ——
+      // 边缘省只露一半时形心常在屏外，会被整条漏掉（玉丘那种）。
+      if (rect && (box.maxX < rect.minX || box.minX > rect.maxX
+        || box.maxY < rect.minY || box.minY > rect.maxY)) continue;
+      if (!labelFitsOnScreen(area, scale, minAreaPx.province)) continue;
       const shape = principalAxisAngle(ring.points);
       // 2026-11-29（用户「个别省名偏大、错位」）：落点用**内切点**（一定在省内），
       // 有效厚度 = min(OBB 厚度, 2×内切半径) —— 凹形省不再被 OBB 高估成大字。

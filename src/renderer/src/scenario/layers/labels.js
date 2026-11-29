@@ -318,7 +318,7 @@ export function createLabelLayers() {
           // 2026-11-29：有效厚度用 min(OBB 厚度, 2×内切半径) —— 凹形省不再被 OBB 高估成大字
           provT = (Number(lb.effThickness) || Number(lb.obbThickness) || 0) * scale || Math.min(wPx, hPx);
           // 2026-11-29（用户「该大的不大，该小的不小」+ 新参考图 4/5）：字号只由省的屏幕厚度决定，
-          // 上限放到 56（参考图最大档省名约占屏宽 4~5%，大省该有 50+），下限 20。
+          // 上限 56（参考图最大档省名约占屏宽 4~5%，大省该有 50+），下限 20。
           provFs = Math.max(20, Math.min(56, provT * 0.62));
           style = { ...PROVINCE_LABEL_STYLE, fontSize: provFs };
         }
@@ -536,18 +536,47 @@ export function createLabelLayers() {
       }
     }
 
-    const placed = layoutLabels(cands, {
-      // C2：多行标签按**块**量（最宽一行 × 行数），否则排布会少留一行的高度、两行字互相压
-      measure: (text, cand) => (cand && Array.isArray(cand.lines) && cand.lines.length > 1
-        ? measureTextBlockWithStyle(cand.lines, cand.style)
-        : measureTextWithStyle(text, cand.style)),
-      bounds: { minX: 6, minY: 6, maxX: W - 6, maxY: H - 6 },
-      pad: 3,
-      // 地形注记走廊先占位（与画布上真实画出的位置同坐标系：屏幕像素）
-      reserve: (view.showTerrainNames && caps.terrainNames)
-        ? terrainReserveBoxes(view, scaleStyle(terrainLabelTextStyle(), fontScale), toScreen)
-        : [],
-    });
+    // C2：多行标签按**块**量（最宽一行 × 行数），否则排布会少留一行的高度、两行字互相压
+    const measure = (text, cand) => (cand && Array.isArray(cand.lines) && cand.lines.length > 1
+      ? measureTextBlockWithStyle(cand.lines, cand.style)
+      : measureTextWithStyle(text, cand.style));
+    // 2026-11-29（5.2× 丢字）：边缘省只露一半时标签中心可能落在 6px 内边距外 →
+    // 旧 bounds 会把它整条丢；放宽 80px，允许画到屏幕外（canvas 自己裁）。
+    const bounds = { minX: -80, minY: -80, maxX: W + 80, maxY: H + 80 };
+    const reserve = (view.showTerrainNames && caps.terrainNames)
+      ? terrainReserveBoxes(view, scaleStyle(terrainLabelTextStyle(), fontScale), toScreen)
+      : [];
+    // 第一遍：按省给的字号排。装不下的省名（= 用户看到的“随机丢字”）进**缩小重试**：
+    // 只缩被丢的那批、已放下的大字不动；缩到 18px 仍放不下才真丢。
+    const placed0 = layoutLabels(cands, { measure, bounds, pad: 1, reserve });
+    let placedAll = placed0;
+    let remaining = cands.filter((c) => c.kind === 'province' && !placed0.some((p) => p.id === c.id));
+    for (let pass = 0; pass < 6 && remaining.length; pass++) {
+      for (const c of remaining) {
+        const fs = Number(c.style && c.style.fontSize) || 20;
+        c.style = { ...c.style, fontSize: Math.max(18, fs * 0.85) };
+      }
+      // 已放下的框是硬保留区；给缩小后的省名留 2px 重叠余量（框内缩 2px 再当障碍）
+      const obstacles = placedAll.map((p) => p.box).filter(Boolean)
+        .map((b) => ({ x0: b.x0 + 2, y0: b.y0 + 2, x1: b.x1 - 2, y1: b.y1 - 2 }))
+        .filter((b) => b.x1 > b.x0 && b.y1 > b.y0);
+      const extra = layoutLabels(remaining, {
+        // 5.2× 丢字：缩小后仍撞的，允许 2px 重叠（参考图同尺度也是紧贴排；比整条消失好）
+        measure, bounds, pad: -2, reserve: reserve.concat(obstacles),
+      });
+      if (!extra.length) break;
+      const extraIds = new Set(extra.map((p) => p.id));
+      placedAll = placedAll.concat(extra);
+      remaining = remaining.filter((c) => !extraIds.has(c.id));
+    }
+    const placed = placedAll;
+    // 5.2× 丢字诊断：排布阶段到底丢了多少省名（cands → placed）
+    if (typeof window !== 'undefined' && window.__SITIAN_LABEL_STATS__) {
+      const pc = cands.filter((c) => c.kind === 'province').length;
+      const pp = placed.filter((p) => p.kind === 'province').length;
+      window.__SITIAN_LABEL_STATS__.placed = pp;
+      window.__SITIAN_LABEL_STATS__.layoutDropped = pc - pp;
+    }
     const plan = placed.map((p) => ({
       kind: p.kind,
       text: p.text,
