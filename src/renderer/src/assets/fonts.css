@@ -1,0 +1,15 @@
+/*
+ * 地图衬线（2026-11-29，用户拍板：全量 24MB + 懒加载 + OFL）。
+ *
+ * 为什么不是 `serif`：Windows 上裸 serif 落到 SimSun，小字号+合成粗体笔画会断。
+ * 这里用随包分发的 **Noto Serif SC VF**（OFL-1.1，见同目录 OFL.txt），
+ * 字体文件只有在真正用到时才会被浏览器加载（@font-face 只是声明）；
+ * `utils/mapFont.js#ensureMapFont()` 在剧本地图挂载时才主动 load，启动页不碰它。
+ */
+@font-face {
+  font-family: 'Noto Serif SC';
+  src: url('./fonts/NotoSerifSC-VF.ttf') format('truetype');
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+}

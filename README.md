@@ -210,10 +210,11 @@ python scripts/tests/run_tests.py test_48    # 只跑某个用例
 
 ## 致谢
 
-- **[Azgaar Fantasy Map Generator](https://azgaar.github.io/Fantasy-Map-Generator/)** — `.map` 格式解析与海陆 / 轮廓数据的来源
+- **[Azgaar Fantasy Map Generator](https://azgaar.github.io/Fantasy-Map-Generator/)** — `.map` 格式解析与海陆 / 轮廓数据的来源；**FMG 高度图生成器 / 14 套模板 / 格网 / 河网**按 MIT 移植（© Max Haniyeu / Azgaar），版权与许可见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
 - **[pdx-map-editor](https://github.com/Nianjiujiang/pdx-map-editor)**（永夜廿九，MIT）— 地图涂色交互的**设计参考**：「吸管取色 → 涂色刷」的键位模型，以及撤销栈按**差量 patch** 入栈、回放后重算派生集合的思路。
   ⚠️ **仅借鉴设计思路，未复制任何代码**；上游的 P 社地图数据与世界内容一律不进入本仓库（数据版权归 Paradox Interactive）。详见 [`版权与许可证.md`](版权与许可证.md) 「设计参考」一节
 - **[Vue.js](https://vuejs.org/)** / **[Electron](https://www.electronjs.org/)** / **[Pinia](https://pinia.vuejs.org/)** / **[Vite](https://vitejs.dev/)** — 前端与桌面壳
+- **[Noto Serif SC](https://fonts.google.com/noto/specimen/Noto+Serif+SC)**（Google，OFL-1.1）— 剧本地图衬线；完整许可证见 [`OFL.txt`](src/renderer/src/assets/fonts/OFL.txt)
 
 ## 免责声明
 
@@ -239,6 +240,9 @@ python scripts/tests/run_tests.py test_48    # 只跑某个用例
 ## 许可证
 
 [MIT License](LICENSE) © 2026 暮雨
+
+随附第三方组件：**Noto Serif SC** 字体（OFL-1.1，完整许可证见 [`src/renderer/src/assets/fonts/OFL.txt`](src/renderer/src/assets/fonts/OFL.txt)）；
+其余运行时/构建依赖清单见 [`版权与许可证.md`](版权与许可证.md)；打包分发时随包另附 `THIRD_PARTY_NOTICES.txt`。
 
 ## 欢迎赞助
 

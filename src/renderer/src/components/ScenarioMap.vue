@@ -991,6 +991,7 @@ import { useGeodataStore } from '../store/geodata';
 import { useLayersStore } from '../store/layers';
 // N1 刀 1（2026-10-30）：渲染层注册表 —— 把 renderFrame 里的手写 if 链变成"层 + order"
 import { createLayerRegistry } from '../utils/scenarioLayerRegistry';
+import { ensureMapFont } from '../utils/mapFont';
 // N1 刀 1：四层里已搬出本文件的三组（底图 / 海岸浅滩 / 省界）；文字标注层下一波
 import { drawBackgroundLayer, drawBiomeLegendLayer } from '../scenario/layers/background';
 import { renderProfiler, attachFrameTotal } from '../scenario/renderProfile';
@@ -5042,6 +5043,7 @@ onMounted(async () => {
     if (cameraSettleTimer) { clearTimeout(cameraSettleTimer); cameraSettleTimer = null; }
     render();
   };
+  ensureMapFont().then(() => { try { render(); } catch { void 0; } }); // 地图打开时懒加载地图衬线，加载完补一帧（启动页不触发）
 
   // P0: 恢复上次使用的底图键（全局配置）——但只在**当前项目里确实存在**这张底图时才用
   if (window.sitianAPI?.getCurrentBaseMapKey) {

@@ -19,3 +19,17 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+## Third-party components
+
+This software bundles third-party components whose licenses are documented in
+[`版权与许可证.md`](版权与许可证.md). In particular, the map serif font
+**Noto Serif SC** is distributed under the SIL Open Font License 1.1; the full
+license text is in
+[`src/renderer/src/assets/fonts/OFL.txt`](src/renderer/src/assets/fonts/OFL.txt).
+
+The MIT license above applies to SiTian's own source code, not to those
+third-party components.
+
