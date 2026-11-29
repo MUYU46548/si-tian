@@ -248,7 +248,8 @@ export function createLabelLayers() {
           const hPx = (Number(lb.bboxH) || 0) * scale;
           const chars = Math.max(1, Array.from(String(lb.text || '')).length);
           provL = (Number(lb.obbLength) || 0) * scale || Math.max(wPx, hPx);
-          provT = (Number(lb.obbThickness) || 0) * scale || Math.min(wPx, hPx);
+          // 2026-11-29：有效厚度用 min(OBB 厚度, 2×内切半径) —— 凹形省不再被 OBB 高估成大字
+          provT = (Number(lb.effThickness) || Number(lb.obbThickness) || 0) * scale || Math.min(wPx, hPx);
           // 字高受两件事约束：省的厚度（0.6×T）与“名字横着要能塞进长边”（0.92×L/字数）。
           // 硬界 24~40：参考图里能读的省名约 30px；16~21px 的“能塞下”用户实测仍然读不清，
           // 所以宁可**丢弃**（见下）也不把字压到 20 以下。

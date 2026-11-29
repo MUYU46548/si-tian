@@ -383,6 +383,14 @@ async function main() {
     // 点在内 / 在外
     eq(LO.pointInRing(50, 10, bar), true, '中心应在环内');
     eq(LO.pointInRing(150, 50, bar), false, '外侧不在环内');
+    // 2026-11-29：内切点 + 局部厚度（用户「个别省名偏大、错位」）
+    const an = LO.provinceAnchor(bar);
+    eq(LO.pointInRing(an.x, an.y, bar), true, '内切点必须在省内');
+    assert(an.r > 7 && an.r <= 10.5, `内切半径应≈10：${an.r}`);
+    const g1 = LO.provinceGeometry(bar);
+    const g2 = LO.provinceGeometry(bar);
+    assert(g1 === g2, '同一顶点数组应命中几何缓存');
+    assert(Math.abs(g1.obb.length - 100) < 1e-6, `几何 OBB 长：${g1.obb.length}`);
     // 退化输入不崩
     for (const bad of [null, [], [{ x: 1, y: 1 }]]) {
       const r = LO.obbOf(bad);

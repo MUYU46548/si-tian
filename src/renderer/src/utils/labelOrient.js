@@ -80,6 +80,89 @@ export function pointInRing(x, y, points) {
   return inside;
 }
 
+/** 点到线段的最短距离 */
+function distanceToSegment(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  let t = len2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
+}
+
+/** 点到环各边的最短距离（世界单位） */
+export function distanceToRing(x, y, points) {
+  const pts = (Array.isArray(points) ? points : []).map(pointXY)
+    .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+  if (pts.length < 3) return 0;
+  let best = Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    const d = distanceToSegment(x, y, a.x, a.y, b.x, b.y);
+    if (d < best) best = d;
+  }
+  return Number.isFinite(best) ? best : 0;
+}
+
+/**
+ * 省名的落点 + **内切半径**（2026-11-29，用户「个别省名偏大、错位」）：
+ * 在包围盒里做 9×9 采样，取"离边界最远的内部点"（pole of inaccessibility 的近似）。
+ *
+ * 为什么不用面积形心：凹形/回旋形省的面积形心可能落在省外或边界上 → 名字错位；
+ * 而 OBB 厚度对凹形会高估 → 字偏大。这个点一定在省内，`r*2` 就是这个位置的局部厚度。
+ *
+ * @returns {{x:number, y:number, r:number}} `r` = 到最近边的距离
+ */
+export function provinceAnchor(points, opts = {}) {
+  const pts = (Array.isArray(points) ? points : []).map(pointXY)
+    .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+  if (pts.length < 3) return { x: 0, y: 0, r: 0 };
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of pts) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const n = Math.max(3, Math.min(15, Math.floor(Number(opts.grid) || 9)));
+  let best = null;
+  for (let i = 0; i < n; i++) {
+    const x = minX + ((maxX - minX) * (i + 0.5)) / n;
+    for (let j = 0; j < n; j++) {
+      const y = minY + ((maxY - minY) * (j + 0.5)) / n;
+      if (!pointInRing(x, y, pts)) continue;
+      const r = distanceToRing(x, y, pts);
+      if (r > 0 && (!best || r > best.r)) best = { x, y, r };
+    }
+  }
+  return best || { x: (minX + maxX) / 2, y: (minY + maxY) / 2, r: 0 };
+}
+
+const provinceGeometryCache = new WeakMap();
+
+/**
+ * 省名几何的一次性结果（OBB / 落点 / 脊线）。按**顶点数组引用**缓存：
+ * 编辑一律换新数组（项目纪律）→ 自动失效；同一张图平移/缩放不重复采样。
+ */
+export function provinceGeometry(points) {
+  if (Array.isArray(points)) {
+    const hit = provinceGeometryCache.get(points);
+    if (hit) return hit;
+  }
+  const obb = obbOf(points);
+  const spine = obb.length > 0 && obb.thickness > 0 && obb.length / obb.thickness >= 1.35
+    ? provinceSpine(points) : null;
+  let anchor = provinceAnchor(points);
+  // 细条省（窄到 9×9 网格采不到内部点）→ 退到脊线中点（一定在省内）
+  if (!(anchor.r > 0) && spine && spine.length) {
+    const mid = spine[Math.floor(spine.length / 2)];
+    const r = distanceToRing(mid.x, mid.y, points);
+    if (r > 0) anchor = { x: mid.x, y: mid.y, r };
+  }
+  const geom = { obb, anchor, spine };
+  if (Array.isArray(points)) provinceGeometryCache.set(points, geom);
+  return geom;
+}
+
 /**
  * 省的**脊线**：沿主轴等距取 n 条垂线，与省界求交，取**最长弦的中点**连成折线。
  * 2026-11-29（P2「会转弯」）：把这条折线喂给 `layoutTextAlongPath`，省名就能逐字转弯。

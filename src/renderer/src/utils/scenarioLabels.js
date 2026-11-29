@@ -3,7 +3,7 @@ import {
   isPlaceholderProvinceName,
 } from './polityLabels';
 // 2026-11-29（P1/P2）：OBB 的“厚”给字号、脊线给“转弯”；主轴数学与国名共用
-import { principalAxisAngle, obbOf, provinceSpine } from './labelOrient';
+import { principalAxisAngle, provinceGeometry } from './labelOrient';
 
 /**
  * 剧本标签的**唯一判定**（2026-10-01）—— 回答“该写哪些字、写在哪个坐标、多大档位”，
@@ -112,20 +112,22 @@ export function collectScenarioLabels({
       if (!labelFitsOnScreen(area, scale, minAreaPx.province)) continue;
       const box = ringBox(ring.points);
       const shape = principalAxisAngle(ring.points);
-      // 2026-11-29（P1/P2）：OBB 的“厚”给字号（屏幕厚度 = thickness × scale），脊线给“转弯”。
-      // 只有明显细长（长/厚 ≥1.35）的省才值得算脊线；圆滚滚的省直接用直线。
-      const obb = obbOf(ring.points);
-      const spine = obb.length > 0 && obb.thickness > 0 && obb.length / obb.thickness >= 1.35
-        ? provinceSpine(ring.points) : null;
+      // 2026-11-29（用户「个别省名偏大、错位」）：落点用**内切点**（一定在省内），
+      // 有效厚度 = min(OBB 厚度, 2×内切半径) —— 凹形省不再被 OBB 高估成大字。
+      const geom = provinceGeometry(ring.points);
+      const obb = geom.obb;
+      const anchor = geom.anchor;
       out.push({
-        kind: 'province', text: name, x: cx, y: cy, owner: null, era: -1, highlight: false,
+        kind: 'province', text: name, x: anchor.x, y: anchor.y, owner: null, era: -1, highlight: false,
         // 2026-11-29（节点二）：省名的竖排/折行要看包围盒，倾斜要看主轴（屏幕尺寸由调用方乘 scale）
         bboxW: box.w, bboxH: box.h,
         area,
         axis: shape.angle, elongation: shape.elongation,
         obbLength: obb.length, obbThickness: obb.thickness,
+        innerRadius: anchor.r,
+        effThickness: Math.min(obb.thickness, anchor.r * 2),
         ringPoints: ring.points,
-        spine,
+        spine: geom.spine,
       });
     }
   }
