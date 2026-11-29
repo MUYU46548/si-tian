@@ -13,7 +13,7 @@
 // 本模块是纯函数（不碰 store / DOM / 响应式），Node 侧可直接测。
 
 // C2（2026-10-29）：领土主轴的数学与"折行/旋转"判据在 `labelOrient.js`（画布与导出共用）
-import { axisFromMoments } from './labelOrient';
+import { axisFromMoments } from './labelOrient.js';
 
 /**
  * 档位阈值。`visibleRatio = 视口可见世界宽度 / 地图世界宽度`。
@@ -37,6 +37,53 @@ export const LABEL_MIN_AREA_PX = Object.freeze({
 });
 
 export const LABEL_TIERS = Object.freeze(['province', 'polity', 'abbr']);
+
+/**
+ * 2026-11-29（EU4 口径，用户拍板改档位）：EU4 的省名不是按“地图占比”切，而是
+ * `PROVINCE_NAME_DRAW_DISTANCE = 500` —— 相机距离超过 500 就不画省名（国名仍在）。
+ * 换算到 2D 画布，等价判据是**省的屏幕宽度**：≥40px 画省名；12~40px 势力名；<12px 简称。
+ * 40px 取自参考图 03（远档国名）里省约 20~40px 时省名消失。
+ */
+export const PROVINCE_NAME_MIN_SCREEN_WIDTH = 40;
+export const ABBR_NAME_MAX_SCREEN_WIDTH = 12;
+
+export function polityLabelTierByProvinceWidth(widthPx) {
+  const w = Number(widthPx);
+  if (!Number.isFinite(w) || w <= 0) return 'polity';
+  if (w >= PROVINCE_NAME_MIN_SCREEN_WIDTH) return 'province';
+  if (w >= ABBR_NAME_MAX_SCREEN_WIDTH) return 'polity';
+  return 'abbr';
+}
+
+// 地形总面积缓存（按 terrain 数组**引用**失效；编辑一律替换数组）
+const terrainAreaCache = new WeakMap();
+
+/**
+ * 给定地形与相机缩放，按“省的平均屏幕宽度”判档。
+ * @param {Array} terrain 底图省表（`kind==='sea'` 跳过）
+ * @param {number} scale 相机缩放
+ */
+export function provinceLabelTierFor(terrain, scale) {
+  const list = Array.isArray(terrain) ? terrain : null;
+  if (!list || !list.length) return 'polity';
+  let hit = terrainAreaCache.get(list);
+  if (!hit) {
+    let area = 0, n = 0;
+    for (const p of list) {
+      if (!p || p.kind === 'sea') continue;
+      const pts = Array.isArray(p.points) ? p.points : null;
+      if (!pts || pts.length < 3) continue;
+      const a = Math.abs(ringAreaCentroid(pts).area);
+      if (!Number.isFinite(a) || a <= 0) continue;
+      area += a; n += 1;
+    }
+    hit = { area, n };
+    terrainAreaCache.set(list, hit);
+  }
+  const s = Number(scale);
+  if (!(hit.area > 0) || !(hit.n > 0) || !(s > 0)) return 'province';
+  return polityLabelTierByProvinceWidth(Math.sqrt(hit.area / hit.n) * s);
+}
 
 /**
  * 视口比例 → 标签档位。

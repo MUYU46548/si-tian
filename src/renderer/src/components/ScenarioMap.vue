@@ -1163,7 +1163,7 @@ import { widthsBySpeed, resampleSeries } from '../utils/strokeMath';
 // A8（2026-09-26）：历史剧本“势力标注”—— 分级判定 / 领土聚合 / 标签文本全是纯函数，
 // 放在 utils 里以便 Node 侧直接测（渲染里只剩“取数据 + 调 drawStyledLabel”）。
 import {
-  polityLabelTier, POLITY_LABEL_STYLE, PROVINCE_LABEL_STYLE,
+  provinceLabelTierFor, POLITY_LABEL_STYLE, PROVINCE_LABEL_STYLE,
 } from '../utils/polityLabels';
 import { drawStyledLabel, fontString, drawTextAlongPath } from '../utils/labelStyles';
 // 沿路径排字（D3，2026-10-26）：山系名沿脊线、河名沿河 —— 纯几何在 utils/textOnPath.js
@@ -4882,7 +4882,7 @@ let _mapSizeCache = { src: null, w: 0, h: 0 };
 /** 视口可见世界宽度 ÷ 地图世界宽度（无数据时回落 1 = 中档，绝不返回 NaN） */
 
 /** 当前档位（暴露给模板/用例；判定本体在 utils/polityLabels.js） */
-const polityLabelTierNow = computed(() => polityLabelTier(mapVisibleRatio()));
+const polityLabelTierNow = computed(() => provinceLabelTierFor(rawTerrain(), cameraScale.value));
 
 // ── 缩放 → 详略档位 / 字号（2026-10-27）──────────────────────────────────────
 // 用户口径（Paradox）：缩小只看见势力名；放大才出省名；再大出城镇/河名；字号随缩放略变。

@@ -239,7 +239,7 @@ export function createLabelLayers() {
       view.showNamedProvincesOnly ? 1 : 0,
       view.eraIndex, view.date, view.diffMode,
       // 档位与字号必须进缓存键：滚轮跨档时“候选集/字号”都变，漏了就会画面不动（假"没反应"）
-      view.labelDetail(), view.labelScale().toFixed(3),
+      view.labelDetail(), view.labelScale().toFixed(3), view.polityLabelTier,
       // 地形注记的保留区（显示开关 + 档位）也改变排布结论
       view.showTerrainNames ? 1 : 0,
     ];
@@ -301,7 +301,7 @@ export function createLabelLayers() {
           .slice(0, cap));
         labels = labels.filter((l) => l.kind !== 'province' || keep.has(l));
       }
-      let provSeen = 0, provCurved = 0, provDropped = 0;
+      let provSeen = 0, provCurved = 0, provDropped = 0, fitForced = 0;
       for (const lb of labels) {
         if (lb.kind === 'polity' && !view.showPolityLabels) continue;
         if (lb.kind === 'province' && !view.showProvinceNames) continue;
@@ -319,8 +319,8 @@ export function createLabelLayers() {
           // 2026-11-29：有效厚度用 min(OBB 厚度, 2×内切半径) —— 凹形省不再被 OBB 高估成大字
           provT = (Number(lb.effThickness) || Number(lb.obbThickness) || 0) * scale || Math.min(wPx, hPx);
           // 2026-11-29（用户「该大的不大，该小的不小」+ 新参考图 4/5）：字号只由省的屏幕厚度决定，
-          // 上限 56（参考图最大档省名约占屏宽 4~5%，大省该有 50+），下限 20。
-          provFs = Math.max(20, Math.min(56, provT * 0.62));
+          // 上限 56（参考图最大档省名约占屏宽 4~5%，大省该有 50+），下限 16（用户：没字的省不能接受）。
+          provFs = Math.max(16, Math.min(56, provT * 0.62));
           style = { ...PROVINCE_LABEL_STYLE, fontSize: provFs };
         }
         // 势力名字号按**领土屏幕面积**给；sqrt 让面积翻 4 倍字号才翻倍，避免碎国名糊成一片
@@ -399,7 +399,7 @@ export function createLabelLayers() {
             //    缩到 0.68× 或 24px 还放不下才转竖排。
             if (!shape) {
               let fsH = provFs;
-              const fsMin = Math.max(24, provFs * 0.68);
+              const fsMin = Math.max(16, provFs * 0.68);
               while (fsH >= fsMin && !shape) {
                 const tw = estimateTextWidth(lb.text, fsH);
                 if (tw <= provL * 0.95 && fsH * 1.15 <= provT) {
@@ -418,7 +418,7 @@ export function createLabelLayers() {
             // ③ 竖排（窄省：缩小 + 竖排；按实际盒形**逐档缩到能放**，不是只试最大字号）
             if (!shape) {
               let fsV = Math.min(provFs, provT * 0.9, provL / (chars.length * 1.12));
-              while (fsV >= 18 && !shape) {
+              while (fsV >= 16 && !shape) {
                 const cand = { lines: chars, rotate: 0 };
                 at = place(cand, fsV);
                 if (at) {
@@ -434,7 +434,7 @@ export function createLabelLayers() {
             // ④ 两行（同样逐档缩）
             if (!shape) {
               let fsL = Math.min(provFs, provT);
-              while (fsL >= 18 && !shape) {
+              while (fsL >= 16 && !shape) {
                 const two = splitLabelLines(lb.text, provL * 0.95, fsL, { maxLines: 2 });
                 if (two.length > 1) {
                   const cand = { lines: two, rotate: 0 };
@@ -450,8 +450,12 @@ export function createLabelLayers() {
               }
             }
             if (!shape) {
-              provDropped += 1;
-              continue;                       // 四种姿势都装不下 → 丢弃
+              // 2026-11-29（用户：没字的省不能接受；测试/杂图不出空省）：16px 也装不下的，
+              // 按 16px 强行给一个落点（可能压出省界）；布局撞了由 getPlan 的 forced 兜底。
+              provFs = 16;
+              style = { ...style, fontSize: 16 };
+              shape = { lines: null, rotate: 0 };
+              fitForced += 1;
             }
           }
           // 2026-11-29（用户「随机丢字」）：在最佳落点周围给几个**验过在省内**的小步挪位，
@@ -494,7 +498,8 @@ export function createLabelLayers() {
       if (typeof window !== 'undefined') {
         window.__SITIAN_LABEL_STATS__ = {
           tier: view.polityLabelTier, provinces: provSeen, curved: provCurved,
-          dropped: provDropped, candidates: cands.filter((c) => c.kind === 'province').length,
+          dropped: provDropped, fitForced,
+          candidates: cands.filter((c) => c.kind === 'province').length,
         };
       }
     }
