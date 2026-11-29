@@ -1,0 +1,38 @@
+// scenario/strokeBaseFrame.js — 基帧的数据键与构建/贴图编排（2026-11-29）
+//
+// 基帧 = “草稿之下的静态层”（底图 / 栅格 / 海岸 / 等深线 / 群系 / 省填 / 省界 / 河 / 城镇点），
+// 画一次进离屏画布，后续帧只贴图。之前只在手势期用；现在**稳态也复用**：
+// 海岸那条 8.5ms 的矢量描边只在“相机或数据变了”时付一次，稳态帧只剩一张 drawImage。
+//
+// 为什么需要数据键：基帧只按相机比对是不安全的 —— 同机位下改归属/地形/日期/图层开关，
+// 基帧会变成旧图（海岸/省色块不动，看着像没保存）。键 = 所有会影响基帧内容的引用/值。
+
+export function sameStrokeBaseKey(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+export function strokeBaseKeyOf(s) {
+  const d = s.date || {};
+  return [
+    s.baseMapKey, s.baseMap, s.terrain, s.scenario, s.eraIndex,
+    `${d.y || ''}-${d.m || ''}-${d.d || ''}`,
+    s.rasterLayer, s.relief ? 1 : 0, s.biomes ? 1 : 0, s.borders ? 1 : 0,
+    s.riverBase ? 1 : 0, s.riverAuto ? 1 : 0, s.burgs ? 1 : 0,
+    s.selectedBurg || '', s.selectedProvince || '',
+  ];
+}
+
+/**
+ * 有基帧且键一致 → 贴图；否则重建再贴。返回 true = 这一帧的静态层已画好。
+ * `o.build(key)` 负责把键一起存进基帧记录。
+ */
+export function ensureStrokeBaseFrame(o) {
+  const key = strokeBaseKeyOf(o);
+  if (!o.base || !sameStrokeBaseKey(o.base.key, key)) {
+    if (o.base) o.end();
+    o.build(key);
+  }
+  return o.blit();
+}

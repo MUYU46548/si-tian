@@ -999,6 +999,7 @@ import { rasterProgressiveOpts, setRasterRefineHandler, bakeWidthFor } from '../
 import { reliefRasterForBaseMap } from '../scenario/reliefRasterSlot';
 import { reliefPatchPass } from '../scenario/viewBake';
 import { attachProvinceFillBitmap } from '../scenario/provinceFillBake';   // 规模刀 2：省色块整幅位图
+import { ensureStrokeBaseFrame } from '../scenario/strokeBaseFrame';
 import { drawSeaDetailLayer, drawPoliticalCoastLayer } from '../scenario/layers/coast';
 import { drawProvincesLayer, drawProvinceBordersLayer, drawPolityBordersLayer } from '../scenario/layers/provinces';
 // N1 刀 1：文字标注层（四档统一避让排布 / 地形注记 / 浮动地名）
@@ -4346,7 +4347,7 @@ function strokeBaseLayer() {
 }
 
 /** 把“草稿之下的静态层”渲染进离屏画布（**临时把 `ctx` 换到离屏**，见函数内注释） */
-function buildStrokeBase() {
+function buildStrokeBase(key) {
   const layer = strokeBaseLayer();
   if (!layer) return;
   // ⚠️ `ctx` 是 `<script setup>` 的 ref，`renderFrame` 通篇走 `ctx.value`（也就 `drawPreviewOverlay`）。
@@ -4364,6 +4365,7 @@ function buildStrokeBase() {
   strokeBase = {
     canvas: layer.canvas, w: layer.w, h: layer.h,
     camX: cameraX.value, camY: cameraY.value, camScale: cameraScale.value,
+    key,
   };
   strokeBaseStats.builds += 1;
 }
@@ -4657,13 +4659,10 @@ function renderFrame() {
   ctx.value.setTransform(canvasDpr, 0, 0, canvasDpr, 0, 0);
   ctx.value.clearRect(0, 0, w, h);
 
-  // 手势期基帧（见 `beginStrokeBase` 注释）：有得贴就贴，没得贴就全量画。
+  // 基帧（2026-11-29）：不止手势期 —— 同相机/同数据的稳态帧也贴图，海岸 8.5ms 只在重建时付。
   // ⚠️ 递归保护：建基帧时会再进一次本函数（`strokeBaseBuilding`），那一次不许再走这条分支。
   let blitted = false;
-  if (strokeBaseArmed && !strokeBaseBuilding) {
-    if (!strokeBase) buildStrokeBase();
-    blitted = blitStrokeBase();
-  }
+  if (!strokeBaseBuilding) blitted = ensureStrokeBaseFrame({ base: strokeBase, build: buildStrokeBase, end: endStrokeBase, blit: blitStrokeBase, baseMapKey: baseMapKey.value, baseMap: baseMap.value, terrain: rawTerrain(), scenario: selectedScenario.value, eraIndex: tlEra.value, date: tlDate.value, rasterLayer: rasterLayer.value, relief: reliefOn(), biomes: showBiomes.value, borders: showBorders.value, riverBase: showRiverBase.value, riverAuto: showRiverAuto.value, burgs: showBurgs.value, selectedBurg: selectedBurg.value && selectedBurg.value.id, selectedProvince: selectedProvince.value && selectedProvince.value.id });
 
   ctx.value.save();
   ctx.value.translate(cameraX.value, cameraY.value);
@@ -4779,10 +4778,10 @@ function renderFrame() {
   // 塞进注册表会改变层叠顺序（那是刀 2 的事）。实现已搬到 `scenario/layers/provinces.js`。
   if (!blitted && showBorders.value) drawProvinceBordersLayer(ctx.value, makeLayerView());
   if (!strokeBaseBuilding) drawVertexHandlesLayer(ctx.value, makeLayerView());
-  if (!blitted && showBurgs.value && !cameraMotion) {
-    drawBurgsLayer(ctx.value, makeLayerView());
-    // 城镇名与河名/省名/势力名同一份排布（放不下的直接不标）
-    if (showPlaceNames.value) labelLayers.drawPlanned(ctx.value, makeLayerView(), ['capital', 'town']);
+  if (!blitted && showBurgs.value && (!cameraMotion || strokeBaseBuilding)) drawBurgsLayer(ctx.value, makeLayerView());
+  // 城镇名不能进基帧（会冻住名字）：城镇点进基帧，名字每帧在基帧之上重画
+  if (!strokeBaseBuilding && showBurgs.value && !cameraMotion && showPlaceNames.value) {
+    labelLayers.drawPlanned(ctx.value, makeLayerView(), ['capital', 'town']);
   }
   if (!strokeBaseBuilding && (PROVINCE_GRID_TOOLS.has(tool.value) || tool.value === 'ownerBrush' || tool.value === 'provincePaint')) drawProvinceBrushOverlayLayer(ctx.value, makeLayerView());
   if (!strokeBaseBuilding) drawPreviewOverlayLayer(ctx.value, makePreviewView());
