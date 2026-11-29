@@ -22,7 +22,7 @@ import {
 } from '../../utils/polityLabels';
 import { drawStyledLabel, fontString, drawTextAlongPath } from '../../utils/labelStyles';
 import { layoutTextAlongPath, slicePathAroundPoint, pathLength } from '../../utils/textOnPath';
-import { layoutLabels, AREA_LABEL_PLACEMENTS } from '../../utils/labelLayout';
+import { layoutLabels } from '../../utils/labelLayout';
 import { detailCaps } from '../../utils/labelZoom';
 import {
   scenarioLabelTextStyle, burgLabelTextStyle, riverLabelTextStyle, terrainLabelTextStyle,
@@ -31,7 +31,7 @@ import { collectBurgLabels, collectRiverLabels } from '../../utils/scenarioTextP
 import { collectScenarioLabels } from '../../utils/scenarioLabels';
 import {
   planPolityShape, estimateTextWidth, spineStraightness, splitLabelLines,
-  pointInRing, PROVINCE_MAX_ROTATE,
+  pointInRing, distanceToRing, PROVINCE_MAX_ROTATE,
 } from '../../utils/labelOrient';
 import { provinceRings, ringPointsForRender } from '../../utils/provinceShape';
 
@@ -58,6 +58,26 @@ function provinceRotate(axis, elongation) {
     return Math.max(-PROVINCE_MAX_ROTATE, Math.min(PROVINCE_MAX_ROTATE, axis));
   }
   return 0;
+}
+
+/**
+ * 文本盒（宽 w × 高 h、绕中心转 angle）是否整个落在环内。
+ * 2026-11-29（用户「文字出界，没呆在自己的色块里」）：挪位之前先验盒，不许挪到邻省色块上。
+ */
+function textBoxInsideRing(cx, cy, w, h, angle, ring, tol = 0) {
+  if (!ring || ring.length < 3) return false;
+  const ca = Math.cos(angle || 0), sa = Math.sin(angle || 0);
+  const hw = w / 2, hh = h / 2;
+  const pts = [
+    [-hw, -hh], [0, -hh], [hw, -hh], [hw, 0], [hw, hh],
+    [0, hh], [-hw, hh], [-hw, 0], [0, 0],
+  ];
+  for (const [dx, dy] of pts) {
+    const x = cx + dx * ca - dy * sa;
+    const y = cy + dx * sa + dy * ca;
+    if (!pointInRing(x, y, ring) && distanceToRing(x, y, ring) > tol) return false;
+  }
+  return true;
 }
 
 /**
@@ -277,6 +297,7 @@ export function createLabelLayers() {
         // 都装不下就 **丢弃** —— 用户拍板：宁可少标，不要糊成一片。
         let shape = null;
         let curved = false;
+        let provPlacements;
         let anchorX = sp.x, anchorY = sp.y;
         if (lb.kind === 'polity' && Number.isFinite(lb.area) && lb.area > 0) {
           shape = planPolityShape({
@@ -332,8 +353,29 @@ export function createLabelLayers() {
               shape = { lines: two, rotate: 0 };
             } else {
               provDropped += 1;
-              continue;                       // 丢弃：这个缩放下省小到装不下 16px 的字
+              continue;                       // 丢弃：这个缩放下省小到装不下 28px 的字
             }
+          }
+          // 2026-11-29（用户「文字出界，没呆在自己的色块里」）：只允许**验过在省内**的挪位；
+          // 原来 AREA_LABEL_PLACEMENTS 会试 ±34/±42/…/±110px，一挪就压到邻省色块上。
+          if (!curved) {
+            const lines = Array.isArray(shape.lines) && shape.lines.length ? shape.lines : [lb.text];
+            const boxW = Math.max(...lines.map((l) => estimateTextWidth(l, provFs)));
+            const boxH = Math.max(1, lines.length) * provFs * 1.12;
+            const ang = shape.rotate || 0;
+            const offs = [
+              [0, 0],
+              [0, -provFs * 0.9], [0, provFs * 0.9],
+              [-provFs * 1.3, 0], [provFs * 1.3, 0],
+              [0, -provFs * 1.8], [0, provFs * 1.8],
+            ];
+            const valid = offs.filter(([dx, dy]) => textBoxInsideRing(
+              anchorX + dx, anchorY + dy, boxW, boxH, ang, ringScreen, provFs * 0.15));
+            if (!valid.length) {
+              provDropped += 1;
+              continue;                       // 连原地都不在省内 → 丢弃，不许出界
+            }
+            provPlacements = valid.map(([dx, dy]) => ({ dx, dy }));
           }
         }
         cands.push({
@@ -348,8 +390,9 @@ export function createLabelLayers() {
           spine: curved ? lb.spine : null,
           // 势力名/省名是**面状大字**：城市圆点不该把它挡掉（EU4 里国名直接压在城市上）
           ignoreSoftObstacles: true,
-          // 省名放不下时在面内挪一点（弯排固定在脊线中点，不挪）
-          placements: (!curved && lb.kind === 'province') ? AREA_LABEL_PLACEMENTS : undefined,
+          // 2026-11-29（用户「文字出界，没呆在自己的色块里」）：只允许**验过在省内**的挪位
+          //（上面 `textBoxInsideRing` 过滤）；原地或任何候选位都不在省内 → 已丢弃。
+          placements: provPlacements,
         });
       }
       // 排障口（只记摘要）：这一档看到几个省名、几个走弯排、几个被丢弃
