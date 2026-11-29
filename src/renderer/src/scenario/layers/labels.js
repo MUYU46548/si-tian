@@ -219,6 +219,7 @@ export function createLabelLayers() {
   /** 四档标签的候选与排布结论（世界坐标）。缓存键 = 相机数值 + 数据引用 */
   function getPlan(view) {
     if (view.mode !== 'scenario') return [];
+    const planT0 = (typeof performance !== 'undefined' ? performance.now() : 0);
     const baseMapRef = view.baseMap;
     const terrainRef = view.terrain;
     const burgsRef = baseMapRef?.burgs || null;
@@ -590,6 +591,10 @@ export function createLabelLayers() {
       path: p.kind === 'river' ? (p.path || null) : null,
     }));
     planCache = { refs, nums, plan };
+    if (typeof window !== 'undefined' && window.__SITIAN_LABEL_STATS__
+      && typeof performance !== 'undefined') {
+      window.__SITIAN_LABEL_STATS__.planMs = Math.round((performance.now() - planT0) * 10) / 10;
+    }
     return plan;
   }
 

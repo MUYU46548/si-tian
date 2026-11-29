@@ -9,6 +9,7 @@
  *
  * 用法：
  *   node scripts/tests/tools/make_bench_project.mjs --provinces 3000 --grid 512
+ *   node scripts/tests/tools/make_bench_project.mjs --provinces 5000 --grid 500 --world-scale 3.8
  *   → build/eu4-scale/bench-p3000-g512.sitian
  */
 import fs from 'fs';
@@ -19,7 +20,13 @@ const argv = process.argv.slice(2);
 const arg = (n, d) => { const i = argv.indexOf(`--${n}`); return i >= 0 && i + 1 < argv.length ? argv[i + 1] : d; };
 const N = Math.max(16, Math.floor(Number(arg('provinces', '1500'))));
 const GRID = Math.max(0, Math.floor(Number(arg('grid', '0'))));   // 0 = 沿用模板格网
+const SCALE = Math.max(1, Number(arg('world-scale', '1')));       // 世界放大倍数（5000 省的真实图更大）
 const SEED = Math.floor(Number(arg('seed', '7')));
+// 压测项目的省名：不能用“省 N”（`isPlaceholderProvinceName` 会整层跳过，5000 省一个标签都不出）；
+// 用三字组合生成唯一、像地名的名字（A×B×C ≥ 5000）。
+const NAME_A = '山云风石林河海月星雪霜松柏枫梅竹兰菊泉溪川谷峰岭岸洲汀岛湖江洋沙丘原野城邑关隘渡口'.split('');
+const NAME_B = '东西南北上下大小新旧前后左右高低远近清幽明暗青碧翠苍白玄朱紫金银铜铁玉石水火木土'.split('');
+const NAME_C = '甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥天地人神龙虎凤鹤鹿马牛羊鹰燕'.split('');
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -45,6 +52,16 @@ for (const p of old) for (const q of p.points || []) {
   if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x;
   if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y;
 }
+if (SCALE > 1) {
+  // 5000 省的真实图比模板大得多：包围盒绕中心放大；高度图 spacing 同步放大，保持对齐
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const hw = (x1 - x0) * SCALE / 2, hh = (y1 - y0) * SCALE / 2;
+  x0 = cx - hw; x1 = cx + hw; y0 = cy - hh; y1 = cy + hh;
+  // 模板里的河/注记/标记还在旧世界坐标，放大后只会错位 —— 清掉
+  if (bm.rivers) bm.rivers = [];
+  if (bm.labels) bm.labels = [];
+  if (bm.markers) bm.markers = [];
+}
 
 const rnd = mulberry32(SEED);
 const cols = Math.ceil(Math.sqrt(N * 1.5));
@@ -68,7 +85,9 @@ for (let i = 0; i < N; i++) {
     });
   }
   terrain.push({
-    id: `bench_p${i}`, name: `省 ${i}`, kind: 'land', color: '#9ec9a8',
+    id: `bench_p${i}`,
+    name: `${NAME_A[i % NAME_A.length]}${NAME_B[Math.floor(i / NAME_A.length) % NAME_B.length]}${NAME_C[Math.floor(i / (NAME_A.length * NAME_B.length)) % NAME_C.length]}`,
+    kind: 'land', color: '#9ec9a8',
     biome: '', culture: '', coast: false, points,
   });
 }
@@ -88,7 +107,7 @@ if (GRID > 0 && bm.heightmap && Array.isArray(bm.heightmap.h)) {
       h[rr * cols2 + cc] = oldH.h[sr * oc + sc];
     }
   }
-  const sp = (oldH.grid.spacing || 9) * (oc / cols2);
+  const sp = ((oldH.grid.spacing || 9) * (oc / cols2)) * SCALE;
   // 格点世界坐标按新格网线性铺开（与旧图同包围盒）
   const points = new Array(cols2 * rows2);
   for (let rr = 0; rr < rows2; rr++) {
@@ -117,7 +136,7 @@ j.scenarios.groups = j.scenarios.groups || {};
 
 const outDir = path.join(ROOT, 'build', 'eu4-scale');
 fs.mkdirSync(outDir, { recursive: true });
-const out = path.join(outDir, `bench-p${N}-g${GRID || 'base'}.sitian`);
+const out = path.join(outDir, `bench-p${N}-g${GRID || 'base'}${SCALE > 1 ? '-s' + SCALE : ''}.sitian`);
 fs.writeFileSync(out, JSON.stringify(j), 'utf8');
 const mb = (fs.statSync(out).size / 1048576).toFixed(2);
 console.log(`写出 ${out}`);
