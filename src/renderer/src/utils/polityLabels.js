@@ -235,12 +235,13 @@ export const PROVINCE_LABEL_STYLE = Object.freeze({
   // L2（2026-11-28 问卷 D-293 S1：A）→ 2026-11-29 用户二次定调：**黑字、无 halo**
   //（EU4 根本没有那玩意，也不需要）。两拍试过 2.2px/0.62 与 1.1px/0.32，12px 下都会读成浅底块。
   fontSize: 12,
-  weight: 'normal',
-  // 2026-11-29 用户二次定调：**不要 halo**（EU4 也没有，纯色字就够）。
-  // 前两拍试过 2.2px/0.62 与 1.1px/0.32，12px 小字下都会读成一块浅底；直接关掉描边。
-  // 对比度靠 D 组色板本身（低饱和）保证；真机上若在深色省上读不清，改字色/色板，不加光晕。
-  color: 'rgba(24, 20, 14, 0.92)',
-  stroke: { enabled: false, color: 'rgba(248, 243, 230, 0.32)', width: 1.1 },
+  weight: 'bold',
+  // 2026-11-29 用户实测：「文字没了白边看上去更不清楚，很难辨认；省名字太小太细」。
+  // 12px 细宋在彩底上确实读不清 —— 参考图里省名是**粗衬线**。两条一起改：
+  //   ① 字重 bold、字号按省的大小给（见 `labels.js`，15~32px），不再恒定 12px；
+  //   ② 保留一圈**细**亮边（1.2px/0.5）：12px 时它会糊成浅底药丸，20px+ 粗体下只是分离边。
+  color: 'rgba(20, 16, 12, 0.95)',
+  stroke: { enabled: true, color: 'rgba(250, 246, 235, 0.5)', width: 1.2 },
   shadow: { enabled: false, color: 'rgba(0,0,0,0.6)', blur: 6 },
   background: { enabled: false, color: '#000000', opacity: 0.4, padding: 3 },
   lockScreenSize: true,
