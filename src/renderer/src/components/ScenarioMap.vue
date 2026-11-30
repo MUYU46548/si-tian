@@ -1004,6 +1004,7 @@ import { drawSeaDetailLayer, drawPoliticalCoastLayer } from '../scenario/layers/
 import { drawProvincesLayer, drawProvinceBordersLayer, drawPolityBordersLayer } from '../scenario/layers/provinces';
 // N1 刀 1：文字标注层（四档统一避让排布 / 地形注记 / 浮动地名）
 import { createLabelLayers } from '../scenario/layers/labels';
+import { installCameraHook } from '../scenario/debugCamera';
 // N1 刀 2：屏幕空间浮层（小地图 / 文化图例 / 数据分布图 / 城镇悬浮卡）
 import { createOverlayLayers } from '../scenario/layers/overlays';
 // N1 第三阶段：交互逻辑搬出组件（先搬键盘；鼠标/滚轮随后）
@@ -5042,8 +5043,8 @@ onMounted(async () => {
     if (cameraSettleTimer) { clearTimeout(cameraSettleTimer); cameraSettleTimer = null; }
     render();
   };
+  installCameraHook((x, y, s) => { cameraX.value = Number(x) || 0; cameraY.value = Number(y) || 0; cameraScale.value = Math.max(0.1, Math.min(50, Number(s) || 1)); cameraMotion = false; if (cameraSettleTimer) { clearTimeout(cameraSettleTimer); cameraSettleTimer = null; } render(); });
   ensureMapFont().then(() => { try { render(); } catch { void 0; } }); // 地图打开时懒加载地图衬线，加载完补一帧（启动页不触发）
-
   // P0: 恢复上次使用的底图键（全局配置）——但只在**当前项目里确实存在**这张底图时才用
   if (window.sitianAPI?.getCurrentBaseMapKey) {
     const savedKey = await window.sitianAPI.getCurrentBaseMapKey();

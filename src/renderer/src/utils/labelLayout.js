@@ -63,6 +63,15 @@ export function rectsOverlap(a, b, pad = 0) {
 }
 
 /**
+ * 2026-11-30（EU4 式一次尝试）：省名碰撞失败后**再试几轮**。
+ * 默认 1 轮（失败的直接走 16~18px 强制兜底）；旧路径 6 轮只用于同图 A/B。
+ * 纯函数放在这里，供单测直接钉住口径（`labels.js` 的 `planWork` 调用它）。
+ */
+export function labelRetryPasses(onePass = true) {
+  return onePass ? 1 : 6;
+}
+
+/**
  * 排布标签。
  *
  * @param {Array<object>} candidates 候选：

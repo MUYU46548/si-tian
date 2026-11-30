@@ -23,7 +23,7 @@ import {
 } from '../../utils/polityLabels';
 import { drawStyledLabel, fontString, drawTextAlongPath } from '../../utils/labelStyles';
 import { layoutTextAlongPath, slicePathAroundPoint, pathLength } from '../../utils/textOnPath';
-import { layoutLabels } from '../../utils/labelLayout';
+import { layoutLabels, labelRetryPasses } from '../../utils/labelLayout';
 import { detailCaps } from '../../utils/labelZoom';
 import {
   scenarioLabelTextStyle, burgLabelTextStyle, riverLabelTextStyle, terrainLabelTextStyle,
@@ -43,6 +43,15 @@ const RIVER_NAME_NORMAL_OFFSET = 7;
 function scaleStyle(style, k) {
   if (!style || !(k > 0) || Math.abs(k - 1) < 1e-6) return style;
   return { ...style, fontSize: (Number(style.fontSize) || 12) * k };
+}
+
+/**
+ * 2026-11-30（EU4 式一次尝试）：省名碰撞失败后**默认只再试 1 轮**，仍放不下的直接走
+ * 16~18px 强制兜底。旧 6 轮重试留开关做 A/B：`window.__SITIAN_LABEL_ONE_PASS__ = false`。
+ * 排布结论是“相机 + 数据引用”的函数，这个开关也进缓存键（否则 A/B 会读到旧 plan）。
+ */
+function labelOnePassMode() {
+  return !(typeof window !== 'undefined' && window.__SITIAN_LABEL_ONE_PASS__ === false);
 }
 
 /** 屏幕折线长度（省名脊线用；`textOnPath` 的 pathLength 在模块外） */
@@ -262,6 +271,8 @@ export function createLabelLayers() {
       // 档位与字号必须进缓存键：滚轮跨档时“候选集/字号”都变，漏了就会画面不动（假"没反应"）
       view.labelDetail(), view.labelScale().toFixed(3), view.polityLabelTier,
       (typeof window !== 'undefined' && window.__SITIAN_LABEL_LEGACY_BOX__) ? 1 : 0,
+      // 2026-11-30：一次尝试开关也改变排布结论，必须进缓存键（A/B 切换后要真的重排）
+      labelOnePassMode() ? 1 : 0,
       // 地形注记的保留区（显示开关 + 档位）也改变排布结论
       view.showTerrainNames ? 1 : 0,
     ];
@@ -349,7 +360,8 @@ export function createLabelLayers() {
 
   /**
    * 排布主体（generator）：省名/势力名逐条 fit，每 8 条让出一帧；
-   * 城镇名/河名、一轮+6 轮收缩、强制兜底都在同一段里，保证与旧 getPlan 完全同序。
+   * 城镇名/河名、一次尝试（默认）/6 轮收缩（A/B 开关）、强制兜底都在同一段里，
+   * 保证与旧 getPlan 完全同序。
    */
   function* planWork(st) {
     const {
@@ -610,11 +622,21 @@ export function createLabelLayers() {
       ? terrainReserveBoxes(view, scaleStyle(terrainLabelTextStyle(), fontScale), toScreen)
       : [];
     // 第一遍：按省给的字号排。装不下的省名（= 用户看到的“随机丢字”）进**缩小重试**：
-    // 只缩被丢的那批、已放下的大字不动；缩到 18px 仍放不下才真丢。
+    // 只缩被丢的那批、已放下的大字不动。
+    // 2026-11-30（EU4 式一次尝试）：默认**只重试 1 轮**，仍放不下的直接走下面的强制兜底。
+    // 5000 省实测 6 轮几乎不改放下率，只是把 plan CPU 摊到多帧；`__SITIAN_LABEL_ONE_PASS__=false`
+    // 恢复旧 6 轮，供同图 A/B。
+    const tLayout0 = (typeof performance !== 'undefined' ? performance.now() : 0);
     const placed0 = layoutLabels(cands, { measure, bounds, pad: 1, reserve });
+    const layout0Ms = (typeof performance !== 'undefined' ? performance.now() : 0) - tLayout0;
     let placedAll = placed0;
     let remaining = cands.filter((c) => c.kind === 'province' && !placed0.some((p) => p.id === c.id));
-    for (let pass = 0; pass < 6 && remaining.length; pass++) {
+    const onePass = labelOnePassMode();
+    const maxRetryPasses = labelRetryPasses(onePass);
+    let retryPasses = 0;
+    const tRetry0 = (typeof performance !== 'undefined' ? performance.now() : 0);
+    for (let pass = 0; pass < maxRetryPasses && remaining.length; pass++) {
+      retryPasses += 1;
       for (const c of remaining) {
         const fs = Number(c.style && c.style.fontSize) || 20;
         c.style = { ...c.style, fontSize: Math.max(18, fs * 0.85) };
@@ -632,15 +654,26 @@ export function createLabelLayers() {
       placedAll = placedAll.concat(extra);
       remaining = remaining.filter((c) => !extraIds.has(c.id));
     }
+    const retryMs = (typeof performance !== 'undefined' ? performance.now() : 0) - tRetry0;
     const placed = placedAll;
     // 2026-11-29（用户：没字的省不能接受）：缩到 18px 仍撞的省名**强制放在落点**（允许压字），
     // 不再整条丢。放在 plan 里、不进 layout 的碰撞表 —— 只影响这几条，不传染已排好的。
+    // 2026-11-30（一次尝试）：只缩过 1 轮时字号还可能是 30~48px，直接强制会压住一片，
+    // 统一压到 16~18px（旧 6 轮路径本来也会缩到这个区间）；关掉开关时保持旧口径。
     const forced = [];
     for (const c of remaining) {
+      const curFs = Number(c.style && c.style.fontSize) || 18;
+      // 2026-11-30 A/B 实测：弯排省名（spine）被压到 18px 后，脊线排不下会退回水平小字
+      // （「川营」从沿脊线的大字变成 16px 横排）。弯排的几何本身已验证在省内，保留 0.85× 字号
+      // 沿脊线画；只有直排/竖排/两行的失败者才压到 16~18px。
+      const hasSpine = Array.isArray(c.spine) && c.spine.length >= 3;
+      const forcedFs = onePass
+        ? (hasSpine ? Math.max(18, curFs) : Math.max(16, Math.min(18, curFs)))
+        : Math.max(16, curFs);
       forced.push({
         kind: c.kind,
         text: c.text,
-        style: { ...c.style, fontSize: Math.max(16, Number(c.style && c.style.fontSize) || 18) },
+        style: { ...c.style, fontSize: forcedFs },
         highlight: !!c.highlight,
         wx: (c.x - view.cameraX) / scale,
         wy: (c.y - view.cameraY) / scale,
@@ -658,6 +691,10 @@ export function createLabelLayers() {
       window.__SITIAN_LABEL_STATS__.placed = pp + forced.length;
       window.__SITIAN_LABEL_STATS__.layoutDropped = Math.max(0, pc - pp - forced.length);
       window.__SITIAN_LABEL_STATS__.forced = forced.length;
+      window.__SITIAN_LABEL_STATS__.onePass = onePass ? 1 : 0;
+      window.__SITIAN_LABEL_STATS__.retryPasses = retryPasses;
+      window.__SITIAN_LABEL_STATS__.layout0Ms = Math.round(layout0Ms * 10) / 10;
+      window.__SITIAN_LABEL_STATS__.retryMs = Math.round(retryMs * 10) / 10;
     }
     const plan = placed.map((p) => ({
       kind: p.kind,
