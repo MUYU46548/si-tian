@@ -2622,7 +2622,7 @@ let pendingRiverPick = null;
 // 相机移动期（平移 / 滚轮缩放）：标签、聚落、浮雕、小地图这些"读完就够"的层先跳过，
 // 停稳 140ms 再补一帧全量。415 省实测：带这些层的帧 ~23ms，去掉后接近静止帧（5~9ms）。
 let cameraMotion = false;
-let cameraSettleTimer = null, deferPlanOnce = false;
+let cameraSettleTimer = null, deferPlanOnce = false, settleDeferRafId = null;
 function markCameraMotion() {
   cameraMotion = true;
   if (cameraSettleTimer) clearTimeout(cameraSettleTimer);
@@ -2631,10 +2631,10 @@ function markCameraMotion() {
 // 2026-11-30（settle 帧拆排）：停稳第一帧只重建基帧/静态层 + 贴旧 plan，plan 的 collect/fit
 // 挪到下一帧（`__SITIAN_SETTLE_DEFER_PLAN__ = false` 回旧行为，供 A/B）。
 function settleCamera() {
-  cameraMotion = false; if (cameraSettleTimer) { clearTimeout(cameraSettleTimer); cameraSettleTimer = null; }
+  cameraMotion = false; if (cameraSettleTimer) { clearTimeout(cameraSettleTimer); cameraSettleTimer = null; } if (settleDeferRafId != null && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(settleDeferRafId); settleDeferRafId = null; }
   if (typeof window !== 'undefined' && window.__SITIAN_SETTLE_DEFER_PLAN__ === false) { render(); return; }
   deferPlanOnce = true; render(); deferPlanOnce = false;
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { if (!cameraMotion) render(); });
+  if (typeof requestAnimationFrame === 'function') settleDeferRafId = requestAnimationFrame(() => { settleDeferRafId = null; if (!cameraMotion) render(); });
 }
 let panStart = { x: 0, y: 0 };
 
@@ -5151,6 +5151,7 @@ onUnmounted(() => {
     cancelAnimationFrame(rafRenderId);
     rafRenderId = null;
   }
+  if (cameraSettleTimer) { clearTimeout(cameraSettleTimer); cameraSettleTimer = null; } if (settleDeferRafId != null) { cancelAnimationFrame(settleDeferRafId); settleDeferRafId = null; }
   // 🔴 `provinceGridTimer` 是格点模型（P2 前）的遗留引用 —— 那个变量**全仓从未声明**，
   //    于是卸载时这里必抛 `ReferenceError: provinceGridTimer is not defined`（0.2.3 用户实测崩溃，
   //    Vue 报在 `runtime-um`＝卸载钩子上）。网格渲染已随 P2 退役，正确做法是删掉它。
@@ -5169,7 +5170,6 @@ onUnmounted(() => {
   if (canvasGateArmed) { endInteraction('scenario-canvas'); canvasGateArmed = false; }
   rasterCache.clear();
 });
-
 // ⚠️ `riverSource`（河流来源）必须在这里 —— 漏了就是"下拉改了画布没反应"
 //    （本项目在高度图着色档位上踩过同一条：test_69 抓到过 `diffPixels: 0`）。
 // ⚠️ `riverSource`（河流来源）必须在这里 —— 漏了就是"下拉改了画布没反应"
