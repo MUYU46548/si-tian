@@ -28,15 +28,15 @@ CPU 采样（`_probe_cpu_profile.py`，拖一圈 4 秒）把 29ms 摊开：**(pr
 
 本用例判据（**不靠墙钟时间** —— 时间断言在慢机器上会假红）：
   a 源码闸门：三个函数在、`renderFrame` 的静态层受 `blitted` 管、动态层受 `strokeBaseBuilding` 管、
-    缓存只在明确手势里启用（`beginStrokeBase` 的调用点）、数据一变就解甲的安全阀在；
+    基帧键 = 相机 + 数据 + 图层开关（2026-11-29 起稳态复用，不再只在手势期）；
   b 机制：一次拖动 = **1 次全量建基帧 + N 次贴图**（计数由 `strokeBaseStats` 给出），
     且拖动期间 `strokeBaseArmed` 为真；
   c 🔴 **逐像素等价**：拖笔期间的画面（贴图帧）与"解甲后全量重画"的画面**必须逐点相同** ——
     这条是本职改动的**核心安全属性**（贴图帧 ≡ 全量帧，层叠顺序不变），
     一旦谁把动态层漏进基帧、或把静态层漏出基帧，这里立刻红；
-  d 相机一动（滚轮缩放）→ 基帧作废并**解甲**（相机动了还贴图 = 画错）；
-  e 安全阀：手势中途底图几何换引用（撤销/别的入口写入）→ 立刻解甲（不许贴旧图）；
-  f 收尾：抬手后不再启用；普通 `render()` 一次都不贴图（缓存不泄漏到手势之外）。
+  d 相机一动 → 基帧键变 → 重建并贴新图（不许贴旧图）；
+  e 安全阀：手势中途底图几何换引用 → 手势收尾 + 下一帧按新数据重建（不许贴旧图）；
+  f 收尾：抬手后手势标志收；稳态基帧保留，普通 `render()` 贴图是预期（`5202b7c` 起）。
 """
 import json
 import os
@@ -109,7 +109,7 @@ def source_gates():
                  'if (!blitted && showBorders.value) drawProvinceBordersLayer',
                  # 2026-10-21：相机移动期还会跳过聚落/标签/小地图（cameraMotion），
                  # 门控条件因此变长；判据只要求"同一行里既有 !blitted 又有 drawBurgs"。
-                 'if (!blitted && showBurgs.value && !cameraMotion) {\n    drawBurgsLayer'):
+                 'if (!blitted && showBurgs.value && (!cameraMotion || strokeBaseBuilding)) drawBurgsLayer'):
         if gate not in sm:
             fails.append(f'🔴 静态层没有受“贴图帧”门控：{gate!r}（贴图帧会把它们再画一遍）')
     if 'if (!strokeBaseBuilding) drawRiverPathsLayer' in sm:
@@ -358,34 +358,38 @@ def run(cdp):
                  % (drag.get('builds'), drag.get('blits'), drag.get('draftPts')))
     notes.append('c 等价：%s 个像素逐个比对，差异 %s'
                  % (drag.get('totalPixels'), drag.get('diffPixels')))
-    # ── f：抬手后不启用 ──
-    if drag.get('armedAfterUp') or drag.get('baseAfterUp'):
-        fails.append('🔴 抬手后基帧仍处于启用状态（会把旧图泄漏到手势之外）')
-    if (drag.get('blitsAfterUp') or 0) != 0:
-        fails.append(f"🔴 手势之外的普通 render 也在贴图（{drag.get('blitsAfterUp')} 次）")
-    notes.append('f 收尾：抬手后启用=%s / 普通 render 贴图 %s 次'
-                 % (drag.get('armedAfterUp'), drag.get('blitsAfterUp')))
+    # ── f：抬手后手势收尾；稳态基帧保留（2026-11-29 起基帧不再只在手势期用）──
+    if drag.get('armedAfterUp'):
+        fails.append('🔴 抬手后手势标志仍为真（begin/endStrokeBase 没配对）')
+    if not drag.get('baseAfterUp'):
+        fails.append('🔴 抬手后基帧被丢了（稳态复用是 5202b7c 的性能设计，不该丢）')
+    if (drag.get('blitsAfterUp') or 0) < 1:
+        fails.append('🔴 抬手后的普通 render 没贴基帧（稳态缓存没生效）')
+    notes.append('f 收尾：抬手后手势=%s / 稳态基帧=%s / 普通 render 贴图 %s 次'
+                 % (drag.get('armedAfterUp'), drag.get('baseAfterUp'), drag.get('blitsAfterUp')))
 
     # ── d + e：两条安全阀 ──
     safe = _json(cdp, JS_SAFETY.replace('__SM__', SM).replace('__STORE__', STORE), '安全阀')
     if not safe.get('armedAfterArm') or not safe.get('baseBuilt'):
         fails.append('🔴 手动 arm 后基帧没建起来（后面两条安全阀的判据起点不成立）')
-    if safe.get('armedAfterCamera') or safe.get('baseAfterCamera'):
-        fails.append('🔴 相机变了基帧没作废（会贴着旧图缩放/平移）')
+    # 相机变了 → 基帧的相机键不匹配 → 这一帧**不许贴旧图**（blit 次数必须 0）；
+    # 下一帧按新相机构建。旧口径“解甲”改成“键不匹配即不贴”，安全属性不变。
     if (safe.get('blitsOnCameraMove') or 0) != 0:
         fails.append('🔴 相机变了还在贴旧图（贴图次数 > 0）')
     if safe.get('armedBeforeData'):
-        if safe.get('armedAfterData') or safe.get('baseAfterData'):
-            fails.append('🔴 底图几何换了引用之后基帧没解甲（撤销/别的入口写入后会贴旧图）')
+        if safe.get('armedAfterData'):
+            fails.append('🔴 底图几何换引用后手势标志仍为真（安全阀没跑）')
+        if not safe.get('baseAfterData'):
+            fails.append('🔴 底图几何换引用后基帧没重建（撤销/别的入口写入后会贴旧图）')
     else:
         fails.append('🔴 安全阀判据起点不成立：arm 之后立刻就不是启用态了')
     if safe.get('terrainAfterData') != (safe.get('terrainBeforeData') or 0) + 1:
         fails.append(f"数据写入本身没生效（terrain {safe.get('terrainBeforeData')} → "
                      f"{safe.get('terrainAfterData')}）—— 上一条判据不可信")
-    notes.append('d 相机：动相机后启用=%s / 贴图 %s 次'
+    notes.append('d 相机：动相机后手势=%s / 重建贴图 %s 次'
                  % (safe.get('armedAfterCamera'), safe.get('blitsOnCameraMove')))
-    notes.append('e 安全阀：改 terrain 引用后启用=%s（换引用前 %s）'
-                 % (safe.get('armedAfterData'), safe.get('armedBeforeData')))
+    notes.append('e 安全阀：改 terrain 引用后手势=%s / 基帧已重建=%s（换引用前手势 %s）'
+                 % (safe.get('armedAfterData'), safe.get('baseAfterData'), safe.get('armedBeforeData')))
 
     # ── 收尾：退出剧本域 ──
     _ev(cdp, "(() => { const b = document.querySelector('.scenario-toolbar .back-btn');"

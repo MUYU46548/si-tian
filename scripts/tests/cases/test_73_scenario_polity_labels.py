@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """用例 73：A8 —— 历史剧本“势力标注”（自定义势力名 + EU4 式分级）
 
@@ -171,9 +171,12 @@ def sub_source_guards(cdp):
         bad.append('scenario/layers/labels.js 找不到 drawPolity()（渲染函数改名后守卫要同步）')
     elif 'drawPlanned(' not in body:
         bad.append('drawPolity 没走统一排布 drawPlanned（画布又各画各的）')
-    plan_body = _function_body(labels_layer, 'getPlan')
+    # 2026-11-30：`getPlan` 已拆成 buildPlanState/planWork/getPlan（增量切片，`b054570`）——
+    # collectScenarioLabels 与 skipPlaceholderProvinces 现在在 buildPlanState 里。守卫跟着搬，
+    # 意图不变：画布的 plan 路径必须走单源判定，且把“仅已命名省”传进去。
+    plan_body = _function_body(labels_layer, 'buildPlanState')
     if plan_body is None or 'collectScenarioLabels(' not in plan_body:
-        bad.append('getPlan 没走 collectScenarioLabels（画布又自己算了一套标签）')
+        bad.append('buildPlanState 没走 collectScenarioLabels（画布又自己算了一套标签）')
     draw_body = _function_body(labels_layer, 'drawPlanned')
     if draw_body is None or 'drawStyledLabel(' not in draw_body:
         bad.append('drawPlanned 没有走统一文本渲染入口 drawStyledLabel')
@@ -238,6 +241,9 @@ JS = r"""(async () => {
   pm.viewMode = 'scenario';
   pm.selectScenario(sc);
   await tick(120);
+  // 2026-11-30：停稳 plan 已改增量切片（b054570）—— 第一帧画旧 plan、后续 rAF 才算新的。
+  // 本用例靠劫持 fillText 抓“这一帧画了什么”，必须强制同步 plan，否则抓到上一档的字。
+  window.__SITIAN_LABEL_PLAN_SYNC__ = true;
 
   // ── 档位 + 相机标定（ratio = 视口可见世界宽度 ÷ 地图世界宽度）──────────
   const setTier = (ratio, cx, cy) => {
@@ -248,8 +254,11 @@ JS = r"""(async () => {
     pm.cameraScale = s;
     pm.cameraX = cv.width / 2 - cx * s;
     pm.cameraY = cv.height / 2 - cy * s;
+    // 2026-11-30：档位改按“省的平均屏幕宽度”判（EU4 口径）。本夹具的省是巨型方块，
+    // 新算法在三个比例下都会判成 province —— 用排障口把档位钉住，专测三档的呈现。
+    window.__SITIAN_LABEL_TIER_OVERRIDE__ = ratio <= 0.35 ? 'province' : (ratio >= 1.5 ? 'abbr' : 'polity');
     pm.render();
-    return pm.polityLabelTierNow;
+    return window.__SITIAN_LABEL_TIER_OVERRIDE__ || pm.polityLabelTierNow;
   };
 
   const record = (fn) => {

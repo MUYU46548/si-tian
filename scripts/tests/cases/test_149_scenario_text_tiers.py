@@ -95,6 +95,9 @@ def run(cdp):
       // 关掉“自动地名”后再导一次：默认关闭时不应出现 FMG 英文名
       // 画布侧：同一套候选（避让排布）里必须真的有城镇/河/势力三类 —— 只测导出会漏掉画布接线。
       // ⚠️ 必须在**关掉自动地名之前**取：排布缓存按开关值失效，关掉之后自然只剩势力名。
+      // 2026-11-30：档位改按“省的平均屏幕宽度”判（EU4 口径）；本夹具只有一个巨型省，
+      // 新算法会判成 province。用排障口把档位钉在 polity，专测画布/导出的文字层接线。
+      window.__SITIAN_LABEL_TIER_OVERRIDE__ = 'polity';
       const plan = (typeof SM.getLabelPlan === 'function') ? SM.getLabelPlan() : [];
       const planKinds = plan.map((p) => p.kind);
       SM.showPlaceNames = false;

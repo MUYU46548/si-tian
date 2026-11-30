@@ -120,6 +120,10 @@ def run(cdp):
       };
       const snapshot = async (ratio) => {
         await setRatio(ratio);
+        // 2026-11-30：档位已改按“省的平均屏幕宽度”（EU4 口径）判，旧夹具只有一个巨型省，
+        // 新算法在所有比例下都会判成 province。这里用排障口把“档位”钉住，专测
+        // 档位 → 该出哪几层；档位选择本身由 unit/test_province_label_tier.js 与真实 drill 守。
+        window.__SITIAN_LABEL_TIER_OVERRIDE__ = ratio <= 0.3 ? 'province' : 'polity';
         const plan = SM.getLabelPlan() || [];
         const kinds = plan.map((p) => p.kind);
         const sizeOf = (k) => {
@@ -140,6 +144,8 @@ def run(cdp):
           ratio, scale: SM.cameraScale, kinds,
           appRatio: SM.mapVisibleRatio ? SM.mapVisibleRatio() : null,
           detail, caps: lm.detailCaps(detail), fontScale: SM.labelScaleNow ? SM.labelScaleNow() : null,
+          showProvinceNames: !!SM.showProvinceNames, showPolityLabels: !!SM.showPolityLabels,
+          tierNow: SM.polityLabelTierNow,
           nProvince: kinds.filter((k) => k === 'province').length,
           nPolity: kinds.filter((k) => k === 'polity').length,
           nCapital: kinds.filter((k) => k === 'capital').length,

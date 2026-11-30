@@ -96,6 +96,7 @@ def run(cdp):
         const plan = SM.getLabelPlan() || [];
         return plan.map((p) => ({
           kind: p.kind, text: p.text, wy: p.wy, wx: p.wx,
+          forced: !!p.forced,
           sy: SM.cameraY + p.wy * SM.cameraScale,
           sx: SM.cameraX + p.wx * SM.cameraScale,
         }));
@@ -136,7 +137,9 @@ def run(cdp):
     def in_corridor(e, pad=12):
         return cor_x0 <= e['sx'] <= cor_x1 and abs(e['sy'] - corridor_sy) <= pad
 
-    hits = [e for e in out['withLabel'] if in_corridor(e)]
+    # 2026-11-30：强制兜底的省名（`forced: true`）是“零空省”的例外 —— 用户拍板宁可压字
+    # 也不许整条消失。走廊判据只约束正常排布的标签。
+    hits = [e for e in out['withLabel'] if not e.get('forced') and in_corridor(e)]
     if hits:
         fails.append(f"有注记时仍有 {len(hits)} 个标签压在走廊上：{[(h['kind'], h['text']) for h in hits]}")
 

@@ -259,6 +259,13 @@ export function createLabelLayers() {
     //    漏了它就会出现“撤销后画布上还是旧名字”（test_73 f3 实测）。
     // ⚠️ `terrainLabels` 同理（2026-10-27）：它们现在是**排布的保留区**（会挪动别的字）。
     const terrainLabelsRef = baseMapRef?.terrainLabels || null;
+    // 2026-11-30（排障口）：档位钉住 —— 回归/ drill 要测“某档位 → 该出哪几层”，
+    // 而新档位按“省的平均屏幕宽度”判，旧夹具的巨型省在所有比例下都是 province。
+    // 生产不设此口；档位选择本身由 `provinceLabelTierFor` + 真实 drill 守。
+    const tierOverride = (typeof window !== 'undefined'
+      && ['province', 'polity', 'abbr'].includes(window.__SITIAN_LABEL_TIER_OVERRIDE__))
+      ? window.__SITIAN_LABEL_TIER_OVERRIDE__ : null;
+    const tier = tierOverride || view.polityLabelTier;
     const refs = [terrainRef, burgsRef, riversRef, terrainLabelsRef, ownRef, view.selectedPolity,
       view.timeline, view.selectedScenario];
     const nums = [
@@ -269,7 +276,7 @@ export function createLabelLayers() {
       view.showNamedProvincesOnly ? 1 : 0,
       view.eraIndex, view.date, view.diffMode,
       // 档位与字号必须进缓存键：滚轮跨档时“候选集/字号”都变，漏了就会画面不动（假"没反应"）
-      view.labelDetail(), view.labelScale().toFixed(3), view.polityLabelTier,
+      view.labelDetail(), view.labelScale().toFixed(3), tier,
       (typeof window !== 'undefined' && window.__SITIAN_LABEL_LEGACY_BOX__) ? 1 : 0,
       // 2026-11-30：一次尝试开关也改变排布结论，必须进缓存键（A/B 切换后要真的重排）
       labelOnePassMode() ? 1 : 0,
@@ -307,7 +314,7 @@ export function createLabelLayers() {
       // 2026-11-29（5000 提速）：省名档先按**渲染环**的包围盒/面积预筛视口，只把可见省交给
       // collectScenarioLabels。必须用 ringPointsForRender（collect 里也是它），否则边缘省会因
       // 原始环与平滑环的差异被漏掉（之前丢过 3 个）。势力/简称档不做，国名要全图领土聚合。
-      const provinceOnly = view.polityLabelTier === 'province';
+      const provinceOnly = tier === 'province';
       for (const prov of terrainRef) {
         if (!prov) continue;
         const r0 = provinceRings(prov)[0];
@@ -329,7 +336,7 @@ export function createLabelLayers() {
       const { ownerRefOf, polityOfEra } = view.polityLabelSources();
       let labels = collectScenarioLabels({
         provinces,
-        tier: view.polityLabelTier,
+        tier,
         scale,
         ownerRefOf,
         polityOfEra,
