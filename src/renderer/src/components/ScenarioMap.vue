@@ -2622,15 +2622,19 @@ let pendingRiverPick = null;
 // 相机移动期（平移 / 滚轮缩放）：标签、聚落、浮雕、小地图这些"读完就够"的层先跳过，
 // 停稳 140ms 再补一帧全量。415 省实测：带这些层的帧 ~23ms，去掉后接近静止帧（5~9ms）。
 let cameraMotion = false;
-let cameraSettleTimer = null;
+let cameraSettleTimer = null, deferPlanOnce = false;
 function markCameraMotion() {
   cameraMotion = true;
   if (cameraSettleTimer) clearTimeout(cameraSettleTimer);
-  cameraSettleTimer = setTimeout(() => {
-    cameraSettleTimer = null;
-    cameraMotion = false;
-    render();
-  }, 140);
+  cameraSettleTimer = setTimeout(() => { cameraSettleTimer = null; settleCamera(); }, 140);
+}
+// 2026-11-30（settle 帧拆排）：停稳第一帧只重建基帧/静态层 + 贴旧 plan，plan 的 collect/fit
+// 挪到下一帧（`__SITIAN_SETTLE_DEFER_PLAN__ = false` 回旧行为，供 A/B）。
+function settleCamera() {
+  cameraMotion = false; if (cameraSettleTimer) { clearTimeout(cameraSettleTimer); cameraSettleTimer = null; }
+  if (typeof window !== 'undefined' && window.__SITIAN_SETTLE_DEFER_PLAN__ === false) { render(); return; }
+  deferPlanOnce = true; render(); deferPlanOnce = false;
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { if (!cameraMotion) render(); });
 }
 let panStart = { x: 0, y: 0 };
 
@@ -4793,7 +4797,7 @@ function renderFrame() {
   if (!strokeBaseBuilding && !cameraMotion) labelLayers.drawTerrain(ctx.value, makeLayerView());
   if (!strokeBaseBuilding && showLabels.value && !cameraMotion) labelLayers.drawScenarioLabels(ctx.value, makeLayerView());
   // A8：势力标注画在用户浮动文本之后（势力名是底层读物，不该被浮字压住）
-  if (!strokeBaseBuilding) labelLayers.drawPolity(ctx.value, makeLayerView(), cameraMotion);
+  if (!strokeBaseBuilding) labelLayers.drawPolity(ctx.value, makeLayerView(), cameraMotion || deferPlanOnce);
   if (!strokeBaseBuilding && !cameraMotion) {
     drawReliefIconsLayer(ctx.value, makeLayerView());
     drawScenarioMarkersLayer(ctx.value, makeLayerView());
@@ -5038,12 +5042,8 @@ onMounted(async () => {
   setRasterRefineHandler(() => render(), () => (baseMapKey.value ? store.getHeightmapFor(baseMapKey.value) : null)); window.__SITIAN_RENDER__ = render; window.__SITIAN_OPEN_STAGES__ = { t0: (performance.now ? performance.now() : Date.now()), firstFrameStart: null, fullStart: null };
   // 排障口（2026-11-29）：相机停稳。隐藏窗口里 140ms 的 settle 定时器会被节流，截图脚本
   // 只能拿到"cameraMotion=true"的帧（标签层整层跳过，看起来像标签没画）。这里清标志 + 立即重绘。
-  window.__SITIAN_CAMERA_SETTLE__ = () => {
-    cameraMotion = false;
-    if (cameraSettleTimer) { clearTimeout(cameraSettleTimer); cameraSettleTimer = null; }
-    render();
-  };
-  installCameraHook((x, y, s) => { cameraX.value = Number(x) || 0; cameraY.value = Number(y) || 0; cameraScale.value = Math.max(0.1, Math.min(50, Number(s) || 1)); cameraMotion = false; if (cameraSettleTimer) { clearTimeout(cameraSettleTimer); cameraSettleTimer = null; } render(); });
+  window.__SITIAN_CAMERA_SETTLE__ = () => { settleCamera(); };
+  installCameraHook((x, y, s) => { cameraX.value = Number(x) || 0; cameraY.value = Number(y) || 0; cameraScale.value = Math.max(0.1, Math.min(50, Number(s) || 1)); settleCamera(); });
   ensureMapFont().then(() => { try { render(); } catch { void 0; } }); // 地图打开时懒加载地图衬线，加载完补一帧（启动页不触发）
   // P0: 恢复上次使用的底图键（全局配置）——但只在**当前项目里确实存在**这张底图时才用
   if (window.sitianAPI?.getCurrentBaseMapKey) {
