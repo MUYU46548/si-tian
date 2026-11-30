@@ -16,11 +16,17 @@ export function sameStrokeBaseKey(a, b) {
 export function strokeBaseKeyOf(s) {
   const d = s.date || {};
   return [
-    s.baseMapKey, s.baseMap, s.terrain, s.scenario, s.eraIndex,
+    s.baseMapKey, s.baseMap, s.baseMap && s.baseMap.rivers, s.baseMap && s.baseMap.routes,
+    s.terrain, s.scenario, s.eraIndex,
     `${d.y || ''}-${d.m || ''}-${d.d || ''}`,
     s.rasterLayer, s.relief ? 1 : 0, s.biomes ? 1 : 0, s.borders ? 1 : 0,
     s.riverBase ? 1 : 0, s.riverAuto ? 1 : 0, s.burgs ? 1 : 0,
     s.selectedBurg || '', s.selectedProvince || '',
+    // 2026-11-30（全量回归）：基帧里还画了 EU4 斜线/道路/河名/自动河/平滑河，这些开关与数据
+    // 以前没进键 → 关图层/点“自动河流”后画布 0 变化（test_44/103/156）。
+    s.diffMode || '', s.colorMode || '', s.showRoutes ? 1 : 0, s.showPlaceNames ? 1 : 0,
+    s.autoRivers, s.riverSmooth ? 1 : 0, s.riverSmoothRadius, s.riverSmoothPasses,
+    s.selectedPolity || '',
   ];
 }
 
