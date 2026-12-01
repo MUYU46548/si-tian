@@ -186,11 +186,16 @@ def run(cdp):
       const before = window.__hmBefore || [];
       const n = Math.min(before.length, hm.h.length);
       let up = 0, down = 0;
+      // 2026-12-01：只留**笔刷碰到的格**（最多 200）供后面的切片判据用；
+      //   以前整张高度图整串 JSON 往返 + returnByValue，长会话里会卡死（见方寸卡 test_21_brushes）。
+      const changed = [];
       for (let i = 0; i < n; i++) {{
         const d = hm.h[i] - before[i];
-        if (d > 0.001) up++; else if (d < -0.001) down++;
+        if (d > 0.001) {{ up++; if (changed.length < 200) changed.push(i); }}
+        else if (d < -0.001) down++;
       }}
-      return JSON.stringify({{ len: hm.h.length, up, down, biomeTyped: hm.biome instanceof Uint8Array }});
+      window.__hmChanged = changed;
+      return JSON.stringify({{ len: hm.h.length, up, down, changedCount: changed.length, biomeTyped: hm.biome instanceof Uint8Array }});
     }})()""")
     if hm_after['up'] <= 0:
         return False, f'抬高笔刷没有写入任何网格点（up={hm_after["up"]}, down={hm_after["down"]}）— brushMode 是否为 undefined？'
@@ -236,7 +241,7 @@ def run(cdp):
     cdp.eval(f"{STORE}.undo()")
     time.sleep(0.3)
 
-    # ── 6. 缓存 JSON 往返（模拟重载：heightmap / terrainGrid 必须还原成有长度的数组） ──
+    # ── 6. 缓存 JSON 往返（2026-12-01：只回传**切片 + 全图哈希**，整张高度图不回传） ──
     _log('biome brush ok')
     rt = _js_obj(cdp, """(async () => {
       const mod = await import('/src/store/geodata.js');
@@ -244,16 +249,58 @@ def run(cdp):
       const s = """ + STORE + """;
       const id = pm.currentMapData.planetId;
       const md = s.mapData[id];
-      const snap = { terrainGrid: Array.from(pm.terrainCanvasBrush.terrainGrid.value), heightmap: md.heightmap };
+      const tgNow = pm.terrainCanvasBrush.terrainGrid.value;
+      const hmNow = md.heightmap;
+      const idx = window.__hmChanged || [];
+      // FNV-1a（逐格量化到 1e-3 —— 与 jsonSafeReplacer 的 3 位小数同口径；不引依赖）
+      const fnv = (arr) => {
+        let x = 0x811c9dc5 >>> 0;
+        for (let i = 0; i < arr.length; i++) {
+          const v = Math.round(arr[i] * 1000) | 0;
+          x = Math.imul(x ^ (v & 255), 16777619) >>> 0;
+          x = Math.imul(x ^ ((v >> 8) & 255), 16777619) >>> 0;
+          x = Math.imul(x ^ ((v >> 16) & 255), 16777619) >>> 0;
+        }
+        return x >>> 0;
+      };
+      const hashBefore = fnv(hmNow.h);
+      const tgHashBefore = fnv(tgNow);
+      const snap = { terrainGrid: Array.from(tgNow), heightmap: hmNow };
       const round = JSON.parse(JSON.stringify(snap, mod.jsonSafeReplacer));
       const h = round.heightmap.h;
       const g = round.terrainGrid;
+      // ① 切片逐格相等（只验笔刷碰到的那些格；口径 = jsonSafeReplacer 的 3 位小数，
+      //    序列化本身就会四舍五入到 1e-3 —— 用 1e-6 比会把正常取整判成“不一致”）
+      let sliceOk = 0, sliceBad = 0;
+      for (const i of idx) {
+        const a = h[i], b = hmNow.h[i];
+        const qa = typeof a === 'number' ? Math.round(a * 1000) : NaN;
+        const qb = typeof b === 'number' ? Math.round(b * 1000) : NaN;
+        if (qa === qb) sliceOk++; else sliceBad++;
+      }
+      // ② 全图哈希相等（证明“除了这些格，其余没动”）
+      const hashAfter = fnv(h);
+      const tgHashAfter = fnv(g);
+      // ③ 反向探针：只改**切片外**一格 → 全图哈希必须变（哈希不是摆设）
+      const probeIdx = (() => {
+        const set = new Set(idx);
+        for (let i = 0; i < h.length; i++) if (!set.has(i)) return i;
+        return h.length - 1;
+      })();
+      const probe = new Float32Array(h.length);
+      for (let i = 0; i < h.length; i++) probe[i] = h[i];
+      probe[probeIdx] = probe[probeIdx] + 1;
+      const probeHash = fnv(probe);
       return JSON.stringify({
         gridIsArray: Array.isArray(g), gridLen: g.length,
         hIsArray: Array.isArray(h), hLen: h.length,
         hRebuilt: new Float32Array(h).length,
         biomeLen: round.heightmap.biome.length,
         tempLen: round.heightmap.temp.length,
+        changedCount: idx.length, sliceOk, sliceBad,
+        hashBefore, hashAfter, hashEqual: hashBefore === hashAfter,
+        tgHashEqual: tgHashBefore === tgHashAfter,
+        probeIdx, probeHashDiff: probeHash !== hashAfter,
       });
     })()""")
     if not rt.get('gridIsArray') or not rt.get('hIsArray'):
@@ -262,6 +309,16 @@ def run(cdp):
         return False, f'高度图 JSON 往返后无法还原长度：{rt}'
     if rt['biomeLen'] != rt['hLen'] or rt['tempLen'] != rt['hLen']:
         return False, f'派生层长度与高度不一致：{rt}'
+    if rt.get('changedCount', 0) <= 0:
+        return False, f'没有记录到任何笔刷改动的格（切片判据会空转）：{rt}'
+    if rt.get('sliceBad') != 0:
+        return False, f'切片内 {rt.get("sliceBad")} 格高度往返后不一致（{rt.get("sliceOk")} 格相等）：{rt}'
+    if not rt.get('hashEqual'):
+        return False, f'全图高度哈希往返后不一致（0x{rt.get("hashBefore"):x} → 0x{rt.get("hashAfter"):x}）：{rt}'
+    if not rt.get('tgHashEqual'):
+        return False, f'terrainGrid 全图哈希往返后不一致：{rt}'
+    if not rt.get('probeHashDiff'):
+        return False, f'反向探针失败：切片外改一格后哈希没变（哈希是摆设）：{rt}'
 
     return True, (
         f'地形笔刷已涂抹 {after_grid["painted"]} 格（网格 {after_grid["gw"]}×{after_grid["gh"]}，'
