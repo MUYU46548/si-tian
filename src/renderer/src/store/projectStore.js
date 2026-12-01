@@ -731,6 +731,33 @@ export const useProjectStore = defineStore('project', () => {
   // ── 保存流水线（2026-11-05，卡“撤销连按被保存链拖住”）──────────────────────
   // `saveChain`：同一时刻只允许一条保存流水线在跑（连按撤销时以前会叠成两三份同时在跑）。
   let saveChain = Promise.resolve();
+  // ── 失败重试（2026-12-01，drill_cells_electron e6「undo 后磁盘没回」）────────
+  // 现场：保存链把 tmp 文件 rename 到项目文件那一秒，恰好有外部读者（演练轮询 / 杀软 / 网盘同步）
+  // 拿着目标文件 → Windows 返回 `EPERM: operation not permitted, rename ...`。
+  // 旧行为：`catch` 只报错、**不重排保存** —— 磁盘停在旧值，直到用户下一次编辑才再试；
+  // 用户看到的就是“我按了 Ctrl+Z，内存回退了，可重开还是新数据”。
+  // 现在：只对**瞬时**错误（锁/占用/克隆）有限次退避重试；成功或新编辑会重置计数。
+  const SAVE_RETRY_DELAY_MS = 1000;
+  const SAVE_RETRY_MAX = 5;
+  let saveRetryTimer = null;
+  let saveRetryCount = 0;
+  function isTransientSaveError(msg) {
+    return /EPERM|EBUSY|EACCES|ENOTEMPTY|operation not permitted|resource busy|could not be cloned|timed out|timeout/i
+      .test(String(msg || ''));
+  }
+  function scheduleSaveRetry() {
+    if (saveRetryTimer || saveRetryCount >= SAVE_RETRY_MAX) return;
+    saveRetryCount += 1;
+    const delay = SAVE_RETRY_DELAY_MS * saveRetryCount;   // 1s / 2s / 3s / 4s / 5s，退避
+    saveRetryTimer = setTimeout(() => {
+      saveRetryTimer = null;
+      if (project.value && dirty.value) saveProject({ label: '自动重试' });
+    }, delay);
+  }
+  function clearSaveRetry() {
+    if (saveRetryTimer) { clearTimeout(saveRetryTimer); saveRetryTimer = null; }
+    saveRetryCount = 0;
+  }
   /** 单调时钟（性能口径一律用它，不用 Date.now —— 后者会被系统校时扰动） */
   function nowMs() {
     try {
@@ -803,6 +830,13 @@ export const useProjectStore = defineStore('project', () => {
       const merged = (adapter && typeof adapter.exportCanvas === 'function')
         ? mergeCanvasPayload(project.value, adapter.exportCanvas())
         : project.value;
+      // 🔴 竞态守卫的“保存开始时”引用必须**紧跟 merged 捕获**（2026-12-01，cells undo 偶发不落盘）：
+      //    旧写法把 `snapshotOf` 记在 `snapshotStateChunked` 的 await **之后** —— 若 await 期间
+      //    undo / syncFromCanvas 把 `project.value` 换成“已回退”的新对象，守卫拿到的却是**新引用**，
+      //    会误判“保存期间没人改过”，保存完成时又把 `merged`（旧状态）写回内存+磁盘：
+      //    表象就是「undo 后内存已回、磁盘还是生成后的值」，60s 轮询也等不到。
+      //    提前到第一个 await 之前捕获，任何 await 期间的项目替换都会走 superseded 分支重排保存。
+      const snapshotOf = project.value;
       // 2026-12-01 诊断（test_58「改名被保存写回旧值」）：保存载荷与内存项目对同一 id 的
       // 显示名不一致时记一笔。正常情况下 `watch(entities)`（flush:'sync'）已把项目侧改名推给
       // 画布，`exportCanvas()` 不会给出旧名；若这里命中，说明画布导出落后于项目，
@@ -821,6 +855,32 @@ export const useProjectStore = defineStore('project', () => {
               break;   // 一条就够：同一时刻两边名字不一致即已构成“会写回旧值”的条件
             }
           }
+          // 2026-12-01 诊断（cells undo 偶发不落盘）：保存载荷与内存项目的**剧本体积**不一致时记一笔。
+          // 若 merged 的 baseMaps.terrain 还是生成后的 300、project 已是 72，说明画布导出落后于项目；
+          // 这种保存一旦通过 superseded 守卫，就会把 300 写回内存/磁盘（e6 失败的确切形状）。
+          const sizesOf = (o) => {
+            const out = {};
+            const bm = o && o.baseMaps;
+            if (bm) {
+              for (const k of Object.keys(bm).slice(0, 3)) {
+                out['bm:' + k] = ((bm[k] && bm[k].terrain) || []).length;
+              }
+            }
+            const sc = o && o.scenarios;
+            if (sc) {
+              for (const k of Object.keys(sc).slice(0, 3)) {
+                out['sc:' + k] = ((sc[k] && sc[k].polities) || []).length;
+              }
+            }
+            return out;
+          };
+          const ms = sizesOf(merged);
+          const ps = sizesOf(project.value);
+          if (JSON.stringify(ms) !== JSON.stringify(ps)) {
+            const log = window.__SITIAN_SAVE_LOG__ || (window.__SITIAN_SAVE_LOG__ = []);
+            log.unshift({ at: new Date().toISOString(), ev: 'save-merge-state-mismatch', merged: ms, project: ps, label: label || '' });
+            if (log.length > 80) log.length = 80;
+          }
         }
       } catch (e) { /* 诊断本身不许影响保存 */ }
       lap('exportCanvas');
@@ -832,9 +892,8 @@ export const useProjectStore = defineStore('project', () => {
       // 🔴 竞态守卫（2026-09-24）：`await` 期间用户可能继续编辑 —— `syncFromCanvas` 会把
       //    `project.value` 换成**新对象**并置 `dirty = true`。若返回后无条件回写 `withSnapshot`
       //    并清 dirty，那批新编辑会被旧快照覆盖、且此后 `scheduleAutoSave` 看到 dirty=false 不再保存
-      //    = 静默丢数据（画布突然回退到保存前）。所以先记下“落盘时的项目引用”，
-      //    返回后只在**未被改动**时才确认；已改动则保留新态、维持 dirty 并立刻重排一次保存。
-      const snapshotOf = project.value;
+      //    = 静默丢数据（画布突然回退到保存前）。所以先记下“落盘时的项目引用”（已提前到 merged
+      //    捕获之后，见上），返回后只在**未被改动**时才确认；已改动则保留新态、维持 dirty 并重排保存。
       // 🔴 IPC 边界（2026-10-06 真机定位，T2）：**不能直接传 `project.value`**。
       //    `project.value` 是 Vue 的深响应式代理，`ipcRenderer.invoke` 用 V8 ValueSerializer，
       //    **遇 Proxy 一律抛 "An object could not be cloned."** → 每一次保存都失败（连空项目也存不下），
@@ -866,6 +925,7 @@ export const useProjectStore = defineStore('project', () => {
       }
       project.value = withSnapshot;
       dirty.value = false;
+      clearSaveRetry();          // 成功落盘 → 之前的失败重试计数归零
       setSaveStatus('saved', 3000);
       return { success: true, bytes: res.bytes, backupPath: res.backupPath };
     } catch (err) {
@@ -873,6 +933,9 @@ export const useProjectStore = defineStore('project', () => {
       setSaveStatus('error');   // B5：失败态不自动消失，由下次成功保存来清
       reportSaveFailure(lastError.value);
       recordSaveRun({ label, stages, bytes, ok: false, error: lastError.value, total: +(nowMs() - startedAt).toFixed(1) });
+      // 2026-12-01：瞬时错误（文件被占用 / 杀软 / 网盘同步 / 克隆失败）→ 退避重试。
+      // 不重试的话磁盘会一直停在旧值（用户看到“撤销了但没落盘”），直到下一次编辑。
+      if (dirty.value && isTransientSaveError(lastError.value)) scheduleSaveRetry();
       return { success: false, error: lastError.value };
     } finally {
       clearTimeout(watchdog);

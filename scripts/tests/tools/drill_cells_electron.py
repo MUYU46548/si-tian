@@ -313,10 +313,42 @@ def main():
         })()""")
         print('undo：%s' % (err or undo))
         u = json.loads(undo) if undo and not err else {}
+        if os.environ.get('CELLS_DIAG'):
+            # 2026-12-01 诊断：undo 后 12s 内「画布内存 / 项目态 / dirty / saveStatus / 保存日志」时间线
+            diag, derr = ask(cdp, """(async () => {
+              const app = document.querySelector('#app').__vue_app__;
+              const pinia = app.config.globalProperties.$pinia;
+              const geo = pinia._s.get('geodata');
+              const proj = pinia._s.get('project');
+              const key = Object.keys(geo.baseMaps)[0];
+              const scId = Object.keys(geo.scenarios)[0];
+              const terr = (bm) => (bm && bm[key]) ? (bm[key].terrain || []).length : -1;
+              const pols = (sm) => (sm && sm[scId]) ? ((sm[scId].polities) || []).length : -1;
+              const out = [];
+              for (let i = 0; i < 24; i++) {
+                const p = proj.project && proj.project.value;
+                out.push({
+                  t: Math.round(performance.now()),
+                  mem: terr(geo.baseMaps), memP: pols(geo.scenarios),
+                  proj: p ? terr(p.baseMaps) : -1, projP: p ? pols(p.scenarios) : -1,
+                  dirty: proj.dirty, st: proj.saveStatus, err: proj.lastError || '',
+                  log: (window.__SITIAN_SAVE_LOG__ || []).slice(0, 5)
+                    .map(x => (x.ev || x.label || '?') + ':' + (x.ok === false ? 'ERR' : 'ok')).join('|'),
+                });
+                await new Promise(r => setTimeout(r, 500));
+              }
+              return JSON.stringify(out);
+            })()""")
+            print('diag：%s' % (derr or diag))
         disk_undo, disk_undo_ok = wait_disk(
             project, before['key'], before['scId'],
             lambda d: d.get('terrain') == before['terrain'] and d.get('polities') == before['polities'])
         print('磁盘（undo 后）：%s ok=%s' % (disk_undo, disk_undo_ok))
+        # 2026-12-01 诊断：把 undo 之后的保存日志带进 e6 细节（不额外判红）
+        slog, _serr = ask(cdp, """JSON.stringify((window.__SITIAN_SAVE_LOG__ || []).slice(0, 6).map(x => ({
+          ev: x.ev || x.label || '?', ok: x.ok, bytes: x.bytes, total: x.total, error: x.error || '',
+          stages: x.stages || null, merged: x.merged || null, project: x.project || null })))""")
+        print('保存日志（undo 后）：%s' % (slog or _serr))
 
         checks = [
             ('e2 生成返回 ok', bool(g['r']['ok']) and stats.get('provinces', 0) > 0,
