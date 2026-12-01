@@ -32,12 +32,19 @@ import { collectBurgLabels, collectRiverLabels } from '../../utils/scenarioTextP
 import { collectScenarioLabels, ringWorldInfo } from '../../utils/scenarioLabels';
 import {
   planPolityShape, estimateTextWidth, spineStraightness, splitLabelLines,
-  pointInRing, distanceToRing, ringFlat, ringSignedDistanceFlat, PROVINCE_MAX_ROTATE,
+  pointInRing, pointInRingFlat, distanceToRing, ringFlat, ringSignedDistanceFlat, PROVINCE_MAX_ROTATE,
 } from '../../utils/labelOrient';
 import { provinceRings, ringPointsForRender } from '../../utils/provinceShape';
 
 // 河名抬离河道中线的屏幕像素数：字压在水线上，河本身就看不清了
 const RIVER_NAME_NORMAL_OFFSET = 7;
+
+// 文本盒的 9 个采样点（单位坐标，boxMargin 里只乘 hw/hh）。
+// 2026-12-01（fit 提速）：旧实现每次 `boxMargin` 都 new 9 个 [dx,dy] 小数组 ——
+// 一次 fit 里 boxMargin 会被调十万级，光分配就是可观的 GC 压力。
+const BOX_UNIT_PTS = Object.freeze([
+  [-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [0, 0],
+]);
 
 /** 给标签样式套字号系数（样式常量是 freeze 的，只能返回新对象） */
 function scaleStyle(style, k) {
@@ -74,21 +81,20 @@ function provinceRotate(axis, elongation) {
  * 文本盒（宽 w × 高 h、绕中心转 angle）是否整个落在环内。
  * 2026-11-29（用户「文字出界，没呆在自己的色块里」）：挪位之前先验盒，不许挪到邻省色块上。
  */
-/** 文本盒（9 点）到环的**最小有符号边距**：正=盒在省内，负=越界。 */
-function boxMargin(cx, cy, w, h, angle, ring) {
+/** 文本盒（9 点）到环的**最小有符号边距**：正=盒在省内，负=越界。
+ *  `flatIn`：环的扁平数组（`ringFlat` 结果）。一次 fit 里同一环会被调几千次，
+ *  调用方（`bestBoxAnchor`）已在外面算好 —— 不传时退回旧的自解码（与旧行为逐位一致）。 */
+function boxMargin(cx, cy, w, h, angle, ring, flatIn = null) {
   if (!ring || ring.length < 3) return -Infinity;
   const ca = Math.cos(angle || 0), sa = Math.sin(angle || 0);
   const hw = w / 2, hh = h / 2;
-  const pts = [
-    [-hw, -hh], [0, -hh], [hw, -hh], [hw, 0], [hw, hh],
-    [0, hh], [-hw, hh], [-hw, 0], [0, 0],
-  ];
   // 2026-11-29（提速）：环只解码一次；9 个点各扫一遍，不再每次 map/filter 分配新数组。
   // `__SITIAN_LABEL_LEGACY_BOX__` 保留旧路径（A/B 同图对比用，生产不设）。
   const legacy = typeof window !== 'undefined' && !!window.__SITIAN_LABEL_LEGACY_BOX__;
-  const flat = legacy ? null : ringFlat(ring);
+  const flat = legacy ? null : (flatIn || ringFlat(ring));
   let min = Infinity;
-  for (const [dx, dy] of pts) {
+  for (let k = 0; k < BOX_UNIT_PTS.length; k++) {
+    const dx = BOX_UNIT_PTS[k][0] * hw, dy = BOX_UNIT_PTS[k][1] * hh;
     const x = cx + dx * ca - dy * sa;
     const y = cy + dx * sa + dy * ca;
     let m;
@@ -108,7 +114,7 @@ function boxMargin(cx, cy, w, h, angle, ring) {
  * 在环 bbox 里 7×7 采样 + 给定的锚点，取“9 点最小边距”最大的位置。
  * 边距 < -1.5px 视为放不下（不硬塞）。
  */
-function bestBoxAnchor(ring, w, h, angle, fallback, grid = 5) {
+function bestBoxAnchor(ring, w, h, angle, fallback, grid = 5, flatIn = null) {
   if (!ring || ring.length < 3) return null;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const p of ring) {
@@ -117,14 +123,23 @@ function bestBoxAnchor(ring, w, h, angle, fallback, grid = 5) {
     if (p.y < minY) minY = p.y;
     if (p.y > maxY) maxY = p.y;
   }
+  // 2026-12-01（fit 提速）：本函数一次要采样 26 个点，旧实现对每个点都重新解码环
+  // （`pointInRing` 一次、`boxMargin` 里 9 次）→ 62 候选 fitMs 29ms 的主项。
+  // 现在环只解码一次，采样点复用同一份 flat；`pointInRingFlat` 与旧判据逐位同口径。
+  const legacy = typeof window !== 'undefined' && !!window.__SITIAN_LABEL_LEGACY_BOX__;
+  const flat = legacy ? null : (flatIn || ringFlat(ring));
+  // 2026-12-01（fit 提速）：轴对齐盒都放不进包围盒时，旋转盒更放不进 ——
+  // 直接跳过整轮 26 点采样（5000 省在省名档有 67 个“怎么缩都放不下”的省，
+  // 旧实现每种排列都把 26×9 个点扫一遍才返回 null）。判据含 -1.5px 余量，结果与旧实现逐位一致。
+  if (w > (maxX - minX) + 3 || h > (maxY - minY) + 3) return null;
   const n = Math.max(3, Math.min(11, grid));
   let bestFit = null;
   let bestCenter = null;
   const center = (fallback && Number.isFinite(fallback.x) && Number.isFinite(fallback.y))
     ? fallback : { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
   const consider = (x, y) => {
-    if (!pointInRing(x, y, ring)) return;
-    const m = boxMargin(x, y, w, h, angle, ring);
+    if (legacy ? !pointInRing(x, y, ring) : !pointInRingFlat(x, y, flat)) return;
+    const m = boxMargin(x, y, w, h, angle, ring, flat);
     if (!bestFit || m > bestFit.m) bestFit = { x, y, m };
     // 2026-11-29（用户「随机丢字/错位」）：放得下时**优先靠近省的视觉中心**（内切锚点），
     // 别为了多 1px 边距把字甩到省角上；放不下时才退到"边距最大"的位置。
@@ -436,6 +451,8 @@ export function createLabelLayers() {
           const textW = estimateTextWidth(lb.text, provFs);
           const ringScreen = Array.isArray(lb.ringPoints) && lb.ringPoints.length >= 3
             ? lb.ringPoints.map((p) => toScreen(p.x, p.y)) : null;
+          // 2026-12-01（fit 提速）：屏幕环只解码一次，交给 bestBoxAnchor / boxMargin 复用
+          const ringScreenFlat = ringScreen ? ringFlat(ringScreen) : null;
           const spineScreen = Array.isArray(lb.spine) && lb.spine.length >= 3
             ? lb.spine.map((p) => toScreen(p.x, p.y)) : null;
           // ① 弯排：脊线明显不直、够长、逐字都落在省内
@@ -449,7 +466,9 @@ export function createLabelLayers() {
                 measure: (ch) => Math.max(2, measureTextWithStyle(ch, style).w - 6),
               });
               const inside = lay.placed.length === chars.length
-                && lay.placed.every((p) => pointInRing(p.x, p.y, ringScreen));
+                && lay.placed.every((p) => (ringScreenFlat
+                  ? pointInRingFlat(p.x, p.y, ringScreenFlat)
+                  : pointInRing(p.x, p.y, ringScreen)));
               if (lay.ok && inside) {
                 shape = { lines: null, rotate: 0 };
                 curved = true;
@@ -468,7 +487,7 @@ export function createLabelLayers() {
               const boxW = Math.max(...lines.map((l) => estimateTextWidth(l, fs)));
               const boxH = Math.max(1, lines.length) * fs * 1.12;
               return bestBoxAnchor(ringScreen, boxW, boxH, cand.rotate || 0,
-                { x: anchorX, y: anchorY });
+                { x: anchorX, y: anchorY }, 5, ringScreenFlat);
             };
             let at = null;
             // ② 直排：从省给的字号往下试，**先保横排**（参考图里绝大多数省名是横/斜的），
@@ -547,7 +566,7 @@ export function createLabelLayers() {
               [-provFs * 0.8, 0], [provFs * 0.8, 0],
             ];
             const valid = offs.filter(([dx, dy]) => boxMargin(
-              anchorX + dx, anchorY + dy, boxW, boxH, ang, ringScreen) >= -1.5);
+              anchorX + dx, anchorY + dy, boxW, boxH, ang, ringScreen, ringScreenFlat) >= -1.5);
             if (valid.length > 1) {
               provPlacements = valid.map(([dx, dy]) => ({ dx, dy }));
             }

@@ -80,6 +80,24 @@ export function pointInRing(x, y, points) {
   return inside;
 }
 
+/**
+ * 扁平环版 `pointInRing`（2026-12-01，省名 fit 提速）：
+ * `boxMargin`/`bestBoxAnchor` 一次 fit 里会对**同一个环**做几千次“点在环内”判断，
+ * 旧 `pointInRing` 每次都 `map(pointXY).filter(...)` 重新解码 + 分配新数组 ——
+ * 实测这是 fitMs（62 候选 ~29ms）的主项。口径与 `pointInRing` 完全一致（边界算里）。
+ */
+export function pointInRingFlat(x, y, flat) {
+  const n = flat ? flat.length >> 1 : 0;
+  if (n < 3) return false;
+  let inside = false;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = flat[i * 2], yi = flat[i * 2 + 1];
+    const xj = flat[j * 2], yj = flat[j * 2 + 1];
+    if (((yi > y) !== (yj > y)) && (x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-12) + xi)) inside = !inside;
+  }
+  return inside;
+}
+
 /** 点到线段的最短距离 */
 function distanceToSegment(px, py, ax, ay, bx, by) {
   const dx = bx - ax, dy = by - ay;
