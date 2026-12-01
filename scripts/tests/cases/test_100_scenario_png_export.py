@@ -15,13 +15,14 @@
     导出按钮在 `.toolbar-more`（模板里是 `v-if="moreOpen"`）里 → **不展开就查不到该元素**。
   · **分块取回** dataUrl（`lib/cdp.fetch_string`）：CDP 读超时 15s，一次取几 MB 必炸。
   · 判据是**像素级**的（Pillow）：合法 PNG / 尺寸 == SVG 头解析出的 `W*2 × H*2` /
-    非空白 / 三个已知势力色确有像素 / 确有白字省名笔画（与画布 PROVINCE_LABEL_STYLE 同源）。
+    非空白 / 三个已知势力色确有像素 / 确有墨字势力名笔画（整图 = 适屏档，2026-12-01 起
+    省名不再进整图导出；与画布 POLITY_LABEL_STYLE 同源）。
     "调用了 IPC" 不算判据。
 
 覆盖：
   f0 前置：2 省 / 2 剧本 / 3 势力（`#c23b3b` `#4a90d9` `#e6a23c`），游标落到“乙时代”。
   f1 PNG 像素判据（真鼠标点击 + 分块取回 + Pillow）。
-  f2 反向：`SM.showLabels = false` 重导 → **省名文字像素归零**（实测数字见下），
+  f2 反向：`SM.showPolityLabels = false` 重导 → **势力名文字像素归零**（实测数字见下），
      且除标注外逐像素一致；另有一枚"连导两次完全一致"的对照，证明 f1 的差异不是光栅化噪声。
   f3 非真空对照：一个必然不存在的颜色（`#00ff00`）在图上必须是 0 像素 ——
      否则说明颜色判据"什么都能匹配"，f1 的势力色断言就是空的。
@@ -52,8 +53,9 @@ C1, C2, C3 = '#c23b3b', '#4a90d9', '#e6a23c'
 TOL = 8                     # 逐通道容差（任务要求 ≤8；实测原色/合成色的偏差为 0）
 MIN_UNIQUE_COLORS = 4       # 实测 840×440 的图上 2524 色
 MIN_COLOR_PIXELS = 1000     # 实测“原色 + 0.72 合成色”合计：C1=27208 C2=43261 C3=18848
-MIN_TEXT_PIXELS = 1500      # 实测“标注层贡献的像素”（有/无标注两导之差，2026-10-25 白字档 = 9256）
-MIN_LABEL_PIXELS = 250      # 白字实心笔画（2026-10-25 实测 977；旧深灰字档曾为 904）
+MIN_TEXT_PIXELS = 1500      # 实测“标注层贡献的像素”（有/无标注两导之差）
+MIN_LABEL_PIXELS = 250      # 墨字实心笔画（2026-12-01 起标签是墨字，不再数纯白）
+INK_MIN_DROP = 30           # “墨字笔画”的判据：比关掉标注的底子每个通道都深 ≥ 30
 # ⚠️ 诚实交代：上面两条**文字**阈值是按按钮的默认档 `exportScenarioPNG()`（= `scale=2`）标定的。
 #    2026-11-27 起同一行多了“导出尺寸：标准 / 4K”（见 f4），但**默认仍是 2×**，所以这里不改；
 #    f4 的 4K 判据只判“长边 / 尺寸口径 / 非空白 / 势力色在场”，不沿用这两条尺度相关的阈值。
@@ -125,7 +127,7 @@ EXPORT_JS = r"""(async () => {
   };
 
   // setupState 上到底有哪些绑定：本用例依赖的几个先点名（缺一个就带现场返回，不许静默 undefined）
-  const need = ['showLabels', 'timeline', 'tlDate', 'tlEra', 'tlYear', 'baseMapKey', 'tlDiffMode'];
+  const need = ['showLabels', 'showPolityLabels', 'timeline', 'tlDate', 'tlEra', 'tlYear', 'baseMapKey', 'tlDiffMode'];
   const missing = need.filter(k => !(k in SM));
   if (missing.length) {
     notes.setupKeys = Object.keys(SM).slice(0, 400);
@@ -190,7 +192,11 @@ EXPORT_JS = r"""(async () => {
   } else if (__EXPORT_SCALE__ !== 'standard') {
     fails.push('导出尺寸选择框不在 DOM（data-testid=export-scale）');
   }
-  SM.showLabels = __SHOW_LABELS__;
+  // 2026-12-01：整图导出 = 画布**适屏档** → 只出势力名（`d7b1436`，省名不再硬塞）。
+  // 因此“关掉标注层”要关的是 `showPolityLabels`（画布上势力名归它管；`showLabels` 管用户手放地名）。
+  SM.showLabels = true;
+  SM.showProvinceNames = true;
+  SM.showPolityLabels = __SHOW_LABELS__;
   SM.exportStatus = '';
   await tick(300);
   notes.exportScale = sel ? sel.value : 'standard';
@@ -235,14 +241,17 @@ EXPORT_JS = r"""(async () => {
   notes.svgPatternCount = (svgText.match(/<pattern /g) || []).length;
   // 2026-11-27：河身色（#5d97bb）必须在 SVG 里 —— 河名一直有，河身此前一条都没有
   notes.svgHasRiverColor = svgText.toUpperCase().indexOf('5D97BB') >= 0;
-  // 文本层：省名 + 势力图例名 + 剧本名（"导出物应自解释"）
-  notes.svgHasProvA = svgText.indexOf('甲省') >= 0;
-  notes.svgHasProvB = svgText.indexOf('乙省') >= 0;
+  // 文本层：势力名（整图 = 适屏档，画布与导出同一档位；省名只在放大档）+ 图例/剧本名
+  // 2026-12-01：旧断言要的是“省名 甲省/乙省 + 白字”，那是 11-29 档位互斥之前的图；
+  // 现在整图导出按 `d7b1436` 只出势力名，颜色是 `POLITY_LABEL_STYLE` 的墨字（不是纯白）。
+  notes.svgTexts = (svgText.match(/<text[^>]*>([^<]*)<\/text>/g) || []).slice(0, 24);
+  notes.svgHasPolity = (svgText.indexOf('甲国') >= 0) || (svgText.indexOf('乙国') >= 0) || (svgText.indexOf('乙南') >= 0);
   notes.svgHasLegend = svgText.indexOf('势力') >= 0 && svgText.indexOf('乙国') >= 0;
   notes.svgHasTitle = svgText.indexOf('乙时代') >= 0;
   // P0 制图要素：比例尺（世界单位）。没有它，“第一张图”只能自用、不能交人。
   notes.svgHasScaleBar = svgText.indexOf('比例尺') >= 0 && svgText.indexOf('单位') >= 0;
-  notes.svgHasLabelColor = svgText.toUpperCase().indexOf('FILL="#FFFFFF"') >= 0;
+  // 与画布 `POLITY_LABEL_STYLE.color` 同源（utils/polityLabels.js，唯一事实源）
+  notes.svgHasLabelInk = svgText.indexOf('fill="rgba(28, 22, 15, 0.88)"') >= 0;
   return JSON.stringify({ fails, notes });
 })()"""
 
@@ -376,23 +385,23 @@ def run(cdp):
     if river_px_4k < 80:
         fails.append(f'4K 图上河流色像素 {river_px_4k} < 80 —— 河身没画进 PNG（只有河名）')
 
-    # ── 标注（省名）的判据：**两套互补口径**，都出自“有标注 / 无标注”两张独立导出 ──
+    # ── 标注（势力名）的判据：**两套互补口径**，都出自“有标注 / 无标注”两张独立导出 ──
     #   ① `text_px` = 两份导出逐像素差 = **标注这一层贡献的全部像素**（含抗锯齿边缘）
-    #   ② `label_px` = 其中**实心笔画**：`b` 就是文字底下真实的背景，白字 alpha=1 →
-    #      期望色就是纯白，落在 ±TOL 内的即是省名笔画（2026-10-25 起与画布同一份样式）
-    #   ③ 反向 = 两次**独立**的“关掉 labels”导出之差：同一算子在"开"时给正数，在"关"时必须给 0
+    #   ② `label_px` = 其中**墨字实心笔画**：2026-11-29 起标签是墨字（`POLITY_LABEL_STYLE`，
+    #      画布/导出同源），在“关掉标注”的底子上逐通道深 ≥ INK_MIN_DROP 的像素
+    #   ③ 反向 = 两次**独立**的“关掉标注”导出之差：同一算子在"开"时给正数，在"关"时必须为 0
     # 为什么不用"数某个候选色"当独立判据（实测过，已弃用）：省界 / 网格 与省份填充的过渡色
     # 会落进候选集合，产生 **~4.8k 的假阳性地板**（实测 4843 vs 真实 39），比值判据因此失效。
     text_px, _ = png.diff_pixels(img_a, img_b)
-    label_px = png.label_text_pixels(img_a, img_b, png.LABEL_COLOR, png.LABEL_ALPHA, TOL)
+    label_px = png.darkened_pixels(img_a, img_b, INK_MIN_DROP)
     text_px_off, _ = png.diff_pixels(img_b, img_b2)   # 两次"关掉 labels"的独立导出之差
     cands = png.name_text_candidates(png.LABEL_COLOR, png.LABEL_ALPHA, polity_rgb)
     direct_on = png.count_near_any(img_a, cands, TOL)
     direct_off = png.count_near_any(img_b, cands, TOL)
     if text_px < MIN_TEXT_PIXELS:
-        fails.append(f'标注层贡献的像素 {text_px} < {MIN_TEXT_PIXELS} —— 省名标注没进 PNG（或几乎没画出来）')
+        fails.append(f'标注层贡献的像素 {text_px} < {MIN_TEXT_PIXELS} —— 势力名标注没进 PNG（或几乎没画出来）')
     if label_px < MIN_LABEL_PIXELS:
-        fails.append(f'白字实心笔画像素 {label_px} < {MIN_LABEL_PIXELS}（省名不是白字画的？）')
+        fails.append(f'墨字实心笔画像素 {label_px} < {MIN_LABEL_PIXELS}（势力名不是画布那份墨字样式？）')
     # 🔴 反向判据：关掉 labels 后，同一算子测得的标注层像素必须归零（实测 578 → 0）
     if text_px_off != 0:
         fails.append(f'关掉 labels 后标注层仍有 {text_px_off} 像素（应归零；开标注时是 {text_px}）')
@@ -437,8 +446,8 @@ def run(cdp):
             fails.append(f'4K 图上缺势力色 {name}（可能是空白图）')
 
     # SVG 文本层判据（与像素判据互补：一个判"画出来了"，一个判"内容对不对"）
-    if not (notes1['svgHasProvA'] and notes1['svgHasProvB']):
-        fails.append(f'SVG 文本里缺省名：aprov={notes1["svgHasProvA"]} bprov={notes1["svgHasProvB"]}')
+    if not notes1.get('svgHasPolity'):
+        fails.append(f'SVG 文本里没有势力名：{notes1.get("svgTexts")!r}（整图 = 适屏档，只出势力名）')
     if not notes1['svgHasLegend']:
         fails.append('SVG 缺势力图例（“势力”+ 势力名）')
     if not notes1['svgHasTitle']:
@@ -447,8 +456,8 @@ def run(cdp):
         fails.append('SVG 缺比例尺（P0：图例/比例尺/标题三件）')
     if notes1['svgTextCount'] <= 0:
         fails.append('SVG 里一个 <text> 都没有')
-    if not notes1['svgHasLabelColor']:
-        fails.append('SVG 里没有白字省名（fill="#FFFFFF"，与画布 PROVINCE_LABEL_STYLE 同源）')
+    if not notes1.get('svgHasLabelInk'):
+        fails.append('SVG 里没有墨字标注（fill="rgba(28, 22, 15, 0.88)"，与画布 POLITY_LABEL_STYLE 同源）')
     if not notes1.get('svgHasRiverColor'):
         fails.append('SVG 里没有河流色 #5D97BB —— 河身没进导出（只有河名）')
 
@@ -477,7 +486,7 @@ def run(cdp):
         f'(exact {color_stats["#4a90d9"]["exact"]}) C3={color_stats["#e6a23c"]["total"]}'
         f'(exact {color_stats["#e6a23c"]["exact"]})'
         f' / 河身像素 2×={river_px} 4K={river_px_4k}'
-        f' / 标注层像素 {text_px}（其中白字实心笔画 {label_px}）'
+        f' / 标注层像素 {text_px}（其中墨字实心笔画 {label_px}）'
         f' → 关掉 labels 后 {text_px_off}（同一算子，归零）'
         f' / 连导两次差异 {noise_px}px'
         f' / 非真空对照 #00ff00={ctrl_stats["#00ff00"]} #ff00ff={ctrl_stats["#ff00ff"]}'

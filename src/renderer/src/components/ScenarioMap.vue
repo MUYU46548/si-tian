@@ -2385,7 +2385,7 @@ const scenarioExport = useScenarioExport({  store,
   // `terrainBg`：地形/专题底图档（height/temp/prec）时导出**带上地形底图**（与画布一致：
   //   省份只描边不填色）。见 `exportTerrainSnapshot`。
   layerFlags: () => ({
-    labels: showLabels.value, borders: showBorders.value,
+    labels: showLabels.value, borders: showBorders.value, polityLabels: showPolityLabels.value, provinceNames: showProvinceNames.value,
     placeNames: showPlaceNames.value, terrainNames: showTerrainNames.value, rivers: showRiverBase.value,
     terrainBg: rasterLayer.value === 'height' || rasterLayer.value === 'temp' || rasterLayer.value === 'prec',
   }),

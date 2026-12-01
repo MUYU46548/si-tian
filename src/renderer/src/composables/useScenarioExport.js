@@ -476,7 +476,7 @@ export function useScenarioExport({
     // 2026-11-29（档位互斥）：整图导出 = 画布适屏档（ratio≈1.5）→ 只出势力名；
     // 省名只在省名档（ratio≤0.55）出，整图导出永远不是那一档。这里不再硬塞省名，
     // 否则导出图和画布是两套图层叠在一起（要省名得等“区域导出”，未做）。
-    if (flags.labels !== false && polityLabelTier(1) === 'province') {
+    if (flags.labels !== false && flags.provinceNames !== false && polityLabelTier(1) === 'province') {
       for (let i = 0; i < terrain.length; i++) {
         const prov = terrain[i];
         const nm = prov.name || provinceNames.value?.[prov.id];
@@ -496,7 +496,9 @@ export function useScenarioExport({
     // 整图导出等价于画布缩到“全球可见”那一档（`polityLabelTier(1)` → 中档 = 势力名）。
     // 此前 SVG **完全没有这一层**：真实数据 21 个省份名里 20 个是 FMG 的 `Province N`，
     // 会被上面那条过滤器整片跳过 → 导出的图一个字都没有（"拿 SVG 当版图"最致命的一条）。
-    const labels = collectScenarioLabels({
+    // 2026-12-01：势力名在画布上归 `showPolityLabels` 管（与 `showLabels` 是两层）。
+    // 导出此前不看这个开关 → 关掉势力名后导出图里仍有国名，两套图层各说各话。
+    const labels = flags.polityLabels === false ? [] : collectScenarioLabels({
       provinces: terrain.map((prov, i) => ({
         id: prov.id, name: prov.name,
         rings: ringCache[i][0] ? [ringCache[i][0]] : [],

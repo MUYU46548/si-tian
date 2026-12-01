@@ -161,3 +161,19 @@ def label_text_pixels(a, b, label=LABEL_COLOR, alpha=LABEL_ALPHA, tol=8):
     _, dm = diff_pixels(ra, rb)
     dm_bin = dm.point(lambda v: 255 if v > 0 else 0)
     return _mask_count(ImageChops.multiply(near, dm_bin))
+
+
+def darkened_pixels(a, b, min_drop=30):
+    """`a` 比 `b` **每个通道**都深 ≥ min_drop 的像素数（深色字的实心笔画）。
+
+    2026-12-01：标签样式从“白字 + 深描边”改成“墨字”（`POLITY_LABEL_STYLE.color =
+    rgba(28,22,15,0.88)`，画布与导出同源），旧的“纯白实心笔画”判据不再适用。
+    仍然用两导之差（`b` = 关掉标注的那次导出）当底子，所以不假设文字压在什么颜色上：
+    墨字落在任何省份填充色上都比底子深得多。
+    """
+    ra, rb = rgb(a), rgb(b)
+    if ra.size != rb.size:
+        raise ValueError('尺寸不一致：%s vs %s' % (ra.size, rb.size))
+    r, g, bl = ImageChops.subtract(rb, ra).split()   # b - a：a 更深处为正
+    m = ImageChops.darker(ImageChops.darker(r, g), bl)
+    return _mask_count(m.point(lambda v: 255 if v >= min_drop else 0))

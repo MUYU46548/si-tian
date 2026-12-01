@@ -220,7 +220,9 @@ export const MEMORY_WRITE_CALLSITES = [
           // “加河 + 在母河插拐点”）。新写口一律登记 —— test_54 的反向扫描会查"有守卫没登记"。
           'applyBaseMapRiverEdit',
           'addBaseMapRoute', 'removeBaseMapRoute',
-          'updateBaseMapBurg'],
+          'updateBaseMapBurg',
+          // 2026-12-01：cells 生成省（整张底图的省/势力/海岸一次落库）—— test_54 反向扫描抓到未登记
+          'generateCellsProvinces'],
     what: '剧本导入 + 涂抹笔刷 + 底图绑定/绑定迁移 + 高度图分辨率·平滑 + 切片点 + 聚落 + 底图级数据刷新（只补缺）+ 底图河流/道路' },
   { id: 8, file: 'src/renderer/src/store/geodataModules/provinceEditing.js',
     fns: ['applyProvinceStroke', 'endProvinceStroke', 'applyProvinceLasso', 'fillProvinceRegion',
@@ -261,6 +263,11 @@ export const MEMORY_WRITE_CALLSITES = [
   { id: 13, file: 'src/renderer/src/store/geodata.js',
     fns: ['generateSampleGalaxy'],
     what: '示例星系生成（星域/恒星/航道批量入库，一条 undo；只读态拒绝并给可读回执）' },
+  // 2026-12-01：test_54 的 a2（反向：有守卫就必须登记）抓到的两个漏登记写口 ——
+  // `planetClasses` 随项目文件往返，只读态改了 = 静默丢数据，两行都已 guardWrite。
+  { id: 14, file: 'src/renderer/src/store/geodata.js',
+    fns: ['addPlanetClass', 'removePlanetClass'],
+    what: '行星自定义类别新增/删除（planetClasses 随项目走；首行 guardWrite）' },
 ];
 
 // ── 拒绝回音（供 App.vue 提示用户“为什么点了没反应 / 改哪儿去了”）─────────

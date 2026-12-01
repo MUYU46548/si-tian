@@ -749,7 +749,10 @@ def _error_overlay(cdp):
         return ''
     if not isinstance(raw, str):
         return ''
-    # 把堆栈也带上（只取前 3 行调用帧）—— 只有一句话定位不了是哪个文件
+    # 把堆栈也带上（只取前 3 行调用帧）—— 只有一句话定位不了是哪个文件。
+    # 🔴 2026-12-01：这段此前**算了却没用**（`extra` 从未拼进返回值），于是所有
+    #    “页面弹了错误面板”的报告都只有消息、没有调用帧 —— test_19 的 null.clientWidth 因此定位不了。
+    extra = ''
     try:
         extra = cdp.eval("""(() => {
           const el = document.getElementById('sitian-error-overlay');
@@ -760,12 +763,15 @@ def _error_overlay(cdp):
           if (!m) return '';
           return m[0].split('\n').slice(1, 5).join(' | ');
         })()""")
-        if isinstance(extra, str) and extra:
-            raw = raw + ' | ' + extra[:300]
+        if not isinstance(extra, str):
+            extra = ''
     except Exception:
         pass
-    return ' / '.join(line.strip() for line in raw.splitlines()
-                      if line.strip().startswith(('消息:', '组件:', '钩子:')))[:400]
+    lines = [line.strip() for line in raw.splitlines()
+             if line.strip().startswith(('消息:', '组件:', '钩子:'))]
+    if extra:
+        lines.append('堆栈: ' + extra[:300])
+    return ' / '.join(lines)[:700]
 
 
 def _reload_page(cdp):
