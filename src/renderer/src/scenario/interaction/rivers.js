@@ -25,9 +25,25 @@ export function setRiverEngine(name) {
 }
 export function getRiverEngine() { return _riverEngine; }
 // 逐帧焊接的**预算线**（段数，细分后的）：见 `strokeRiverNetworkAsPaths` 里那段说明。
-// 4 万段 ≈ 真实 415 省项目（573 条河）量级的 2 倍余量；超过它说明这张图上的河数是病态的，
-// 这时候放弃焊接、照原样画，好过让整页卡死。
-const WELD_SEG_BUDGET = 40000;
+// 🔴 2026-12-01（卡「汇流焊接：病态规模（2457 条河）的第一帧仍被预算线跳过」）：
+//    旧值 40000 是 2026-11-07 那次真机卡死（无缓存、每帧重焊）留下的保守线；现在有三层不同：
+//      ① 结果按「河网引用 + subdiv」缓存，**只有几何变的那一帧**才真跑（之后每帧命中）；
+//      ② 单遍实测（`build/bench_river_weld.mjs`，2457 条 / 108,108 段 / 全图散布）：
+//         snapRiverTails 48ms + weldRiverJunctions 45ms ≈ **93ms**，够得着“单帧 ≤200ms”；
+//      ③ 病态集中在一条山谷（散布 1/8 图宽）时单遍约 450ms —— 仍是一次**首次**卡顿，
+//         不是旧版的每帧卡死，且下面留了覆盖口可按图收紧。
+//    所以默认抬到 15 万段（覆盖 2457 条河那版 11 万段），并保留覆盖口：
+//    `window.__SITIAN_WELD_SEG_BUDGET__ = N` 可按图/按演练临时收紧（0/非法 = 用默认）。
+const WELD_SEG_BUDGET_DEFAULT = 150000;
+function weldSegBudget() {
+  try {
+    if (typeof window !== 'undefined') {
+      const o = Number(window.__SITIAN_WELD_SEG_BUDGET__);
+      if (Number.isFinite(o) && o > 0) return o;
+    }
+  } catch (e) { /* 非浏览器环境忽略 */ }
+  return WELD_SEG_BUDGET_DEFAULT;
+}
 // 焊接结果的单版缓存（2026-11-08，卡「汇流焊接仍是逐帧重算」）。
 // 键 = 河网数组**引用** + subdiv（`autoRiverPartsFor` 已按河网/地形/段流量上界缓存成同一份数组，
 // 所以“几何没变”时引用相等）。命中就跳过细分 + snapRiverTails + weldRiverJunctions 三遍，
@@ -331,18 +347,23 @@ function strokeRiverNetworkAsPaths(c, paths, opts) {
   // 🔴 2026-11-08（卡「汇流焊接仍是逐帧重算」）：细分 + snapRiverTails + weldRiverJunctions
   //    **按河网引用 + subdiv 缓存**。命中的帧这三遍一遍都不做，只重算与相机有关的逐点宽度 ——
   //    河网几何与相机无关，而 `autoRiverPartsFor()` 在“河网/地形/段流量上界”没变时返回**同一个数组**。
-  //    预算线保留：病态规模的第一帧仍然跳过焊接（宁可留交叉也不卡死），但之后每帧都是命中。
+  //    预算线保留：超过 `weldSegBudget()`（默认 15 万段）才跳过焊接，且只在几何变的那一帧真跑。
+  //    `__SITIAN_RIVER_WELD__.ms` 记这一遍（细分 + 焊接）的实际耗时，供演练/判据核对。
   const segsOf = (curves) => curves.reduce((n, c) => n + Math.max(0, Array.isArray(c) ? c.length - 1 : 0), 0);
   const hit = readWeldCache(_weldCache, { paths, subdiv, count: jobs.length });
+  const budget = weldSegBudget();
   let segCount = 0;
   let weldSkipped = false;
   let welded = false;
+  let weldMs = 0;
   if (hit) {
     for (let i = 0; i < jobs.length; i++) jobs[i].curve = hit.curves[i];
     segCount = hit.segs;
     weldSkipped = hit.skipped;
     welded = hit.welded;
+    weldMs = hit.ms || 0;
   } else {
+    const t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     for (const job of jobs) {
       const pts = job.pts;
       job.curve = pts.length >= 3
@@ -350,7 +371,7 @@ function strokeRiverNetworkAsPaths(c, paths, opts) {
         : pts.map((p) => ({ x: p.x, y: p.y }));
     }
     segCount = segsOf(jobs.map((j) => j.curve));
-    weldSkipped = segCount > WELD_SEG_BUDGET;
+    weldSkipped = segCount > budget;
     if (jobs.length > 1 && !weldSkipped) {
       const wrappers = jobs.map((j, i) => ({ id: i + 1, discharge: j.ownFlow, points: j.curve }));
       snapRiverTails(wrappers, { spacing: 8 });
@@ -358,13 +379,14 @@ function strokeRiverNetworkAsPaths(c, paths, opts) {
       for (let i = 0; i < jobs.length; i++) jobs[i].curve = wrappers[i].points;
       welded = true;
     }
+    weldMs = Math.round(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0) * 10) / 10;
     writeWeldCache(_weldCache, {
-      paths, subdiv, curves: jobs.map((j) => j.curve), segs: segCount, welded, skipped: weldSkipped,
+      paths, subdiv, curves: jobs.map((j) => j.curve), segs: segCount, welded, skipped: weldSkipped, ms: weldMs,
     });
   }
   try {
     window.__SITIAN_RIVER_WELD__ = {
-      paths: jobs.length, segs: segCount, budget: WELD_SEG_BUDGET, skipped: weldSkipped, welded,
+      paths: jobs.length, segs: segCount, budget, skipped: weldSkipped, welded, ms: weldMs,
       cached: !!hit, ...weldCacheStats(_weldCache),
     };
   } catch (e) { /* 非浏览器环境忽略 */ }

@@ -152,8 +152,16 @@ RIVER_SENS_JS = """(() => {
   const gen = (bm.rivers || []).filter(x => String(x.id || '').startsWith('river_gen_'));
   const top = gen.slice().sort((a, b) => (Number(b.width) || 0) - (Number(a.width) || 0)).slice(0, 20);
   for (const r of top) r.width = (Number(r.width) || 0) * 0.6;
+  // 🔴 2026-12-01：基帧（2026-11-29 稳态改造）之后，**改数据本身不再触发重画** ——
+  //    renderFrame 会先贴同机位/同数据的基帧（blitted），图层整段跳过。
+  //    所以这里必须让基帧键失效一次（翻一下 showPlaceNames 再翻回来），否则
+  //    「河宽 ×0.6 → 指纹变」这条灵敏度探针会永远读到同一枚指纹（空转）。
+  const restore = !!SM.showPlaceNames;
+  SM.showPlaceNames = !restore;
   if (typeof SM.render === 'function') SM.render();
-  return JSON.stringify({ ok: true, n: top.length });
+  SM.showPlaceNames = restore;
+  if (typeof SM.render === 'function') SM.render();
+  return JSON.stringify({ ok: true, n: top.length, invalidated: true });
 })()"""
 
 

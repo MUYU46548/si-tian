@@ -30,6 +30,7 @@ export function createWeldCache() {
     segs: 0,
     welded: false,
     skipped: false,
+    ms: 0,
     hits: 0,
     misses: 0,
   };
@@ -56,7 +57,7 @@ export function readWeldCache(cache, key) {
     return null;
   }
   cache.hits += 1;
-  return { curves: cache.curves, segs: cache.segs, welded: cache.welded, skipped: cache.skipped };
+  return { curves: cache.curves, segs: cache.segs, welded: cache.welded, skipped: cache.skipped, ms: cache.ms || 0 };
 }
 
 /**
@@ -75,6 +76,7 @@ export function writeWeldCache(cache, entry) {
   cache.segs = Number.isFinite(entry.segs) ? entry.segs : 0;
   cache.welded = !!entry.welded;
   cache.skipped = !!entry.skipped;
+  cache.ms = Number.isFinite(entry.ms) ? entry.ms : 0;
 }
 
 /** 排障口 / 用例读数：命中与失效各几次、当前缓存的是哪一版（不含几何正文） */
