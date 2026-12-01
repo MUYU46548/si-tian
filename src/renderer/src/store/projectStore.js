@@ -803,6 +803,26 @@ export const useProjectStore = defineStore('project', () => {
       const merged = (adapter && typeof adapter.exportCanvas === 'function')
         ? mergeCanvasPayload(project.value, adapter.exportCanvas())
         : project.value;
+      // 2026-12-01 诊断（test_58「改名被保存写回旧值」）：保存载荷与内存项目对同一 id 的
+      // 显示名不一致时记一笔。正常情况下 `watch(entities)`（flush:'sync'）已把项目侧改名推给
+      // 画布，`exportCanvas()` 不会给出旧名；若这里命中，说明画布导出落后于项目，
+      // 而后面的 `project.value = withSnapshot` 会把旧名写回内存/磁盘。
+      try {
+        if (typeof window !== 'undefined') {
+          for (const [eid, me] of Object.entries((merged && merged.entities) || {})) {
+            const cur = project.value && project.value.entities ? project.value.entities[eid] : null;
+            if (me && cur && me.name !== cur.name) {
+              const log = window.__SITIAN_SAVE_LOG__ || (window.__SITIAN_SAVE_LOG__ = []);
+              log.unshift({
+                at: new Date().toISOString(), ev: 'save-merge-name-mismatch',
+                id: eid, mergedName: me.name, projectName: cur.name, label: label || '',
+              });
+              if (log.length > 80) log.length = 80;
+              break;   // 一条就够：同一时刻两边名字不一致即已构成“会写回旧值”的条件
+            }
+          }
+        }
+      } catch (e) { /* 诊断本身不许影响保存 */ }
       lap('exportCanvas');
       // 快照状态改成**分块深拷**（键与键之间让出一拍）：以前是同步 55ms 一整段
       const state = await snapshotStateChunked(merged, SNAPSHOT_DIFF_KEYS);

@@ -270,6 +270,10 @@ def run(cdp):
         srcPathOfFirst: srcPathOfFirst,
         sameKeyElsewhere: sameKeyElsewhere,
         mockProjectCount: Object.keys(mp).length,
+        // 2026-12-01：区分“读口不一致 / 数据被写回” + 保存链是否在合并时看到旧名
+        sameRef: proj.getEntity(first) === proj.entities[first],
+        getEntityName: (proj.getEntity(first) || {}).name || null,
+        saveLog: (window.__SITIAN_SAVE_LOG__ || []).slice(0, 6),
       };
       // 失败时能一眼看出“改名到底有没有落进内存”：闸门状态 / 写入回执 / 改完立刻读到的名字
       const wg = await import('/src/store/writeGate.js')
