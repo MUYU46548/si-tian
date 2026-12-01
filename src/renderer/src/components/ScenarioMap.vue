@@ -5247,7 +5247,7 @@ watch([baseMapKey, () => baseMap.value?.terrain?.length || 0], ([key, count]) =>
   //    · 项目/底图装载：组件重挂 → onMounted。
   //    计数照样记账（lastFitKey/lastFitCount）：切走工具后不会"还欠一次适屏"而突然跳一下。
   if (!mapChanged) { render(); return; }
-  setTimeout(fitToView, 50);
+  if (settleFitTimer) clearTimeout(settleFitTimer); settleFitTimer = setTimeout(() => { settleFitTimer = null; fitToView(); }, 50);
 });
 
 // 🔴 2026-10-24（1-b 收口）：**去掉 deep** —— 这里要的只是“这张底图换对象了”。

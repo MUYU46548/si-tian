@@ -261,6 +261,12 @@ function onWheel(event) {
 
 function fitToView() {
   if (!baseMap.value?.terrain?.length) return;
+  // 2026-12-01（test_19 的 null.clientWidth）：切底图/导入后有一个 50ms 的
+  // `setTimeout(fitToView)`；如果这期间用户退出剧本模式，组件已卸载、`canvasWrap.value`
+  // 变 null，定时器仍会跑 → `null.clientWidth` 抛进 window.onerror（间歇性，取决于 50ms 内是否切走）。
+  // 没有画布就没什么可适屏的，直接返回；ScenarioMap 侧同时把这个定时器纳入卸载清理。
+  const wrap = canvasWrap.value;
+  if (!wrap) return;
   const terrain = baseMap.value.terrain;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const prov of terrain) {
@@ -275,8 +281,8 @@ function fitToView() {
     }
   }
   if (!isFinite(minX)) return;
-  const w = canvasWrap.value.clientWidth;
-  const h = canvasWrap.value.clientHeight;
+  const w = wrap.clientWidth;
+  const h = wrap.clientHeight;
   const padding = 40;
   const bw = maxX - minX || 1;
   const bh = maxY - minY || 1;
