@@ -289,6 +289,36 @@ EXPORT_JS = r"""(async () => {
   }
   notes.svgOffHasRouteColor = /d06324/i.test(svgOff);
   notes.svgOffHasBurg = /ffd700/i.test(svgOff) || /<circle [^>]*fill="#(?:94a3b8|e2e8f0)"/i.test(svgOff);
+
+  // ── 画布 ↔ 导出 的存在性对拍（2026-12-02）──────────────────────────────
+  // 同一份 fixture：导出 PNG 上有的道路/首都星标/河流，画布（fit）上也必须真有。
+  // 颜色一律取生产常量（ROUTE_STYLES #d06324 / BURG_SIZES #ffd700 / 河 #5d97bb），
+  // 这边不另抄一份色值表 —— 否则“对拍”只是两张各自写死的图。
+  let canvasParity = {};
+  try {
+    SM.showRoutes = true;
+    SM.showBurgs = true;
+    if (typeof SM.fitToView === 'function') SM.fitToView();
+    if (typeof SM.renderNow === 'function') SM.renderNow();
+    await tick(500);
+    const cvs = document.querySelector('.scenario-canvas-wrap canvas');
+    const g2 = cvs.getContext('2d');
+    const dd = g2.getImageData(0, 0, cvs.width, cvs.height).data;
+    const near = (r, g, b) => {
+      let n = 0;
+      for (let i = 0; i < dd.length; i += 4) {
+        if (Math.abs(dd[i] - r) <= 8 && Math.abs(dd[i + 1] - g) <= 8 && Math.abs(dd[i + 2] - b) <= 8) n++;
+      }
+      return n;
+    };
+    canvasParity = {
+      route: near(0xd0, 0x63, 0x24), star: near(0xff, 0xd7, 0x00), river: near(0x5d, 0x97, 0xbb),
+      px: [cvs.width, cvs.height],
+    };
+  } catch (e) {
+    notes.canvasParityError = String((e && e.message) || e);
+  }
+  notes.canvasParity = canvasParity;
   return JSON.stringify({ fails, notes });
 })()"""
 
@@ -529,6 +559,13 @@ def run(cdp):
     if notes1.get('svgOffHasBurg'):
         fails.append('关掉“聚落”后 SVG 里仍有聚落点/星标 —— 导出没吃图层开关')
 
+    # 画布 ↔ 导出存在性对拍（同一份 fixture：导出有，画布也得有）
+    parity = notes1.get('canvasParity') or {}
+    for _k, _label in (('route', '道路'), ('star', '首都星标'), ('river', '河流')):
+        if parity.get(_k, 0) < 10:
+            fails.append(f'画布/导出对拍：画布上{_label}色像素 {parity.get(_k, 0)} < 10'
+                         f'（导出有、画布没有 = 两层不同源）；现场 {json.dumps(parity, ensure_ascii=False)}')
+
     if fails:
         return False, ('PNG 导出判据失败 ' + str(len(fails)) + ' 项：' + '；'.join(fails[:8])
                        + ' | 实测：' + json.dumps({
@@ -536,6 +573,7 @@ def run(cdp):
                            'colors': color_stats, 'riverPixels': {'2x': river_px, '4k': river_px_4k},
                            'routePixels': {'2x': route_px, '4k': route_px_4k},
                            'burgStarPixels': {'2x': star_px, '4k': star_px_4k},
+                           'canvasParity': parity,
                            'labelLayerPixels': text_px, 'labelStrokePixels': label_px,
                            'labelLayerPixelsAfterOff': text_px_off,
                            'candidateColorCounts_含假阳性地板_仅参考': {'on': direct_on, 'off': direct_off},
@@ -558,6 +596,7 @@ def run(cdp):
         f' / 河身像素 2×={river_px} 4K={river_px_4k}'
         f' / 道路像素 2×={route_px} 4K={route_px_4k}'
         f' / 首都星标像素 2×={star_px} 4K={star_px_4k}'
+        f' / 画布对拍 道路={parity.get("route", 0)} 星标={parity.get("star", 0)} 河={parity.get("river", 0)}'
         f' / 标注层像素 {text_px}（其中墨字实心笔画 {label_px}）'
         f' → 关掉 labels 后 {text_px_off}（同一算子，归零）'
         f' / 连导两次差异 {noise_px}px'
