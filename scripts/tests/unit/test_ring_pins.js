@@ -1,0 +1,125 @@
+#!/usr/bin/env node
+/**
+ * test_ring_pins.js — 省份渲染顶点“共享交点钉死”的闸门（2026-12-02，5000 省透明洞）。
+ *
+ * 背景：闭合 Chaikin 在顶点上只看本环的两个邻居；三省交汇处三个环各切各的角 →
+ * 1–2px 透明洞。修法是把“局部邻居对不互补”的顶点钉死（buildRingPins），
+ * 共享链中段照常平滑。这一层是纯函数，Node 侧直接验。
+ */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { pathToFileURL } = require('url');
+
+const ROOT = path.resolve(__dirname, '..', '..', '..');
+const SRC_DIR = path.join(ROOT, 'src', 'renderer', 'src', 'utils');
+const DEPS = ['provinceShape.js', 'polylineSmooth.js', 'geometry.js', 'gridOutline.js'];
+
+const results = [];
+function check(name, fn) {
+  try {
+    const detail = fn();
+    results.push({ name, ok: true, detail: detail || '' });
+  } catch (err) {
+    results.push({ name, ok: false, detail: (err && err.message) || String(err) });
+  }
+}
+function assert(cond, msg) { if (!cond) throw new Error(msg); }
+const key = (x, y) => `${Math.round(x * 1000)},${Math.round(y * 1000)}`;
+const hasPoint = (pts, x, y) => (pts || []).some((p) => Math.abs(p.x - x) < 1e-9 && Math.abs(p.y - y) < 1e-9);
+
+function pickTmpRoot() {
+  const cands = [path.join(ROOT, 'build'), os.tmpdir(), process.env.TEMP, process.env.TMP, os.homedir()];
+  for (const c of cands) {
+    if (!c) continue;
+    if (process.platform === 'win32' && !/^[A-Za-z]:[\\/]/.test(c)) continue;
+    try {
+      fs.mkdirSync(c, { recursive: true });
+      fs.accessSync(c, fs.constants.W_OK);
+      return c;
+    } catch (_) { /* 换下一个 */ }
+  }
+  return null;
+}
+
+async function main() {
+  const root = pickTmpRoot();
+  if (!root) throw new Error('找不到可写的临时目录');
+  const tmp = fs.mkdtempSync(path.join(root, 'sitian-ringpins-'));
+  const fixExt = (src) => src.replace(/from '\.\/([A-Za-z0-9_-]+)'/g, "from './$1.js'");
+  for (const f of DEPS) {
+    fs.writeFileSync(path.join(tmp, f), fixExt(fs.readFileSync(path.join(SRC_DIR, f), 'utf8')));
+  }
+  fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
+  const mod = await import(pathToFileURL(path.join(tmp, 'provinceShape.js')).href);
+  const { buildRingPins, ringPointsForRender, provinceRings } = mod;
+
+  const sq = (x0, y0, x1, y1) => [
+    { x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 },
+  ];
+  const prov = (id, pts, fromGrid = true) => ({ id, kind: 'land', points: pts, fromGrid });
+
+  check('三省交点：三个环的平滑结果都保留交点原坐标（钉死）', () => {
+    const A = prov('A', sq(-100, -100, 0, 0));
+    const B = prov('B', sq(0, -100, 100, 0));
+    const C = prov('C', sq(-100, 0, 0, 100));
+    const terrain = [A, B, C];
+    const pins = buildRingPins(terrain);
+    assert(pins && pins.has(key(0, 0)), '交点 (0,0) 应被钉死');
+    for (const p of terrain) {
+      const ring = provinceRings(p)[0];
+      const pts = ringPointsForRender(ring);
+      assert(hasPoint(pts, 0, 0), `${p.id} 的平滑环丢了交点 (0,0)`);
+    }
+    return `pins=${pins.size}`;
+  });
+
+  check('负向探针：没有交点表时，闭合 Chaikin 会把 (0,0) 切掉（洞的根因）', () => {
+    const A = prov('A', sq(-100, -100, 0, 0));
+    // 新 terrain 引用 → 不注册交点表；ringPointsForRender 走旧口径
+    const ring = provinceRings(A)[0];
+    const pts = ringPointsForRender(ring);
+    assert(!hasPoint(pts, 0, 0), '旧口径竟然保留了角点 —— 负向探针失效');
+    return `pts=${pts.length}`;
+  });
+
+  check('共享链中段：两侧邻居互补的格角**不钉**，仍做平滑', () => {
+    // A / B 共用一条阶梯链：A 从 (0,0)→(50,50)→(100,0)，B 反向
+    const A = { id: 'A', kind: 'land', fromGrid: true, points: [
+      { x: 0, y: 0 }, { x: 50, y: 50 }, { x: 100, y: 0 }, { x: 100, y: -100 }, { x: 0, y: -100 },
+    ] };
+    const B = { id: 'B', kind: 'land', fromGrid: true, points: [
+      { x: 100, y: 0 }, { x: 50, y: 50 }, { x: 0, y: 0 }, { x: 0, y: 100 }, { x: 100, y: 100 },
+    ] };
+    const pins = buildRingPins([A, B]);
+    assert(!pins.has(key(50, 50)), '共享链中段的阶梯角被误钉死');
+    const pts = ringPointsForRender(provinceRings(A)[0]);
+    assert(!hasPoint(pts, 50, 50), '中段角点应该被平滑掉');
+    return `pins=${pins.size}`;
+  });
+
+  check('缓存：同一 terrain 引用第二次取到同一份交点表', () => {
+    const terrain = [prov('A', sq(0, 0, 10, 10))];
+    const a = buildRingPins(terrain);
+    const b = buildRingPins(terrain);
+    assert(a === b, '交点表没有按 terrain 引用缓存');
+    return `size=${a.size}`;
+  });
+
+  check('空/坏输入：不抛异常，返回 null', () => {
+    assert(buildRingPins(null) === null, 'null 应返回 null');
+    assert(buildRingPins([]) === null, '空数组应返回 null');
+    return 'ok';
+  });
+
+  let pass = 0;
+  for (const r of results) {
+    console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.detail ? ' — ' + r.detail : ''}`);
+    if (r.ok) pass++;
+  }
+  console.log(`\n=== ${pass}/${results.length} 通过 ===`);
+  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { /* 忽略 */ }
+  process.exit(pass === results.length ? 0 : 1);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

@@ -79,6 +79,18 @@ SEED_JS = r"""
     id: 'river_test_alpha', width: 1.2,
     points: [{ x: 230, y: 170 }, { x: 300, y: 205 }, { x: 370, y: 250 }],
   }];
+  // 聚落 / 道路（2026-12-02）：导出此前只有河与文字，这两层一条都没进过 PNG。
+  // 首都星标 #ffd700、道路默认色 #d06324 都是画布同一份样式（burgStyles / features 的 ROUTE_STYLES）。
+  s.baseMaps[KEY].burgs = [
+    { id: 'burg_cap', name: '甲城', x: 470, y: 270, capital: true, size: 'capital', population: 100 },
+    { id: 'burg_town', name: '乙镇', x: 500, y: 200, size: 'town', population: 30 },
+    { id: 'burg_small', name: '丙村', x: 520, y: 210, size: 'village', population: 5 },
+  ];
+  s.baseMaps[KEY].routes = [
+    { id: 'route_road', group: 'roads', points: [{ x: 430, y: 190 }, { x: 470, y: 250 }] },
+  ];
+  SM.showRoutes = true;
+  SM.showBurgs = true;
   const P = (id, name, color) => ({ id, name, color });
   s.createScenario(KEY + '/甲时代', { ownerKey: KEY, name: '甲时代', order: 1,
     era: { roman: 'I', label: '甲', startYear: '2000', endYear: '2010' },
@@ -127,7 +139,7 @@ EXPORT_JS = r"""(async () => {
   };
 
   // setupState 上到底有哪些绑定：本用例依赖的几个先点名（缺一个就带现场返回，不许静默 undefined）
-  const need = ['showLabels', 'showPolityLabels', 'timeline', 'tlDate', 'tlEra', 'tlYear', 'baseMapKey', 'tlDiffMode'];
+  const need = ['showLabels', 'showPolityLabels', 'timeline', 'tlDate', 'tlEra', 'tlYear', 'baseMapKey', 'tlDiffMode', 'showRoutes', 'showBurgs'];
   const missing = need.filter(k => !(k in SM));
   if (missing.length) {
     notes.setupKeys = Object.keys(SM).slice(0, 400);
@@ -252,6 +264,24 @@ EXPORT_JS = r"""(async () => {
   notes.svgHasScaleBar = svgText.indexOf('比例尺') >= 0 && svgText.indexOf('单位') >= 0;
   // 与画布 `POLITY_LABEL_STYLE.color` 同源（utils/polityLabels.js，唯一事实源）
   notes.svgHasLabelInk = svgText.indexOf('fill="rgba(28, 22, 15, 0.88)"') >= 0;
+  // 2026-12-02：道路 / 聚落层（正向）+ 关掉图层开关后必须消失（反向）。
+  // 颜色取自唯一来源：道路 ROUTE_STYLES.roads.color=#d06324；首都星标 BURG_SIZES.capital.color=#ffd700。
+  notes.svgHasRouteColor = /d06324/i.test(svgText);
+  notes.svgHasBurgStar = /ffd700/i.test(svgText);
+  notes.svgHasBurgCircle = /<circle [^>]*fill="#(?:94a3b8|e2e8f0)"/i.test(svgText);
+  let svgOff = '';
+  try {
+    SM.showRoutes = false;
+    SM.showBurgs = false;
+    svgOff = String(direct().svg || '');
+  } catch (e) {
+    notes.svgOffError = String(e && e.message || e);
+  } finally {
+    SM.showRoutes = true;
+    SM.showBurgs = true;
+  }
+  notes.svgOffHasRouteColor = /d06324/i.test(svgOff);
+  notes.svgOffHasBurg = /ffd700/i.test(svgOff) || /<circle [^>]*fill="#(?:94a3b8|e2e8f0)"/i.test(svgOff);
   return JSON.stringify({ fails, notes });
 })()"""
 
@@ -385,6 +415,24 @@ def run(cdp):
     if river_px_4k < 80:
         fails.append(f'4K 图上河流色像素 {river_px_4k} < 80 —— 河身没画进 PNG（只有河名）')
 
+    # ── 道路 / 聚落像素（2026-12-02）──
+    # 颜色唯一来源：道路 = ROUTE_STYLES.roads.color #d06324；首都星标 = BURG_SIZES.capital.color #ffd700。
+    # 阈值按 1× 图幅（420×220）两省 fixture 标定：道路长约 100 世界单位、宽 0.9；星标半径 4.4 世界单位。
+    route_rgb = (0xd0, 0x63, 0x24)
+    star_rgb = (0xff, 0xd7, 0x00)
+    route_px = png.count_near(img_a, route_rgb, TOL)
+    route_px_4k = png.count_near(img_4k, route_rgb, TOL)
+    star_px = png.count_near(img_a, star_rgb, TOL)
+    star_px_4k = png.count_near(img_4k, star_rgb, TOL)
+    if route_px < 20:
+        fails.append(f'2× 图上道路色像素 {route_px} < 20 —— 道路层没画进 PNG')
+    if route_px_4k < 80:
+        fails.append(f'4K 图上道路色像素 {route_px_4k} < 80 —— 道路层没进 4K')
+    if star_px < 20:
+        fails.append(f'2× 图上首都星标像素 {star_px} < 20 —— 聚落点没画进 PNG')
+    if star_px_4k < 80:
+        fails.append(f'4K 图上首都星标像素 {star_px_4k} < 80 —— 聚落点没进 4K')
+
     # ── 标注（势力名）的判据：**两套互补口径**，都出自“有标注 / 无标注”两张独立导出 ──
     #   ① `text_px` = 两份导出逐像素差 = **标注这一层贡献的全部像素**（含抗锯齿边缘）
     #   ② `label_px` = 其中**墨字实心笔画**：2026-11-29 起标签是墨字（`POLITY_LABEL_STYLE`，
@@ -460,12 +508,25 @@ def run(cdp):
         fails.append('SVG 里没有墨字标注（fill="rgba(28, 22, 15, 0.88)"，与画布 POLITY_LABEL_STYLE 同源）')
     if not notes1.get('svgHasRiverColor'):
         fails.append('SVG 里没有河流色 #5D97BB —— 河身没进导出（只有河名）')
+    if not notes1.get('svgHasRouteColor'):
+        fails.append('SVG 里没有道路色 #D06324 —— 道路层没进导出')
+    if not notes1.get('svgHasBurgStar'):
+        fails.append('SVG 里没有首都星标色 #FFD700 —— 聚落层没进导出')
+    if not notes1.get('svgHasBurgCircle'):
+        fails.append('SVG 里没有普通聚落圆点（#94a3b8 / #e2e8f0）—— 聚落层没进导出')
+    # 反向：图层开关关掉后，这两个颜色一个像素都不许剩
+    if notes1.get('svgOffHasRouteColor'):
+        fails.append('关掉“道路”后 SVG 里仍有 #D06324 —— 导出没吃图层开关')
+    if notes1.get('svgOffHasBurg'):
+        fails.append('关掉“聚落”后 SVG 里仍有聚落点/星标 —— 导出没吃图层开关')
 
     if fails:
         return False, ('PNG 导出判据失败 ' + str(len(fails)) + ' 项：' + '；'.join(fails[:8])
                        + ' | 实测：' + json.dumps({
                            'png_size': img_a.size, 'expect': expect_size, 'uniqueColors': n_unique,
                            'colors': color_stats, 'riverPixels': {'2x': river_px, '4k': river_px_4k},
+                           'routePixels': {'2x': route_px, '4k': route_px_4k},
+                           'burgStarPixels': {'2x': star_px, '4k': star_px_4k},
                            'labelLayerPixels': text_px, 'labelStrokePixels': label_px,
                            'labelLayerPixelsAfterOff': text_px_off,
                            'candidateColorCounts_含假阳性地板_仅参考': {'on': direct_on, 'off': direct_off},
@@ -486,6 +547,8 @@ def run(cdp):
         f'(exact {color_stats["#4a90d9"]["exact"]}) C3={color_stats["#e6a23c"]["total"]}'
         f'(exact {color_stats["#e6a23c"]["exact"]})'
         f' / 河身像素 2×={river_px} 4K={river_px_4k}'
+        f' / 道路像素 2×={route_px} 4K={route_px_4k}'
+        f' / 首都星标像素 2×={star_px} 4K={star_px_4k}'
         f' / 标注层像素 {text_px}（其中墨字实心笔画 {label_px}）'
         f' → 关掉 labels 后 {text_px_off}（同一算子，归零）'
         f' / 连导两次差异 {noise_px}px'

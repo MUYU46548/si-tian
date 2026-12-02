@@ -26,7 +26,7 @@ import {
 } from '../utils/scenarioTimeline';
 import {
   // 多环省份（洞/飞地）+ “网格派生的环要不要 Chaikin”—— 与画布同一份实现
-  provinceRings, ringPointsForRender,
+  provinceRings, ringPointsForRender, buildRingPins,
 } from '../utils/provinceShape';
 import {
   // 配色单一来源（省份色板 / 海域填充与海界 / 陆界 / 导出纸面）—— 与画布共用一份
@@ -54,6 +54,12 @@ import {
 import {
   collectBurgLabels, collectRiverLabels, EXPORT_BURG_TIER, EXPORT_RIVER_TIER,
 } from '../utils/scenarioTextPlacement';
+// 道路分档渐显（C5）：导出与画布共用同一套档位/主干判定，不在导出侧另写阈值
+import { shouldDrawRoute, arterialLengthThreshold } from '../utils/routeDensity';
+// 道路样式（与画布同一份；画布层只导出这个纯常量）
+import { ROUTE_STYLES } from '../scenario/layers/features';
+// 聚落规模表（画布 / 编辑面板 / 导出共用）
+import { burgSizeOf } from '../utils/burgStyles';
 // 文字避让排布（2026-10-26）：画布与导出**同一份**“放不放得下”的判定
 import { layoutLabels, AREA_LABEL_PLACEMENTS } from '../utils/labelLayout';
 // 沿路径排字（2026-10-27）：山系/海域名沿走向排 —— 与画布同一份几何（`textOnPath`）
@@ -175,6 +181,56 @@ function terrainReserveWorldBoxes(labels, style) {
 const RIVER_EXPORT_CHUNKS = 6;
 const RIVER_EXPORT_WORLD_FLOOR = 0.4;
 
+// ── 导出用道路 / 聚落（2026-12-02，补“剧本侧出图闭环”的最后一环）──────────────
+// 画布上道路由 `scenario/layers/features.js#drawRoutesLayer` 画、聚落由 `drawBurgsLayer` 画；
+// 导出此前只有河与文字，没有这两层。口径：
+//   · 道路用 close 档（roads + trails + searoutes）—— 4K 成品是印刷档，不该只留一半干道；
+//     海路按陆地掩膜切段（与画布同一条），不让白虚线横穿大陆。
+//   · 聚落点：首都星标全出；非首都只出人口 ≥20 的（与画布 near 档同阈值），
+//     否则 617 个点会把图面糊成白芝麻（画布就是因为这个做的节流）。
+const EXPORT_ROUTE_TIER = 'close';
+const EXPORT_BURG_MIN_POP = 20;
+const BURG_EXPORT_DOT_WORLD = 2.2;    // 城镇点半径（世界单位；2× 下 ≈4.4px）
+const BURG_EXPORT_STAR_WORLD = 4.4;   // 首都星标外半径（世界单位；2× 下 ≈8.8px）
+
+/** 道路样式：自带样式优先，否则按 group 取默认（与画布 `drawRoutesLayer` 同序） */
+function routeStyleOf(r) {
+  if (r && r.color) {
+    return { color: r.color, width: Number(r.width) || 1, dash: r.dash || null, alpha: 0.95 };
+  }
+  return ROUTE_STYLES[(r && r.group) || 'roads'] || ROUTE_STYLES.roads;
+}
+
+/** 海路只画在海面：按陆地掩膜把折线切成若干段（与画布同一个判定：中点落在陆地上就断开） */
+function seaRouteRuns(points, mask) {
+  if (!mask || !Array.isArray(points) || points.length < 2) return [points];
+  const runs = [];
+  let cur = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    const mx = (points[i - 1].x + points[i].x) / 2;
+    const my = (points[i - 1].y + points[i].y) / 2;
+    if (mask.lookup(mx, my)) {
+      if (cur.length >= 2) runs.push(cur);
+      cur = [points[i]];
+    } else {
+      cur.push(points[i]);
+    }
+  }
+  if (cur.length >= 2) runs.push(cur);
+  return runs;
+}
+
+/** 首都星标（10 点，外半径 r、内半径 0.42r；与画布 `drawCapitalStar` 同形） */
+function starPolygonPoints(x, y, r) {
+  const pts = [];
+  for (let i = 0; i < 10; i++) {
+    const rad = i % 2 === 0 ? r : r * 0.42;
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    pts.push(`${Math.round((x + Math.cos(a) * rad) * 100) / 100},${Math.round((y + Math.sin(a) * rad) * 100) / 100}`);
+  }
+  return pts.join(' ');
+}
+
 function riverGeometryForExport(rivers, terrain) {
   const list = (rivers || []).filter((r) => r && Array.isArray(r.points) && r.points.length >= 2);
   if (!list.length) return [];
@@ -259,6 +315,9 @@ export function useScenarioExport({
     const s = tl.scenarios[k];
     const terrain = baseMap.value?.terrain || [];
     if (!terrain.length) throw new Error('当前底图没有省份多边形');
+    // 2026-12-02：导出与画布共用同一张“共享交点表” —— 否则导出图里 5000 省的交点
+    // 仍会出现 1–2px 透明洞（画布修了、SVG 没修 = 两套观感，这条线以前踩过）。
+    buildRingPins(terrain);
 
     // 包围盒按**所有环**（含洞/飞地）算：只按主环算会把飞地裁掉一角
     const ringCache = terrain.map((p) => provinceRings(p)
@@ -438,6 +497,38 @@ export function useScenarioExport({
       }
     }
 
+    // ── 道路 / 航路（2026-12-02）─────────────────────────────────────────────
+    // 层序与画布一致：省界之上、河流之下。海路先画深色底衬、再画浅色虚线（画布同一条）。
+    if (flags.routes !== false) {
+      const routes = baseMap.value?.routes || [];
+      if (routes.length) {
+        const arterialLen = arterialLengthThreshold(routes, EXPORT_ROUTE_TIER);
+        const needMask = routes.some((r) => r && r.group === 'searoutes');
+        const landMask = needMask ? buildLandMask(terrain) : null;
+        for (const r of routes) {
+          if (!shouldDrawRoute(r, EXPORT_ROUTE_TIER, arterialLen)) continue;
+          const st = routeStyleOf(r);
+          const isSea = r.group === 'searoutes';
+          for (const run of seaRouteRuns(r.points, isSea ? landMask : null)) {
+            const d = svgPathD(run, { closed: false });
+            if (!d) continue;
+            const dash = (st.dash && st.dash.length) ? st.dash.join(' ') : undefined;
+            if (isSea) {
+              body.push(svgPath(d, {
+                fill: 'none', stroke: 'rgba(16, 44, 64, 1)', 'stroke-width': st.width + 1.7,
+                'stroke-linecap': 'round', 'stroke-linejoin': 'round', opacity: 0.38,
+              }));
+            }
+            body.push(svgPath(d, {
+              fill: 'none', stroke: st.color, 'stroke-width': Math.max(0.35, Number(st.width) || 0.9),
+              'stroke-linecap': 'round', 'stroke-linejoin': 'round', opacity: st.alpha,
+              'stroke-dasharray': dash,
+            }));
+          }
+        }
+      }
+    }
+
     // ── 河流（2026-11-27）─────────────────────────────────────────────────────
     // 画布把河画在省界之上、文字之下（ScenarioMap 的 drawRiversLayer / drawRiverPathsLayer）；
     // 导出按同一层序插在这里。几何与宽度都走上面的唯一实现，不在 SVG 侧另算一套。
@@ -459,6 +550,27 @@ export function useScenarioExport({
             'stroke-linecap': 'round', 'stroke-linejoin': 'round',
           }));
         }
+      }
+    }
+
+    // ── 聚落点（2026-12-02）─────────────────────────────────────────────────
+    // 与画布 `drawBurgsLayer` 同形：首都星标第二遍压在普通城镇之上；普通点按规模给半径/颜色。
+    // 导出不因“图面太小”隐藏首都；非首都按人口阈值节流（与画布 near 档同阈值 20）。
+    if (flags.burgs !== false) {
+      const burgs = baseMap.value?.burgs || [];
+      const caps = [];
+      for (const b of burgs) {
+        if (!b || !Number.isFinite(b.x) || !Number.isFinite(b.y)) continue;
+        if (b.capital) { caps.push(b); continue; }
+        if (Number(b.population || 0) < EXPORT_BURG_MIN_POP) continue;
+        const sz = burgSizeOf(b);
+        body.push(svgCircleEl(b.x, b.y, BURG_EXPORT_DOT_WORLD * (sz.radius / 3.5), {
+          fill: sz.color, opacity: 0.62,
+        }));
+      }
+      for (const b of caps) {
+        body.push(`<polygon points="${starPolygonPoints(b.x, b.y, BURG_EXPORT_STAR_WORLD)}" `
+          + `fill="#ffd700" stroke="rgba(20,24,34,0.65)" stroke-width="0.6"/>`);
       }
     }
 

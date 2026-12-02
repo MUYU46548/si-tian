@@ -331,15 +331,140 @@ export function chaikinRing(points, iters = 2) {
   return pts.map(([x, y]) => ({ x, y }));
 }
 
+/**
+ * **开口** Chaikin：首末点钉死，只切中间角（2026-12-02，透明洞修复）。
+ *
+ * 为什么需要它：闭合 Chaikin 在每个顶点上只看到**本环**的两个邻居。三省交界处
+ * 三个环的邻居各不相同 → 各自把角往里切 → 交汇点周围留下 1–2px 的透明小洞
+ * （5000 省世界档实测 30+ 处；`scene-raw2` 上 99 处填色空洞）。
+ * 把共享链的两端（交点）钉死、链中间照常平滑，两侧环就会得到同一条曲线。
+ */
+function chaikinOpen(points, iters = 2) {
+  let pts = (points || []).map((p) => ({ x: px(p), y: py(p) }));
+  if (pts.length < 3 || iters <= 0) return pts;
+  for (let it = 0; it < iters; it++) {
+    if (pts.length < 3) break;
+    const out = [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      out.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 });
+      out.push({ x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 });
+    }
+    out.push(pts[pts.length - 1]);
+    pts = out;
+  }
+  return pts;
+}
+
+/** 顶点量化键（1/1000 世界单位）—— 两侧省的同一条格边坐标逐位相同，用它判“同一个交点” */
+function vertexKeyOf(p) {
+  return `${Math.round(px(p) * 1000)},${Math.round(py(p) * 1000)}`;
+}
+
+// 交点注册表：points 数组 → 交点 Set；terrain 数组 → 同一份 Set。
+// 用 WeakMap：地形一换引用（写口一律整体替换）就自动失效，不会把上一版的交点留下来。
+const pointPins = new WeakMap();
+const terrainPins = new WeakMap();
+
+/**
+ * 找出**必须钉死**的顶点，并按 terrain 数组缓存。
+ *
+ * 判据不是“出现在几个环里”，而是**局部邻居对是否互为反向**：
+ *   · 两个环在同一个顶点上的 (prev,next) 恰好互换 → 两侧闭合 Chaikin 结果逐点相同，不必钉；
+ *   · 否则（三省交点、T 形交点、一侧多/少一个共线点）→ 各切各的角，必然分叉 → 钉死。
+ * 只钉“会分叉”的顶点，共享链中间的普通格角仍然平滑 —— 不是把整张图退回折线。
+ *
+ * @param {Array} terrain 省份数组（含海省；海省也是海岸上的第三个多边形）
+ * @returns {Set<string>|null} 交点键集合
+ */
+export function buildRingPins(terrain) {
+  if (!Array.isArray(terrain) || !terrain.length) return null;
+  const cached = terrainPins.get(terrain);
+  if (cached) return cached;
+  const occ = new Map();
+  for (const p of terrain) {
+    for (const r of provinceRings(p)) {
+      const pts = dedupeRing(r.points || []);
+      const n = pts.length;
+      if (n < 3) continue;
+      for (let i = 0; i < n; i++) {
+        const k = vertexKeyOf(pts[i]);
+        let list = occ.get(k);
+        if (!list) { list = []; occ.set(k, list); }
+        list.push([vertexKeyOf(pts[(i - 1 + n) % n]), vertexKeyOf(pts[(i + 1) % n])]);
+      }
+    }
+  }
+  const pins = new Set();
+  for (const [k, list] of occ) {
+    if (list.length === 1) continue;
+    if (list.length === 2) {
+      const a = list[0], b = list[1];
+      if (a[0] === b[1] && a[1] === b[0]) continue;      // 互为反向 = 共享链内部，安全
+    }
+    pins.add(k);
+  }
+  for (const p of terrain) {
+    for (const r of provinceRings(p)) {
+      if (r && r.points) pointPins.set(r.points, pins);
+    }
+  }
+  terrainPins.set(terrain, pins);
+  return pins;
+}
+
+/** 环 → 需要钉死的顶点（不在 terrain 注册表里时返回 null，退回旧口径） */
+export function ringPinsOf(points) {
+  return (points && pointPins.get(points)) || null;
+}
+
+/** 有交点时：按交点把环拆成若干开口链，分别 Chaikin；无交点退回闭合 Chaikin */
+function smoothRingPinned(points, iters, pins) {
+  const base = collapseCollinearXY(dedupeRing(points));
+  const n = base.length;
+  if (n < 3) return base;
+  if (!pins || !pins.size) return chaikinRing(base, iters);
+  const jidx = [];
+  for (let i = 0; i < n; i++) if (pins.has(vertexKeyOf(base[i]))) jidx.push(i);
+  if (!jidx.length) return chaikinRing(base, iters);
+  const out = [];
+  if (jidx.length === 1) {
+    // 只有一个交点：整圈从它出发再回到它（首末钉死）
+    const a = jidx[0];
+    const chain = [];
+    for (let k = 0; k <= n; k++) chain.push(base[(a + k) % n]);
+    const sm = chaikinOpen(chain, iters);
+    for (let i = 0; i < sm.length - 1; i++) out.push(sm[i]);
+    return out.length >= 3 ? out : base;
+  }
+  for (let k = 0; k < jidx.length; k++) {
+    const a = jidx[k], b = jidx[(k + 1) % jidx.length];
+    const chain = [];
+    for (let i = a; ; i = (i + 1) % n) {
+      chain.push(base[i]);
+      if (i === b) break;
+      if (chain.length > n + 1) break;                   // 防御：坏环不进入死循环
+    }
+    const sm = chaikinOpen(chain, iters);
+    for (let i = 0; i < sm.length - 1; i++) out.push(sm[i]);   // 末点 = 下一条链的起点（交点）
+  }
+  return out.length >= 3 ? out : base;
+}
+
+
 // 🔴 平滑几何必须缓存：Chaikin 2 轮会把点数 ×4，21 省 × 数千点逐帧算就是“拖不动”。
 //    缓存键用**顶点数组本身**（WeakMap）：编辑一律换新数组 → 自动失效、自动 GC。
+//    交点口径（2026-12-02）多一维 `pins`：同一份顶点在“有/无交点表”下结果不同，
+//    但一个顶点数组只属于一份 terrain，交点表引用稳定 → 两个槽就够了。
 const smoothCache = new WeakMap();
-export function smoothRing(points, iters = 2) {
+export function smoothRing(points, iters = 2, pins = null) {
   if (!Array.isArray(points) || !points.length) return [];
-  const key = iters;
+  const key = `${iters}|${pins ? 'p' : 'n'}`;
   let byIters = smoothCache.get(points);
   if (byIters && byIters[key]) return byIters[key];
-  const out = chaikinRing(collapseCollinearXY(dedupeRing(points)), iters);
+  const out = pins
+    ? smoothRingPinned(points, iters, pins)
+    : chaikinRing(collapseCollinearXY(dedupeRing(points)), iters);
   if (!byIters) { byIters = {}; smoothCache.set(points, byIters); }
   byIters[key] = out;
   return out;
@@ -368,17 +493,22 @@ export { smoothPolyline, decimatePolyline, smoothRiverNodes } from './polylineSm
  */
 const renderRingCache = new WeakMap();
 
-export function ringPointsForRender(ring) {
+export function ringPointsForRender(ring, pins) {
   if (!ring || !Array.isArray(ring.points)) return null;
   if (!ring.fromGrid) return ring.points;
+  // 2026-12-02：交点表由 `buildRingPins(terrain)` 注册到顶点数组上；显式传参优先（导出/用例）。
+  const pinSet = pins === undefined ? ringPinsOf(ring.points) : (pins || null);
   // 2026-11-29（提速）：先查缓存，再扫 40 点控制柄 —— 之前每次 plan 都给 5000 省扫一遍
   // 控制点（200k 次）才命中缓存，collect 的 8ms 有一半在这里。
   const key = ring.points;
   const hit = renderRingCache.get(key);
-  if (hit) return hit;
-  for (const q of ring.points) if (q && (q.controlOut || q.controlIn)) return ring.points;
-  const out = smoothRing(ring.points, 2);
-  renderRingCache.set(key, out);
+  if (hit && hit.pins === pinSet) return hit.out;
+  for (const q of ring.points) if (q && (q.controlOut || q.controlIn)) {
+    renderRingCache.set(key, { pins: pinSet, out: ring.points });
+    return ring.points;
+  }
+  const out = smoothRing(ring.points, 2, pinSet);
+  renderRingCache.set(key, { pins: pinSet, out });
   return out;
 }
 

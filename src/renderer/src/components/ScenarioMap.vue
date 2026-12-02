@@ -1199,7 +1199,7 @@ import {
 // 全部走这一层，画布里不再自己实现多边形算法（旧实现里那份凸包合并就是“吃掉邻居省份”的根因）。
 import {
   provinceRings, pointInProvince, provinceBBox, shapePatch,
-  buildSkeleton, conformToSkeleton, ringPointsForRender,
+  buildSkeleton, conformToSkeleton, ringPointsForRender, buildRingPins,
 } from '../utils/provinceShape';
 // 省份命中的**空间索引**（2026-10-23，第 1 件 1-a）：把“全表线性扫描”换成“格子里那 1~3 个省”。
 // 实测：真实 200 省底图上 findProvinceAt 20.4ms/次 → 涂归属每 mousemove 要查 5 次 = 96.9ms。
@@ -1209,6 +1209,8 @@ import { createProvinceHitCache, hitProvince } from '../utils/provinceHitIndex';
 import { PROVINCE_PALETTE, nextProvinceColor, SEA_FILL, SEA_EDGE, BORDER_COLOR, politicalWashNow } from '../utils/scenarioPalette';
 // 群系 → 颜色：唯一实现在 `utils/biomeColors.js`（与 PlanetMap 同源，2026-11-05 收口）
 import { BIOME_COLORS } from '../utils/biomeColors';
+// 聚落规模表：画布 / SVG 导出 / 编辑面板共用一份（2026-12-02 抽出）
+import { BURG_SIZES } from '../utils/burgStyles';
 // B 方案（批量铺底）：画布里要**实时预览** Voronoi 边界，所以直接复用纯几何层（与 store 同一份实现）
 import { voronoiCells } from '../utils/voronoiBatch';
 // P1（2026-10-13）顶点编辑：**共边顶点**的配对与联动 —— 拖动共边上的顶点时，邻省的同位顶点
@@ -1509,15 +1511,12 @@ const terrainGenOpen = ref(false);
 /** B 阶段 2（2026-10-29）：FMG 模板地形面板开关（与“生成参数”是两个引擎，各自一个入口） */
 const fmgOpen = ref(false);
 
-
 // ── D3（2026-10-26）：地形注记 —— 山系名沿脊线排 ──────────────────────────────
 // 名字由用户给（面板里逐条命名），几何来自 `ridges.detectRidges` 的候选；
 // 落库走 store 的 `applyTerrainLabels`（整表一条 undo）。
 const terrainLabelsOpen = ref(false);
 /** 与“自动地名”分开：FMG 的英文城镇名可以关，山系名是自己的数据、默认开 */
 const showTerrainNames = ref(true);
-
-
 
 
 // ── D3 手绘（2026-10-27）：山系/海域拖一条线、平原点一个点 ──────────────────
@@ -2042,13 +2041,6 @@ const roadStart = ref(null);         // {x, y} 道路起点
 const roadPath = ref([]);            // {x, y}[] 道路路径预览
 
 // 聚落编辑器（P1-T4 聚落规模/人口/文化归属）
-const BURG_SIZES = [
-  { id: 'capital', name: '首都', radius: 5.5, color: '#ffd700', basePop: 100 },
-  { id: 'city', name: '城市', radius: 4.5, color: '#e2e8f0', basePop: 50 },
-  { id: 'town', name: '城镇', radius: 3.5, color: '#94a3b8', basePop: 20 },
-  { id: 'village', name: '村庄', radius: 2.5, color: '#64748b', basePop: 5 },
-];
-
 const selectedBurgSize = ref('city');
 const burgEditorOpen = ref(false);
 const editingBurg = ref(null); // { id, name, size, population, culture }
@@ -2387,6 +2379,7 @@ const scenarioExport = useScenarioExport({  store,
   layerFlags: () => ({
     labels: showLabels.value, borders: showBorders.value, polityLabels: showPolityLabels.value, provinceNames: showProvinceNames.value,
     placeNames: showPlaceNames.value, terrainNames: showTerrainNames.value, rivers: showRiverBase.value,
+    routes: showRoutes.value, burgs: showBurgs.value,
     terrainBg: rasterLayer.value === 'height' || rasterLayer.value === 'temp' || rasterLayer.value === 'prec',
   }),
   exportTerrain: exportTerrainSnapshot,
@@ -4489,6 +4482,7 @@ const isAnyRaster = () => rasterLayer.value === 'landsea' || isRasterBase();
 function makeLayerView(opts) {
   // 浮雕底只在政治档开（见 reliefOn 上方注释）；每帧算一次，别让每个层各算一遍
   const relief = reliefOn();
+  buildRingPins(rawTerrain());   // 2026-12-02：注册共享交点表（三省交点钉死，修 5000 省透明洞）
   // A2：过渡态只属于**画布这一帧**。`snapshot: true`（导出/切片）永远是确定态 ——
   // 导两次必须逐像素一致，不能因为"正好赶上过渡"就导出一张中间色。
   const eraFadeNow = (opts && opts.snapshot) ? null : eraFade.current();
