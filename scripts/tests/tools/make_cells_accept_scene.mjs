@@ -150,6 +150,32 @@ async function main() {
   const padj = provinceAdjacency(cells, provinces.labels, provinces.count);
   // 2026-12-02：产品加权生长（strengthBias=1）—— 少数大国 + 大量小国，不再事后合并
   const pol = growPolities(padj, { count: POLITIES, rng: rngOf(SEED + 2), strengthBias: 1 });
+  // 与产品 action 同步：额外的一省岛国并到最近的多省势力（种子即使 1 省也保留）
+  for (let p = 0; p < provinces.count; p++) {
+    const k = pol.polityOf[p];
+    if (k < 0 || pol.sizes[k] !== 1) continue;
+    if (k < pol.seeds.length) continue;
+    const px = provinces.centroids[p * 2] || 0;
+    const py = provinces.centroids[p * 2 + 1] || 0;
+    let best = -1, bestD = Infinity;
+    for (let q = 0; q < provinces.count; q++) {
+      if (q === p) continue;
+      const kq = pol.polityOf[q];
+      if (kq < 0 || pol.sizes[kq] <= 1) continue;
+      const dx = (provinces.centroids[q * 2] || 0) - px;
+      const dy = (provinces.centroids[q * 2 + 1] || 0) - py;
+      const d = dx * dx + dy * dy;
+      if (d < bestD) { bestD = d; best = q; }
+    }
+    if (best >= 0) {
+      pol.sizes[k] -= 1;
+      pol.polityOf[p] = pol.polityOf[best];
+      pol.sizes[pol.polityOf[best]] += 1;
+    }
+  }
+  const sizesNow = Array.from(pol.sizes).filter((s) => s > 0).sort((a, b) => a - b);
+  const medNow = sizesNow[Math.floor(sizesNow.length / 2)] || 1;
+  const maxNow = sizesNow[sizesNow.length - 1] || 1;
   const t4 = Date.now();
   const merged = pol.polityOf;
   const size = Array.from(pol.sizes);
@@ -158,7 +184,7 @@ async function main() {
   aliveIds.sort((a, b) => size[b] - size[a]);
   const bigSeeds = aliveIds.slice(0, Math.min(6, aliveIds.length));
   const bigSet = new Set(bigSeeds);
-  console.log(`[5/6] polities 加权 ${Date.now() - t4}ms · ${pol.count} 个 · max/median ${pol.stats.sizeMaxOverMedian.toFixed(1)}× · 大国 ${bigSeeds.map((k) => size[k]).join('/')}`);
+  console.log(`[5/6] polities 加权 ${Date.now() - t4}ms · ${pol.count} 个 · max/median ${(maxNow / medNow).toFixed(1)}× · 大国 ${bigSeeds.map((k) => size[k]).join('/')}`);
   // ── 5b. 成片无主区：在“小国连通块”里选一块离大国最远的边疆，整片去掉归属 ──
   // 只吞小国（不动大国），BFS 保证连片；无主省写 biome='alpine'，
   // 让 unownedProvinceColor 混出灰绿（不是 beach 的沙黄）。
@@ -248,7 +274,7 @@ async function main() {
     const i = remap[k];
     return i >= 0 ? PALETTE[col.color[i] % PALETTE.length] : '#9a9a9a';
   };
-  console.log(`[5/6] colors ${col.colors} · 存活 ${alive.length} · max/median ${pol.stats.sizeMaxOverMedian.toFixed(1)}×`);
+  console.log(`[5/6] colors ${col.colors} · 存活 ${alive.length} · max/median ${(maxNow / medNow).toFixed(1)}×`);
   const bigSizes = bigSeeds.map((s) => size[s]).sort((a, b) => b - a);
   const smallSizes = alive.filter((k) => !bigSet.has(k)).map((k) => size[k]).sort((a, b) => b - a);
   console.log(`      大国 ${bigSizes.join('/')} · 小国中位 ${smallSizes[Math.floor(smallSizes.length / 2)] || 0} · 最大/中位 ${(bigSizes[0] / Math.max(1, smallSizes[Math.floor(smallSizes.length / 2)] || 1)).toFixed(1)}×`);
