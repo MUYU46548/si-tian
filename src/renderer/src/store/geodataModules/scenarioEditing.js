@@ -5174,7 +5174,8 @@ export function createScenarioEditingModule(ctx) {
     // 海岸环：同一批 cell 边（陆地↔海），给产品的海岸描边/海深掩膜用
     const coastRings = buildCoastRings(cells, provinces.labels, { smoothIters: 1 });
     const padj = provinceAdjacency(cells, provinces.labels, provinces.count);
-    const polities = growPolities(padj, { count: polityCount, rng: createFmgRandom(seed + 2) });
+    // 2026-12-02：加权生长 —— 少数大国 + 大量小国（旧 BFS 等速，300 势力一样大）
+    const polities = growPolities(padj, { count: polityCount, rng: createFmgRandom(seed + 2), strengthBias: 1 });
     // 节点二（2026-11-29）：真地名，不再用「新省 N / 势力 N」占位名。
     // 确定性：同一 seed 同一批名字；数量按**实际长出来的**省/势力算（空省种子/孤立省会多出势力）。
     const provinceNames = generateNames({ count: provinces.count, seed: seed + 3, kind: 'province' });

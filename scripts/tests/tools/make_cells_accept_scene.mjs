@@ -42,8 +42,6 @@ const SEED = Number(arg('seed', 7)) || 7;
 const SMOOTH = Number(arg('smooth', 5)) || 5;   // 省界/海岸 Chaikin 次数
 const RDP_EPS = Number(arg('rdp', 1.5)) || 1.5; // 平滑后按世界单位简化（控体积，10% 档 0.15px）
 const LAND = Number(arg('land', 0.46)) || 0.46;
-const BIG = Number(arg('big', 6)) || 6;           // 大国数
-const BIG_SHARE = Number(arg('big-share', 0.45)) || 0.45;
 const UNOWNED_SHARE = Number(arg('unowned-share', 0.08)) || 0.08; // 成片无主占陆地省比例
 
 const TMP = path.join(ROOT, 'build', '_unit-tmp', `cells-scene-${process.pid}-${Date.now()}`);
@@ -151,62 +149,20 @@ async function main() {
   console.log(`[4/6] rings/coast ${Date.now() - t3}ms · ${rings.rings.length} 环 / ${coastRings.length} 海岸`);
 
   const padj = provinceAdjacency(cells, provinces.labels, provinces.count);
-  const pol = growPolities(padj, { count: POLITIES, rng: rngOf(SEED + 2) });
-
-  // ── 5. 势力大小分化：8 个大国的“种子”互相远离，每个吞并邻居到 target ──
+  // 2026-12-02：产品加权生长（strengthBias=1）—— 少数大国 + 大量小国，不再事后合并
+  const pol = growPolities(padj, { count: POLITIES, rng: rngOf(SEED + 2), strengthBias: 1 });
   const t4 = Date.now();
-  const size = Array.from(pol.sizes);
-  const provsOf = Array.from({ length: pol.count }, () => []);
-  for (let p = 0; p < provinces.count; p++) {
-    const k = pol.polityOf[p];
-    if (k >= 0) provsOf[k].push(p);
-  }
-  const cx = new Float64Array(pol.count), cy = new Float64Array(pol.count);
-  for (let k = 0; k < pol.count; k++) {
-    let a = 0, sx = 0, sy = 0;
-    for (const p of provsOf[k]) {
-      const ar = provinces.areaSum[p] || 1;
-      a += ar; sx += (provinces.centroids[p * 2] || 0) * ar; sy += (provinces.centroids[p * 2 + 1] || 0) * ar;
-    }
-    if (a > 0) { cx[k] = sx / a; cy[k] = sy / a; }
-  }
-  const seeds = [];
-  let first = 0;
-  for (let k = 1; k < pol.count; k++) if (size[k] > size[first]) first = k;
-  seeds.push(first);
-  while (seeds.length < Math.min(BIG, pol.count)) {
-    let best = -1, bestD = -1;
-    for (let k = 0; k < pol.count; k++) {
-      if (seeds.includes(k)) continue;
-      let d = Infinity;
-      for (const s of seeds) d = Math.min(d, (cx[k] - cx[s]) ** 2 + (cy[k] - cy[s]) ** 2);
-      if (d > bestD) { bestD = d; best = k; }
-    }
-    if (best < 0) break;
-    seeds.push(best);
-  }
-  const claimed = new Uint8Array(pol.count);
-  for (const s of seeds) claimed[s] = 1;
-  const adjP = polityAdjacency(padj, pol.polityOf);
-  const target = Math.floor(provinces.count * BIG_SHARE / Math.max(1, seeds.length));
-  for (const s of seeds) {
-    const q = Array.from(adjP[s] || []);
-    let head = 0;
-    while (head < q.length && size[s] < target) {
-      const nb = q[head++];
-      if (claimed[nb] || size[nb] <= 0) continue;
-      claimed[nb] = 1;
-      for (const p of provsOf[nb]) pol.polityOf[p] = s;
-      size[s] += size[nb];
-      size[nb] = 0;
-      for (const nn of (adjP[nb] || [])) if (!claimed[nn]) q.push(nn);
-    }
-  }
   const merged = pol.polityOf;
+  const size = Array.from(pol.sizes);
+  const aliveIds = [];
+  for (let k = 0; k < pol.count; k++) if (size[k] > 0) aliveIds.push(k);
+  aliveIds.sort((a, b) => size[b] - size[a]);
+  const bigSeeds = aliveIds.slice(0, Math.min(6, aliveIds.length));
+  const bigSet = new Set(bigSeeds);
+  console.log(`[5/6] polities 加权 ${Date.now() - t4}ms · ${pol.count} 个 · max/median ${pol.stats.sizeMaxOverMedian.toFixed(1)}× · 大国 ${bigSeeds.map((k) => size[k]).join('/')}`);
   // ── 5b. 成片无主区：在“小国连通块”里选一块离大国最远的边疆，整片去掉归属 ──
-  // 只吞小国（不动 6 个大国），BFS 保证连片；无主省写 biome='alpine'，
+  // 只吞小国（不动大国），BFS 保证连片；无主省写 biome='alpine'，
   // 让 unownedProvinceColor 混出灰绿（不是 beach 的沙黄）。
-  const bigSet = new Set(seeds);
   const provsByMerged = Array.from({ length: pol.count }, () => []);
   for (let p = 0; p < provinces.count; p++) {
     const k = merged[p];
@@ -222,7 +178,7 @@ async function main() {
     }
     if (a > 0) { mcx[k] = sx / a; mcy[k] = sy / a; }
   }
-  const bigC = seeds.map((k) => [mcx[k], mcy[k]]);
+  const bigC = bigSeeds.map((k) => [mcx[k], mcy[k]]);
   // 找最大陆块：无主种子必须在大陆块里，否则会落在小岛上，BFS 只能吞 2 个省
   const comp = new Int32Array(provinces.count).fill(-1);
   let bestComp = 0, bestCompSize = 0, compId = 0;
@@ -268,7 +224,7 @@ async function main() {
       }
     }
   }
-  const bigSizesNow = seeds.map((k) => size[k]).sort((a, b) => b - a);
+  const bigSizesNow = bigSeeds.map((k) => size[k]).sort((a, b) => b - a);
   console.log(`[5b/6] 无主区 ${unownedProv} 省 / 触及 ${unownedOwners.size} 个势力（目标 ${targetUnowned}）· 大国 ${bigSizesNow.join('/')}`);
   // 合并后的势力邻接 + 颜色（28 色，同色不相邻）
   const adjP2 = polityAdjacency(padj, merged);
@@ -293,9 +249,9 @@ async function main() {
     const i = remap[k];
     return i >= 0 ? PALETTE[col.color[i] % PALETTE.length] : '#9a9a9a';
   };
-  console.log(`[5/6] polities ${Date.now() - t4}ms · 大国 ${seeds.length} 个 / 目标 ${target} 省 · 用色 ${col.colors} · 存活 ${alive.length}`);
-  const bigSizes = seeds.map((s) => size[s]).sort((a, b) => b - a);
-  const smallSizes = alive.filter((k) => !seeds.includes(k)).map((k) => size[k]).sort((a, b) => b - a);
+  console.log(`[5/6] colors ${col.colors} · 存活 ${alive.length} · max/median ${pol.stats.sizeMaxOverMedian.toFixed(1)}×`);
+  const bigSizes = bigSeeds.map((s) => size[s]).sort((a, b) => b - a);
+  const smallSizes = alive.filter((k) => !bigSet.has(k)).map((k) => size[k]).sort((a, b) => b - a);
   console.log(`      大国 ${bigSizes.join('/')} · 小国中位 ${smallSizes[Math.floor(smallSizes.length / 2)] || 0} · 最大/中位 ${(bigSizes[0] / Math.max(1, smallSizes[Math.floor(smallSizes.length / 2)] || 1)).toFixed(1)}×`);
 
   // ── 6. 名称 + 写 .sitian ──
@@ -359,7 +315,7 @@ async function main() {
       grew: provinces.count,
       cellsPerProvince: +(cells.count / Math.max(1, provinces.count)).toFixed(1),
     },
-    polities: { total: payload.polities.length, requested: POLITIES, big: seeds.length, bigSizes, smallMedian: smallSizes[Math.floor(smallSizes.length / 2)] || 0 },
+    polities: { total: payload.polities.length, requested: POLITIES, big: bigSeeds.length, bigSizes, smallMedian: smallSizes[Math.floor(smallSizes.length / 2)] || 0 },
     colors: { used: col.colors, sameColorAdjacent: sameColorAdj },
     unowned: { target: targetUnowned, actual: unownedInTerrain, polities: unownedOwners.size, centroid: unownedCentroid },
     bytes: fs.statSync(OUT).size,

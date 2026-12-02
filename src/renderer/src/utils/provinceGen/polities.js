@@ -1,13 +1,17 @@
 // utils/provinceGen/polities.js — 省 → 势力（P2 收尾，2026-11-28）
 //
-// 为什么单独一层：验收口径是「全球约 300 势力 / 区域约 20」（D-273/274），
-// 而省是 5000 个。政治图读的是**势力**，省界在同国内部不画（HRE 参考图口径）。
-// 做法：把省当节点、省界当边，在省邻接图上做多源 BFS（等权 = 势力大小大致均匀）。
-// 结构参照 FMG 的 states（在 provinces 之上再聚一层），**代码自写**。
+// 为什么单独一层：验收口径是「全球约 300 势力 / 区域级 20」（D-273/274），
+// 而省是 5000 个。政治图读的是**势力**，省界在同国国内不画（HRE 参考图口径）。
+// 做法：把省当节点、省界当边，在省邻接图上做多源生长。
+//
+// 2026-12-02：加 `strengthBias` —— 无权重 BFS 所有势力等速长大，300 个势力一样大，
+// 真实地图（EU4 也是）是少数大国 + 大量小国；加权多源 Dijkstra 让强种子扩得更远。
+// 默认仍走旧 BFS（不传 strengthBias）；产品 `generateCellsProvinces` 显式传 1。
+
+import { MinHeap } from './heap.js';
 
 /**
  * 省邻接表（只看两侧都是省的共边；海岸不算）。
- *
  * @param {object} cells
  * @param {Int32Array} labels 每格省号（-1 = 海/无主）
  * @param {number} provinceCount
@@ -30,10 +34,25 @@ export function provinceAdjacency(cells, labels, provinceCount) {
 }
 
 /**
- * 省 → 势力：多源 BFS（等权）。每个势力从自己的种子省出发，吃掉没主的邻居。
+ * 每个种子势力的强度：bias=1 时约 0.55…3.0（面积约差 25–30×），bias=0 时全 1。
+ * 用 rng 三次方把分布压向弱国，少数强国拉满。
+ */
+function drawStrengths(n, rng, bias) {
+  const s = new Float64Array(n);
+  const b = Math.max(0, Number(bias) || 0);
+  for (let i = 0; i < n; i++) s[i] = 1 + b * (2.45 * Math.pow(rng.next(), 3) - 0.45);
+  return s;
+}
+
+/**
+ * 省 → 势力：多源生长。
+ *
+ * 不传 `strengthBias` / `strengths` 时走旧 BFS（等速，向后兼容）；
+ * 传了则走加权多源 Dijkstra —— 每一步代价 `1/strength`，强种子扩得更远，
+ * 尺寸自然分化（少数大国 + 大量小国），不再“300 个势力一样大”。
  *
  * @param {Array<Set<number>>} adj `provinceAdjacency` 的结果
- * @param {{count:number, rng:{next:()=>number}, weight?:Float64Array}} o
+ * @param {{count:number, rng:{next:()=>number}, strengthBias?:number, strengths?:Float64Array}} o
  * @returns {{polityOf:Int32Array, seeds:Int32Array, count:number, sizes:Int32Array, stats:object}}
  */
 export function growPolities(adj, o = {}) {
@@ -57,24 +76,65 @@ export function growPolities(adj, o = {}) {
     if (!picked[p]) { picked[p] = 1; seeds.push(p); } else break;
   }
 
+  const bias = Math.max(0, Number(o.strengthBias) || 0);
+  const strengths = o.strengths && o.strengths.length >= seeds.length
+    ? o.strengths
+    : (bias > 0 ? drawStrengths(seeds.length, rng, bias) : null);
+
   const polityOf = new Int32Array(P).fill(-1);
-  const queue = new Int32Array(P);
-  let head = 0;
-  let tail = 0;
-  for (let s = 0; s < seeds.length; s++) {
-    polityOf[seeds[s]] = s;
-    queue[tail++] = seeds[s];
-  }
-  while (head < tail) {
-    const p = queue[head++];
-    const id = polityOf[p];
-    for (const nb of adj[p]) {
-      if (polityOf[nb] >= 0) continue;
-      polityOf[nb] = id;
-      queue[tail++] = nb;
+  if (strengths) {
+    // 加权多源 Dijkstra：first-pop 即最近（按 1/strength 计）
+    const bestKey = new Float64Array(P).fill(Infinity);
+    const bestSeed = new Int32Array(P).fill(-1);
+    const heap = new MinHeap(Math.max(64, P * 2));
+    for (let s = 0; s < seeds.length; s++) {
+      const p = seeds[s];
+      if (bestKey[p] > 0) {
+        bestKey[p] = 0;
+        bestSeed[p] = s;
+        heap.push(0, p);
+      }
+    }
+    while (heap.size > 0) {
+      heap.pop();
+      const key = heap.lastKey;
+      const p = heap.lastValue;
+      if (key > bestKey[p] + 1e-9) continue;   // 过期条目
+      if (polityOf[p] >= 0) continue;
+      const id = bestSeed[p];
+      polityOf[p] = id;
+      const step = 1 / Math.max(0.05, strengths[id] || 1);
+      for (const nb of adj[p]) {
+        if (polityOf[nb] >= 0) continue;
+        const nk = key + step;
+        if (nk < bestKey[nb] - 1e-12) {
+          bestKey[nb] = nk;
+          bestSeed[nb] = id;
+          heap.push(nk, nb);
+        }
+      }
+    }
+  } else {
+    // 旧口径：等速多源 BFS（默认，保持向后兼容）
+    const queue = new Int32Array(P);
+    let head = 0;
+    let tail = 0;
+    for (let s = 0; s < seeds.length; s++) {
+      polityOf[seeds[s]] = s;
+      queue[tail++] = seeds[s];
+    }
+    while (head < tail) {
+      const p = queue[head++];
+      const id = polityOf[p];
+      for (const nb of adj[p]) {
+        if (polityOf[nb] >= 0) continue;
+        polityOf[nb] = id;
+        queue[tail++] = nb;
+      }
     }
   }
-  // 孤立省（没有任何省邻接）：各自成一个势力
+
+  // 孤立省（没有任何省邻居）：各自成一个势力
   let extra = seeds.length;
   for (let p = 0; p < P; p++) {
     if (polityOf[p] < 0) polityOf[p] = extra++;
@@ -88,6 +148,8 @@ export function growPolities(adj, o = {}) {
   const q = (v) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(v * sorted.length))] : 0);
   const p10 = q(0.1);
   const p90 = q(0.9);
+  const median = q(0.5);
+  const maxSize = sorted.length ? sorted[sorted.length - 1] : 0;
 
   return {
     polityOf,
@@ -98,9 +160,13 @@ export function growPolities(adj, o = {}) {
       provinces: P,
       polities: total,
       sizeP10: p10,
-      sizeP50: q(0.5),
+      sizeP50: median,
       sizeP90: p90,
+      sizeMax: maxSize,
+      sizeMaxOverMedian: median > 0 ? maxSize / median : 0,
       sizeRatio: p10 > 0 ? p90 / p10 : 0,
+      weighted: !!strengths,
+      strengthBias: bias,
       elapsedMs: Date.now() - t0,
     },
   };
