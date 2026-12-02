@@ -424,7 +424,7 @@ export function createLabelLayers() {
           //   "整幅缩在视口里"，地图宽 ≫ 视口宽，按地图宽算 → 字号随地图规模失控。
           // 改为按**视口宽**比例 + 48px 硬顶：字号与"用户眼前这块屏"挂钩，换多大项目都一样。
           const cap = Math.max(20, Math.min(48, W * 0.055));
-          const byArea = Math.max(18, Math.min(cap, Math.sqrt(Math.max(1, areaPx)) * 0.32));
+          const byArea = Math.max(20, Math.min(cap, Math.sqrt(Math.max(1, areaPx)) * 0.38));
           // 🔴 2026-11-28：还要**放得下** —— 字宽 ≤ 领土屏幕直径的 90%；
           //    否则面积给的大字号会撑出省界、压住邻国名（5000 省实测截图）
           const chars = Array.from(String(lb.text || '')).length;
