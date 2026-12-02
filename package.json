@@ -1,6 +1,6 @@
 {
   "name": "sitian",
-  "version": "0.5.22",
+  "version": "0.5.23",
   "description": "世界观动态构建系统 — 示例项目",
   "main": "src/main/index.js",
   "scripts": {
@@ -103,6 +103,7 @@
       "icon": "build/icon.ico"
     },
     "nsis": {
+      "guid": "8677DC54-214E-5F8A-A5A0-938F52F9EB4A",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,

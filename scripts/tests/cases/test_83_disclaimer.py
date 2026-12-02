@@ -134,6 +134,26 @@ def sub_source_guards(cdp):
     if 'DISCLAIMER_FULL' not in dd:
         bad.append('DisclaimerDialog 没从 utils/disclaimer.js 取文案（文案应单一事实源）')
 
+    # ⑨ “不同意并退出”必须**真退出**（2026-12-02 用户实测：“永远无法真正退出”）。
+    #    旧实现 `window.close()` 在 Electron 里会落到主进程的 close 拦截
+    #    （closeQuitsApp 默认 false → preventDefault + 隐藏到托盘）→ 窗口躲进托盘、进程还在。
+    #    正确路径 = 与 Ctrl+Q 同一条 `app-confirm-quit`（setIsQuitting + app.quit）。
+    pre = _code_only(_read('src/preload/index.js'))
+    main = _code_only(_read('src/main/index.js'))
+    if 'confirmQuit' not in pre:
+        bad.append('preload 里没有 confirmQuit（退出通道没接到渲染层）')
+    if "ipcMain.on('app-confirm-quit'" not in main:
+        bad.append("main 里没有 ipcMain.on('app-confirm-quit')（确认退出通道不见了）")
+    i_dec = app.find('function handleDisclaimerDecline')
+    if i_dec < 0:
+        bad.append('App.vue 找不到 handleDisclaimerDecline（改名了？这条判据要跟着改）')
+    else:
+        seg = app[i_dec:i_dec + 1500]
+        if 'confirmQuit' not in seg:
+            bad.append('“不同意并退出”没走 confirmQuit —— window.close() 会变成“最小化到托盘”，退不掉')
+    if 'event.preventDefault()' not in main or 'closequitsapp' not in main.lower():
+        bad.append('主进程 close→托盘 的拦截不见了（判据前提变了，重新确认这条还成不成立）')
+
     if bad:
         return False, '源码守卫失败：' + '；'.join(bad)
     return True, ('preflight 缺席 + Dialog 不 teleport + aria-modal/trapFocus 显式 + '

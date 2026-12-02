@@ -743,8 +743,17 @@ function handleDisclaimerAccept(payload) {
 }
 
 function handleDisclaimerDecline() {
-  // “不同意并退出”：走窗口关闭路径（与点 × 一致；主进程 before-quit 仍会尝试落盘未保存改动）
-  window.close();
+  // 🔴 2026-12-02 修（用户实测：“协议不同意并退出，永远无法真正退出”）：
+  //    旧实现是 `window.close()` —— 在 Electron 里它走主进程的 **窗口 close 拦截**
+  //    （`main/index.js`：`closeQuitsApp` 默认 false → `event.preventDefault()` + 隐藏到托盘），
+  //    于是窗口躲进托盘、进程还在，协议门下次照旧弹出来。用户看到的“退不掉”就是这么来的。
+  //    现在走与 Ctrl+Q 确认**同一条**退出通道（`app-confirm-quit` → `setIsQuitting(true)` +
+  //    `app.quit()`）：真正退出，且 `before-quit` 的“退出前落盘 + 失败提示”一个不少。
+  if (window.sitianAPI?.confirmQuit) {
+    window.sitianAPI.confirmQuit();
+    return;
+  }
+  window.close();   // 浏览器回退（没有主进程时只能关标签页）
 }
 
 // 面包屑下拉菜单状态
