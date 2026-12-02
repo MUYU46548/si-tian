@@ -4825,16 +4825,18 @@ const PROVINCE_BORDER_COLOR = BORDER_COLOR;
 const PROVINCE_BORDER_PX = 0.7;
 
 /**
- * 无主省份的底色（2026-10-27，用户 B1“黑一块白一块”）。
- * 旧实现：剧本模式里无主的省一律刷 `#4a5568`（深灰蓝）—— 真实 415 省项目大部分省在早期年份
- * 无主，于是整块大陆变成灰蓝夹几个有主色，就是"黑一块白一块"。EU4 的读法是：无主 = 露出地形
- * 本色，只有有主的地方才上势力色。这里同理：纸面底色 + 群系淡淡一调。
- * ⚠️ 混合走 `utils/eraTransition.js#mixCssColor`（2026-11-05 收口，本文件不再留第二份实现）。
+ * 无主省份的底色（2026-10-27 起；2026-12-02 再改）。
+ *
+ * 2026-12-02 用户看图：“中间那些灰色的是什么？不知道的还以为是 EU4 的不可通行地块。”
+ * 实测那份验收图有 **1000 / 5007（20%）** 个陆地省无主，连成一大片；旧口径是不透明米色
+ * `#d8d2c2` 再乘 0.5 政治水洗 —— 地形被压掉一半，读起来就是一块“不可通行荒地”。
+ *
+ * 现在的口径：**无主 = 只铺一层极淡的中性色，地形（浮雕）透出来**。这样无主地看起来还是地，
+ * 只是没有势力色；有主的地方才有颜色。alpha 必须和 `politicalWash` 叠乘后仍 ≤0.3。
  */
-const UNOWNED_LAND_HEX = '#d8d2c2';
-function unownedProvinceColor(prov) {
-  const b = showBiomes.value && prov && prov.biome ? BIOME_COLORS[prov.biome] : '';
-  return b ? mixCssColor(UNOWNED_LAND_HEX, b, 0.28) : UNOWNED_LAND_HEX;
+const UNOWNED_LAND_FILL = 'rgba(214, 208, 190, 0.30)';
+function unownedProvinceColor() {
+  return UNOWNED_LAND_FILL;
 }
 
 // getProvinceColor 已搬到 province.js（2026-10-31）
