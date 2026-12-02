@@ -219,6 +219,34 @@ export function drawPolityBordersLayer(c, view) {
  * 省份边界（**两遍**：先全部、再高亮）。
  * 逐省一遍 + 半透明会让**共边被描两次**（颜色更深，观感发灰）；0.6px 在 1080 宽画布上几乎看不见。
  */
+/**
+ * 省界 LOD（2026-12-02）：**可见省数 > 800 就不画省界**。
+ *
+ * 为什么不是按 `detail` 档：档位只看“地图占视口几成”，与数据量无关；
+ * 3 省的样图和 2715 省的验收图在 fit 档都是 `mid`，按档关会把小图也关掉。
+ * 按**可见省数**关：小图（3/200 省）照常显示省界；5228/2715 省的世界档只留国界，
+ * 读的才是“大国 / 小国 / 无主”三层，而不是一地碎块（EU4 也是放大才出省界）。
+ */
+export const PROVINCE_BORDER_MAX_VISIBLE = 800;
+
+/** 可见省数 → 是否画省界（纯函数，用例直接验） */
+export function provinceBordersVisibleAt(visibleProvinces) {
+  const n = Number(visibleProvinces);
+  return !(Number.isFinite(n) && n > PROVINCE_BORDER_MAX_VISIBLE);
+}
+
+/** 从层视图估可见省数（底图未到 / 尺寸缺失时按“画”处理，绝不因 LOD 抛异常） */
+export function provinceBordersVisible(view) {
+  const terrain = view && typeof view.rawTerrain === 'function' ? view.rawTerrain() : null;
+  const n = Array.isArray(terrain) ? terrain.length : 0;
+  if (!(n > 0)) return true;
+  const size = view && typeof view.mapWorldSize === 'function' ? view.mapWorldSize() : (view && view.mapWorldSize);
+  const worldW = size && Number(size.w) > 0 ? Number(size.w) : 1;
+  const scale = Number(view && view.cameraScale) || 0;
+  const ratio = Math.min(1, (Number(view && view.w) / Math.max(1e-6, scale)) / worldW);
+  return provinceBordersVisibleAt(n * ratio * ratio);
+}
+
 export function drawProvinceBordersLayer(c, view) {
   if (!view.baseMap || !view.baseMap.terrain) return;
   const multi = view.multiSelect;
@@ -227,6 +255,8 @@ export function drawProvinceBordersLayer(c, view) {
   // 5228 省场景 221 个海省，每个海格描一圈 0.7px 省界，整片海变成六边形格纸
   // （`build/accept-check/world.png`）。其它栅格档海省要自己填色/描边，保留原口径。
   const skipSea = view.rasterLayer === 'landsea';
+  // 2026-12-02：世界档 LOD —— 可见省数 > 800 时只画国界，不画省界。
+  const showAll = provinceBordersVisible(view);
   // ── 第一遍：普通边界（不透明、统一线宽 —— 共边叠加也还是同一个色）────────
   // 🔴 2026-11-08 晚（3000 省压测）：原来逐省 `stroke(path)` —— 3000 次原生描边调用，
   //    CPU 采样里 `stroke` 占整帧 32%，其中这一层与河流是大头。第一遍是**一个颜色、一个线宽**，
@@ -237,6 +267,9 @@ export function drawProvinceBordersLayer(c, view) {
   //    浏览器没有 `addPath` 时退回逐省描边（行为与以前一字不差）。
   const canBatch = typeof Path2D === 'function'
     && typeof Path2D.prototype.addPath === 'function';
+  // 2026-12-02：世界档 LOD —— 可见省数 > 800 时只画国界，不画省界
+  // （`provinceBordersVisible` 由当前视口估算）。
+  if (showAll) {
   c.save();
   c.strokeStyle = view.PROVINCE_BORDER_COLOR;
   c.lineWidth = view.px(view.PROVINCE_BORDER_PX);
@@ -264,6 +297,7 @@ export function drawProvinceBordersLayer(c, view) {
     }
   }
   c.restore();
+  }
   // ── 第二遍：选中 / 多选 / 合并目标（只画这几个，顺序=层叠顺序）──────────────
   for (const prov of terrain) {
     const isSelected = view.selectedProvince && view.selectedProvince.id === prov.id;

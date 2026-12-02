@@ -109,7 +109,7 @@ async function main() {
 
   // 省界层（drawProvinceBordersLayer）：landsea 档必须跳过海省，否则 221 个海格变成六边形格纸
   global.Path2D = class { addPath() {} };
-  function makeBorderView(rasterLayer, terrain, strokes) {
+  function makeBorderView(rasterLayer, terrain, extra = {}) {
     return {
       baseMap: { terrain },
       multiSelect: new Set(),
@@ -123,7 +123,10 @@ async function main() {
       selectedProvince: null,
       mergeProvId: null,
       rasterLayer,
-      _strokes: strokes,
+      w: 1000,
+      cameraScale: 1,
+      mapWorldSize: () => ({ w: 1000 }),
+      ...extra,
     };
   }
   const sea = { id: 'sea1', kind: 'sea' };
@@ -154,6 +157,38 @@ async function main() {
     const src = fs.readFileSync(SRC, 'utf8');
     assert(/skipSea\s*&&\s*rp\.kind\s*===\s*'sea'/.test(src), '省界层没有跳过海省');
     return 'ok';
+  });
+
+  check('i 省界 LOD：世界档（可见 2715 省）陆地省界也不画（只留国界）', () => {
+    const c = makeCtx();
+    const many = Array.from({ length: 2715 }, (_, i) => ({ id: `l${i}`, kind: 'land' }));
+    P.drawProvinceBordersLayer(c, makeBorderView('landsea', many, {
+      cameraScale: 0.06, mapWorldSize: () => ({ w: 12000 }),
+    }));
+    assert(c.calls.stroke === 0, `世界档陆地省界仍被描了 ${c.calls.stroke} 次`);
+    return '2715 可见省 → 0 stroke';
+  });
+
+  check('j 省界 LOD 阈值：可见省 ≤800 画、>800 不画；底图未到不抛异常', () => {
+    assert(P.provinceBordersVisibleAt(3) === true, '3 省应画省界');
+    assert(P.provinceBordersVisibleAt(800) === true, '800 省应画省界（含边界）');
+    assert(P.provinceBordersVisibleAt(801) === false, '801 省应不画省界');
+    assert(P.provinceBordersVisibleAt(2715) === false, '2715 省应不画省界');
+    const many = Array.from({ length: 2715 }, (_, i) => ({ id: `l${i}`, kind: 'land' }));
+    // 区域档（24%）：可见 ~210 省 → 画
+    assert(P.provinceBordersVisible(makeBorderView('landsea', many, {
+      cameraScale: 0.3, mapWorldSize: () => ({ w: 12000 }),
+    })) === true, '区域档应画省界');
+    // 世界档（6%）：可见 ~2715 省 → 不画
+    assert(P.provinceBordersVisible(makeBorderView('landsea', many, {
+      cameraScale: 0.06, mapWorldSize: () => ({ w: 12000 }),
+    })) === false, '世界档不应画省界');
+    // 底图未到：null 不许抛，按“画”处理
+    assert(P.provinceBordersVisible(makeBorderView('landsea', null)) === true, '空底图应安全返回 true');
+    const src = fs.readFileSync(SRC, 'utf8');
+    assert(/function provinceBordersVisible\s*\(/.test(src), '缺少 provinceBordersVisible');
+    assert(/if\s*\(showAll\)\s*\{/.test(src), '省界层没有 showAll 门');
+    return '3/800 画 · 801/2715 不画 · 区域画 · 世界不画';
   });
 
   const failed = results.filter((r) => !r.ok);
