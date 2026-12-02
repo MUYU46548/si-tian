@@ -5176,6 +5176,31 @@ export function createScenarioEditingModule(ctx) {
     const padj = provinceAdjacency(cells, provinces.labels, provinces.count);
     // 2026-12-02：加权生长 —— 少数大国 + 大量小国（旧 BFS 等速，300 势力一样大）
     const polities = growPolities(padj, { count: polityCount, rng: createFmgRandom(seed + 2), strengthBias: 1 });
+    // 2026-12-02：一省势力（孤岛/孤省）不单独成国 —— 并到最近的多省势力。
+    // 否则 292 省会冒出 45 个势力（18 个种子 + 27 个一省岛国），面板写 18、图上 45。
+    // 注意：多省小岛上的省彼此相邻，`padj[p].size` 不为 0，所以不能按“孤立省”判。
+    for (let p = 0; p < provinces.count; p++) {
+      const k = polities.polityOf[p];
+      if (k < 0 || polities.sizes[k] !== 1) continue;
+      if (k < polities.seeds.length) continue;   // 种子即使只有 1 省也保留（面板请求数）
+      const px = provinces.centroids[p * 2] || 0;
+      const py = provinces.centroids[p * 2 + 1] || 0;
+      let best = -1, bestD = Infinity;
+      for (let q = 0; q < provinces.count; q++) {
+        if (q === p) continue;
+        const kq = polities.polityOf[q];
+        if (kq < 0 || polities.sizes[kq] <= 1) continue;
+        const dx = (provinces.centroids[q * 2] || 0) - px;
+        const dy = (provinces.centroids[q * 2 + 1] || 0) - py;
+        const d = dx * dx + dy * dy;
+        if (d < bestD) { bestD = d; best = q; }
+      }
+      if (best >= 0) {
+        polities.sizes[k] -= 1;
+        polities.polityOf[p] = polities.polityOf[best];
+        polities.sizes[polities.polityOf[best]] += 1;
+      }
+    }
     // 节点二（2026-11-29）：真地名，不再用「新省 N / 势力 N」占位名。
     // 确定性：同一 seed 同一批名字；数量按**实际长出来的**省/势力算（空省种子/孤立省会多出势力）。
     const provinceNames = generateNames({ count: provinces.count, seed: seed + 3, kind: 'province' });

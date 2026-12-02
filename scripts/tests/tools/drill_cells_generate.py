@@ -15,6 +15,7 @@
 用法：python scripts/tests/tools/drill_cells_generate.py [--project <path>] [--provinces 200]
 产物：build/cells-generate/<ts>/{result.json,summary.md}（不写项目文件：mock IPC）
 """
+import base64
 import json
 import os
 import subprocess
@@ -159,6 +160,16 @@ def main():
         if err:
             return 4
         g = json.loads(gen)
+        # 2026-12-02：留一张产品生成后的真机图（给“292 省默认观感”复查用）
+        time.sleep(1.5)
+        try:
+            shot = cdp.send('Page.captureScreenshot', {'format': 'png'})
+            shot_path = os.path.join(outdir, 'product-292.png')
+            with open(shot_path, 'wb') as f:
+                f.write(base64.b64decode(shot['data']))
+            print('截图：%s' % shot_path)
+        except Exception as e:
+            print('截图失败：%s' % e)
         stats = g['r'].get('stats') or {}
         checks = []
         checks.append(('g1 生成返回 ok', bool(g['r']['ok']) and stats.get('provinces', 0) > 0

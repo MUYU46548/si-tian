@@ -28,11 +28,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const SRC = path.join(ROOT, 'src', 'renderer', 'src', 'utils');
 const SAMPLE = path.join(ROOT, 'sample', '示例世界.sitian');
-const OUT_DIR = path.join(ROOT, 'build', 'accept-scene');
-const OUT = path.join(OUT_DIR, 'scene-cells.sitian');
-
 const argv = process.argv.slice(2);
 const arg = (n, d) => { const i = argv.indexOf('--' + n); return i >= 0 && i + 1 < argv.length ? argv[i + 1] : d; };
+const OUT = path.resolve(ROOT, arg('out', 'build/accept-scene/scene-cells.sitian'));
+const OUT_DIR = path.dirname(OUT);
 const W = Number(arg('w', 48000)) || 48000;
 const H = Number(arg('h', 30000)) || 30000;
 const SPACING = Number(arg('spacing', 24)) || 24;
@@ -42,7 +41,7 @@ const SEED = Number(arg('seed', 7)) || 7;
 const SMOOTH = Number(arg('smooth', 5)) || 5;   // 省界/海岸 Chaikin 次数
 const RDP_EPS = Number(arg('rdp', 1.5)) || 1.5; // 平滑后按世界单位简化（控体积，10% 档 0.15px）
 const LAND = Number(arg('land', 0.46)) || 0.46;
-const UNOWNED_SHARE = Number(arg('unowned-share', 0.08)) || 0.08; // 成片无主占陆地省比例
+const UNOWNED_SHARE = Math.max(0, Number(arg('unowned-share', 0.08)) || 0); // 0 = 不要无主区
 
 const TMP = path.join(ROOT, 'build', '_unit-tmp', `cells-scene-${process.pid}-${Date.now()}`);
 fs.cpSync(path.join(SRC, 'provinceGen'), path.join(TMP, 'provinceGen'), { recursive: true });
