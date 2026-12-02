@@ -345,7 +345,49 @@ while (claimed < provinceCount) {
   if (!moved) break;
 }
 
-// ── 4. 邻接图着色（DSATUR，16 色）──────────────────────────────────────────
+// ── 4. 无主收尾（2026-12-02）：默认**不留无主**，比例可调 ──────────────────
+// 上面的生长按“每个势力目标 3~60 省”停手，300 势力 × 中位 13 省只覆盖 ~80% 陆地，
+// 剩下 20% 连成一片 → 用户看图以为是“不可通行地块”。默认改成全归属；
+// `--unowned 0.1` 可保留 10% 无主（生成面板/命令行都走这个参数）。
+const UNOWNED_RATIO = Math.max(0, Math.min(0.9, Number(arg('unowned', 0)) || 0));
+{
+  const keepUnowned = Math.round(provinceCount * UNOWNED_RATIO);
+  const wantOwned = provinceCount - keepUnowned;
+  let owned = owner.filter((o) => o >= 0).length;
+  if (owned < wantOwned) {
+    // 多源生长到**所有 adj 连通**的省：每轮从“已属省”的未属邻居里挑一个并入它
+    let guard = 0;
+    while (owned < wantOwned && guard++ < provinceCount * 4) {
+      let moved = false;
+      for (let q = 0; q < provinceCount && owned < wantOwned; q++) {
+        if (owner[q] >= 0) continue;
+        let best = -1, bestContacts = 0;
+        for (const nb of adj[q]) {
+          if (owner[nb] < 0) continue;
+          let c = 0;
+          for (const nn of adj[nb]) if (owner[nn] === owner[nb]) c++;
+          if (c > bestContacts) { bestContacts = c; best = owner[nb]; }
+        }
+        if (best >= 0) { owner[q] = best; sizes[best]++; owned++; moved = true; }
+      }
+      if (!moved) break;
+    }
+    // 完全孤立的省（没有已属邻居）：并到最近的已属省（按质心距离）
+    for (let q = 0; q < provinceCount; q++) {
+      if (owner[q] >= 0) continue;
+      let best = -1, bestD = Infinity;
+      for (let b = 0; b < provinceCount; b++) {
+        if (owner[b] < 0) continue;
+        const dx = provCx[b] - provCx[q], dy = provCy[b] - provCy[q];
+        const d = dx * dx + dy * dy;
+        if (d < bestD) { bestD = d; best = owner[b]; }
+      }
+      if (best >= 0) owner[q] = best;
+    }
+  }
+}
+
+// ── 4b. 邻接图着色（DSATUR，16 色）──────────────────────────────────────────
 const polAdj = Array.from({ length: N_POL }, () => new Set());
 for (let a = 0; a < provinceCount; a++) {
   if (owner[a] < 0) continue;
@@ -360,7 +402,16 @@ const PALETTE = [
   '#C97B84', '#5B8E7D', '#9B5DE5', '#E07A5F', '#457B9D', '#A7C957', '#BC6C25',
   '#7F5539', '#4A6FA5', '#B23A48', '#2A9D8F', '#E9C46A', '#264653', '#8AB17D',
   '#A44A3F', '#577590', '#F4A261', '#43AA8B', '#9C6644', '#6D597A', '#B5838D',
-];
+].map((hex) => {
+  // 2026-12-02（用户：“势力色太粉”）：统一下压明度、提一点饱和 —— 政治水洗 0.50 是把颜色
+  // 混到地形上，原色越亮越容易读成粉彩纸屑；压到 0.78 明度后才是“国家块面”。
+  const n = parseInt(hex.slice(1), 16);
+  let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const gray = 0.299 * r + 0.587 * g + 0.114 * b;
+  const sat = (v) => Math.max(0, Math.min(255, Math.round(gray + (v - gray) * 1.12)));
+  r = Math.round(sat(r) * 0.78); g = Math.round(sat(g) * 0.78); b = Math.round(sat(b) * 0.78);
+  return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+});
 const colorOf = new Int32Array(N_POL).fill(-1);
 const colorUse = new Int32Array(PALETTE.length);
 function dsatur() {

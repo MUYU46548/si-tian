@@ -51,6 +51,8 @@ execFileSync(process.execPath, [
   path.join(__dirname, 'proto_landform.mjs'),
   '--seed', String(SEED), '--w', '900', '--h', '560',
   '--provinces', String(LAND_TARGET), '--polities', String(N_POL),
+  // 无主比例（2026-12-02，用户选 C）：默认 0 = 全归属；`--unowned 0.1` 保留 10%
+  '--unowned', String(arg('unowned', 0)),
 ], { stdio: 'inherit' });
 
 const scene = JSON.parse(fs.readFileSync(path.join(OUT_DIR, 'scene.json'), 'utf8'));

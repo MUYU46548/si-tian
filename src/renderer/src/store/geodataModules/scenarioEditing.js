@@ -5208,11 +5208,18 @@ export function createScenarioEditingModule(ctx) {
 
     const PROV_COLORS = ['#b9776b', '#c79a5f', '#c9bf6d', '#8fae7b', '#6fa79a', '#6f8dbf',
       '#8a7dbf', '#b0799f', '#8f8470', '#7fb0c2', '#a8b56b'];
-    // 势力色板（2026-11-29 用户选 D 组）：16 色、亮度接近旧 8 色（水洗 0.50 下不会糊成灰），
-    // 色相拉开并把条目数翻倍 —— 38 个势力循环 8 色时相邻同色太常见。
+    // 势力色板（2026-11-29 用户选 D 组）：16 色；2026-12-02 按“太粉”反馈统一压明度 0.78、
+    // 提饱和 1.12（与 `proto_landform.mjs` 的验收场景同一口径），读起来是国家块面而不是粉彩。
     const POL_COLORS = ['#c4544a', '#cf7a3e', '#cfa843', '#9aab4f', '#6fa556', '#4f9484',
       '#4a80ad', '#5a6fae', '#7669ae', '#9a5f96', '#b5637e', '#a87a5a',
-      '#7f8f9e', '#8a9a63', '#c9a05a', '#8f6f9a'];
+      '#7f8f9e', '#8a9a63', '#c9a05a', '#8f6f9a'].map((hex) => {
+      const n = parseInt(hex.slice(1), 16);
+      let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+      const gray = 0.299 * r + 0.587 * g + 0.114 * b;
+      const sat = (v) => Math.max(0, Math.min(255, Math.round(gray + (v - gray) * 1.12)));
+      r = Math.round(sat(r) * 0.78); g = Math.round(sat(g) * 0.78); b = Math.round(sat(b) * 0.78);
+      return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+    });
     const payload = buildScenarioPayload({
       cells, terrain, provinces, polities, rings,
       coastRings,

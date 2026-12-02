@@ -4437,7 +4437,7 @@ function makePreviewView() {
 // 缓存键 = 地形 + 归属对象引用（涂归属会换对象）+ 世代/日期 —— 改一处不会"另一处不变"。
 // ══════════════════════════════════════════════════════════════════
 const POLITY_BORDER_COLOR = 'rgba(46, 34, 26, 0.92)';
-const POLITY_BORDER_PX = 1.2;
+const POLITY_BORDER_PX = 1.7;
 let _polityEdgeCache = { key: '', ownership: null, edges: [] };
 
 function ownerKeyOf(prov) {
@@ -4822,7 +4822,7 @@ const PROVINCE_BORDER_COLOR = BORDER_COLOR;
 /** 普通省界的线宽（屏幕像素）—— 参考图是**细线**：1.1 → 0.9 → 0.7（2026-11-03 三级线宽口径）
  *  三级：海岸 1.6（coast.js 政治档）/ 国界 1.2（**未实现**：要在共边索引上比对两侧归属，
  *  见 BREAKPOINT 第十一节）/ 省界 0.7（本值）。 */
-const PROVINCE_BORDER_PX = 0.7;
+const PROVINCE_BORDER_PX = 0.9;
 
 /**
  * 无主省份的底色（2026-10-27，用户 B1“黑一块白一块”）。
