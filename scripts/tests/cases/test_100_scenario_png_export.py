@@ -28,6 +28,10 @@
      否则说明颜色判据"什么都能匹配"，f1 的势力色断言就是空的。
   f4 4K 档（2026-11-27）：把同一行的“导出尺寸”下拉切到 4K（走真 change 事件）→
      PNG **长边 ≥ 3840**、标准档仍 < 3840（判别力）、4K 图非空白且尺寸 = 按 SVG 长边算出的倍率。
+  f5 道路 / 聚落（2026-12-02）：SVG 有道路色 #D06324 与首都星标 #FFD700，2×/4K 都有像素；
+     关掉 showRoutes / showBurgs 后两张层消失（导出吃画布开关）。
+  f6 标签档位互斥（2026-12-02）：整图导出（ratio=1 → polity 档）**不许出现省名**，
+     只出势力名 —— 守“省名+势力名同时画”的旧病。
 """
 import json
 import math
@@ -264,6 +268,9 @@ EXPORT_JS = r"""(async () => {
   notes.svgHasScaleBar = svgText.indexOf('比例尺') >= 0 && svgText.indexOf('单位') >= 0;
   // 与画布 `POLITY_LABEL_STYLE.color` 同源（utils/polityLabels.js，唯一事实源）
   notes.svgHasLabelInk = svgText.indexOf('fill="rgba(28, 22, 15, 0.88)"') >= 0;
+  // 2026-12-02：导出档位互斥（整图 = 势力名档）—— 省名一个都不许进 SVG。
+  // 画布同一份判定（`polityLabelTier(1) === 'polity'`）；这条反向判据守“两套标签同时画”。
+  notes.svgHasProvinceName = svgText.indexOf('甲省测试地名') >= 0 || svgText.indexOf('乙省测试地名') >= 0;
   // 2026-12-02：道路 / 聚落层（正向）+ 关掉图层开关后必须消失（反向）。
   // 颜色取自唯一来源：道路 ROUTE_STYLES.roads.color=#d06324；首都星标 BURG_SIZES.capital.color=#ffd700。
   notes.svgHasRouteColor = /d06324/i.test(svgText);
@@ -514,6 +521,8 @@ def run(cdp):
         fails.append('SVG 里没有首都星标色 #FFD700 —— 聚落层没进导出')
     if not notes1.get('svgHasBurgCircle'):
         fails.append('SVG 里没有普通聚落圆点（#94a3b8 / #e2e8f0）—— 聚落层没进导出')
+    if notes1.get('svgHasProvinceName'):
+        fails.append('整图导出里出现了省名（档位互斥失效：整图应只出势力名）')
     # 反向：图层开关关掉后，这两个颜色一个像素都不许剩
     if notes1.get('svgOffHasRouteColor'):
         fails.append('关掉“道路”后 SVG 里仍有 #D06324 —— 导出没吃图层开关')
