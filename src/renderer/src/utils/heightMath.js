@@ -5,6 +5,10 @@
  * 与 SITIAN_V2_BLUEPRINT.md §3.3 的派生规则一致。
  */
 
+// 2026-12-02：二维气候模型（盛行风 / 水汽平流 / 地形雨 / Whittaker 群系）在文件末尾，
+// 只在 `deriveLayers` 收到 lat+ocean 时启用；`deriveLayers(...,null,null)` 仍走下面的旧口径
+// （逐字节不变，`test_terrain_params` c3 守着）。
+// 🔴 本文件必须保持**零相对 import**：有单测用 data: URL 直接载入它（解析不了相对路径）。
 export const SEA_LEVEL = 20;
 
 // ── 温度 ──────────────────────────────────────────────
@@ -199,6 +203,11 @@ export function biomeColor(biome) {
     tundra: '#967847',
     glacier: '#D5E7EB',
     wetland: '#0B9131',
+    // 2026-12-02（抄写清单 A4）：Whittaker 新增三档。**必须追加在末尾**，不能插队 ——
+    // 前 13 个 key 的下标是 `heightmap.biome` 的落盘编码（`BIOME_KEYS` 顺序即编码）。
+    mediterranean: '#B8AC60',
+    alpine: '#9AA08C',
+    beach: '#E3D3A3',
   };
   return map[biome] || '#bccda0';
 }
@@ -225,6 +234,18 @@ export function lakeHeightForWeight(weight) {
 // ── 高度图重算 ─────────────────────────────────────────
 // 给定全量高度图 + 纬度/海洋距离，返回派生图层
 export function deriveLayers(heightmap, gridPoints, latitudeFn, oceanDistFn) {
+  // 2026-12-02（抄写清单 A3/A4）：lat + ocean 都在时走二维气候模型
+  // （盛行风 / 水汽平流 / 地形雨 / Whittaker 群系）。模型还原不出「按行恒定纬度」
+  // 的网格时返回 null，下面照旧走旧口径 —— 不把一维输入硬当二维算。
+  if (latitudeFn && oceanDistFn) {
+    const modeled = deriveClimateLayers(heightmap, gridPoints, latitudeFn, oceanDistFn, {
+      seaLevel: SEA_LEVEL,
+      temperatureAtIndex,
+      biomeKeyIndex,
+    });
+    if (modeled) return modeled;
+  }
+
   const n = heightmap.length;
   const temp = new Float32Array(n);
   const prec = new Float32Array(n);
@@ -246,10 +267,13 @@ export function deriveLayers(heightmap, gridPoints, latitudeFn, oceanDistFn) {
 }
 
 // 生物群系 key → Uint8 编码（用于 TypedArray）；与 BIOME_KEYS 顺序严格对应
+// ⚠️ 这是**落盘编码**：新增档只能追加在末尾，0–12 的顺序一个字都不能动
+//    （2026-12-02 追加 mediterranean / alpine / beach；wetland 仍是 12，test_21 的笔刷判据在用）。
 export const BIOME_KEYS = [
   'ocean', 'hot_desert', 'cold_desert', 'savanna', 'grassland',
   'tropical_seasonal', 'temperate_deciduous', 'tropical_rainforest',
   'temperate_rainforest', 'taiga', 'tundra', 'glacier', 'wetland',
+  'mediterranean', 'alpine', 'beach',
 ];
 
 export function biomeIndex(height, temperature, precipitation) {
@@ -334,4 +358,297 @@ export function generateRivers(heightmap, grid) {
   }
   
   return rivers;
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// 二维气候模型（2026-12-02，抄写清单 A3/A4）
+//
+// 🔴 为什么并进本文件而不是单独 `climateModel.js`：`heightMath.js` 必须保持**零相对 import** ——
+//    多个 Node 单测用 `data:text/javascript;base64,...` 直接载入它（`test_hand_edits` 等），
+//    data: URL 解析不了相对路径（ERR_UNSUPPORTED_RESOLVE_REQUEST）。拆文件很干净，但会让
+//    这些用例当场红；所以模型留在这里，`heightMath` 仍是“拷源码就能跑”的纯模块。
+// ══════════════════════════════════════════════════════════════════════════
+/** 海平面（与 heightMath.SEA_LEVEL 同口径；这里保留默认值避免循环 import） */
+export const CLIMATE_SEA_LEVEL = 20;
+
+/** 1 个高度单位 = 多少米（高度 20..70 → 0..5000m） */
+export const METERS_PER_HEIGHT_UNIT = 100;
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const clamp01 = (v) => clamp(v, 0, 1);
+
+/**
+ * 纬度 → 盛行风方向。
+ * @returns {number} +1 = 风自西向东吹（西风带）；-1 = 风自东向西吹（信风 / 极地东风）
+ *
+ * 口径（与 OC 一致）：<30° 信风（向东岸吹）、30–60° 西风（向西岸吹）、>60° 极地东风。
+ * 注意这里返回的是**风的去向**：-1 表示水汽从东往西输送，所以东岸是迎风岸。
+ */
+export function windDirectionAtLatitude(latitude) {
+  const l = Math.abs(Number(latitude) || 0);
+  if (l < 30) return -1;
+  if (l < 60) return 1;
+  return -1;
+}
+
+/**
+ * 把「一维高度图 + 逐格纬度」切成行。
+ *
+ * `buildClimateInputs` 的纬度是**按行**给的（同一条纬线上所有格同值），这里据此还原
+ * `{rows, width}`；还原不出来（行宽不齐 / 纬度不是按行恒定 / 只有 1 行）就返回 null，
+ * 调用方回落旧口径 —— 宁可少一层模型，也不要把一维输入当成二维瞎算。
+ *
+ * @param {number} n
+ * @param {Array<[number, number]>|object|null} gridPoints
+ * @param {(pt:any, i:number)=>number} latitudeFn
+ * @returns {{rows:Array<{start:number,end:number,lat:number}>, width:number}|null}
+ */
+export function groupRowsByLatitude(n, gridPoints, latitudeFn) {
+  if (!n || typeof latitudeFn !== 'function') return null;
+  const at = (i) => latitudeFn(gridPoints ? gridPoints[i] : undefined, i);
+  const rows = [];
+  let start = 0;
+  let lat = at(0);
+  if (!Number.isFinite(lat)) return null;
+  for (let i = 1; i <= n; i++) {
+    const next = i < n ? at(i) : NaN;
+    if (i === n || next !== lat) {
+      rows.push({ start, end: i, lat });
+      start = i;
+      lat = next;
+    }
+  }
+  if (rows.length < 2) return null;
+  const width = rows[0].end - rows[0].start;
+  if (width < 2) return null;
+  for (const row of rows) {
+    if (row.end - row.start !== width) return null;
+    if (!Number.isFinite(row.lat)) return null;
+  }
+  if (rows.length * width !== n) return null;
+  return { rows, width };
+}
+
+/** 3×3 盒式模糊，可重复若干遍（OC 用两遍；这里只按行/列各扫一次实现） */
+function boxBlurN(src, width, height, passes) {
+  let current = src;
+  for (let p = 0; p < passes; p++) {
+    const tmp = new Float32Array(current.length);
+    const out = new Float32Array(current.length);
+    for (let y = 0; y < height; y++) {
+      const row = y * width;
+      for (let x = 0; x < width; x++) {
+        let sum = 0;
+        let count = 0;
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          if (nx < 0 || nx >= width) continue;
+          sum += current[row + nx];
+          count += 1;
+        }
+        tmp[row + x] = sum / count;
+      }
+    }
+    for (let y = 0; y < height; y++) {
+      const row = y * width;
+      for (let x = 0; x < width; x++) {
+        let sum = 0;
+        let count = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= height) continue;
+          sum += tmp[ny * width + x];
+          count += 1;
+        }
+        out[row + x] = sum / count;
+      }
+    }
+    current = out;
+  }
+  return current;
+}
+
+/**
+ * Whittaker 温×湿查表（外加海岸 / 湿地 / 高山修正）。
+ *
+ * @param {number} h 高度（0..100，海平面 20）
+ * @param {number} temperature ℃
+ * @param {number} moisture 0..1（由毫米降水归一，见 deriveClimateLayers）
+ * @param {number} oceanDist 到海岸的格数（只有海洋；河湖不算，避免“黄色描边”）
+ * @param {{seaLevel?:number}} [opts]
+ * @returns {string} heightMath.BIOME_KEYS 里的 key
+ */
+export function classifyBiomeModel(h, temperature, moisture, oceanDist, opts = {}) {
+  const seaLevel = Number.isFinite(opts.seaLevel) ? opts.seaLevel : CLIMATE_SEA_LEVEL;
+  const elevM = (h - seaLevel) * METERS_PER_HEIGHT_UNIT;
+  const moist = clamp01(Number(moisture) || 0);
+  const coast = Number.isFinite(oceanDist) ? oceanDist : 999;
+  let key;
+
+  // 阈值按**司天自己的高度分布**校准（不是照搬 OC 的米数）：
+  //   司天合成地形的陆格中位高度 ≈ 48（p10 34 / p90 64），若按 OC 的 3000m（h=50）判高山，
+  //   近一半陆地会变 alpine，热荒漠/稀树草原全被它吃掉。这里把高山线抬到 4000m（h=60）、
+  //   雪线 6000m；海岸沙滩放宽到 150m（h=21.5）—— 否则只剩「20.18 以下」那一条几乎不存在的边。
+  // 只有真正的海岸才给沙色：河岸 / 湖岸不给（OC 作者注释：“避免黄色描边”）。
+  if (elevM < 150 && coast < 3.2) {
+    key = 'beach';
+  } else if (temperature < -18 || (elevM > 7000 && temperature < -12)) {
+    key = 'glacier';
+  } else if (elevM > 6000 || temperature < -12) {
+    key = 'glacier';
+  } else if (elevM > 4000) {
+    key = 'alpine';
+  } else if (temperature < 1.5) {
+    key = 'tundra';
+  } else if (temperature < 8) {
+    key = moist > 0.46 ? 'taiga' : 'tundra';
+  } else if (temperature < 13) {
+    if (moist > 0.68) key = 'temperate_rainforest';
+    else if (moist > 0.4) key = 'temperate_deciduous';
+    else if (moist > 0.22) key = 'grassland';
+    else key = 'cold_desert';
+  } else if (temperature < 20) {
+    if (moist > 0.7) key = 'temperate_rainforest';
+    else if (moist > 0.42) key = 'temperate_deciduous';
+    else if (moist > 0.27) key = 'mediterranean';
+    else if (moist > 0.16) key = 'grassland';
+    else key = 'cold_desert';
+  } else if (moist > 0.62) {
+    key = 'tropical_rainforest';
+  } else if (moist > 0.42) {
+    key = 'tropical_seasonal';
+  } else if (moist > 0.22) {
+    key = 'savanna';
+  } else {
+    key = 'hot_desert';
+  }
+
+  // 低洼、湿润、靠水 = 湿地；不覆盖海滩与高山。
+  if (key !== 'beach' && elevM < 300 && moist > 0.62 && coast < 7) {
+    key = 'wetland';
+  }
+  if (key === 'beach' && (elevM > 220 || moist > 0.55)) {
+    key = moist > 0.55 ? 'wetland' : 'grassland';
+  }
+  return key;
+}
+
+/**
+ * 二维气候派生（温度 / 降水 0..100 / 湿度 0..1 / 群系 key）。
+ *
+ * @param {ArrayLike<number>} heightmap
+ * @param {Array<[number,number]>|object|null} gridPoints
+ * @param {(pt:any, i:number)=>number} latitudeFn
+ * @param {(pt:any, i:number)=>number|null} oceanDistFn
+ * @param {{seaLevel?:number, temperatureAtIndex:(h:number, lat:number)=>number,
+ *          biomeKeyIndex?:(key:string)=>number}} opts
+ * @returns {{temperature:Float32Array, precipitation:Float32Array,
+ *            moisture:Float32Array, biome:Uint8Array}|null}
+ */
+export function deriveClimateLayers(heightmap, gridPoints, latitudeFn, oceanDistFn, opts = {}) {
+  const n = heightmap ? heightmap.length : 0;
+  if (!n) return null;
+  const tempAt = opts.temperatureAtIndex;
+  if (typeof tempAt !== 'function') return null;
+  const grouped = groupRowsByLatitude(n, gridPoints, latitudeFn);
+  if (!grouped) return null;
+  const { rows, width } = grouped;
+  const seaLevel = Number.isFinite(opts.seaLevel) ? opts.seaLevel : CLIMATE_SEA_LEVEL;
+  const keyIndex = typeof opts.biomeKeyIndex === 'function' ? opts.biomeKeyIndex : () => 0;
+  // 海洋水汽衰减尺度：OC 上游是 3072 格宽的世界图，用固定 85 格；司天的底图常见 40–300 格，
+  // 固定 85 会让「离海 20 格」仍算海边（整块大陆都湿，荒漠造不出来）。这里按图宽缩放到
+  // 约 12% 图宽（下限 8 格）—— 半张图宽的内陆一定干，海岸 1–3 格仍接近 1。
+  const marineDecay = Math.max(8, width * 0.12);
+
+  const temperature = new Float32Array(n);
+  const precipitation = new Float32Array(n);
+  const moisture = new Float32Array(n);
+  const mm = new Float32Array(n);
+  const carried = new Float32Array(n);
+  let prevRow = new Float32Array(width);
+
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r];
+    const lat = row.lat;
+    const windX = windDirectionAtLatitude(lat);
+    const startX = windX > 0 ? 0 : width - 1;
+    const endX = windX > 0 ? width : -1;
+    const rowCarried = new Float32Array(width);
+    let m = 0.88;
+
+    for (let x = startX; x !== endX; x += windX) {
+      const i = row.start + x;
+      const h = heightmap[i];
+      const ocean = h < seaLevel;
+      const dist = typeof oceanDistFn === 'function'
+        ? Number(oceanDistFn(gridPoints ? gridPoints[i] : undefined, i))
+        : 100;
+      const safeDist = Number.isFinite(dist) ? Math.max(0, dist) : 100;
+      const marine = Math.exp(-safeDist / marineDecay);
+
+      // 温度：沿用司天已有的纬度表 + 高度惩罚；海洋热惯性 +1.1℃；>5200m 额外 −0.002/m。
+      let t = tempAt(h, lat);
+      if (!Number.isFinite(t)) t = 0;
+      if (ocean) t += 1.1;
+      else if (h > seaLevel + 52) t -= (h - seaLevel - 52) * 0.2;
+      temperature[i] = t;
+
+      const evap = clamp((t + 12) / 42, 0.1, 1);
+
+      if (ocean) {
+        m = Math.max(m * 0.995, 0.55 + evap * 0.45);
+        mm[i] = 120 + evap * 900 + marine * 500;
+        carried[i] = m;
+        rowCarried[x] = m;
+        continue;
+      }
+
+      // 地形雨 / 雨影：与上风 2 格比高度（跨 2 格才像“坡面”，1 格噪声太大）。
+      const up2 = x - windX * 2;
+      const up1 = x - windX;
+      let upElev = h;
+      if (up2 >= 0 && up2 < width) upElev = heightmap[row.start + up2];
+      else if (up1 >= 0 && up1 < width) upElev = heightmap[row.start + up1];
+      const rise = h - upElev;
+      const orographic = clamp(rise / 6.2, 0, 1); // 620m / 100m 每单位
+      const lee = clamp(-rise / 6.2, 0, 1);
+
+      // 上风方向的水汽平流；跨行混合避免完全笔直的干湿带。
+      const crossRow = prevRow[x] * 0.1;
+      m = Math.max(m * 0.991, 0.38 + marine * 0.55 + crossRow);
+      let rain = m * (0.018 + orographic * 0.43 + marine * 0.105);
+      rain *= 0.56 + evap * 0.62;
+      rain -= lee * m * 0.015;
+      rain = clamp(rain, 0.003, 0.5);
+      m = clamp(m - rain * 0.8 + 0.003, 0.08, 1);
+
+      mm[i] = Math.max(45, 120 + rain * 4250 + marine * 500);
+      carried[i] = m;
+      rowCarried[x] = m;
+    }
+    prevRow = rowCarried;
+  }
+
+  // 两遍 3×3 平滑（与 OC 同口径；去掉单格锯齿，保留山脉走向）。
+  const smoothed = boxBlurN(mm, width, rows.length, 2);
+  for (let i = 0; i < n; i++) {
+    precipitation[i] = clamp((smoothed[i] - 120) / 13.0, 0, 100);
+    moisture[i] = clamp01((smoothed[i] - 110) / 2050);
+  }
+
+  const biome = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const h = heightmap[i];
+    if (h < seaLevel) {
+      biome[i] = keyIndex('ocean');
+      continue;
+    }
+    const dist = typeof oceanDistFn === 'function'
+      ? Number(oceanDistFn(gridPoints ? gridPoints[i] : undefined, i))
+      : 100;
+    const key = classifyBiomeModel(h, temperature[i], moisture[i], Number.isFinite(dist) ? dist : 999, { seaLevel });
+    biome[i] = keyIndex(key);
+  }
+
+  return { temperature, precipitation, moisture, biome };
 }

@@ -67,11 +67,13 @@ export const TERRAIN_LAND_STOPS = Object.freeze([
  * **低饱和的灰绿→灰褐**，饱和度全留给政治色 —— 所以这条色带的绿/棕都往灰里压了一档。
  */
 export const RELIEF_LAND_STOPS = SCENARIO_RELIEF_STOPS;
-/** FMG 13 群系色（顺序 = `heightMath.BIOME_KEYS`，与 SP-1025 `BIOME_COLORS` 同表） */
+/** FMG 13 群系色（顺序 = `heightMath.BIOME_KEYS`，与 SP-1025 `BIOME_COLORS` 同表）
+ *  2026-12-02：末尾补 mediterranean / alpine / beach（同 BIOME_KEYS 追加顺序）。 */
 export const BIOME_RGB = Object.freeze([
   [70, 110, 171], [251, 231, 159], [181, 184, 135], [210, 208, 130],
   [200, 214, 143], [182, 217, 93], [41, 188, 86], [125, 203, 53],
   [64, 156, 67], [75, 107, 50], [150, 120, 75], [213, 231, 235], [11, 145, 49],
+  [184, 172, 96], [154, 160, 140], [227, 211, 163],
 ]);
 
 // 🔴 2026-10-27（用户附 EU4 截图 + B1“黑一块白一块”）：旧陆地色带的高端是

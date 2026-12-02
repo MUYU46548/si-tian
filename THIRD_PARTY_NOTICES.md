@@ -58,6 +58,10 @@ MIT License（全文见第 6 节）；版权声明必须保留。上游的 world
 
 - [pdx-map-editor](https://github.com/Nianjiujiang/pdx-map-editor)（MIT）：涂色交互与差量撤销的设计参考；
   未复制代码，P 社数据不进入本仓库。
+- [OC-Editor](https://github.com/nekibud/OC-editor)（MIT，Copyright (c) Pokanshuu / nekibud）：
+  `src/features/map/generator/{climate,biomes}.ts` 是 `utils/heightMath.js` 末尾「二维气候模型」一节
+  （盛行风带 / 水汽平流 / 地形雨 / Whittaker 群系）的**结构参考**；按项目口径 S2=C
+  「结构照抄、代码自写」，未逐行复制上游代码，上游数据不进入本仓库。
 - EU4/Paradox 截图只作**观感参考**，不随包分发（`refs/src` 在 `.gitignore` 中）。
 
 ## 5. 数据与素材

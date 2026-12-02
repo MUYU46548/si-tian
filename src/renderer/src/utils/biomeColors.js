@@ -23,6 +23,10 @@ export const BIOME_COLORS = {
   tundra: '#96784B',
   glacier: '#D5E7EB',
   wetland: '#0B9131',
+  // 2026-12-02（抄写清单 A4）：Whittaker 新增三档；顺序与 `heightMath.BIOME_KEYS` 末尾一致。
+  mediterranean: '#B8AC60',
+  alpine: '#9AA08C',
+  beach: '#E3D3A3',
   land: '#A3C4BC',
 };
 
