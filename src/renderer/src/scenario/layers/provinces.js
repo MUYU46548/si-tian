@@ -267,12 +267,16 @@ export function drawProvinceBordersLayer(c, view) {
   //    浏览器没有 `addPath` 时退回逐省描边（行为与以前一字不差）。
   const canBatch = typeof Path2D === 'function'
     && typeof Path2D.prototype.addPath === 'function';
-  // 2026-12-02：世界档 LOD —— 可见省数 > 800 时只画国界，不画省界
-  // （`provinceBordersVisible` 由当前视口估算）。
-  if (showAll) {
+  // 2026-12-02：世界档 LOD —— 可见省数 > 800 时**照画，但压淡压细**。
+  // 旧口径是整层不画，于是世界档只剩国界；用户拿 EU4 截图对照后指出：「省界在世界档也有的，
+  // 只是不明显」。EU4 的口径确实是“省界始终在、只是弱”，不是“消失”。
+  // 仍然保留 `provinceBordersVisible` 作为判据（用例/其它层读它），只是这里不再拿它当开关。
+  const faint = !showAll;
+  if (true) {
   c.save();
+  if (faint) c.globalAlpha = 0.42;
   c.strokeStyle = view.PROVINCE_BORDER_COLOR;
-  c.lineWidth = view.px(view.PROVINCE_BORDER_PX);
+  c.lineWidth = view.px(view.PROVINCE_BORDER_PX * (faint ? 0.8 : 1));
   if (canBatch) {
     const all = new Path2D();
     let any = false;
