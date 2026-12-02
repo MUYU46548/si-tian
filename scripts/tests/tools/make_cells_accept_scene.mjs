@@ -44,6 +44,7 @@ const RDP_EPS = Number(arg('rdp', 1.5)) || 1.5; // 平滑后按世界单位简�
 const LAND = Number(arg('land', 0.46)) || 0.46;
 const BIG = Number(arg('big', 6)) || 6;           // 大国数
 const BIG_SHARE = Number(arg('big-share', 0.45)) || 0.45;
+const UNOWNED_SHARE = Number(arg('unowned-share', 0.08)) || 0.08; // 成片无主占陆地省比例
 
 const TMP = path.join(ROOT, 'build', '_unit-tmp', `cells-scene-${process.pid}-${Date.now()}`);
 fs.cpSync(path.join(SRC, 'provinceGen'), path.join(TMP, 'provinceGen'), { recursive: true });
@@ -202,6 +203,73 @@ async function main() {
     }
   }
   const merged = pol.polityOf;
+  // ── 5b. 成片无主区：在“小国连通块”里选一块离大国最远的边疆，整片去掉归属 ──
+  // 只吞小国（不动 6 个大国），BFS 保证连片；无主省写 biome='alpine'，
+  // 让 unownedProvinceColor 混出灰绿（不是 beach 的沙黄）。
+  const bigSet = new Set(seeds);
+  const provsByMerged = Array.from({ length: pol.count }, () => []);
+  for (let p = 0; p < provinces.count; p++) {
+    const k = merged[p];
+    if (k >= 0) provsByMerged[k].push(p);
+  }
+  const mcx = new Float64Array(pol.count), mcy = new Float64Array(pol.count);
+  for (let k = 0; k < pol.count; k++) {
+    if (!(size[k] > 0)) continue;
+    let a = 0, sx = 0, sy = 0;
+    for (const p of provsByMerged[k]) {
+      const ar = provinces.areaSum[p] || 1;
+      a += ar; sx += (provinces.centroids[p * 2] || 0) * ar; sy += (provinces.centroids[p * 2 + 1] || 0) * ar;
+    }
+    if (a > 0) { mcx[k] = sx / a; mcy[k] = sy / a; }
+  }
+  const bigC = seeds.map((k) => [mcx[k], mcy[k]]);
+  // 找最大陆块：无主种子必须在大陆块里，否则会落在小岛上，BFS 只能吞 2 个省
+  const comp = new Int32Array(provinces.count).fill(-1);
+  let bestComp = 0, bestCompSize = 0, compId = 0;
+  for (let p = 0; p < provinces.count; p++) {
+    if (comp[p] >= 0) continue;
+    comp[p] = compId;
+    const q = [p];
+    let head = 0;
+    while (head < q.length) {
+      const x = q[head++];
+      for (const nb of (padj[x] || [])) if (comp[nb] < 0) { comp[nb] = compId; q.push(nb); }
+    }
+    if (q.length > bestCompSize) { bestCompSize = q.length; bestComp = compId; }
+    compId++;
+  }
+  const targetUnowned = Math.floor(provinces.count * UNOWNED_SHARE);
+  let unownedProv = 0;
+  const unownedOwners = new Set();
+  let seedProv = -1, bestD = -1;
+  for (let p = 0; p < provinces.count; p++) {
+    if (comp[p] !== bestComp) continue;
+    const k = merged[p];
+    if (k < 0 || bigSet.has(k)) continue;
+    const px = provinces.centroids[p * 2] || 0, py = provinces.centroids[p * 2 + 1] || 0;
+    let d = Infinity;
+    for (const [bx, by] of bigC) d = Math.min(d, (px - bx) ** 2 + (py - by) ** 2);
+    if (d > bestD) { bestD = d; seedProv = p; }
+  }
+  if (seedProv < 0) seedProv = 0;
+  {
+    const q = [seedProv];
+    const seen = new Set([seedProv]);
+    while (q.length && unownedProv < targetUnowned) {
+      const p = q.shift();
+      const old = merged[p];
+      if (old < 0) continue;
+      merged[p] = -1;
+      size[old] -= 1;
+      unownedOwners.add(old);
+      unownedProv++;
+      for (const nb of (padj[p] || [])) {
+        if (!seen.has(nb)) { seen.add(nb); q.push(nb); }
+      }
+    }
+  }
+  const bigSizesNow = seeds.map((k) => size[k]).sort((a, b) => b - a);
+  console.log(`[5b/6] 无主区 ${unownedProv} 省 / 触及 ${unownedOwners.size} 个势力（目标 ${targetUnowned}）· 大国 ${bigSizesNow.join('/')}`);
   // 合并后的势力邻接 + 颜色（28 色，同色不相邻）
   const adjP2 = polityAdjacency(padj, merged);
   const alive = [];
@@ -241,6 +309,26 @@ async function main() {
     colorOfProvince: (i) => colorOfPol(merged[i] >= 0 ? merged[i] : 0),
     colorOfPolity: (k) => colorOfPol(k),
   });
+  // 无主省：biome 写成 alpine（灰绿），避免 unownedProvinceColor 混出 beach 沙黄
+  const ownedIds = new Set(Object.keys(payload.ownership));
+  let unownedInTerrain = 0;
+  for (const prov of payload.terrain) {
+    if (ownedIds.has(prov.id)) continue;
+    prov.biome = 'alpine';
+    prov.color = '#d8d2c2';
+    unownedInTerrain++;
+  }
+  // 无主区中心/包围盒（给真机截图取景用）
+  let ux = 0, uy = 0, un = 0;
+  let uMinX = Infinity, uMinY = Infinity, uMaxX = -Infinity, uMaxY = -Infinity;
+  for (let p = 0; p < provinces.count; p++) {
+    if (merged[p] >= 0) continue;
+    const x = provinces.centroids[p * 2] || 0, y = provinces.centroids[p * 2 + 1] || 0;
+    ux += x; uy += y; un++;
+    uMinX = Math.min(uMinX, x); uMinY = Math.min(uMinY, y);
+    uMaxX = Math.max(uMaxX, x); uMaxY = Math.max(uMaxY, y);
+  }
+  const unownedCentroid = un ? { x: +(ux / un).toFixed(1), y: +(uy / un).toFixed(1) } : null;
 
   const sample = JSON.parse(fs.readFileSync(SAMPLE, 'utf8'));
   const s = sample.scenarios;
@@ -273,6 +361,7 @@ async function main() {
     },
     polities: { total: payload.polities.length, requested: POLITIES, big: seeds.length, bigSizes, smallMedian: smallSizes[Math.floor(smallSizes.length / 2)] || 0 },
     colors: { used: col.colors, sameColorAdjacent: sameColorAdj },
+    unowned: { target: targetUnowned, actual: unownedInTerrain, polities: unownedOwners.size, centroid: unownedCentroid },
     bytes: fs.statSync(OUT).size,
     ms: Date.now() - t0,
   };
