@@ -36,7 +36,7 @@ export const SEA_EDGE = 'rgba(206, 228, 244, 0.75)';
  * 细棕线，不是灰线；灰线压在地形分带与势力色上发脏，棕线读起来像墨线）。
  * 必须**不透明**：共边会被相邻两省各描一次，半透明叠加后共边比独边深（旧坑，见 ScenarioMap）。
  */
-export const BORDER_COLOR = '#7b5b3f';
+export const BORDER_COLOR = 'rgba(24, 20, 18, 0.66)';
 
 /**
  * 导出图（SVG / PNG）的“纸面”底色（2026-10-25）。
