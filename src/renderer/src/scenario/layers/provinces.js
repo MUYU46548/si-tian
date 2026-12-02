@@ -85,13 +85,18 @@ export function paintProvinceBodies(c, view, terrain, fills = true) {
     }
     // 同色描边（~1px）：抹掉相邻省份之间的**亚像素缝**（共享弧两端 Chaikin 邻域不同）
     if (rp.kind === 'sea') {
-      // 海界 = 淡虚线（实线是陆地省界，虚线一眼区分水陆）
-      c.globalAlpha = alpha0;
-      c.setLineDash([pxDash, pxGap]);
-      c.strokeStyle = view.SEA_EDGE;
-      c.lineWidth = pxSea;
-      c.stroke(path);
-      c.setLineDash([]);
+      // 2026-12-02：`landsea` 档（政治默认）的海面由栅格画深度色带；海省的淡虚线
+      // 在每个海格上都会描一圈，5228 省场景 = 221 个海省 → 整片海变成六边形格纸
+      // （`build/accept-check/world.png`）。这里只在**非 landsea** 档保留虚线海界
+      // （那些档海省要自己填色/描边，否则海面没有分区感）；陆地省界一个字节不动。
+      if (!seaFromRaster) {
+        c.globalAlpha = alpha0;
+        c.setLineDash([pxDash, pxGap]);
+        c.strokeStyle = view.SEA_EDGE;
+        c.lineWidth = pxSea;
+        c.stroke(path);
+        c.setLineDash([]);
+      }
     } else if (fills && isOpaqueColor(fillCol)) {
       // 同色描边也走同一个水洗值：否则浮雕底上会浮出一圈“实色描边”（比省身还重）
       c.globalAlpha = wash;
@@ -218,6 +223,10 @@ export function drawProvinceBordersLayer(c, view) {
   if (!view.baseMap || !view.baseMap.terrain) return;
   const multi = view.multiSelect;
   const terrain = view.rawTerrain();
+  // 2026-12-02：`landsea` 档（政治默认）的海面由栅格画深度色带，海省边界**不许画** ——
+  // 5228 省场景 221 个海省，每个海格描一圈 0.7px 省界，整片海变成六边形格纸
+  // （`build/accept-check/world.png`）。其它栅格档海省要自己填色/描边，保留原口径。
+  const skipSea = view.rasterLayer === 'landsea';
   // ── 第一遍：普通边界（不透明、统一线宽 —— 共边叠加也还是同一个色）────────
   // 🔴 2026-11-08 晚（3000 省压测）：原来逐省 `stroke(path)` —— 3000 次原生描边调用，
   //    CPU 采样里 `stroke` 占整帧 32%，其中这一层与河流是大头。第一遍是**一个颜色、一个线宽**，
@@ -236,6 +245,7 @@ export function drawProvinceBordersLayer(c, view) {
     let any = false;
     for (const prov of terrain) {
       const rp = view.rawProvOf(prov);
+      if (skipSea && rp.kind === 'sea') continue;
       // 边界与填充共用同一份 Path2D 缓存：每帧不再重描 2.4 万顶点
       const path = view.provincePathFor(rp, view.altStraight);
       if (!path) continue;
@@ -246,6 +256,7 @@ export function drawProvinceBordersLayer(c, view) {
   } else {
     for (const prov of terrain) {
       const rp = view.rawProvOf(prov);
+      if (skipSea && rp.kind === 'sea') continue;
       // 边界与填充共用同一份 Path2D 缓存：每帧不再重描 2.4 万顶点
       const path = view.provincePathFor(rp, view.altStraight);
       if (!path) continue;

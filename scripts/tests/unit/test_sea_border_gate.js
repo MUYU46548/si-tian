@@ -1,0 +1,166 @@
+#!/usr/bin/env node
+/**
+ * Node 单元测试：**海省虚线栅格门**（2026-12-02）
+ *
+ * 背景：5228 省场景里 221 个海省，每个都被 `paintProvinceBodies` 描一圈 `SEA_EDGE` 虚线，
+ * 整片海变成六边形格纸（`build/accept-check/world.png`）。修法：`landsea` 档（政治默认）
+ * 的海面由栅格画深度色带，海省虚线**不再描**；其它栅格档保留原口径。
+ *
+ * 判据（stub canvas，不依赖浏览器）：
+ *   a. sea + landsea → 0 次 fill / 0 次 stroke / 0 次 setLineDash；
+ *   b. sea + height（非 landsea）→ 仍有 fill + stroke + setLineDash（不许把别的档一起关掉）；
+ *   c. land + landsea → 填色 + 同色描边照旧（陆地省界一个字节不动）；
+ *   d. 源码闸门：`provinces.js` 的海界分支必须带 `!seaFromRaster` 门（防以后被重构掉）。
+ *
+ * 用法：node scripts/tests/unit/test_sea_border_gate.js
+ */
+
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { pathToFileURL } = require('url');
+
+const ROOT = path.resolve(__dirname, '..', '..', '..');
+const SRC = path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'layers', 'provinces.js');
+
+const results = [];
+function check(name, fn) {
+  try { results.push({ name, ok: true, detail: fn() || '' }); }
+  catch (err) { results.push({ name, ok: false, detail: (err && err.message) || String(err) }); }
+}
+function assert(cond, msg) { if (!cond) throw new Error(msg || 'assertion failed'); }
+
+function makeCtx() {
+  const calls = { fill: 0, stroke: 0, setLineDash: 0 };
+  return {
+    calls,
+    globalAlpha: 1, fillStyle: '', strokeStyle: '', lineWidth: 1,
+    fill() { calls.fill += 1; },
+    stroke() { calls.stroke += 1; },
+    setLineDash() { calls.setLineDash += 1; },
+    save() {}, restore() {}, beginPath() {}, closePath() {},
+    moveTo() {}, lineTo() {}, arc() {},
+  };
+}
+function makeView(rasterLayer, kind) {
+  const prov = { id: 'p1', kind, points: [], rings: [] };
+  return {
+    prov,
+    view: {
+      rasterLayer, altStraight: false, politicalWash: 0.5,
+      rawProvOf: (p) => p,
+      provincePathFor: () => ({ __stubPath: true }),
+      getProvinceColor: () => '#112233',
+      px: (v) => v,
+      SEA_EDGE: 'rgba(206,228,244,0.75)',
+      BORDER_COLOR: '#7b5b3f',
+      timeline: null, eraIndex: 0, date: {}, diffMode: '', mode: '',
+      isStriped: () => false, polityColor: () => '#000000',
+      provinceBBox: () => ({ x: 0, y: 0, w: 1, h: 1 }),
+      selectedProvince: null, multiSelect: [], mergeProvId: null,
+    },
+  };
+}
+
+async function main() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sitian-seagate-'));
+  fs.copyFileSync(SRC, path.join(tmp, 'provinces.js'));
+  fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
+  const P = await import(pathToFileURL(path.join(tmp, 'provinces.js')).href);
+
+  check('a sea + landsea（政治默认）：不填、不描、不设虚线', () => {
+    const c = makeCtx();
+    const { prov, view } = makeView('landsea', 'sea');
+    P.paintProvinceBodies(c, view, [prov], true);
+    assert(c.calls.fill === 0, `海省被填了 ${c.calls.fill} 次`);
+    assert(c.calls.stroke === 0, `海省被描了 ${c.calls.stroke} 次（海面会变六边形格纸）`);
+    assert(c.calls.setLineDash === 0, `海省被设了 ${c.calls.setLineDash} 次虚线`);
+    return '0 fill / 0 stroke / 0 dash';
+  });
+
+  check('b sea + height（非 landsea）：填色 + 虚线海界照旧', () => {
+    const c = makeCtx();
+    const { prov, view } = makeView('height', 'sea');
+    P.paintProvinceBodies(c, view, [prov], true);
+    assert(c.calls.fill === 1, `非 landsea 档海省应填 1 次，实际 ${c.calls.fill}`);
+    assert(c.calls.stroke === 1, `非 landsea 档海省应描 1 次，实际 ${c.calls.stroke}`);
+    assert(c.calls.setLineDash === 2, `非 landsea 档应设 1 次虚线并复位 1 次，实际 ${c.calls.setLineDash}`);
+    return '1 fill / 1 stroke / 1 dash + 1 reset';
+  });
+
+  check('c land + landsea：陆地省填色 + 同色描边照旧', () => {
+    const c = makeCtx();
+    const { prov, view } = makeView('landsea', 'land');
+    P.paintProvinceBodies(c, view, [prov], true);
+    assert(c.calls.fill === 1, `陆地省应填 1 次，实际 ${c.calls.fill}`);
+    assert(c.calls.stroke === 1, `陆地省应描 1 次，实际 ${c.calls.stroke}`);
+    assert(c.calls.setLineDash === 0, '陆地省不该用虚线');
+    return '1 fill / 1 stroke / 0 dash';
+  });
+
+  check('d 源码闸门：海界分支必须带 `!seaFromRaster` 门', () => {
+    const src = fs.readFileSync(SRC, 'utf8');
+    assert(/if\s*\(\s*!seaFromRaster\s*\)/.test(src), '海界分支没有 `if (!seaFromRaster)` 门 —— 海面网格会复发');
+    assert(/rp\.kind\s*===\s*'sea'/.test(src), '找不到海省分支');
+    return 'ok';
+  });
+
+  // 省界层（drawProvinceBordersLayer）：landsea 档必须跳过海省，否则 221 个海格变成六边形格纸
+  global.Path2D = class { addPath() {} };
+  function makeBorderView(rasterLayer, terrain, strokes) {
+    return {
+      baseMap: { terrain },
+      multiSelect: new Set(),
+      rawTerrain: () => terrain,
+      rawProvOf: (p) => p,
+      provincePathFor: () => ({ __stub: true }),
+      altStraight: false,
+      px: (v) => v,
+      PROVINCE_BORDER_COLOR: '#7b5b3f',
+      PROVINCE_BORDER_PX: 0.7,
+      selectedProvince: null,
+      mergeProvId: null,
+      rasterLayer,
+      _strokes: strokes,
+    };
+  }
+  const sea = { id: 'sea1', kind: 'sea' };
+  const land = { id: 'land1', kind: 'land' };
+
+  check('e 省界层 sea + landsea：0 次 stroke（海面不再变六边形格纸）', () => {
+    const c = makeCtx();
+    P.drawProvinceBordersLayer(c, makeBorderView('landsea', [sea]));
+    assert(c.calls.stroke === 0, `海省边界被描了 ${c.calls.stroke} 次`);
+    return '0 stroke';
+  });
+
+  check('f 省界层 land+sea + landsea：只描陆地（1 次合成 stroke）', () => {
+    const c = makeCtx();
+    P.drawProvinceBordersLayer(c, makeBorderView('landsea', [land, sea]));
+    assert(c.calls.stroke === 1, `应只描 1 次（陆地合成路径），实际 ${c.calls.stroke}`);
+    return '1 stroke';
+  });
+
+  check('g 省界层 sea + height（非 landsea）：海省边界保留（1 次）', () => {
+    const c = makeCtx();
+    P.drawProvinceBordersLayer(c, makeBorderView('height', [sea]));
+    assert(c.calls.stroke === 1, `非 landsea 档海省应描 1 次，实际 ${c.calls.stroke}`);
+    return '1 stroke';
+  });
+
+  check('h 源码闸门：省界层必须带 skipSea && rp.kind === sea', () => {
+    const src = fs.readFileSync(SRC, 'utf8');
+    assert(/skipSea\s*&&\s*rp\.kind\s*===\s*'sea'/.test(src), '省界层没有跳过海省');
+    return 'ok';
+  });
+
+  const failed = results.filter((r) => !r.ok);
+  for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.name}${r.detail ? '  —— ' + r.detail : ''}`);
+  console.log(`\n${results.length - failed.length}/${results.length} 通过`);
+  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { /* 清不掉就留着 */ }
+  process.exit(failed.length ? 1 : 0);
+}
+
+main().catch((err) => { console.error('用例自身崩溃：', err && err.stack ? err.stack : err); process.exit(1); });
