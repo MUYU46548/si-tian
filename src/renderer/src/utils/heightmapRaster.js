@@ -32,6 +32,15 @@ import {
 // ── 陆海底色（无主省份本色 / 海洋底）───────────────────────────────────────
 export const LAND_BASE_COLOR = [220, 216, 207];   // #dcd8cf
 export const SEA_BASE_COLOR = [201, 214, 228];    // #c9d6e4
+/**
+ * 政治/浮雕档的**平海色**（2026-12-02，EU4 式成图）：#24455f。
+ *
+ * 为什么不再用海深场：`relief` 档的海是“按离岸距离连续取色”，而它只铺到高度图包围盒里 ——
+ * 框内/框外两种蓝，就是用户说的“一张图套好几种渲染”。现在海面统一平涂，
+ * 层次交给海岸浅滩带（`layers/coast.js`）与海岸线。
+ * ⚠️ 与 `scenarioPalette.EXPORT_OCEAN`、`elements/background.SEA_FLAT_CSS` 必须同值。
+ */
+export const FLAT_SEA_RGB = [36, 69, 95];
 
 // ── 色带（hex）──────────────────────────────────────────────────────────────
 export const HYPSO_WATER = ['#e4f1f9', '#d2e9f6', '#bcdff0', '#a4d2e9', '#8cc4df'];
@@ -263,11 +272,9 @@ export function cellColor(kind, i, hm, palette, ctx) {
     // （用户 B1“黑一块白一块”）。`landAsSea` 时整张底图统一海色，漏出的部分看起来就是海。
     if (ctx && ctx.landAsSea) {
       // 阶段 0：海面也吃 SP-1025 的深度色带（近岸青绿→深蓝），陆地交给省份盖住。
-      if (hm.h[i] < RASTER_SEA_LEVEL) {
-        const sea = ctx.sea;
-        const tt = sea && sea.t ? (sea.t[i] || 0) : (RASTER_SEA_LEVEL - hm.h[i]) / RASTER_SEA_LEVEL;
-        return oceanDepthColor(0.06 + 0.64 * clamp01(tt));
-      }
+      // 2026-12-02：政治档改**平涂**（与画布底色同值）—— 深度噪声只该出现在地形档，
+      // 政治图上是“一张图套好几种渲染”的来源之一。
+      if (hm.h[i] < RASTER_SEA_LEVEL) return FLAT_SEA_RGB;
       return SEA_BASE_COLOR;
     }
     return hm.h[i] >= RASTER_SEA_LEVEL ? LAND_BASE_COLOR : SEA_BASE_COLOR;
@@ -289,6 +296,8 @@ export function cellColor(kind, i, hm, palette, ctx) {
   if (kind === 'satellite' || kind === 'terrain' || kind === 'relief') {
     const hs = hm.h[i];
     if (hs < RASTER_SEA_LEVEL) {
+      // 政治/浮雕档：平海（见 FLAT_SEA_RGB 注释）；卫星/地形档保留距离场浅深
+      if (kind === 'relief') return FLAT_SEA_RGB;
       const sea = ctx && ctx.sea;
       const tt = sea && sea.t ? (sea.t[i] || 0) : (RASTER_SEA_LEVEL - hs) / RASTER_SEA_LEVEL;
       // 0.06 起步（最靠岸也保留青绿）；上限压到 0.70 —— 司天的海格 h 几乎恒定 12，
@@ -797,21 +806,12 @@ function buildSmoothRaster(kind, hm, values, palette, spacing, p0, cols, rows, m
         // "插值高度 ≥ 海平面"（老口径，导入图/造陆图保持原样）。
         const onLand = landMask ? (landMask[sy * cw + sx] === 1) : (hh >= RASTER_SEA_LEVEL);
         if (!onLand) {
-          let tt = 0;
-          const seaT = ctx && ctx.sea && ctx.sea.t;
-          if (seaT) {
-            const t00 = seaT[rowAi + c0] || 0, t01 = seaT[rowAi + c1] || 0;
-            const t10 = seaT[rowBi + c0] || 0, t11 = seaT[rowBi + c1] || 0;
-            const u = t00 + (t01 - t00) * tc;
-            const w2 = t10 + (t11 - t10) * tc;
-            tt = u + (w2 - u) * tr;
-          } else {
-            tt = clamp01((RASTER_SEA_LEVEL - hh) / RASTER_SEA_LEVEL);
-          }
-          const seaCol = oceanDepthColor(0.06 + 0.64 * clamp01(tt));
-          data[p] = seaCol[0];
-          data[p + 1] = seaCol[1];
-          data[p + 2] = seaCol[2];
+          // 2026-12-02（观感）：政治/浮雕档的海**平涂**，不再按海深场连续取色。
+          // 这里是浮雕栅格的**逐像素**出口（`cellColor` 只管粗档），两处必须同一个色，
+          // 否则框内是云状海、框外是平海 —— 用户说的“一张图套好几种渲染”。
+          data[p] = FLAT_SEA_RGB[0];
+          data[p + 1] = FLAT_SEA_RGB[1];
+          data[p + 2] = FLAT_SEA_RGB[2];
           data[p + 3] = 255;
           p += 4;
           continue;

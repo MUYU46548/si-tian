@@ -17,11 +17,21 @@
 
 import { openFastSkipHeavy } from '../openFast.js';
 
+/**
+ * 海面平涂色（2026-12-02）：与 `scenarioPalette.EXPORT_OCEAN` / `heightmapRaster` 的平海色
+ * **同一份取值**（#24455f）。三处必须一致，否则又会露出“框”或“两套海”。
+ */
+export const SEA_FLAT_CSS = '#24455f';
+
 /** 底色 + 地形浮雕底 + 世界坐标网格（空底图时也画，用户据此判断"这块地是没有数据还是没加载"） */
 export function drawBackgroundLayer(c, view) {
   const tl = view.screenToWorld(0, 0);
   const br = view.screenToWorld(view.w, view.h);
-  c.fillStyle = '#1a2a3a';
+  // 2026-12-02（观感：EU4 式成图）：底色 = 海面**同一个平涂色**。
+  // 旧底色是 #1a2a3a（深navy），而浮雕/底图栅格只铺到高度图包围盒里、海色是另一套
+  // （oceanDepthColor 的深端）→ 画布上出现一个**矩形地形框**，框外一圈更深的蓝。
+  // 用户的原话是“一张图套好几种渲染”。现在海面统一成一个色，框自然消失。
+  c.fillStyle = SEA_FLAT_CSS;
   c.fillRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
 
   // ── 地形浮雕底（2026-11-03，EU4 构图比例）────────────────────────────────
