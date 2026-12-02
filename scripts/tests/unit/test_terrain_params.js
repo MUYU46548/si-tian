@@ -29,25 +29,19 @@ const SRC_DIR = path.join(ROOT, 'src', 'renderer', 'src', 'utils');
 const DEPS = ['terrainPipeline.js', 'terrainSynthesis.js', 'lakes.js', 'terrainParams.js', 'heightMath.js', 'drainageBasins.js', 'terrainHills.js', 'fmg/rng.js', 'voronoiBatch.js'];
 
 /**
- * 黄金值（**2026-11-04 再重立**：默认开“分级河网 8 河口 + 260 座丘陵”，P2.1 的实测配方）。
+ * 黄金值（**2026-12-02 再重立**：地形高度分布曲线 —— 低地压缩 + 峰顶保留）。
  *
- * 上一版（2026-11-03，只按轮廓推演、无排水骨架无丘陵）：
- *   7  : 937e82d785f605eb92b3a217bbbe7cc02719684c25e1eb814d7c8acae8c9e183
- *   11 : 787c010bbc98808a518c0377ebe37ac0219a995dd149e1e29cabc28d331e4f3c
- *   23 : 62b519003d5b693088c0270c643a980a8eed350547379cb18a7eb9505862a793
- * 更早（0.4.0 口径，cells=7081）：
- *   7  : 98a3cb7e0971820c84d8fd6924ea9e63c94da4a34bf5e1beb711e1a9e9e332e7
- *   11 : 50082df701ef4535bade11889c7f62ae040d14724140c2b448519f905cfde417
- *   23 : 1688350ab23ad58df82c850d77989c6e089d738a63226f0e9f254672db42fe19
- * 为什么改：暮雨 2026-11-04 拍板“接产品随便接，反正从未有任何真实数据”——
- * 默认地形换成“分级河网 + 丘陵”（扇状度 0.852 → 0.75、入海口 500 → 286、最长 394 → 557）。
- * 守的东西没变 —— 仍是“同种子 + 同参数 = 逐字节同一份地形”，只是基准挪到了新配方上。
- * 走向（axis 53/21/169）与旧值一致，说明泵进的是**排水结构**，不是换了一套随机数。
+ * 上一版（2026-11-04，默认开“分级河网 8 河口 + 260 座丘陵”）：7:9a5d0e34 / 11:7944461d / 23:e247c99a。
+ * 为什么改：用户看到默认生成图“大片 tundra/alpine、海岸一圈绿”——根因是陆格中位高度 48
+ * （≈2800m），气候模型只能如实判成寒/高山。`terrainPipeline` / `landmass` 在丘陵+侵蚀之后
+ * 加了一步**低地压缩 + 峰顶保留**（`TERRAIN_STRUCTURE.heightCurve=2 / peakPreserve=1`），
+ * 默认场景陆格 p50 48→29.65、p90 64→48.43（`build/climate-biomes/report-shaped.json`）。
+ * 守的东西没变 —— 仍是“同种子 + 同参数 = 逐字节同一份地形”；只是基准挪到了新的高度分布上。
  */
 const GOLDEN = {
-  7: { sha: '9a5d0e34fc8534fb147319a9b273453ce2d3f9ae9c3913e60466198d40c91c56', cells: 27792, axis: 53 },
-  11: { sha: '7944461d6f0b5d9c9b980b2a200d2e78ffedc324fee07885578cfb5f1bb8360a', cells: 27792, axis: 21 },
-  23: { sha: 'e247c99a99f9b6ec5f88bfb6fb91abfd95db28ea15cb642ac33af1db95b92314', cells: 27792, axis: 169 },
+  7: { sha: '56eb35d7405b5db2ff139eb372b243edff518f4b9010d55fe6849834930ceb1d', cells: 27792, axis: 53 },
+  11: { sha: '5b43c3b123ca5084a9232ed6566752b9def78af45d3264cef2861fdc49d758c0', cells: 27792, axis: 21 },
+  23: { sha: '4c5f0b5f8e4fa4a0eafe5e0a47648bcb5080ad73e1c7fb847629ae48422526ae', cells: 27792, axis: 169 },
 };
 
 const results = [];

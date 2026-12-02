@@ -799,6 +799,9 @@ export function generateLandmass(params, bbox) {
       // 🔴 高原面权重必须**压低**（默认 0.92 → 这里 0.3）：高原是"大面积同一高度"，
       //    水在它上面只能按格序走 → 画面上是**一片 45° 平行直线**（实测截图）。
       //    陆地世界要的是水系，不是台地；山脉走向 + 裂谷已经足够给出高差。
+      // ⚠️ 2026-12-02：本工具链**不套** `heightCurve`（低地压缩会把它自己的落差判据
+      //    `a10` 压到 11.4，<12）：这一轮只改剧本底图推演（`terrainPipeline`），
+      //    造陆工具链的真实低地/山地分治留给 A1/A5 重写。
       structureOverrides: {
         rangeWeight: 0.34 + roughness * 0.2,
         crossRangeWeight: 0.12 + roughness * 0.08,

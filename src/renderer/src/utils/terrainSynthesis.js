@@ -39,7 +39,7 @@
 //      观感类结论只能落成几何数值判据。每条判据都带 v1 反向对照（证明它有判别力）。
 
 /** 版本标记（探针/用例可读）：改了推演口径就 +1 —— 用来确认"页面跑的是不是这份代码" */
-export const TERRAIN_SYNTHESIS_VERSION = 2;
+export const TERRAIN_SYNTHESIS_VERSION = 3;
 
 // 湖的判定（2026-11-04）：与 FMG 模板地形**共用一份实现**（`utils/lakes.js`，纯函数无依赖）。
 import { detectBasinLakes } from './lakes.js';
@@ -66,6 +66,18 @@ export const TERRAIN_STRUCTURE = {
   riftWidth: 0.055,
   /** 域扭曲强度（让走向蜿蜒，不是直尺画的） */
   warp: 0.16,
+  /**
+   * 陆格高度分布曲线（2026-12-02）：`v' = v^heightCurve`（低地压缩）。
+   * 为什么要有它：v2 的 `elev = seaLevel + v*landSpan` 让陆地中位高度落在 h≈48
+   * （≈2800m），气候模型据此把大片陆地判成 tundra/alpine；海岸也太陡（p10 已 34）。
+   * 指数曲线把低/中段压平，**峰顶由 `peakPreserve` 单独保住**（见 `applyHeightCurve`）。
+   */
+  heightCurve: 2,
+  /** 峰顶保留强度（0 = 不保留，按纯指数压；1 = `x >= peakEnd` 完全用原值） */
+  peakPreserve: 1,
+  /** 峰顶保留的起点/终点（归一化高度；smoothstep 过渡，避免出现一条硬折线） */
+  peakStart: 0.45,
+  peakEnd: 0.75,
 };
 
 /** 简单的 32 位整数哈希 → [0,1)（确定性噪声，同一份输入永远同一份地形） */
@@ -89,6 +101,68 @@ function smoothstep01(e0, e1, x) {
 }
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+/**
+ * 陆格高度分布曲线（2026-12-02，纯函数，用例可直接验）。
+ *
+ * 输入/输出都是归一化高度 `v`（0 = 海平面，1 = 高度上限）：
+ *   ① 低/中段：`v^heightCurve` 压平（heightCurve=2 时 v=0.35 → 0.12）；
+ *   ② 峰顶：`v >= peakEnd` 用 smoothstep 完全回到原值，保证山还是山
+ *      （风扇叶：纯指数会把 68 的峰压到 44，alpine/雪线就全没了）。
+ * 单调、端点 0→0 / 1→1、确定性 —— 不改陆地格/海岸线，只改陆格高度的分布。
+ *
+ * @param {number} v 归一化高度 0..1
+ * @param {object} [st] `TERRAIN_STRUCTURE` 或它的覆盖对象
+ * @returns {number} 0..1
+ */
+export function applyHeightCurve(v, st = TERRAIN_STRUCTURE) {
+  const x = clamp01(Number(v) || 0);
+  const curve = Number.isFinite(st && st.heightCurve) ? st.heightCurve : 1;
+  if (!(curve > 1)) return x;
+  let y = Math.pow(x, curve);
+  const pk = Number.isFinite(st && st.peakPreserve) ? st.peakPreserve : 0;
+  if (pk > 0) {
+    const a = Number.isFinite(st && st.peakStart) ? st.peakStart : 0.45;
+    const b = Number.isFinite(st && st.peakEnd) ? st.peakEnd : 0.75;
+    const u = clamp01((x - a) / Math.max(1e-6, b - a));
+    const w = u * u * (3 - 2 * u) * clamp01(pk);
+    y = y * (1 - w) + x * w;
+  }
+  return clamp01(y);
+}
+
+/**
+ * 把高度分布曲线应用到**已经叠完丘陵/侵蚀**的高度场上（原地改 `h`）。
+ *
+ * 为什么不在 `synthesizeHeightmapFromTerrain` 里做：曲线要**保住峰顶**，而峰顶是
+ * 丘陵与侵蚀之后才最终成形的（先压再叠丘陵，68 的峰会掉到 58，alpine/雪线全没了）。
+ * 所以产品路径 `terrainPipeline` 在"细节叠完、填洼之前"调这里；造陆工具链
+ * （`landmass.generateLandmass`）这一轮**暂不套** —— 它自己的落差判据 `a10`
+ * 会被压到 11.4（红线 >12），真实低地/山地分治留给 A1/A5 重写。
+ * 只改陆格，海格与陆地格数一个不动。
+ *
+ * @param {number[]|Float32Array} h 高度数组（原地改）
+ * @param {Uint8Array|number[]|null} land 陆地掩膜（1 = 陆）；null = 只按 `h >= seaLevel` 判
+ * @param {number} seaLevel
+ * @param {object} [st] `TERRAIN_STRUCTURE` 或其覆盖对象
+ * @returns {number} 改了多少格
+ */
+export function shapeLandHeights(h, land, seaLevel = 20, st = TERRAIN_STRUCTURE) {
+  if (!h || !h.length) return 0;
+  if (!(Number.isFinite(st && st.heightCurve) && st.heightCurve > 1)) return 0;
+  const span = 100 - seaLevel;
+  if (!(span > 0)) return 0;
+  let changed = 0;
+  for (let i = 0; i < h.length; i++) {
+    const isLand = land ? !!land[i] : h[i] >= seaLevel;
+    if (!isLand) continue;
+    const v = (h[i] - seaLevel) / span;
+    if (!(v > 0)) continue;
+    const next = Math.round((seaLevel + applyHeightCurve(v, st) * span) * 100) / 100;
+    if (next !== h[i]) { h[i] = next; changed += 1; }
+  }
+  return changed;
+}
 
 /** 二维旋转（度）：把坐标转到"走向坐标系"里采样 —— 各向异性的来源 */
 function rot2(x, y, deg) {
@@ -663,6 +737,9 @@ export function synthesizeHeightmapFromTerrain(terrain, opts = {}) {
         rifts: rifts.length,
         plateauLevel: st.plateauLevel,
         plateauCells,
+        // 2026-12-02：高度分布曲线（1 = 未压缩，旧口径）
+        heightCurve: st.heightCurve,
+        peakPreserve: st.peakPreserve,
         // P2（2026-11-04）：0 = 未开盆地骨架（老路径），>0 = 实际出水口数
         drainageOutlets: drainage ? drainage.count : 0,
         // P2.1：递归分级河网（0 = 未开；>0 = 实际出水口数 / 河道段数）

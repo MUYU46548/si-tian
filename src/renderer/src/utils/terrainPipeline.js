@@ -16,7 +16,7 @@
 //   ⚠️ 默认行为不变：`hills: 0` 且不开排水选项时，输出与 `synthesizeHeightmapFromTerrain`
 //      逐字节一致（老项目重生成不会自己变脸）。
 
-import { synthesizeHeightmapFromTerrain, fillDepressions } from './terrainSynthesis.js';
+import { synthesizeHeightmapFromTerrain, fillDepressions, shapeLandHeights, TERRAIN_STRUCTURE } from './terrainSynthesis.js';
 import { scatterHills } from './terrainHills.js';
 import { erodeTerrain } from './terrainErosion.js';
 import { createFmgRandom } from './fmg/rng.js';
@@ -55,12 +55,19 @@ export function synthesizeTerrain(terrain, opts = {}) {
   // 而“按轮廓推演”这条路以前**完全没有** —— 同一个软件两条生成路径观感不一致，
   // 也是“河没有谷可汇”的第一因（见卡「底图程序化生成」P2 条）。
   const erodeIterations = Math.max(0, Math.min(4, Math.floor(Number(o.erodeIterations) || 0)));
-  if (!count && !erodeIterations) return hm;
   const seaLevel = Number.isFinite(o.seaLevel) ? o.seaLevel : 20;
   const cols = hm.grid.cellsX, rows = hm.grid.cellsY;
   const n = hm.h.length;
   const land = new Uint8Array(n);
   for (let i = 0; i < n; i++) land[i] = hm.h[i] >= seaLevel ? 1 : 0;
+  const st = o.structureOverrides && typeof o.structureOverrides === 'object'
+    ? { ...TERRAIN_STRUCTURE, ...o.structureOverrides }
+    : TERRAIN_STRUCTURE;
+  // 2026-12-02：没有丘陵/侵蚀时也要做最终高度分布（曲线只压陆格，不改陆地格数）
+  if (!count && !erodeIterations) {
+    shapeLandHeights(hm.h, land, seaLevel, st);
+    return hm;
+  }
   if (count) {
     const rng = createFmgRandom(Number.isFinite(o.seed) ? o.seed : 7).next;
     const basinRate = Number.isFinite(o.hillBasinRate) ? o.hillBasinRate : TERRAIN_HILLS.basinRate;
@@ -90,6 +97,9 @@ export function synthesizeTerrain(terrain, opts = {}) {
     }
     erosion.lifted = lifted;
   }
+  // 2026-12-02：丘陵/侵蚀都叠完之后再做**最终高度分布**（低地压缩 + 峰顶保留）——
+  // 必须在填洼之前：填洼保证“每格都能排水”，曲线只改高度分布、不改陆地格数。
+  shapeLandHeights(hm.h, land, seaLevel, st);
   // 丘陵/侵蚀都会造新的浅盆：再填一次洼地（否则河在半路消失），并重新判湖
   const basins = [];
   const filled = fillDepressions(hm.h, land, cols, rows, seaLevel, FILL_EPS, basins);
