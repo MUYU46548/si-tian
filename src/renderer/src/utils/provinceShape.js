@@ -381,36 +381,45 @@ export function buildRingPins(terrain) {
   if (!Array.isArray(terrain) || !terrain.length) return null;
   const cached = terrainPins.get(terrain);
   if (cached) return cached;
+  // 2026-12-03 第二刀（开图首帧 `view.pins` 74ms → 目标 ≤ 25ms）：
+  //   键不再拼字符串，而是**两级数字 Map**（`xq → yq → 邻居对`）。量化口径完全不变
+  //   （`Math.round(坐标 × 1000)`，即 1/1000 世界单位），只是把 2.6 万次模板字符串
+  //   换成两次数值查表；模板字符串只给**真的钉住**的那几百个顶点补（`Set` 的消费方
+  //   `smoothRingPinned` 仍按原格式 `has()`）。
+  //   邻居对扁平存：`[prevX, prevY, nextX, nextY, …]`（第 i 次出现的邻居在 4i / 4i+2）。
   const occ = new Map();
+  const qx = (p) => Math.round(px(p) * 1000);
+  const qy = (p) => Math.round(py(p) * 1000);
   for (const p of terrain) {
     for (const r of provinceRings(p)) {
       const pts = dedupeRing(r.points || []);
       const n = pts.length;
       if (n < 3) continue;
-      // 2026-12-03（开图 92ms → 目标 ~30ms）：每个顶点**只算一次**键，邻居查表引用。
-      // 旧写法对每个顶点各算 3 次（自己 + 前邻居 + 后邻居），还额外为每条边分配
-      // `[prevKey, nextKey]` 小数组 —— 360 省 / 2.6 万点 = 7.7 万次模板字符串 + 2.6 万个小数组，
-      // 开图时这一笔串起了后面那次 130ms 的 GC。
-      const keys = new Array(n);
-      for (let i = 0; i < n; i++) keys[i] = vertexKeyOf(pts[i]);
+      const xs = new Array(n);
+      const ys = new Array(n);
+      for (let i = 0; i < n; i++) { xs[i] = qx(pts[i]); ys[i] = qy(pts[i]); }
       for (let i = 0; i < n; i++) {
-        const k = keys[i];
-        let list = occ.get(k);
-        if (!list) { list = []; occ.set(k, list); }
-        // 扁平存：`[prevKey, nextKey, prevKey, nextKey, …]`（第 i 次出现的邻居在 2i / 2i+1）
-        list.push(keys[(i - 1 + n) % n], keys[(i + 1) % n]);
+        let row = occ.get(xs[i]);
+        if (!row) { row = new Map(); occ.set(xs[i], row); }
+        const pi = (i - 1 + n) % n;
+        const ni = (i + 1) % n;
+        let list = row.get(ys[i]);
+        if (!list) { list = []; row.set(ys[i], list); }
+        list.push(xs[pi], ys[pi], xs[ni], ys[ni]);
       }
     }
   }
   const pins = new Set();
-  for (const [k, list] of occ) {
-    // 出现 1 次 = 只属于一个环（陆地外缘/海岸），不会分叉；扁平存时是 2 个元素
-    if (list.length === 2) continue;
-    if (list.length === 4) {
-      // 出现 2 次：邻居对互为反向（a.prev === b.next && a.next === b.prev）= 共享链内部，安全
-      if (list[0] === list[3] && list[1] === list[2]) continue;
+  for (const [x, row] of occ) {
+    for (const [y, list] of row) {
+      // 出现 1 次 = 只属于一个环（陆地外缘/海岸），不会分叉（扁平存时是 4 个元素）
+      if (list.length === 4) continue;
+      if (list.length === 8) {
+        // 出现 2 次：邻居对互为反向（a.prev === b.next 且 a.next === b.prev）= 共享链内部，安全
+        if (list[0] === list[6] && list[1] === list[7] && list[2] === list[4] && list[3] === list[5]) continue;
+      }
+      pins.add(`${x},${y}`);
     }
-    pins.add(k);
   }
   for (const p of terrain) {
     for (const r of provinceRings(p)) {
