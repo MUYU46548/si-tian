@@ -106,7 +106,30 @@ export function chainEdges(edges) {
 }
 
 /** Chaikin 角切（开链端点不动；闭合链周期处理）。 */
-export function smoothChain(points, closed = false, iters = 2) {
+/** 确定性噪声（从一段的端点取，两个调用方拿到的位移完全一致） */
+function segNoise(p, q, k) {
+  const a = (Math.round(p.x * 100) / 100).toFixed(2) + ',' + (Math.round(p.y * 100) / 100).toFixed(2);
+  const b = (Math.round(q.x * 100) / 100).toFixed(2) + ',' + (Math.round(q.y * 100) / 100).toFixed(2);
+  let h = 2166136261 >>> 0;
+  const s = a + '|' + b + '|' + k;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return (((h >>> 8) & 0xffff) / 0xffff) * 2 - 1;
+}
+
+/**
+ * 折线平滑（Chaikin）+ 可选的**海岸碎化**（2026-12-03，用户："面包虫啃过的海岸轮廓"）。
+ *
+ * 只加 Chaikin 只能把格点台阶磨圆：8 世界单位一格的锯齿会变成"光滑的波浪台阶"，
+ * 放大看仍然是规则弧。真实海岸是**多尺度碎线**，所以在平滑后的每段再插两个带法向位移的点
+ * （振幅按 `noiseAmp`、两档各自减半），位移由端点坐标哈希决定 —— 同一条链在
+ * `buildProvinceBorders` 与 `buildCoastRings` 里拿到的是**同一份几何**（不会裂开）。
+ *
+ * @param {Array<{x:number,y:number}>} points
+ * @param {boolean} [closed]
+ * @param {number} [iters] Chaikin 次数
+ * @param {{amplitude?:number}} [opts] 碎化振幅（世界单位；0 = 只平滑，旧行为）
+ */
+export function smoothChain(points, closed = false, iters = 2, opts = {}) {
   let pts = points;
   for (let it = 0; it < iters; it++) {
     const n = pts.length;
@@ -131,7 +154,27 @@ export function smoothChain(points, closed = false, iters = 2) {
     }
     pts = out;
   }
-  return pts;
+  const amp = Number(opts && opts.amplitude) || 0;
+  if (!(amp > 0)) return pts;
+  const n = pts.length;
+  if (n < 3) return pts;
+  const segs = closed ? n : n - 1;
+  const rough = [];
+  for (let i = 0; i < segs; i++) {
+    const p = pts[i];
+    const q = pts[(i + 1) % n];
+    rough.push(p);
+    const dx = q.x - p.x, dy = q.y - p.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) continue;
+    const nx = -dy / len, ny = dx / len;
+    const k1 = segNoise(p, q, 0) * amp;
+    const k2 = segNoise(p, q, 1) * amp * 0.5;
+    rough.push({ x: p.x + dx / 3 + nx * k1, y: p.y + dy / 3 + ny * k1 });
+    rough.push({ x: p.x + (dx * 2) / 3 + nx * k2, y: p.y + (dy * 2) / 3 + ny * k2 });
+  }
+  if (!closed) rough.push(pts[n - 1]);
+  return rough;
 }
 
 /**
@@ -142,9 +185,10 @@ export function buildProvinceBorders(cells, labels, o = {}) {
   const { edges, coast, inner } = provinceBorderEdges(cells, labels);
   const raw = chainEdges(edges);
   const iters = Number.isFinite(o.smoothIters) ? o.smoothIters : 1;
+  const amp = Number.isFinite(o.noiseAmp) ? o.noiseAmp : 0;
   let pts = 0;
   const chains = raw.map((ch) => {
-    const points = smoothChain(ch.points, ch.closed, iters);
+    const points = smoothChain(ch.points, ch.closed, iters, { amplitude: amp });
     pts += points.length;
     const seg = edges[ch.segs[0]] || null;
     return {
@@ -333,13 +377,14 @@ export function buildProvinceRings(cells, labels, borders) {
  */
 export function buildCoastRings(cells, labels, o = {}) {
   const smoothIters = o.smoothIters == null ? 1 : o.smoothIters;
+  const amp = Number.isFinite(o.noiseAmp) ? o.noiseAmp : 0;
   const { edges } = provinceBorderEdges(cells, labels);
   const coastal = edges.filter((e) => (e.la < 0) !== (e.lb < 0));
   const chains = chainEdges(coastal);
   const rings = [];
   for (const ch of chains) {
     if (!ch || !ch.points || ch.points.length < 4) continue;
-    rings.push(ch.closed ? smoothChain(ch.points, true, smoothIters) : ch.points.slice());
+    rings.push(ch.closed ? smoothChain(ch.points, true, smoothIters, { amplitude: amp }) : ch.points.slice());
   }
   return rings;
 }

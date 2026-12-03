@@ -211,3 +211,75 @@ export function fractalizeRings(rings, opts = {}) {
     return out;
   });
 }
+
+// ── 海岸碎化（2026-12-03 第三轮）：整条陆地/区域轮廓的平滑 + 多尺度噪声 ──────────────
+//
+// 用户原话："面包虫啃过的海岸轮廓"。实测 4× 放大：海岸是 8 世界单位一格的**台阶**，
+// 45°/90° 直边交替。只加 Chaikin 会把台阶磨成"光滑的波浪台阶"，放大仍是规则弧；
+// 真实海岸是多尺度碎线，所以在平滑后再按段插两个法向位移点（两档振幅减半），
+// 位移由端点坐标哈希决定 —— 同一条轮廓在**任何调用方**拿到同一份几何。
+//
+// 只给"整块区域/陆地"的轮廓用（省与省之间的共享边仍走高一段的 `fractalizeRings`）。
+
+/** Chaikin 闭合环（就地不改入参） */
+function chaikinClosedLoop(points, passes) {
+  let pts = points.map((p) => ({ x: p.x, y: p.y }));
+  for (let it = 0; it < passes; it++) {
+    const n = pts.length;
+    if (n < 3) break;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const p = pts[i], q = pts[(i + 1) % n];
+      out.push({ x: p.x * 0.75 + q.x * 0.25, y: p.y * 0.75 + q.y * 0.25 });
+      out.push({ x: p.x * 0.25 + q.x * 0.75, y: p.y * 0.25 + q.y * 0.75 });
+    }
+    pts = out;
+  }
+  return pts;
+}
+
+/**
+ * 海岸轮廓碎化：Chaikin 平滑 + 确定性多尺度噪声。
+ *
+ * @param {Array<{x:number,y:number}>} points 闭合环（首尾不重复）
+ * @param {{amplitude?:number, passes?:number}} [opts] amplitude 世界单位（默认 1.2）
+ * @returns {Array<{x:number,y:number}>} 新闭合环
+ */
+export function polishCoastRing(points, opts = {}) {
+  const src = Array.isArray(points) ? points.filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y)) : [];
+  if (src.length < 3) return src.map((p) => ({ x: p.x, y: p.y }));
+  const passes = Math.max(0, Math.min(4, Math.floor(num(opts.passes, 2))));
+  const amp = Math.max(0, num(opts.amplitude, 3));
+  // ① 先在**原始格点边**上做噪声（段长 ~1 格 ≈ 8 世界单位，振幅按段长给）——
+  //    顺序很重要：先噪声后 Chaikin 得到"自然起伏"；反过来（先 Chaikin 再在碎段上加噪声）
+  //    会在 1~2 单位的短段上放大抖动，海岸变成**毛刷**（2026-12-03 实测截图）。
+  const base = [];
+  const n0 = src.length;
+  for (let i = 0; i < n0; i++) {
+    const p = src[i], q = src[(i + 1) % n0];
+    base.push(p);
+    const dx = q.x - p.x, dy = q.y - p.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) continue;
+    const nx = -dy / len, ny = dx / len;
+    const a1 = Math.min(amp, len * 0.35);
+    const k1 = hashUnit(ptKey(p, 0.01) + '|' + ptKey(q, 0.01) + '|c0') * a1;
+    base.push({ x: p.x + dx * 0.5 + nx * k1, y: p.y + dy * 0.5 + ny * k1 });
+  }
+  // ② 再 Chaikin 收角
+  return chaikinClosedLoop(base, passes);
+}
+
+/**
+ * polygon-clipping 的 multi（数组的数组的 [x,y]）→ 每条环碎化。
+ * @param {Array} multi
+ * @param {{amplitude?:number, passes?:number}} [opts]
+ */
+export function polishCoastMulti(multi, opts = {}) {
+  if (!Array.isArray(multi)) return multi;
+  return multi.map((poly) => (Array.isArray(poly) ? poly.map((ring) => {
+    if (!Array.isArray(ring) || ring.length < 4) return ring;
+    const pts = ring.map((p) => ({ x: p[0], y: p[1] }));
+    return polishCoastRing(pts, opts).map((p) => [p.x, p.y]);
+  }) : poly));
+}

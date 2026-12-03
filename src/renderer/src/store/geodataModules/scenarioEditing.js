@@ -5176,10 +5176,10 @@ export function createScenarioEditingModule(ctx) {
     const cells = buildCells({ width, height, spacing, jitter: 0.9, rng: createFmgRandom(seed) });
     const terrain = buildTerrain(cells, { seed, landRatio: Number(opts.landRatio) || 0.4 });
     const provinces = growProvinces(cells, terrain, { count: provinceCount, rng: createFmgRandom(seed + 1) });
-    const borders = buildProvinceBorders(cells, provinces.labels, { smoothIters: 1 });
+    const borders = buildProvinceBorders(cells, provinces.labels, { smoothIters: 2, noiseAmp: spacing * 0.35 });
     const rings = buildProvinceRings(cells, provinces.labels, borders);
     // 海岸环：同一批 cell 边（陆地↔海），给产品的海岸描边/海深掩膜用
-    const coastRings = buildCoastRings(cells, provinces.labels, { smoothIters: 1 });
+    const coastRings = buildCoastRings(cells, provinces.labels, { smoothIters: 2, noiseAmp: spacing * 0.35 });
     const padj = provinceAdjacency(cells, provinces.labels, provinces.count);
     // 2026-12-02：加权生长 —— 少数大国 + 大量小国（旧 BFS 等速，300 势力一样大）
     const polities = growPolities(padj, { count: polityCount, rng: createFmgRandom(seed + 2), strengthBias: 1 });

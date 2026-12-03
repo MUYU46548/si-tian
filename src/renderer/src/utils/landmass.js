@@ -44,6 +44,7 @@ import { flowToDischargeEquivalent, smoothRiverLine } from './riverRender';
 import { buildRiverPaths } from './riverChains';
 // 逐点宽度：流量按弧长投到平滑点列 + 汇流台阶（纯函数，2026-10-27）
 import { flowAlongSmoothedPath, applyConfluenceSteps } from './riverWidths';
+import { polishCoastRing } from './ringFractal';
 
 export const LANDMASS_VERSION = 4;
 
@@ -752,13 +753,26 @@ export function generateLandmass(params, bbox) {
     }
   }
 
-  const rings = outers.map((r, i) => ({
-    id: `land_${seed}_${i}`,
-    points: r.points,
-    holes: r.holes || [],
-    area: r.area,
-    center: r.points.reduce((acc, pt) => ({ x: acc.x + pt.x / r.points.length, y: acc.y + pt.y / r.points.length }), { x: 0, y: 0 }),
-  }));
+  // 2026-12-03（用户："面包虫啃过的海岸轮廓"）：RDP 之后的海岸还是 8 世界单位一格的台阶，
+  // 4× 放大就是"啃过"的样子。这里对**陆地轮廓本身**做一次平滑 + 多尺度碎化（确定性），
+  // 之后省份/河流/海深都从这条轮廓派生 —— 而不是在渲染端磨圆（那会和陆地掩膜对不上）。
+  const coastAmp = Math.max(1.2, Math.min(3.5, W * 0.0012));
+  // 碎化是法向位移：贴着图幅边的那几段会被推到框外（test_landmass a2 会红）。
+  // 位移只允许发生在框内 —— 贴边的点夹回 bbox（边是图幅边界，本来就不该有形状变化）。
+  const clampB = (p) => ({
+    x: Math.min(bbox.maxX, Math.max(bbox.minX, p.x)),
+    y: Math.min(bbox.maxY, Math.max(bbox.minY, p.y)),
+  });
+  const rings = outers.map((r, i) => {
+    const points = polishCoastRing(r.points, { amplitude: coastAmp, passes: 2 }).map(clampB);
+    return {
+      id: `land_${seed}_${i}`,
+      points,
+      holes: r.holes || [],
+      area: Math.abs(signedArea(points)),
+      center: points.reduce((acc, pt) => ({ x: acc.x + pt.x / points.length, y: acc.y + pt.y / points.length }), { x: 0, y: 0 }),
+    };
+  });
   const holeArea = rings.reduce((a, r) => a + (r.holes || []).reduce((b, h) => b + Math.abs(signedArea(h)), 0), 0);
   const landArea = rings.reduce((a, r) => a + r.area, 0) - holeArea;
   const boxArea = W * H;
