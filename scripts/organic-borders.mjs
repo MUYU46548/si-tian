@@ -29,6 +29,7 @@ const onlyMap = arg('map', '');
 const apply = flag('apply');
 const amplitude = Number(arg('amplitude', '0.2'));
 const depth = Number(arg('depth', '3'));
+const overlapEps = Number(arg('eps', '0.08'));
 if (!project || !fs.existsSync(project)) {
   console.error('用法：node scripts/organic-borders.mjs --project <文件.sitian> [--map <key>] [--apply]');
   process.exit(2);
@@ -56,7 +57,7 @@ for (const key of keys) {
     rings.push(ring.map((q) => ({ x: Number(q.x), y: Number(q.y) })));
   }
   if (!rings.length) continue;
-  const out = fractalizeRings(rings, { amplitude, depth });
+  const out = fractalizeRings(rings, { amplitude, depth, overlapEps });
   const before = rings.reduce((s, r) => s + r.length, 0);
   const after = out.reduce((s, r) => s + r.length, 0);
   let changed = 0;

@@ -31,8 +31,18 @@ for _s in (sys.stdout, sys.stderr):
         pass
 
 ROOT = os.path.abspath(os.path.join(TESTS, '..', '..'))
-DEV_PORT = 5180
-CDP_PORT = 9224
+def _env_port(name, default):
+    try:
+        v = int(str(os.environ.get(name) or '').strip())
+        return v if 1 <= v <= 65535 else default
+    except Exception:
+        return default
+
+
+# 2026-12-03：端口可覆盖（默认值不变）。与 run_tests / vite.config 读同一组变量 ——
+# 本机另一个项目的 dev server 占着 5180 时，这里原来会把它当自己的旧实例 taskkill。
+DEV_PORT = _env_port('SITIAN_DEV_PORT', 5180)
+CDP_PORT = _env_port('SITIAN_SAMPLE_CDP_PORT', 9224)
 OUT_DIR = os.path.join(ROOT, 'sample')
 # 🔴 生成器的进程日志**不许落在 sample/ 里**（2026-11-05 打包链路真踩）：`build.files` 里
 #    是 `sample/示例世界.sitian`（白名单），但在这之前是 `sample/**/*` —— 生成日志与
