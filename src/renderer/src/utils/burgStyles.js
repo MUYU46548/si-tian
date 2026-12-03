@@ -14,3 +14,12 @@ export function burgSizeOf(burg) {
   const id = burg && burg.size;
   return BURG_SIZES.find((s) => s.id === id) || BURG_SIZES[1];
 }
+
+/**
+ * 人口显示（— / 整数 / 一位小数）—— 画布、SVG 导出、属性面板共用一份。
+ * 2026-12-03 从 ScenarioMap.vue 搬来（SFC 体量闸门）。
+ */
+export function formatPopulation(pop) {
+  if (!pop) return '—';
+  return pop >= 100 ? String(Math.round(pop)) : pop.toFixed(1);
+}

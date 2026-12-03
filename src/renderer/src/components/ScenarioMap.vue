@@ -994,7 +994,7 @@ import { createLayerRegistry } from '../utils/scenarioLayerRegistry';
 import { ensureMapFont } from '../utils/mapFont';
 // N1 刀 1：四层里已搬出本文件的三组（底图 / 海岸浅滩 / 省界）；文字标注层下一波
 import { drawBackgroundLayer, drawBiomeLegendLayer } from '../scenario/layers/background';
-import { renderProfiler, attachFrameTotal } from '../scenario/renderProfile';
+import { renderProfiler, createFrameProbe, profRun, profStart, profEnd } from '../scenario/renderProfile';
 import { rasterProgressiveOpts, setRasterRefineHandler, bakeWidthFor } from '../scenario/rasterRefine';
 import { reliefRasterForBaseMap, warmReliefForBaseMap, setReliefCacheSink } from '../scenario/reliefRasterSlot';
 import { reliefPatchPass } from '../scenario/viewBake';
@@ -1152,7 +1152,6 @@ import {
 // A2（2026-11-05）演变过渡：换代时“旧主色 → 新主色”的插值状态机（纯函数在 utils/eraTransition.js）
 import { createEraFade } from '../scenario/interaction/eraFade';
 // 颜色混合（唯一实现）：A2 的过渡色与“无主省 = 纸面底色 + 群系淡调”共用
-import { mixCssColor } from '../utils/eraTransition';
 import { useScenarioExport } from '../composables/useScenarioExport';
 import { usePromptDialog } from '../composables/usePromptDialog';
 import { useProvinceBrush } from '../composables/useProvinceBrush';
@@ -1167,7 +1166,7 @@ import { widthsBySpeed, resampleSeries } from '../utils/strokeMath';
 import {
   provinceLabelTierFor, POLITY_LABEL_STYLE, PROVINCE_LABEL_STYLE,
 } from '../utils/polityLabels';
-import { drawStyledLabel, fontString, drawTextAlongPath } from '../utils/labelStyles';
+import { drawStyledLabel, fontString, drawTextAlongPath, traceSmoothPath } from '../utils/labelStyles';
 // 沿路径排字（D3，2026-10-26）：山系名沿脊线、河名沿河 —— 纯几何在 utils/textOnPath.js
 import { layoutTextAlongPath, slicePathAroundPoint, pathLength } from '../utils/textOnPath';
 // 文字避让（2026-10-26）：四档标签（势力/省/城镇/河）共用一次排布 —— 纯函数，画布与导出同源
@@ -1206,11 +1205,14 @@ import {
 // 语义与旧实现**逐字节同义**（靠后的省盖在上面、洞点不中），索引按 terrain 引用缓存。
 import { createProvinceHitCache, hitProvince } from '../utils/provinceHitIndex';
 // 配色单一来源（2026-10-01）：省份色板 / 海域填充与海界 / 陆界 —— 画布与 SVG 导出共用一份
-import { PROVINCE_PALETTE, nextProvinceColor, SEA_FILL, SEA_EDGE, BORDER_COLOR, politicalWashNow } from '../utils/scenarioPalette';
+import {
+  PROVINCE_PALETTE, nextProvinceColor, SEA_FILL, SEA_EDGE, BORDER_COLOR, politicalWashNow,
+  unownedProvinceColor as unownedProvinceColorFor,
+} from '../utils/scenarioPalette';
 // 群系 → 颜色：唯一实现在 `utils/biomeColors.js`（与 PlanetMap 同源，2026-11-05 收口）
 import { BIOME_COLORS } from '../utils/biomeColors';
 // 聚落规模表：画布 / SVG 导出 / 编辑面板共用一份（2026-12-02 抽出）
-import { BURG_SIZES } from '../utils/burgStyles';
+import { BURG_SIZES, formatPopulation } from '../utils/burgStyles';
 // B 方案（批量铺底）：画布里要**实时预览** Voronoi 边界，所以直接复用纯几何层（与 store 同一份实现）
 import { voronoiCells } from '../utils/voronoiBatch';
 // P1（2026-10-13）顶点编辑：**共边顶点**的配对与联动 —— 拖动共边上的顶点时，邻省的同位顶点
@@ -4211,6 +4213,9 @@ function renderCoalesced() {
 let lastRenderAt = -1e9;
 let rafRenderId = null;
 
+// 本帧的渲染计时器（`__SITIAN_RENDER_PROFILE__` 没开就是 null）；只在 `renderFrame` 里设/清
+let currentProf = null;
+
 function render() {
   if (renderPaused.value) return;
   const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
@@ -4293,37 +4298,15 @@ let strokeBaseBuilding = false;   // 正在渲染基帧（防递归）
 // 不靠墙钟时间（时间断言在慢机器上会假红）。
 const strokeBaseStats = { builds: 0, blits: 0 };
 
-// ── 合成链排障口（2026-11-04 第十九修）──────────────────────────────────────
-// 🔴 为什么需要：用户 12 倍截图里有 X 交叉，而同一帧导出的折线逐段算交叉 = 0；两张证据对不上时，
-//    唯一能定案的是"屏幕上那层到底由哪一帧画的"。所以每帧记一行：
-//    帧号 / 耗时 / 是否贴基帧 / 正在建基帧 / 相机 / **本帧用的河流几何版本**（`__RIVER_DRAW__.ver`）。
-//    只留最近 120 帧（有界，不参与渲染语义）；读它：`window.__SITIAN_FRAME_LOG__`。
-const FRAME_PROBE_MAX = 120;
-let frameProbeSeq = 0;
-function recordFrameProbe(blitted, t0) {
-  if (typeof window === 'undefined') return;
-  frameProbeSeq += 1;
-  const d = window.__RIVER_DRAW__ || null;
-  const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
-  let log = window.__SITIAN_FRAME_LOG__;
-  if (!Array.isArray(log)) log = window.__SITIAN_FRAME_LOG__ = [];
-  log.push({
-    n: frameProbeSeq,
-    t: Math.round(now),
-    ms: Math.round((now - t0) * 10) / 10,
-    blitted: !!blitted,
-    building: strokeBaseBuilding,
-    cam: [Math.round(cameraX.value), Math.round(cameraY.value), Math.round(cameraScale.value * 1000) / 1000],
-    riverVer: d ? d.ver : null,
-    jobs: d ? d.jobs : null,
-    cuts: d ? d.cuts : null,
-    dpr: canvasDpr,
-    px: [Math.round(cw()), Math.round(ch())],
-  });
-  if (log.length > FRAME_PROBE_MAX) log.splice(0, log.length - FRAME_PROBE_MAX);
-  // 分层计时开着时，把本帧总耗时挂到最近一条 stages 上（层内 + 层外 = 整帧，见 renderProfile.js）
-  attachFrameTotal((now - t0));
-}
+// ── 合成链排障口（2026-11-04 第十九修）：实现已搬到 `scenario/renderProfile.js` ──
+// 每帧记一行（帧号 / 耗时 / 是否贴基帧 / 相机 / 本帧河流几何版本），只留最近 120 帧；
+// 读它：`window.__SITIAN_FRAME_LOG__`。
+const recordFrameProbe = createFrameProbe({
+  getCamera: () => ({ x: cameraX.value, y: cameraY.value, s: cameraScale.value }),
+  getDpr: () => canvasDpr,
+  getSize: () => [Math.round(cw()), Math.round(ch())],
+  isBuilding: () => strokeBaseBuilding,
+});
 
 // 手势闸门是否已开（与 onMouseDown/onMouseUp 严格配对；卸载时兜底收掉，见 onBeforeUnmount）
 let canvasGateArmed = false;
@@ -4396,10 +4379,10 @@ function blitStrokeBase() {
 // 键盘先搬（纯"读状态→调动作"），鼠标/滚轮随后用同一个 ctx 搬。
 // `let` 变量（altStraight / suppressRiverClick / vertexMarqueeStart / vertexLinkCtx）用 get/set 传 ——
 // 直接传值只会拷一份，组件这边永远不更新。
-// 预览层的 view（比 makeLayerView 多几项只在交互期才有的状态）
-function makePreviewView() {
+// 预览层的 view（比 makeLayerView 多几项只在交互期才有的状态）；可传本帧已建好的 view 作底
+function makePreviewView(baseView) {
   return {
-    ...makeLayerView(),
+    ...(baseView || makeLayerView()),
     px,
     tool: tool.value,
     freeTraceActive,
@@ -4423,7 +4406,7 @@ function makePreviewView() {
     selectedRiver: selectedRiver.value,
     riverActiveNode: riverActiveNode.value,
     cameraScale: cameraScale.value,
-    tracePath,
+    tracePath: traceSmoothPath,
     traceShapePath,
     previewTraceRing,
     riverPreviewNodes,
@@ -4487,14 +4470,20 @@ const isAnyRaster = () => rasterLayer.value === 'landsea' || isRasterBase();
  *   ② 将来"在整张图之上套质感"时，质感层拿到的是同一份 view，而不是 28 个各画各的闭包；
  *   ③ 导出（`exportPNG`）与画布用同一份 view，天然同源（此前导出各写一套 → 导出与画布不一致且不报错）。
  */
-function makeLayerView(opts) {
+function buildLayerView(opts) {
+  // 拆开量（2026-12-03）：整段 117ms 里“浮雕判定 / 交点表 / 对象装配”各占多少
+  let tSeg = profStart(currentProf);
   // 浮雕底只在政治档开（见 reliefOn 上方注释）；每帧算一次，别让每个层各算一遍
   const relief = reliefOn();
+  profEnd(currentProf, 'view.relief', tSeg);
+  tSeg = profStart(currentProf);
   buildRingPins(rawTerrain());   // 2026-12-02：注册共享交点表（三省交点钉死，修 5000 省透明洞）
+  profEnd(currentProf, 'view.pins', tSeg);
   // A2：过渡态只属于**画布这一帧**。`snapshot: true`（导出/切片）永远是确定态 ——
   // 导两次必须逐像素一致，不能因为"正好赶上过渡"就导出一张中间色。
   const eraFadeNow = (opts && opts.snapshot) ? null : eraFade.current();
-  return attachProvinceFillBitmap({
+  tSeg = profStart(currentProf);
+  const view = attachProvinceFillBitmap({
     w: cw(),
     h: ch(),
     px,
@@ -4612,11 +4601,24 @@ function makeLayerView(opts) {
     store,
     provLassoPoints: provLassoPoints.value,
     provLassoActive: provLassoActive.value,
-    tracePath,
+    tracePath: traceSmoothPath,
     vx,
     vy,
     formatPopulation,
   }, eraFadeNow, !!(opts && opts.snapshot));
+  profEnd(currentProf, 'view.attach', tSeg);
+  return view;
+}
+
+/** 每帧一次的层视图入口：计时 + 计数挂到当前帧 profiler（`buildLayerView` 实测 117ms 要能看见） */
+function makeLayerView(opts) {
+  const t0 = profStart(currentProf);
+  const view = buildLayerView(opts);
+  if (currentProf) {
+    currentProf.tick('view.calls');
+    profEnd(currentProf, 'view.build', t0);
+  }
+  return view;
 }
 
 const labelLayers = createLabelLayers();
@@ -4661,39 +4663,49 @@ function renderFrame() {
   const cvs = canvas.value;
   const w = cw();
   const h = ch();
+  // 分层计时（排障口，见 `scenario/renderProfile.js`）：默认 null → 只多一次布尔判断
+  const prof = renderProfiler();
+  currentProf = prof;
+  let tSeg = profStart(prof);
   // DPR：**每帧显式设基准变换**，不依赖 resize 时设一次 —— save/restore 失衡或别处
   // setTransform 都会把它抹掉（本仓真的发生过 ctx.filter 配方类问题成批复现的现象）。
   ctx.value.setTransform(canvasDpr, 0, 0, canvasDpr, 0, 0);
   ctx.value.clearRect(0, 0, w, h);
+  profEnd(prof, 'frame.clear', tSeg);
 
   // 基帧（2026-11-29）：不止手势期 —— 同相机/同数据的稳态帧也贴图，海岸 8.5ms 只在重建时付。
   // ⚠️ 递归保护：建基帧时会再进一次本函数（`strokeBaseBuilding`），那一次不许再走这条分支。
   let blitted = false;
-  if (!strokeBaseBuilding) blitted = ensureStrokeBaseFrame({ base: strokeBase, build: buildStrokeBase, end: endStrokeBase, blit: blitStrokeBase, baseMapKey: baseMapKey.value, baseMap: baseMap.value, terrain: rawTerrain(), scenario: selectedScenario.value, eraIndex: tlEra.value, date: tlDate.value, rasterLayer: rasterLayer.value, relief: reliefOn(), biomes: showBiomes.value, borders: showBorders.value, riverBase: showRiverBase.value, riverAuto: showRiverAuto.value, diffMode: tlDiffMode.value, colorMode: colorMode.value, showRoutes: showRoutes.value, showPlaceNames: showPlaceNames.value, autoRivers: autoRivers.value, riverSmooth: riverSmooth.value, riverSmoothRadius: riverSmoothRadius.value, riverSmoothPasses: riverSmoothPasses.value, selectedPolity: selectedPolity.value && selectedPolity.value.id, burgs: showBurgs.value, selectedBurg: selectedBurg.value && selectedBurg.value.id, selectedProvince: selectedProvince.value && selectedProvince.value.id });
+  tSeg = profStart(prof);
+  if (!strokeBaseBuilding) {
+    blitted = ensureStrokeBaseFrame({ base: strokeBase, build: buildStrokeBase, end: endStrokeBase, blit: blitStrokeBase, baseMapKey: baseMapKey.value, baseMap: baseMap.value, terrain: rawTerrain(), scenario: selectedScenario.value, eraIndex: tlEra.value, date: tlDate.value, rasterLayer: rasterLayer.value, relief: reliefOn(), biomes: showBiomes.value, borders: showBorders.value, riverBase: showRiverBase.value, riverAuto: showRiverAuto.value, diffMode: tlDiffMode.value, colorMode: colorMode.value, showRoutes: showRoutes.value, showPlaceNames: showPlaceNames.value, autoRivers: autoRivers.value, riverSmooth: riverSmooth.value, riverSmoothRadius: riverSmoothRadius.value, riverSmoothPasses: riverSmoothPasses.value, selectedPolity: selectedPolity.value && selectedPolity.value.id, burgs: showBurgs.value, selectedBurg: selectedBurg.value && selectedBurg.value.id, selectedProvince: selectedProvince.value && selectedProvince.value.id });
+  }
+  profEnd(prof, 'frame.base', tSeg);
 
+  tSeg = profStart(prof);
   ctx.value.save();
   ctx.value.translate(cameraX.value, cameraY.value);
   ctx.value.scale(cameraScale.value, cameraScale.value);
+  profEnd(prof, 'frame.camera', tSeg);
+
+  // 一帧只建一份层视图（层只读、全仓无 `view.x =` 赋值）；以前每层各建一次 = 17 次/帧
+  const frameView = makeLayerView();
 
   if (!blitted) {
     // ── N1 刀 1（2026-10-30）：底图 / 栅格 / 海岸浅滩 / 等深线 / 群系 / 省界 六层走注册表 ──
     //    顺序不再是"读代码才知道"，而是每层自己声明的 `order`；每层读什么见 `makeLayerView()`。
-    const layerView = makeLayerView();
-    // 分层计时（排障口，见 `scenario/renderProfile.js`）：默认 null → 一行额外工作都没有
-    const prof = renderProfiler();
-    scenarioRenderLayers.run(ctx.value, layerView, {}, prof ? prof.hooks : undefined);
-    if (prof) prof.flush([Math.round(cw()), Math.round(ch())]);
+    scenarioRenderLayers.run(ctx.value, frameView, {}, prof ? prof.hooks : undefined);
 
-    if (showRoutes.value) drawRoutesLayer(ctx.value, makeLayerView());
-    if (showRiverBase.value) drawRiversLayer(ctx.value, makeLayerView());
+    if (showRoutes.value) profRun(prof, 'draw.routes', () => drawRoutesLayer(ctx.value, frameView));
+    if (showRiverBase.value) profRun(prof, 'draw.rivers', () => drawRiversLayer(ctx.value, frameView));
   }
   // 底图河流（含生成河 `river_gen_*`）必须受“河流”开关管（2026-11-04 第二十修）：
   // 原来这一行没有任何门控，于是取消“河流”勾选后河还在画布上（`--probe-capture` 的
   // `flag-off` 探针实测画布指纹一位没变）——嘴上说关了、实际没关。
-  if (!blitted && showRiverBase.value) drawRiverPathsLayer(ctx.value, makeLayerView());
+  if (!blitted && showRiverBase.value) profRun(prof, 'draw.riverPaths', () => drawRiverPathsLayer(ctx.value, frameView));
   // 选中河流的高亮（2026-10-17 暮雨实测“缺乏视觉提示……只能通过工具栏突然往下挤”）：
   // 选中的河画两遍 —— 外层宽半透明光晕 + 内层亮芯，任何底色上都一眼可辨（EU4 选中单位的光圈语义）。
-  if (!strokeBaseBuilding && showRiverBase.value) drawSelectedRiverHighlightLayer(ctx.value, makeLayerView());
+  if (!strokeBaseBuilding && showRiverBase.value) profRun(prof, 'draw.selectedRiver', () => drawSelectedRiverHighlightLayer(ctx.value, frameView));
 
   // v2: 自动生成的河流
   // 🔴 2026-10-14 修：这一段原来写的是裸 `ctx.xxx(...)` —— `ctx` 是 `ref(null)`，
@@ -4726,6 +4738,7 @@ function renderFrame() {
   //    ② “并没有越往下游越宽”→ 线宽改**归一化口径**（`flowWidthScale(flow, segMaxFlow)`）：
   //       旧绝对口径在这份地形上只有 1.4 倍变化，等于一样粗。
   //    ③ “依然过度延伸到海洋”→ 段在 `getAutoRiverNetwork()` 里已逐段裁到海岸线。
+  tSeg = profStart(prof);
   if (!blitted && autoRivers.value.length > 0 && showRiverAuto.value) {
     const spacing = baseMap.value?.heightmap?.grid?.spacing || 14.4;
     const toPx = (w) => px(w);
@@ -4781,40 +4794,47 @@ function renderFrame() {
     }
     ctx.value.restore();
   }
+  profEnd(prof, 'draw.autoRivers', tSeg);
   // 省界（N1 刀 1）：仍直接调用 —— 它的门控是 `showBorders`，且必须画在河流/草稿之上，
   // 塞进注册表会改变层叠顺序（那是刀 2 的事）。实现已搬到 `scenario/layers/provinces.js`。
-  if (!blitted && showBorders.value) drawProvinceBordersLayer(ctx.value, makeLayerView());
-  if (!strokeBaseBuilding) drawVertexHandlesLayer(ctx.value, makeLayerView());
-  if (!blitted && showBurgs.value && (!cameraMotion || strokeBaseBuilding)) drawBurgsLayer(ctx.value, makeLayerView());
+  if (!blitted && showBorders.value) profRun(prof, 'draw.provinceBorders', () => drawProvinceBordersLayer(ctx.value, frameView));
+  if (!strokeBaseBuilding) profRun(prof, 'draw.vertexHandles', () => drawVertexHandlesLayer(ctx.value, frameView));
+  if (!blitted && showBurgs.value && (!cameraMotion || strokeBaseBuilding)) profRun(prof, 'draw.burgs', () => drawBurgsLayer(ctx.value, frameView));
   // 城镇名不能进基帧（会冻住名字）：城镇点进基帧，名字每帧在基帧之上重画
   if (!strokeBaseBuilding && showBurgs.value && !cameraMotion && showPlaceNames.value) {
-    labelLayers.drawPlanned(ctx.value, makeLayerView(), ['capital', 'town'], null, true);
+    profRun(prof, 'labels.placeNames', () => labelLayers.drawPlanned(ctx.value, frameView, ['capital', 'town'], null, true));
   }
-  if (!strokeBaseBuilding && (PROVINCE_GRID_TOOLS.has(tool.value) || tool.value === 'ownerBrush' || tool.value === 'provincePaint')) drawProvinceBrushOverlayLayer(ctx.value, makeLayerView());
-  if (!strokeBaseBuilding) drawPreviewOverlayLayer(ctx.value, makePreviewView());
+  if (!strokeBaseBuilding && (PROVINCE_GRID_TOOLS.has(tool.value) || tool.value === 'ownerBrush' || tool.value === 'provincePaint')) profRun(prof, 'draw.brushOverlay', () => drawProvinceBrushOverlayLayer(ctx.value, frameView));
+  if (!strokeBaseBuilding) profRun(prof, 'draw.previewOverlay', () => drawPreviewOverlayLayer(ctx.value, makePreviewView(frameView)));
   // ── 以下四层画在**草稿之上**（省名/势力名/浮雕/标记）——
   //    基帧里**不含**它们（`!strokeBaseBuilding`），所以贴图帧与全量帧的层叠顺序逐层相同：
   //    “基帧（草稿之下的静态层）→ 草稿 → 这四层 → 屏幕空间浮层”。
   // 地形注记（山系名沿脊线）：画在用户地名之下、河流/城镇名之上
-  if (!strokeBaseBuilding && !cameraMotion) labelLayers.drawTerrain(ctx.value, makeLayerView());
-  if (!strokeBaseBuilding && showLabels.value && !cameraMotion) labelLayers.drawScenarioLabels(ctx.value, makeLayerView());
+  if (!strokeBaseBuilding && !cameraMotion) profRun(prof, 'labels.terrain', () => labelLayers.drawTerrain(ctx.value, frameView));
+  if (!strokeBaseBuilding && showLabels.value && !cameraMotion) profRun(prof, 'labels.scenario', () => labelLayers.drawScenarioLabels(ctx.value, frameView));
   // A8：势力标注画在用户浮动文本之后（势力名是底层读物，不该被浮字压住）
-  if (!strokeBaseBuilding) labelLayers.drawPolity(ctx.value, makeLayerView(), cameraMotion || deferPlanOnce);
+  if (!strokeBaseBuilding) profRun(prof, 'labels.polity', () => labelLayers.drawPolity(ctx.value, frameView, cameraMotion || deferPlanOnce));
   if (!strokeBaseBuilding && !cameraMotion) {
-    drawReliefIconsLayer(ctx.value, makeLayerView());
-    drawScenarioMarkersLayer(ctx.value, makeLayerView());
+    profRun(prof, 'draw.reliefIcons', () => drawReliefIconsLayer(ctx.value, frameView));
+    profRun(prof, 'draw.markers', () => drawScenarioMarkersLayer(ctx.value, frameView));
   }
 
+  tSeg = profStart(prof);
   ctx.value.restore();
+  profEnd(prof, 'frame.restore', tSeg);
 
   // 以下浮层画在屏幕坐标系：字号与命中不受缩放影响
   if (!strokeBaseBuilding && !cameraMotion) {
-    const overlayView = makeLayerView();
-    overlayLayers.drawBurgTooltip(ctx.value, overlayView);
-    overlayLayers.drawCultureLegend(ctx.value, overlayView);
-    overlayLayers.drawMinimap(ctx.value, overlayView);
-    overlayLayers.drawDataChart(ctx.value, overlayView);
+    profRun(prof, 'overlays.all', () => {
+      overlayLayers.drawBurgTooltip(ctx.value, frameView);
+      overlayLayers.drawCultureLegend(ctx.value, frameView);
+      overlayLayers.drawMinimap(ctx.value, frameView);
+      overlayLayers.drawDataChart(ctx.value, frameView);
+    });
   }
+  // 整段读完才落盘这一帧的记录（所有段都在里面；`total` 由帧日志那侧补）
+  if (prof) prof.flush([Math.round(cw()), Math.round(ch())], { build: strokeBaseBuilding, blitted });
+  currentProf = null;
   recordFrameProbe(blitted, probeT0);
 }
 
@@ -4832,36 +4852,11 @@ const PROVINCE_BORDER_COLOR = BORDER_COLOR;
  *  见 BREAKPOINT 第十一节）/ 省界 0.7（本值）。 */
 const PROVINCE_BORDER_PX = 0.9;
 
-/**
- * 无主省份的底色（2026-10-27，用户 B1“黑一块白一块”）。
- * 旧实现：剧本模式里无主的省一律刷 `#4a5568`（深灰蓝）—— 真实 415 省项目大部分省在早期年份
- * 无主，于是整块大陆变成灰蓝夹几个有主色，就是"黑一块白一块"。EU4 的读法是：无主 = 露出地形
- * 本色，只有有主的地方才上势力色。这里同理：纸面底色 + 群系淡淡一调。
- * ⚠️ 混合走 `utils/eraTransition.js#mixCssColor`（2026-11-05 收口，本文件不再留第二份实现）。
- */
-const UNOWNED_LAND_HEX = '#d8d2c2';
-function unownedProvinceColor(prov) {
-  const b = showBiomes.value && prov && prov.biome ? BIOME_COLORS[prov.biome] : '';
-  return b ? mixCssColor(UNOWNED_LAND_HEX, b, 0.28) : UNOWNED_LAND_HEX;
-}
+const unownedProvinceColor = (prov) =>
+  unownedProvinceColorFor(prov, showBiomes.value && prov && prov.biome ? BIOME_COLORS[prov.biome] : '');
 
 // getProvinceColor 已搬到 province.js（2026-10-31）
 
-
-/** 把轨迹画成**平滑**路径（中点二次曲线）：手绘的观感就是曲线，逐点 lineTo 会变成“描点连线” */
-function tracePath(c, pts, close) {
-  if (!pts || pts.length < 2) return false;
-  c.moveTo(pts[0].x, pts[0].y);
-  for (let i = 1; i < pts.length - 1; i++) {
-    const mx = (pts[i].x + pts[i + 1].x) / 2;
-    const my = (pts[i].y + pts[i + 1].y) / 2;
-    c.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
-  }
-  const last = pts[pts.length - 1];
-  c.lineTo(last.x, last.y);
-  if (close) c.closePath();
-  return true;
-}
 
 // ═══════════════════════════════════════════
 // 城镇图层（P1-T4）
@@ -4923,12 +4918,7 @@ const selectedMarker = ref(null);
 const selectedMarkerIndex = ref(-1);
 const showMarkerPanel = ref(false);
 
-// ── N1.5：这三个仍留在 SFC —— 它们的依赖（`findBurgAt` / `polityLabelSources`）与
-//    `formatPopulation` 的使用点（文字层工厂）在**本文件里更晚/更早**，搬进模块会造成 TDZ。
-function formatPopulation(pop) {
-  if (!pop) return '—';
-  return pop >= 100 ? String(Math.round(pop)) : pop.toFixed(1);
-}
+// ── N1.5：这两个仍留在 SFC（依赖在**本文件里更晚**，搬进模块会造成 TDZ）
 
 function updateBurgHover(event) {
   if (tool.value !== 'select' || !showBurgs.value) {

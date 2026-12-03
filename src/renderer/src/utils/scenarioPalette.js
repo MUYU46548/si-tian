@@ -1,3 +1,5 @@
+import { mixCssColor } from './eraTransition';
+
 /**
  * 剧本地图的**配色单一来源**（2026-10-01）。
  *
@@ -63,4 +65,14 @@ export function politicalWashNow() {
   if (o === undefined || o === null || o === '') return POLITICAL_WASH;
   const n = Number(o);
   return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : POLITICAL_WASH;
+}
+
+/**
+ * 无主省份的底色（2026-10-27，用户 B1“黑一块白一块”）：纸面底色 + 群系淡淡一调。
+ * EU4 的读法是“无主 = 露出地形本色，只有有主的地方才上势力色”。
+ * 2026-12-03 从 ScenarioMap.vue 搬来（SFC 体量闸门）；混合走 eraTransition.mixCssColor（唯一实现）。
+ */
+const UNOWNED_LAND_HEX = '#d8d2c2';
+export function unownedProvinceColor(prov, biomeColor) {
+  return biomeColor ? mixCssColor(UNOWNED_LAND_HEX, biomeColor, 0.28) : UNOWNED_LAND_HEX;
 }

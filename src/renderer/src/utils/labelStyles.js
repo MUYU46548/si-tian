@@ -534,3 +534,23 @@ export function describePreset(style) {
   if (style.lockScreenSize) bits.push('锁定屏幕像素');
   return bits.join(' · ');
 }
+
+/**
+ * 把点列画成**平滑**路径（中点二次曲线）—— 手绘的观感就是曲线，逐点 lineTo 会变成“描点连线”。
+ *
+ * 2026-12-03 从 ScenarioMap.vue 搬来（SFC 体量闸门 6,120 行）。唯一消费者是
+ * scenario/layers/preview.js（经 iew.tracePath 注入），所以放在这里不引入新依赖。
+ */
+export function traceSmoothPath(c, pts, close) {
+  if (!pts || pts.length < 2) return false;
+  c.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = (pts[i].x + pts[i + 1].x) / 2;
+    const my = (pts[i].y + pts[i + 1].y) / 2;
+    c.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+  }
+  const last = pts[pts.length - 1];
+  c.lineTo(last.x, last.y);
+  if (close) c.closePath();
+  return true;
+}

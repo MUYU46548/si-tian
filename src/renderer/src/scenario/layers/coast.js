@@ -16,6 +16,55 @@ function viewportBounds(view) {
   return { minX: tl.x - pad, maxX: br.x + pad, minY: tl.y - pad, maxY: br.y + pad };
 }
 
+// ── 海岸线的 Path2D 缓存（2026-12-03）────────────────────────────────────────
+// 为什么：政治档对**同一条**海岸折线描两遍（3px 浅海带 + 1.2px 海岸线），
+// 走 `view.strokeWorldPolyline` 时每一遍都要 JS 逐点 `lineTo` —— 360 省实测
+// **94ms**（开图首帧里最大的单层之一），而每重建一次基帧还要再付一次（31ms）。
+// 海岸几何与相机无关：每条折线建一次 `Path2D`，之后两遍都只 `stroke(path)`，
+// 点数循环从"每帧"变成"首次"。
+//
+// ⚠️ **坚持一条折线一个 Path2D、逐条 stroke**（不合成一个大 Path2D）：半透明的浅海带
+// 在相邻折线交汇处是**多次描边叠加**出来的；合成一条路径后重叠区只画一次，
+// 颜色会变浅 —— 那是像素基线上看得见的差异，不能顺手改。
+//
+// 键 = `getSeaDetail()` 返回的那个对象（按底图引用缓存），换图自动失效。
+const _coastPaths = new WeakMap();
+
+/**
+ * `d[field]`（折线数组）→ `Path2D[]`（世界坐标）。
+ * `closeAt`：逐条折线闭合（海岸线是闭合环；等深线是开口曲线）。
+ */
+function pathsForLines(d, field, closeAt, view) {
+  const cacheKey = field + (closeAt ? ':c' : ':o');
+  let byField = _coastPaths.get(d);
+  if (byField && byField[cacheKey]) return byField[cacheKey];
+  const lines = (d && d[field]) || [];
+  // Node（单测）/ 老环境没有 Path2D：返回等长的 null，由 `strokePaths` 退回逐点描边。
+  // 判据不许因此变红 —— 线宽/颜色/闭合口径都在 `strokePaths` 里，两条路画的是同一批折线。
+  if (typeof Path2D === 'undefined') return lines.map(() => null);
+  const paths = [];
+  for (const ln of lines) {
+    if (!ln || ln.length < 2) { paths.push(null); continue; }
+    const path = new Path2D();
+    path.moveTo(view.vx(ln[0]), view.vy(ln[0]));
+    for (let i = 1; i < ln.length; i++) path.lineTo(view.vx(ln[i]), view.vy(ln[i]));
+    if (closeAt) path.closePath();
+    paths.push(path);
+  }
+  if (!byField) { byField = {}; _coastPaths.set(d, byField); }
+  byField[cacheKey] = paths;
+  return paths;
+}
+
+/** 逐条 stroke（缓存命中时没有逐点 JS；没有 Path2D 环境时退回旧路径） */
+function strokePaths(c, paths, lines, closeAt, view) {
+  for (let i = 0; i < paths.length; i++) {
+    const path = paths[i];
+    if (path) c.stroke(path);
+    else if (lines[i]) view.strokeWorldPolyline(c, lines[i], closeAt);
+  }
+}
+
 /** 地形档：等深线 + 海岸线（只在 `height` 档画；温度/降水/文化是专题图，加海深会被读成地形） */
 export function drawSeaDetailLayer(c, view) {
   // 开图快路径（原型）：首帧不建海深/等深线（它们占开图 CPU 最大的一截）
@@ -54,7 +103,8 @@ export function drawPoliticalCoastLayer(c, view) {
   if (openFastSkipHeavy()) return;
   const d = view.getSeaDetail();
   if (!d || !d.coasts || !d.coasts.length) return;
-  const { minX, minY, maxX, maxY } = viewportBounds(view);
+  const paths = pathsForLines(d, 'coasts', true, view);
+  if (!paths.length) return;
 
   c.save();
   c.lineCap = 'round';
@@ -66,17 +116,11 @@ export function drawPoliticalCoastLayer(c, view) {
   // 现在的口径：只要海侧有一点点更亮的浅水，不许成环、不许发亮。
   c.lineWidth = view.px(3);
   c.strokeStyle = 'rgba(120, 180, 190, 0.18)';
-  for (const ln of d.coasts) {
-    if (!view.polylineInView(ln, minX, minY, maxX, maxY)) continue;
-    view.strokeWorldPolyline(c, ln, true);
-  }
+  strokePaths(c, paths, d.coasts, true, view);
   // 2026-11-03 三级线宽：海岸 1.6 > 国界 1.2 > 省界 0.7 —— 海岸最重，因为它是"地形/海"的界，
   // 也是 EU4 里最粗的一级（原先 1.1 与省界 0.9 几乎一样粗，读不出层级）。
   c.lineWidth = view.px(1.2);
   c.strokeStyle = 'rgba(44, 92, 122, 0.42)';
-  for (const ln of d.coasts) {
-    if (!view.polylineInView(ln, minX, minY, maxX, maxY)) continue;
-    view.strokeWorldPolyline(c, ln, true);
-  }
+  strokePaths(c, paths, d.coasts, true, view);
   c.restore();
 }

@@ -387,20 +387,28 @@ export function buildRingPins(terrain) {
       const pts = dedupeRing(r.points || []);
       const n = pts.length;
       if (n < 3) continue;
+      // 2026-12-03（开图 92ms → 目标 ~30ms）：每个顶点**只算一次**键，邻居查表引用。
+      // 旧写法对每个顶点各算 3 次（自己 + 前邻居 + 后邻居），还额外为每条边分配
+      // `[prevKey, nextKey]` 小数组 —— 360 省 / 2.6 万点 = 7.7 万次模板字符串 + 2.6 万个小数组，
+      // 开图时这一笔串起了后面那次 130ms 的 GC。
+      const keys = new Array(n);
+      for (let i = 0; i < n; i++) keys[i] = vertexKeyOf(pts[i]);
       for (let i = 0; i < n; i++) {
-        const k = vertexKeyOf(pts[i]);
+        const k = keys[i];
         let list = occ.get(k);
         if (!list) { list = []; occ.set(k, list); }
-        list.push([vertexKeyOf(pts[(i - 1 + n) % n]), vertexKeyOf(pts[(i + 1) % n])]);
+        // 扁平存：`[prevKey, nextKey, prevKey, nextKey, …]`（第 i 次出现的邻居在 2i / 2i+1）
+        list.push(keys[(i - 1 + n) % n], keys[(i + 1) % n]);
       }
     }
   }
   const pins = new Set();
   for (const [k, list] of occ) {
-    if (list.length === 1) continue;
-    if (list.length === 2) {
-      const a = list[0], b = list[1];
-      if (a[0] === b[1] && a[1] === b[0]) continue;      // 互为反向 = 共享链内部，安全
+    // 出现 1 次 = 只属于一个环（陆地外缘/海岸），不会分叉；扁平存时是 2 个元素
+    if (list.length === 2) continue;
+    if (list.length === 4) {
+      // 出现 2 次：邻居对互为反向（a.prev === b.next && a.next === b.prev）= 共享链内部，安全
+      if (list[0] === list[3] && list[1] === list[2]) continue;
     }
     pins.add(k);
   }

@@ -180,6 +180,34 @@ def layer_line(frame):
     return ' / '.join('%s %.1f' % (k, v) for k, v in items if v >= 0.05)
 
 
+def open_stage_lines(stages):
+    """开图那几帧的逐段明细（`__SITIAN_RENDER_STAGES__`，2026-12-03 起整帧所有段都计时）。
+
+    返回 (逐帧行, 按段聚合)。时间以第一帧为 0 点；`build` = 建基帧那一趟递归帧，
+    `blit` = 只贴基帧 + 画标签/浮层的帧，`full` = 全量重画帧。
+    """
+    if not stages:
+        return [], {}
+    t_ref = stages[0].get('t') or 0
+    agg = {}
+    lines = []
+    for i, fr in enumerate(stages):
+        layers = fr.get('layers') or {}
+        for k, v in layers.items():
+            a = agg.setdefault(k, {'sum': 0.0, 'max': 0.0, 'n': 0})
+            a['sum'] += v
+            a['max'] = max(a['max'], v)
+            a['n'] += 1
+        tag = 'build' if fr.get('build') else ('blit' if fr.get('blitted') else 'full')
+        items = sorted(layers.items(), key=lambda kv: -kv[1])
+        top = ' / '.join('%s %.1f' % (k, v) for k, v in items[:9] if v >= 0.05)
+        lines.append('#%-2d +%-6dms %-5s px=%-9s total=%s | %s' % (
+            i, (fr.get('t') or 0) - t_ref, tag,
+            'x'.join(str(x) for x in (fr.get('px') or [])),
+            fr.get('total'), top))
+    return lines, agg
+
+
 def main():
     project = arg('project', os.path.join(ROOT, 'build', 'eu4-scale', 'bench-p3000-g512.sitian'))
     key = arg('key', 'sample_land')
@@ -197,6 +225,7 @@ def main():
 
     rt.setup_mock()
     handles, cdp = [], None
+    open_report = None
     try:
         dev = subprocess.Popen(['cmd', '/c', 'npm', 'run', 'dev'], cwd=ROOT,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -204,7 +233,12 @@ def main():
         if not rt.wait_port(rt.DEV_PORT, timeout=120):
             raise RuntimeError('Vite 启动超时')
         edge = subprocess.Popen([
-            rt.EDGE_EXE, '--headless=new', '--disable-gpu', '--disable-dev-shm-usage',
+            rt.EDGE_EXE, '--headless=new',
+            # `--gpu`：不关 GPU。默认 `--disable-gpu`（老口径，软件光栅）——开图那 1.3 秒里
+            # 有多少是"软件光栅"造成的，只能靠这一档对照（`drawImage` 在软件光栅下 90~120ms/次，
+            # GPU 下是同一次纹理拷贝）。判据读法：两档的**差值**是光栅成本，**相同部分**才是 JS。
+            ('--enable-gpu' if flag('gpu') else '--disable-gpu'),
+            '--disable-dev-shm-usage',
             '--remote-debugging-port=%d' % rt.CDP_PORT, '--remote-allow-origins=*',
             '--user-data-dir=%s' % os.path.join(ROOT, '.test-edge-profile'),
             '--no-first-run', '--no-default-browser-check', '--no-sandbox', 'about:blank',
@@ -295,23 +329,63 @@ def main():
             cdp.send('Profiler.enable', {})
             cdp.send('Profiler.setSamplingInterval', {'interval': 500})
             cdp.send('Profiler.start', {})
+        # `--open-stages`：开图前就把分层计时打开，并把环形缓冲放宽到 160 帧 ——
+        # 默认只留 8 帧，开图那几帧会被后面的暖帧挤出去（这就是“口子有、读不到”）。
+        if flag('open-stages'):
+            cdp.eval("window.__SITIAN_RENDER_PROFILE__ = true;"
+                     "window.__SITIAN_RENDER_PROFILE_MAX__ = 160;"
+                     "window.__SITIAN_RENDER_STAGES__ = []; 1")
+            log('开图分层计时：__SITIAN_RENDER_PROFILE__ = true（缓冲 160 帧）')
         cdp.eval("""(() => { const b = Array.from(document.querySelectorAll('button'))
           .find(x => (x.textContent || '').includes('历史剧本')); if (b) b.click(); return 'ok'; })()""")
         wait_for(cdp, "!!document.querySelector('.scenario-canvas-wrap canvas')", timeout=90, desc='剧本画布')
         log('点历史剧本 → 画布出现：%.1fs' % (time.time() - t_scn))
         # 选底图 + 适屏（与真实"打开这个项目"同一条路）
+        # ⚠️ `--key` 给了不存在的底图（换项目忘了改）时不要静默空画布：回落到当前/第一张。
         fit, _ = ask(cdp, """(() => {
           const wrap = document.querySelector('.scenario-canvas-wrap');
           const sm = document.querySelector('.scenario-map-container').__vueParentComponent.setupState;
           if (!sm) return JSON.stringify({ err: 'no-sm' });
-          if (sm.baseMapKey !== %s) { sm.baseMapKey = %s; if (typeof sm.onBaseMapChange === 'function') sm.onBaseMapChange(); }
+          const bms = (sm.store && sm.store.baseMaps) || {};
+          const want = %s;
+          const keys = Object.keys(bms);
+          const useKey = bms[want] ? want
+            : (bms[sm.baseMapKey] ? sm.baseMapKey : (keys[0] || ''));
+          if (sm.baseMapKey !== useKey) { sm.baseMapKey = useKey; if (typeof sm.onBaseMapChange === 'function') sm.onBaseMapChange(); }
           if (typeof sm.fitToView === 'function') sm.fitToView();
-          return JSON.stringify({ key: sm.baseMapKey, fitScale: sm.cameraScale,
+          return JSON.stringify({ want: want, key: useKey, available: keys,
+            fitScale: sm.cameraScale,
             w: wrap.clientWidth, h: wrap.clientHeight,
             provinces: (sm.baseMap && sm.baseMap.terrain ? sm.baseMap.terrain.length : 0) });
-        })()""" % (json.dumps(key), json.dumps(key)))
+        })()""" % json.dumps(key))
         log('选底图 + 适屏：%s（这一段之前 %.1fs）' % (fit, time.time() - t_scn))
         time.sleep(1.0)
+        if flag('open-stages'):
+            stages = json.loads(ask(cdp, "JSON.stringify(window.__SITIAN_RENDER_STAGES__ || [])")[0] or '[]')
+            open_report = {
+                'stages': stages,
+                'labelStats': json.loads(ask(cdp, "JSON.stringify(window.__SITIAN_LABEL_STATS__ || null)")[0] or 'null'),
+                'labelChunks': json.loads(ask(cdp, "JSON.stringify(window.__SITIAN_LABEL_CHUNKS__ || null)")[0] or 'null'),
+                'provBitmap': json.loads(ask(cdp, "JSON.stringify(window.__SITIAN_PROV_BITMAP_STAT__ || null)")[0] or 'null'),
+                'bakeLog': json.loads(ask(cdp, "JSON.stringify((window.__SITIAN_BAKE_LOG__ || []).slice(-12))")[0] or '[]'),
+                'reliefSlot': json.loads(ask(cdp, "JSON.stringify(window.__SITIAN_RELIEF_SLOT__ ? window.__SITIAN_RELIEF_SLOT__() : null)")[0] or 'null'),
+                'frameLog': json.loads(ask(cdp, "JSON.stringify((window.__SITIAN_FRAME_LOG__ || []).slice(-20))")[0] or '[]'),
+            }
+            lines, agg = open_stage_lines(stages)
+            log('开图逐帧分段（%d 帧；build=建基帧 / blit=只贴帧 / full=全量）：' % len(stages))
+            for line in lines:
+                log('  ' + line)
+            log('开图分段合计（按段聚合，ms）：')
+            for k, v in sorted(agg.items(), key=lambda kv: -kv[1]['sum'])[:14]:
+                log('  %-22s 合计 %7.1f  最大 %7.1f  n=%d' % (k, v['sum'], v['max'], v['n']))
+            log('标签排布读数：%s' % json.dumps(open_report['labelStats'], ensure_ascii=False))
+            log('标签切片读数：%s' % json.dumps(open_report['labelChunks'], ensure_ascii=False))
+            log('省色块位图：%s' % json.dumps(open_report['provBitmap'], ensure_ascii=False))
+            log('浮雕槽：%s' % json.dumps(open_report['reliefSlot'], ensure_ascii=False))
+            log('烘焙日志（尾部）：%s' % json.dumps(open_report['bakeLog'], ensure_ascii=False))
+            with open(os.path.join(out_dir, '%s-open.json' % tag), 'w', encoding='utf-8') as f:
+                json.dump(open_report, f, ensure_ascii=False, indent=1)
+            log('开图分段读数 → %s' % os.path.relpath(os.path.join(out_dir, '%s-open.json' % tag), ROOT))
         if flag('open-fast'):
             st, _ = ask(cdp, "JSON.stringify(window.__SITIAN_OPEN_STAGES__ || null)")
             log('开图分段计时：%s' % st)
@@ -346,6 +420,8 @@ def main():
         if not res:
             log('🔴 没读到 __SCALE_PROBE__')
             return 4
+        if open_report:
+            res['openStages'] = open_report
 
         # CPU 采样（`--profile`）：把「除注册表以外那 150ms」摊到函数级，别再猜
         if flag('profile'):
@@ -371,6 +447,8 @@ def main():
             arr = []
         gaps = sorted(((arr[i] - arr[i - 1], arr[i - 1]) for i in range(1, len(arr))), reverse=True)[:5]
         res['heartbeatGaps'] = [{'gapMs': g, 'atMs': t} for g, t in gaps]
+        # 全序列留底（画“开图心跳图”用：100ms 一个采样点，空洞一眼能看见）
+        res['hbRaw'] = arr
         res['pageErrors'] = json.loads(ask(cdp, "JSON.stringify(window.__errs || [])")[0] or '[]')
         res['openWall'] = {'scenarioToCanvasSec': None}
         out_path = os.path.join(out_dir, '%s.json' % tag)

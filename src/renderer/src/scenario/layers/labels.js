@@ -795,6 +795,22 @@ export function createLabelLayers() {
     while (nowMs() - t0 < PLAN_CHUNK_MS) {
       if (p.gen.next().done) { done = true; break; }
     }
+    // 排障读数（2026-12-03，开图 1.4 秒的判决书）：这些切片**跑在 render() 之外**，
+    // 渲染计时里看不到它们。实测要回答的是“一刀 7ms 真的只砍 7ms 吗” ——
+    // 某个 gen.next() 自己就能吃掉几百毫秒（一次 fit 里要量很多字宽）。
+    // 累计口径（不参与渲染语义，页面加载起算）；单独一个键，避免被 planWork 里的
+    // `__SITIAN_LABEL_STATS__ = {…}` 整对象覆盖掉。
+    if (typeof window !== 'undefined' && typeof performance !== 'undefined') {
+      const elapsed = nowMs() - t0;
+      const c = window.__SITIAN_LABEL_CHUNKS__
+        || (window.__SITIAN_LABEL_CHUNKS__ = { chunks: 0, maxMs: 0, overruns: 0, totalMs: 0 });
+      c.chunks += 1;
+      c.totalMs = Math.round((c.totalMs + elapsed) * 10) / 10;
+      c.lastMs = Math.round(elapsed * 10) / 10;
+      if (elapsed > c.maxMs) c.maxMs = Math.round(elapsed * 10) / 10;
+      // 4× 预算 = 明显超时（7ms 的切片砍出 28ms+ 就是在拖帧）
+      if (elapsed >= PLAN_CHUNK_MS * 4) c.overruns += 1;
+    }
     if (!done) { schedulePlanChunk(); return; }
     planPending = null;
     if (typeof window !== 'undefined' && typeof window.__SITIAN_RENDER__ === 'function') {

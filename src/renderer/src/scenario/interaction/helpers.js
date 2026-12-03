@@ -259,15 +259,20 @@ function onWheel(event) {
   render();
 }
 
-function fitToView() {
-  if (!baseMap.value?.terrain?.length) return;
-  // 2026-12-01（test_19 的 null.clientWidth）：切底图/导入后有一个 50ms 的
-  // `setTimeout(fitToView)`；如果这期间用户退出剧本模式，组件已卸载、`canvasWrap.value`
-  // 变 null，定时器仍会跑 → `null.clientWidth` 抛进 window.onerror（间歇性，取决于 50ms 内是否切走）。
-  // 没有画布就没什么可适屏的，直接返回；ScenarioMap 侧同时把这个定时器纳入卸载清理。
-  const wrap = canvasWrap.value;
-  if (!wrap) return;
-  const terrain = baseMap.value.terrain;
+/**
+ * 适屏要用的世界包围盒（2026-12-03）。
+ *
+ * 为什么缓存：开图那一段 `fitToView()` 至少被调 2~3 次（挂载 / 画布被时间轴压矮 /
+ * 250ms 布局定稿），每次都要对**全部顶点**扫一遍 —— 360 省 / 3.6 万点实测 **53ms** 一次
+ * （CPU 采样里 `fitToView` 占开图窗口 1.7%）。包围盒只与几何有关，与窗口大小无关。
+ *
+ * 键 = `terrain` 数组**引用**：本仓所有几何写入都是整体替换（见 ScenarioMap 里
+ * `watch(baseMap)` 去掉 deep 的那条纪律），换数组就重算，不靠"记得手动清"。
+ */
+let _bboxCache = { src: null, box: null };
+
+function terrainBBox(terrain) {
+  if (_bboxCache.src === terrain && _bboxCache.box) return _bboxCache.box;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const prov of terrain) {
     if (!prov.points) continue;
@@ -280,7 +285,22 @@ function fitToView() {
       if (py > maxY) maxY = py;
     }
   }
-  if (!isFinite(minX)) return;
+  const box = isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+  _bboxCache = { src: terrain, box };
+  return box;
+}
+
+function fitToView() {
+  if (!baseMap.value?.terrain?.length) return;
+  // 2026-12-01（test_19 的 null.clientWidth）：切底图/导入后有一个 50ms 的
+  // `setTimeout(fitToView)`；如果这期间用户退出剧本模式，组件已卸载、`canvasWrap.value`
+  // 变 null，定时器仍会跑 → `null.clientWidth` 抛进 window.onerror（间歇性，取决于 50ms 内是否切走）。
+  // 没有画布就没什么可适屏的，直接返回；ScenarioMap 侧同时把这个定时器纳入卸载清理。
+  const wrap = canvasWrap.value;
+  if (!wrap) return;
+  const box = terrainBBox(baseMap.value.terrain);
+  if (!box) return;
+  const { minX, minY, maxX, maxY } = box;
   const w = wrap.clientWidth;
   const h = wrap.clientHeight;
   const padding = 40;

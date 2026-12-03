@@ -22,6 +22,8 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const VUE = path.join(ROOT, 'src', 'renderer', 'src', 'components', 'ScenarioMap.vue');
 const FEATURES = path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'layers', 'features.js');
+// 2026-12-03：帧探针的实现搬进 `scenario/renderProfile.js`（SFC 体量闸门），判据跟着代码走
+const PROFILE = path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'renderProfile.js');
 
 const results = [];
 function check(name, fn) {
@@ -35,6 +37,7 @@ function readText(p) { return fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
 
 const SRC = readText(VUE);
 const FEAT = readText(FEATURES);
+const PROF = readText(PROFILE);
 
 /** 取包含某段的**整行**（判定“这台调用点有没有门控”就看这一行） */
 function lineWith(text, needle) {
@@ -69,14 +72,15 @@ check('r3 落笔按汇流量升序（细 → 粗），且排序在绘制循环�
 });
 
 check('r4 每帧发一行帧探针（帧号 / 贴基帧 / 相机 / 河流几何版本）', () => {
-  assert(/__SITIAN_FRAME_LOG__/.test(SRC), '没有 __SITIAN_FRAME_LOG__');
-  assert(/function recordFrameProbe\(/.test(SRC), '没有 recordFrameProbe');
+  // 实现 2026-12-03 搬进 renderProfile.js（与 attachFrameTotal 同源），调用点仍在 SFC 末尾
+  assert(/__SITIAN_FRAME_LOG__/.test(PROF), '没有 __SITIAN_FRAME_LOG__');
+  assert(/function recordFrameProbe\(/.test(PROF), '没有 recordFrameProbe');
   const iCall = SRC.indexOf('recordFrameProbe(blitted, probeT0)');
   assert(iCall > 0, 'renderFrame 末尾没有调用 recordFrameProbe');
   // 必须在风 overlay 之后调用：放在中间会漏掉最后一层浮层的耗时
-  const iOverlay = SRC.indexOf('overlayLayers.drawDataChart(ctx.value, overlayView)');
+  const iOverlay = SRC.indexOf('overlayLayers.drawDataChart(ctx.value');
   assert(iOverlay > 0 && iCall > iOverlay, '帧探针必须在最后一层浮层之后调用');
-  assert(/riverVer/.test(SRC), '帧探针里没有河流几何版本（riverVer）');
+  assert(/riverVer/.test(PROF), '帧探针里没有河流几何版本（riverVer）');
   return `探针在 drawDataChart 之后 ${iOverlay} < ${iCall}`;
 });
 
