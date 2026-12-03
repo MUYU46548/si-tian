@@ -19,7 +19,7 @@ import { createFmgRandom } from '../../utils/fmg/rng';
 // 开图直接贴 → 不再是每次打开都花 0.9s 现算。取色与渲染层同一份（`heightmapRaster` + `RELIEF_BAKE_OPTS`），
 // 不另写第二套口径。
 import { buildHeightmapRaster, reliefStyleKey } from '../../utils/heightmapRaster';
-import { RELIEF_BAKE_OPTS, reliefLandRingsFor } from '../../scenario/reliefRasterSlot';
+import { RELIEF_BAKE_OPTS, reliefLandRingsFor, warmReliefFromProject } from '../../scenario/reliefRasterSlot';
 import { heightmapStamp } from '../../utils/heightmapStamp';
 
 // ── A1/M1（2026-09-24）：高度图归属访问 ──────────────────────────────────────
@@ -3335,6 +3335,14 @@ export function createScenarioEditingModule(ctx) {
     if (data.baseMaps) {
       if (fresh) {
         baseMaps.value = data.baseMaps;
+        // 🔴 浮雕底图**在装载这一秒就开始解码**（2026-12-03 实测）：放到画布第一帧再解码，
+      //    回调一定排在"画省界/标签"那 1.5s 之后（39KB 的图也要 1568ms 才回来）——
+      //    不是解码慢，是主线程没空。这里比第一帧早 1 秒以上，解码才来得及。
+        try {
+          for (const [k, bm] of Object.entries(data.baseMaps || {})) {
+            if (bm && bm.reliefCache) warmReliefFromProject({ ...bm, heightmap: bm.heightmap || null });
+          }
+        } catch (e) { /* 预热失败不影响装载 */ }
       } else if (fillMissingOnly) {
         const missing = Object.keys(data.baseMaps).filter((k) => !(k in (baseMaps.value || {})));
         if (missing.length) {

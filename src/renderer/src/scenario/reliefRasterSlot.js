@@ -85,6 +85,25 @@ async function decodeDataUrl(rec) {
 }
 
 /**
+ * **装载期预热**（2026-12-03）：项目一读进来就按 `reliefCache` 开始解小档/清晰版。
+ * 为什么必须在这儿：实测画布第一帧才发起解码时，回调被排在"画省界/标签"之后（39KB 的图
+ * 也要 1568ms 才回来）—— 不是解码慢，是主线程没空。装载期发起，第一帧前就能拿到。
+ */
+export function warmReliefFromProject(baseMap) {
+  try {
+    const rec = baseMap && baseMap.reliefCache;
+    const hm = baseMap && baseMap.heightmap;
+    if (!rec || !rec.key || !hm) return;
+    const dk = `${heightmapStamp(hm)}|${reliefStyleKey()}`;
+    if (rec.key !== dk) return;                     // 过期（换了色带 / 高度图 / 掩膜口径）
+    if (rec.thumb && rec.thumb.dataUrl && !thumbDecoded.has(dk) && !thumbPending.has(dk)) {
+      startThumbDecode(rec.thumb, dk);
+    }
+    startFullDecode(rec, dk);
+  } catch (e) { /* 预热失败不影响装载 */ }
+}
+
+/**
  * 项目里存的那张浮雕图命中就直接用；正在解码时返回 `null`（这一帧先不画浮雕）。
  *
  * 两档（2026-12-03 用户选"小档先顶一帧"）：
