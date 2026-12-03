@@ -3210,7 +3210,7 @@ const RIVER_WIDTH_DATA_SCALE = 2.4;
 const RIVER_WIDTH_DEFAULT = 3.5;
 
 /** 手画河的**屏幕像素**宽度下限（不管缩到多小，河都要看得见）—— 见 `riverWidthsFor` 口径 */
-const RIVER_MIN_SCREEN_PX = 1.8;
+const RIVER_MIN_SCREEN_PX = 2.2;
 /** 上面那个屏幕下限的**封顶**（超过它就不再抬世界宽度；防"越放大越细"）—— 第十五修 */
 const RIVER_MIN_SCREEN_CAP_PX = 12;
 /** 世界单位硬下限（防病态数据画出 0 宽；数值刻意避开 test_73 守卫的那个字面量） */
