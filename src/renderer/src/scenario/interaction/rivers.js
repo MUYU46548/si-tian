@@ -4,7 +4,7 @@
 // 依赖约定：`st` = 手势/工具期的普通 `let`（组件侧带 get/set，读写同一份）；
 //   其余 ref / const / 函数走 `ctx`；纯函数工具直接 import。
 
-import { RIVER_WIDTH_MIN, RIVER_WIDTH_MAX, riverMouthWorldWidth } from '../../utils/rivers';
+import { RIVER_WIDTH_MIN, RIVER_WIDTH_MAX, riverMouthWorldWidth, riverWidthFloor } from '../../utils/rivers';
 import { TRACE_SOURCE_HEIGHT } from '../../utils/riverTrace';
 import { buildRiverPaths, thinRiverPath } from '../../utils/riverChains';
 import { buildRiverNetwork, getOffset, widthFromOffset, MIN_FLUX_TO_FORM_RIVER, weldRiverJunctions, snapRiverTails } from '../../utils/fmg/rivers';
@@ -254,12 +254,22 @@ function riverWidthsFor(river, count, opts = {}) {
   // 🔴 2026-11-04 试过也给下限分档（小支流 1.3px / 主干 2.6px）—— 真机概览实测**画面反而更淡**
   //    （56% 下河网本来就是细发丝，再压就变成“河不见了”），已回退，概览档保持统一 1.8px。
   //    结论：60 倍的宽度跨度在概览档表达不出来，层次只在 ≥300% 有意义。
+  // 🔴 2026-12-03（第一步渲染，用户："形状碎、抖、没有主次"）：
+  //    下面这道屏幕下限以前是**一刀切**（所有河同一个 1.8px）→ 实测 656 条河在概览档
+  //    被抬成同一个粗细，主次全没了。现在按本图的相对宽度给**阶梯**下限（大河粗、支流细），
+  //    口径唯一实现在 `utils/rivers.js#riverWidthFloor`（单测 `unit/test_river_polish.js`）。
   const scale = cameraScale.value;
   if (scale > 0) {
+    const floor = riverWidthFloor({
+      dataW: Number(river && river.width),
+      maxW: opts.widthMax,
+      scale,
+      minScreenPx: RIVER_MIN_SCREEN_PX,
+      capPx: RIVER_MIN_SCREEN_CAP_PX,
+    });
+    const needWorld = Math.max(floor.needWorld, RIVER_WORLD_FLOOR);
     let curMax = 0;
     for (const w of tapered) curMax = Math.max(curMax, w);
-    const floorScreen = Math.min(RIVER_MIN_SCREEN_PX, RIVER_MIN_SCREEN_CAP_PX * scale);
-    const needWorld = Math.max(floorScreen / scale, RIVER_WORLD_FLOOR);
     if (curMax > 0 && needWorld > curMax) {
       const k = needWorld / curMax;
       for (let i = 0; i < tapered.length; i++) tapered[i] *= k;

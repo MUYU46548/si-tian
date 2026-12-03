@@ -26,6 +26,7 @@ import {
 } from '../../utils/riverRender';
 import { weldRiverJunctions, snapRiverTails } from '../../utils/fmg/rivers';
 import { clipPolylineToCoast, MOUTH_OVERSHOOT } from '../../utils/coastline';
+import { smoothControlPoints, riverPassesLod } from '../../utils/riverPolish';
 
 /** 本图河曲线缓存（键 = 底图 rivers 数组引用；焊接/接尾巴与相机无关） */
 // `ver` = 曲线重建次数（排障用：`window.__RIVER_DRAW__.ver` 能证明“这一帧描的到底是哪一版几何”）
@@ -188,9 +189,13 @@ export function drawRiverPathsLayer(c, view) {
     for (const r of list) {
       const path = view.riverNodesForRender(r);
       if (path.length < 2) continue;
-      let curve = path.length >= 3
-        ? catmullRomPoints(path.map((p) => ({ x: p.x, y: p.y })), 6)
-        : path.map((p) => ({ x: p.x, y: p.y }));
+      // 2026-12-03 第一步渲染（用户："形状碎、抖、没有主次"）：**先限曲率去抖，再加密**。
+      // 实测（sample 656 条河）：原始折线转角中位 9.8°、p90 33.3°，而逐点加密后的曲线转角
+      // 中位只有 1.1° —— 曲线并不"折"，是**位置**在抖（曲线忠实地穿过每个抖动的格心）。
+      // 所以低通必须做在控制点上：只抹 ≤35° 的小抖动，大弯一个字不动，端点（源头/河口）钉死。
+      const control = path.map((p) => ({ x: p.x, y: p.y }));
+      const polished = control.length >= 3 ? smoothControlPoints(control) : control;
+      let curve = polished.length >= 3 ? catmullRomPoints(polished, 6) : polished;
       // 平滑之后再裁：Catmull-Rom 本身会把链尾拖出岸外一小段（旧注释已记过这笔）。
       if (coastMask && curve.length >= 2) {
         const res = clipPolylineToCoast(curve, coastMask.lookup, { keepOvershoot: MOUTH_OVERSHOOT });
@@ -253,9 +258,17 @@ export function drawRiverPathsLayer(c, view) {
   c.save();
   c.lineCap = 'round';
   c.lineJoin = 'round';
+  // 河网分级（2026-12-03）：远档只画主河，拉近才长出支流（口径见 `utils/riverPolish.js#riverLodMinFrac`）。
+  // 选中的河 / 正在用河流工具时不裁 —— 否则"点不中刚画的那条河"会被当成 bug。
+  const lodSel = new Set(typeof view.riverSelIds === 'function' ? view.riverSelIds() : []);
+  if (view.selectedRiverId) lodSel.add(view.selectedRiverId);
+  const lodTool = view.tool === 'river';
   for (const it of items) {
     if (!it.curve || it.curve.length < 2) continue;
     if (!view.polylineInView(it.curve, minX, minY, maxX, maxY)) continue;
+    const lodKeep = lodTool || lodSel.has(it.r && it.r.id)
+      || riverPassesLod(Number(it.r && it.r.width), widthMax, view.cameraScale);
+    if (!lodKeep) continue;
     // `curve: false` —— 曲线已经在上面算好并焊过，这里不许再平滑一遍（会重新过冲）
     // `taperTail` —— 尾巴焊在主干上的河，河口端要收窄（否则两条支流从两侧汇入会读成 X）
     view.drawOneHandRiver(c, it.curve, it.r, { curve: false, taperTail: it.atJunction === true, widthMax });
@@ -434,8 +447,10 @@ export function drawSelectedRiverHighlightLayer(c, view) {
     const rawPts = view.riverNodesForRender(r);
     // 导入河是“去 + 回”的闭合路径 —— 选中轮廓也必须在折过的中心线上，
     // 否则金色两条边线会跟着"双线"一起复制一份。
+    // 手画的河（`river_`）走的是与画布同一条**限曲率去抖**（2026-12-03）：高亮必须贴着
+    // 屏幕上那条曲线，不能拿没去抖的控制多边形去框（放大时能差出 1 个世界单位 ≈ 3px）。
     const pts = String(r.id || '').indexOf('river_') === 0
-      ? rawPts
+      ? (rawPts.length >= 3 ? smoothControlPoints(rawPts.map((p) => ({ x: p.x, y: p.y }))) : rawPts)
       : collapseReversedRiverPoints(rawPts);
     if (!pts || pts.length < 2) continue;
     if (!view.polylineInView(pts, tl.x - pad, tl.y - pad, br.x + pad, br.y + pad)) continue;

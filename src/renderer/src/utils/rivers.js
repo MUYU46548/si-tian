@@ -145,6 +145,38 @@ export function riverMouthWorldWidth(river, opts = {}) {
 
 
 
+/**
+ * 河宽"屏幕下限"的**层级化**口径（2026-12-03 第一步渲染）。
+ *
+ * 🔴 旧口径是**一刀切**：缩小时把所有河都抬到同一个 1.8 屏幕像素下限
+ *    （`Math.max(floorScreen / scale, …)` 再整体等比抬起）。
+ *    实测后果（`sample/示例世界.sitian`，656 条河）：本图 `width` 跨度 0.010…1.203，
+ *    归一化后河口世界宽度 0.02…2.4（**120 倍**），但屏幕上下限把每一条都抬成同一个数 ——
+ *    屏幕上 656 条河一样粗，正是用户说的"没有主次"。注释里那句"60 倍的宽度跨度在概览档
+ *    表达不出来"其实是**下限自己造成的**，不是数据没有跨度。
+ *
+ * 新口径：下限跟着这条河在本图里的**相对宽度**走 ——
+ *   `rank = sqrt(dataW / maxW)`（0…1，开方是为了让中间档也拉得开），
+ *   `floorScreenPx = 基础下限 × (minRatio + (1 - minRatio) × rank)`。
+ * 于是主干保住基础下限（1.8px），最细的支流只剩 minRatio×1.8 ≈ 0.76px —— 层次回到屏幕上。
+ *
+ * @param {{dataW?:number, maxW?:number, scale?:number, minScreenPx?:number, capPx?:number, minRatio?:number}} [opts]
+ * @returns {{rank:number, floorScreenPx:number, needWorld:number}} `needWorld` 还没夹世界硬下限
+ */
+export function riverWidthFloor(opts = {}) {
+  const dataW = Math.max(0, Number(opts.dataW) || 0);
+  const maxW = Math.max(0, Number(opts.maxW) || 0);
+  const scale = Number(opts.scale) > 0 ? Number(opts.scale) : 1;
+  const minScreenPx = Number(opts.minScreenPx) > 0 ? Number(opts.minScreenPx) : 1.8;
+  const capPx = Number(opts.capPx) > 0 ? Number(opts.capPx) : 12;
+  const minRatio = Math.min(1, Math.max(0, Number.isFinite(Number(opts.minRatio)) ? Number(opts.minRatio) : 0.42));
+  // 没有参照（导入河可能一条都没有 width）时取中性 rank，别把所有河判成最细
+  const rank = maxW > 0 ? Math.sqrt(Math.min(1, Math.max(0, dataW / maxW))) : 0.5;
+  const basePx = Math.min(minScreenPx, capPx * scale);
+  const floorScreenPx = basePx * (minRatio + (1 - minRatio) * rank);
+  return { rank, floorScreenPx, needWorld: floorScreenPx / scale };
+}
+
 export function clampRiverWidth(w) {
   const n = Number(w);
   if (!Number.isFinite(n)) return RIVER_DEFAULT_WIDTH;
