@@ -99,21 +99,26 @@ def source_gates():
     if "type: 'generate-landmass'" not in pe:
         fails.append('🔴 造陆命令类型不是 generate-landmass（撤销历史里认不出来）')
 
-    # 面板只调 store，不许自己写 terrain / 自己切分
-    if 'store.previewLandmass' not in panel or 'store.generateLandmass' not in panel:
-        fails.append('🔴 造陆面板没有走 store 的预览/应用入口')
+    # 面板只调 store 的**候选**入口，不许自己写 terrain / 自己切分。
+    # 2026-12-03（用户拍板“把 cells 作为唯一生成器”）：应用入口已退掉（世界生成只有 generateWorld），
+    # 所以这里**判反**：面板里再出现 apply / generateLandmass 就是第二套写口。
+    if 'store.previewLandmass' not in panel:
+        fails.append('🔴 造陆面板没有走 store 的候选入口（store.previewLandmass）')
+    if 'store.generateLandmass' in panel or 'lgen-apply' in panel:
+        fails.append('🔴 造陆面板又长出“应用”入口了 —— 世界生成必须只有 generateWorld 一条')
     if 'setTerrain' in panel or 'batchSubdivide' in panel:
         fails.append('🔴 面板里出现 setTerrain / batchSubdivide —— 写口与切分都必须在 store')
     if 'data-testid="basemap-generate-landmass"' not in smv:
         fails.append('🔴 缺少“造陆”按钮（data-testid="basemap-generate-landmass"）')
-    for tid in ('lgen-preview', 'lgen-apply', 'lgen-seed', 'lgen-cand-', 'lgen-provinceCount'):
+    for tid in ('lgen-preview', 'lgen-seed', 'lgen-cand-', 'lgen-provinceCount'):
         if tid not in panel:
             fails.append(f'🔴 面板缺少 `{tid}` 锚点')
     # A5（2026-10-29）：造陆 = 整张换掉高度图，但手绘地形必须能搬过去（同种子）或**显式丢弃**
     if 'transferHandEdits' not in pe or 'keepHandEdits !== false' not in pe:
         fails.append('🔴 造陆没有接手绘地形（A5）：store 应走 transferHandEdits + opts.keepHandEdits')
-    if 'lgen-keep-hand' not in panel or 'keepHandEdits: keepHandEdits.value' not in panel:
-        fails.append('🔴 造陆面板缺少“保留手绘地形”开关（A5）：lgen-keep-hand → store.keepHandEdits')
+    # 2026-12-03：应用入口退掉后，“保留手绘地形”这个开关已经没有写口 —— 留着就是死控件
+    if 'lgen-keep-hand' in panel:
+        fails.append('🔴 面板里还留着“保留手绘地形”开关，但已经没有应用入口（点了没反应）')
     # 图幅必须记在高度图上：不记 → 每次重跑按省份包围盒重推，大陆每次缩 ≈9.5%
     if 'genBBox' not in pe or 'recordedLandBBox' not in pe:
         fails.append('🔴 造陆没把图幅（genBBox）记到高度图 —— 重跑会越造越小')
@@ -157,11 +162,14 @@ JS_OPEN = r""" (async () => {
     return n === 0;
   });
   out.hasPreview = !!document.querySelector('[data-testid="lgen-preview"]');
+  // 2026-12-03（用户拍板“把 cells 作为唯一生成器”）：面板**只出形状候选、不落库**，
+  // 应用按钮已退掉 —— 这里判它**不在**（再长出来就是第二套写口）。
   out.hasApply = !!document.querySelector('[data-testid="lgen-apply"]');
-  out.applyText = (() => { const b = document.querySelector('[data-testid="lgen-apply"]'); return b ? (b.textContent || '').trim() : null; })();
+  out.hasKeepHand = !!document.querySelector('[data-testid="lgen-keep-hand"]');
   // 🔴 命中检查（2026-10-25 用户实测“按钮根本点不了”）：
   //    `el.click()` 会绕过命中测试 —— 只有 elementFromPoint 才能发现"被别的元素盖住"。
-  const hitBtn = document.querySelector('[data-testid="lgen-apply"]');
+  //    2026-12-03：被检查的控件从“应用”换成“重新出候选”（面板里唯一的动作按钮）。
+  const hitBtn = document.querySelector('[data-testid="lgen-preview"]');
   if (hitBtn) {
     const r = hitBtn.getBoundingClientRect();
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
@@ -180,23 +188,27 @@ JS_OPEN = r""" (async () => {
 JS_APPLY = r""" (async () => {
   const s = __STORE__, sm = __SC__, K = __KEY__;
   const out = {};
-  // 把铺底块数调到 60（真 UI：range 的 input 事件）
-  const range = document.querySelector('[data-testid="lgen-provinceCount"]');
-  if (range) { range.value = '60'; range.dispatchEvent(new Event('input', { bubbles: true })); }
-  await new Promise(r => setTimeout(r, 120));
+  // 2026-12-03：面板不再有“应用”按钮（只出形状候选、不落库 —— 世界生成收敛到 generateWorld）。
+  // 本段改成**直接驱动 store 的造陆能力**（面板已证明只读：见 hasApply），判据仍然是
+  // “造陆这一笔要真的落库 + 一条 undo + 高度图 + 河网”，只是触发口从 UI 换成 store。
+  const before = ((s.baseMaps[K] || {}).terrain || []).length;
   const t0 = performance.now();
-  const apply = document.querySelector('[data-testid="lgen-apply"]');
-  out.disabled = apply ? !!apply.disabled : null;
-  if (apply && !apply.disabled) apply.click();
+  const r = await s.generateLandmass(K, { provinceCount: 60 }, { force: true });
+  out.result = { ok: !!(r && r.ok), rejected: (r && r.rejected) || '', message: (r && r.message) || '' };
   // 铺底是异步的（会 await 让帧）：最多等 12s
   const deadline = performance.now() + 12000;
   let terrain = [];
   while (performance.now() < deadline) {
     terrain = (s.baseMaps[K] && s.baseMaps[K].terrain) || [];
     if (terrain.length >= 40) break;
-    await new Promise(r => setTimeout(r, 200));
+    await new Promise(r2 => setTimeout(r2, 200));
   }
+  out.before = before;
   out.ms = Math.round(performance.now() - t0);
+  // 着色档：以前由面板的“应用”顺手切到 height；面板退掉后，切档属于**生成入口**的职责。
+  // 本段直接驱动 store，所以这里显式切一次再判画布（判据仍是“地形真的画得出来”）。
+  sm.rasterLayer = 'height';
+  await new Promise(r3 => setTimeout(r3, 400));
   out.count = terrain.length;
   out.allHavePoints = terrain.every((p) => (p.points || []).length >= 3 && (p.kind || 'land') !== 'sea');
   out.panelClosed = !document.querySelector('[data-testid="landmass-panel"]');
@@ -451,11 +463,13 @@ def run(cdp):
         notes.append(f"候选 {opened['cands']} 张")
     if any(b is True for b in (opened.get('blank') or [])):
         fails.append('🔴 有候选缩略图是空白的（canvas 没画出来）')
-    if not opened.get('hasApply'):
-        fails.append('🔴 面板没有应用按钮')
+    if opened.get('hasApply'):
+        fails.append('🔴 面板又长出“应用”按钮了 —— 只出形状候选、不落库（世界生成只有 generateWorld）')
+    if opened.get('hasKeepHand'):
+        fails.append('🔴 面板里还留着“保留手绘地形”开关，但已经没有应用入口（死控件）')
     hit = opened.get('hit') or {}
     if hit.get('covered'):
-        fails.append(f"🔴 “造陆”按钮被别的元素盖住，真人点不到：{hit.get('top')} (testid={hit.get('topTestId')}) rect={hit.get('rect')}")
+        fails.append(f"🔴 面板动作按钮被别的元素盖住，真人点不到：{hit.get('top')} (testid={hit.get('topTestId')}) rect={hit.get('rect')}")
     elif hit:
         notes.append(f"按钮命中正常（{hit.get('rect', {}).get('w')}×{hit.get('rect', {}).get('h')}，disabled={hit.get('disabled')}）")
 
@@ -492,10 +506,14 @@ def run(cdp):
         notes.append(f"地形高度图 {applied['hmCells']} 格 / 着色 {applied.get('rasterLayer')} / 画面 {applied.get('canvasColors')} 色")
     if not applied.get('allHavePoints'):
         fails.append('🔴 有省份没有顶点（几何没落库）')
-    if not applied.get('panelClosed'):
-        fails.append('🔴 应用后面板没关（用户会以为没生效）')
-    if '造陆' not in (applied.get('status') or ''):
-        fails.append(f"🔴 状态栏没有造陆回执：{applied.get('status')!r}")
+    # 2026-12-03：面板只出候选 —— 造陆这一笔走 store，面板**不该**被关掉（用户还要继续挑候选）
+    if applied.get('panelClosed'):
+        fails.append('🔴 只出候选却把面板关了（用户没法继续挑）')
+    _r = applied.get('result') or {}
+    if not _r.get('ok'):
+        fails.append(f"🔴 造陆没成功：{_r}")
+    elif not (_r.get('message') or '').strip():
+        fails.append('🔴 造陆回执是空的（用户不知道发生了什么）')
     if applied.get('renderError'):
         fails.append(f"🔴 渲染报错：{applied['renderError']}")
 

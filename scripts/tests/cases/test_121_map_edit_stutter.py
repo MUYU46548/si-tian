@@ -102,23 +102,50 @@ def source_gates():
     # 🔴 2026-11-05：字面量跟上 11-04 那批改动 —— 底图河流改成**静态层**
     #   （进基帧、贴图帧不再重画），并补上 `showRiverBase` 门控（取消“河流”勾选后真的不画）；
     #   选中高亮仍是动态层（基帧不许烙它），同样受 `showRiverBase` 管。
-    #   旧断言里的 `if (!strokeBaseBuilding) drawRiverPathsLayer` 已经不存在了，
-    #   如果它又冒出来，说明有人把河流移回动态层（每帧重画 → 白花时间）。
-    for gate in ('if (showRiverBase.value) drawRiversLayer(ctx.value, makeLayerView());\n  }\n',
-                 'if (!blitted && showRiverBase.value) drawRiverPathsLayer',
-                 'if (!blitted && showBorders.value) drawProvinceBordersLayer',
-                 # 2026-10-21：相机移动期还会跳过聚落/标签/小地图（cameraMotion），
-                 # 门控条件因此变长；判据只要求"同一行里既有 !blitted 又有 drawBurgs"。
-                 'if (!blitted && showBurgs.value && (!cameraMotion || strokeBaseBuilding)) drawBurgsLayer'):
-        if gate not in sm:
-            fails.append(f'🔴 静态层没有受“贴图帧”门控：{gate!r}（贴图帧会把它们再画一遍）')
-    if 'if (!strokeBaseBuilding) drawRiverPathsLayer' in sm:
+    # 🔴 2026-12-03：绘制调用外面多了一层分层计时包装 `profRun(prof, 'id', () => …)`。
+    #   判据不再比整行字面量（比的是“怎么写”），改成 **同一行里既有门控条件、又有那个绘制调用**
+    #   （比的是“受什么管”）—— 门控语义一字未变：静态层必须 `!blitted`，动态层必须 `!strokeBaseBuilding`。
+    def _line_with(text, call):
+        for ln in text.split('\n'):
+            if call in ln and ln.strip().find('//') != 0:
+                return ln
+        return ''
+
+    def _inside_blitted(text, call):
+        """调用是否在 `if (!blitted) { … }` 那个块里（贴图帧门控的**语义**，与写法无关）"""
+        i = text.find('if (!blitted) {')
+        if i < 0:
+            return False
+        j = text.find('\n  }\n', i)
+        k = text.find(call, i)
+        return k > 0 and (j < 0 or k < j)
+
+    for cond, call in (('showRiverBase', 'drawRiverPathsLayer('),
+                       ('showBorders', 'drawProvinceBordersLayer('),
+                       # 2026-10-21：相机移动期还会跳过聚落/标签/小地图（cameraMotion），
+                       # 门控条件因此变长；判据只要求"同一行里既有 !blitted 又有 drawBurgs"。
+                       ('showBurgs', 'drawBurgsLayer(')):
+        ln = _line_with(sm, call)
+        if not ln or '!blitted' not in ln or cond not in ln:
+            fails.append(f'🔴 静态层没有受“贴图帧”门控：{call}（必要条件：!blitted + {cond}；'
+                         f'实测行 {ln.strip()[:120]!r}）—— 贴图帧会把它们再画一遍')
+    # 自带河那一行自己的条件只有 showRiverBase（`!blitted` 在外层块上）—— 两项都要判
+    _rdl = _line_with(sm, 'drawRiversLayer(')
+    if not _rdl or 'showRiverBase' not in _rdl or not _inside_blitted(sm, 'drawRiversLayer('):
+        fails.append('🔴 静态层没有受“贴图帧”门控：drawRiversLayer(（必要条件：在 `if (!blitted) {` 块里 + '
+                     f'showRiverBase；实测行 {_rdl.strip()[:120]!r}）—— 贴图帧会把它们再画一遍')
+    _rp = _line_with(sm, 'drawRiverPathsLayer(')
+    if _rp and '!blitted' not in _rp:
         fails.append('🔴 底图河流又变回动态层了（`!strokeBaseBuilding` 且无 `!blitted`）'
                      '—— 贴图帧每帧重画一遍，白花时间；它应当在基帧里')
-    for gate in ('if (!strokeBaseBuilding && showRiverBase.value) drawSelectedRiverHighlightLayer',
-                 'if (!strokeBaseBuilding) drawVertexHandlesLayer', 'if (!strokeBaseBuilding) drawPreviewOverlayLayer'):
-        if gate not in sm:
-            fails.append(f'🔴 动态层没有从基帧里排除：{gate!r}（基帧会把草稿烙进去 → 拖笔留鬼影）')
+    for cond, call in (('showRiverBase', 'drawSelectedRiverHighlightLayer('),
+                       ('', 'drawVertexHandlesLayer('),
+                       ('', 'drawPreviewOverlayLayer(')):
+        ln = _line_with(sm, call)
+        if not ln or '!strokeBaseBuilding' not in ln or (cond and cond not in ln):
+            fails.append(f'🔴 动态层没有从基帧里排除：{call}（必要条件：!strokeBaseBuilding'
+                         f'{" + " + cond if cond else ""}；实测行 {ln.strip()[:120]!r}）'
+                         '（基帧会把草稿烙进去 → 拖笔留鬼影）')
     # 缓存只在明确的高频手势里启用（不许全局挂上）
     # 2026-10-31：mousedown 搬进 scenario/interaction/down.js —— 判据把那份源码一起读
     with open(os.path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'interaction', 'down.js'), encoding='utf-8') as f:

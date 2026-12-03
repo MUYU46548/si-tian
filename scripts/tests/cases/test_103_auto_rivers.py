@@ -309,7 +309,12 @@ def source_gates():
         fails.append('🔴 缺 `showRiverBase`（自带河的门控）')
     if 'const showRiverAuto = computed(' not in sc:
         fails.append('🔴 缺 `showRiverAuto`（自动河的门控）')
-    if 'if (showRiverBase.value) drawRiversLayer(ctx.value' not in sc:
+    # 2026-12-03：绘制调用外面多了一层分层计时包装 `profRun(prof, 'draw.rivers', () => …)`。
+    #   判据从"整行字面量"改成"**同一行里**既有 showRiverBase、又有 drawRiversLayer 调用"
+    #   （门控语义不变：自带河必须受 showRiverBase 管）。
+    _river_gate_line = next((ln for ln in sc.split('\n')
+                             if 'drawRiversLayer(' in ln and ln.strip().find('//') != 0), '')
+    if 'showRiverBase' not in _river_gate_line:
         fails.append('🔴 `drawRivers`（自带河）没有走 `showRiverBase` —— 选“只画自动生成”时自带河藏不掉')
     if 'autoRivers.value.length > 0 && showRiverAuto.value' not in sc:
         fails.append('🔴 自动河没有走 `showRiverAuto` —— 选“只画底图自带”时自动河藏不掉')

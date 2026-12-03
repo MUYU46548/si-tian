@@ -70,17 +70,9 @@
       </div>
     </div>
 
-    <!-- A5（2026-10-29）：造陆 = 整张底图重来，但手绘地形不该顺手丢掉。
-         只在**确实有手绘**时露出来 —— 没有手绘时不放一个永远勾着的空开关。 -->
-    <label
-      v-if="handCount > 0"
-      class="lgen-check"
-      title="造陆会整张换掉高度图；勾上 = 把这张图上已手绘/笔刷改过的高度按图幅相对位置搬到新地形（只对同种子有效）。关掉 = 手绘全部丢弃。"
-    >
-      <input type="checkbox" v-model="keepHandEdits" data-testid="lgen-keep-hand" />
-      保留手绘地形
-      <span class="lgen-sub">（{{ handCount }} 格；同种子才有效；对新地形对不上的会如实丢弃）</span>
-    </label>
+    <!-- A5（2026-10-29）的“保留手绘地形”开关已随“应用”一起退掉（2026-12-03）：
+         面板只出形状候选、不落库，世界生成统一走 `generateWorld`（cells）。
+         开关没有写口就是死控件（点了没反应），不留。 -->
 
     <div class="lgen-cands-head">
       <span>候选（同参数、不同种子）</span>
@@ -130,8 +122,6 @@ import {
   normalizeLandParams, describeLandParams, rollSeed, resolveLandTerrainCells,
 } from '../utils/terrainParams';
 import { reliefRgb } from '../utils/landmassRelief';
-// A5（2026-10-29）：面板要知道"这张图上有没有手绘"，只需要**读**（写回的唯一实现在 store）
-import { activeHandEdits } from '../utils/handEdits';
 
 const props = defineProps({
   baseMapKey: { type: String, default: '' },
@@ -155,16 +145,7 @@ const busy = ref(false);
 const previewMs = ref(null);
 const warn = ref('');
 const progress = ref('');
-// A5：默认保留（与“地形生成参数”面板的 tgen-keep-hand 同一默认值）
-const keepHandEdits = ref(true);
 const canvases = new Map();
-
-/** 这张底图（绑定行星时 = 行星那份）上**当前有效**的手绘格数 */
-const handCount = computed(() => {
-  if (!props.baseMapKey) return 0;
-  const hm = store.getHeightmapFor ? store.getHeightmapFor(props.baseMapKey) : null;
-  return activeHandEdits(hm).length;
-});
 
 function shapeName(id) {
   return { continent: '圆润大陆', elongated: '长条大陆', archipelago: '群岛' }[id] || id;
