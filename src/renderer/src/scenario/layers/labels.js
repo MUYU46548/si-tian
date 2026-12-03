@@ -415,7 +415,12 @@ export function createLabelLayers() {
           provT = (Number(lb.effThickness) || Number(lb.obbThickness) || 0) * scale || Math.min(wPx, hPx);
           // 2026-11-29（用户「该大的不大，该小的不小」+ 新参考图 4/5）：字号只由省的屏幕厚度决定，
           // 上限 56（参考图最大档省名约占屏宽 4~5%，大省该有 50+），下限 16（用户：没字的省不能接受）。
-          provFs = Math.max(16, Math.min(56, provT * 0.62));
+          // 2026-12-03（用户：「先把地图做到能看」；`look-20261203-zoom.png` 实测）：
+          //   原来「省名字号 = 屏幕厚度 × 0.62，上限 56」—— 158% 档下大省名是 **50px 大字**，
+          //   横跨半块陆地、压住河与邻省名，整张图像水印。EU4 的**省名**是 13~18px 的小字；
+          //   随领土变大的只有**国名**（见上面 polity 那段）。两处一起收：
+          //   系数 0.62 → 0.45、上限 56 → 30、下限 16 → 13（仍是「字号随省」，只是不再失控）。
+          provFs = Math.max(13, Math.min(30, provT * 0.45));
           style = { ...PROVINCE_LABEL_STYLE, fontSize: provFs };
         }
         // 势力名字号按**领土屏幕面积**给；sqrt 让面积翻 4 倍字号才翻倍，避免碎国名糊成一片
@@ -426,9 +431,12 @@ export function createLabelLayers() {
           //   四个字的势力名竖排占掉半屏高，把省界和省名全压住（用户："地名挤在一起看不清"）。
           //   EU4 那个"大国名约占图宽 6%"量的是**全图铺满视口**的档位；我们常看的是
           //   "整幅缩在视口里"，地图宽 ≫ 视口宽，按地图宽算 → 字号随地图规模失控。
-          // 改为按**视口宽**比例 + 48px 硬顶：字号与"用户眼前这块屏"挂钩，换多大项目都一样。
-          const cap = Math.max(20, Math.min(48, W * 0.055));
-          const byArea = Math.max(20, Math.min(cap, Math.sqrt(Math.max(1, areaPx)) * 0.38));
+          // 2026-12-03（用户：「先把地图做到能看」+ `look-20261203-zoom.png` 实测）：
+          //   48px 硬顶在 158% 档把国名画成**满屏水印**（四个字横跨两块陆地、还压住省名），
+          //   而 EU4 成图上大国名约占图宽 **2.8%**（1080 → 30px）。两处一起收：
+          //   硬顶 48 → 30、面积系数 0.38 → 0.30、下限 20 → 16（碎国名仍要能读）。
+          const cap = Math.max(16, Math.min(30, W * 0.028));
+          const byArea = Math.max(16, Math.min(cap, Math.sqrt(Math.max(1, areaPx)) * 0.30));
           // 🔴 2026-11-28：还要**放得下** —— 字宽 ≤ 领土屏幕直径的 90%；
           //    否则面积给的大字号会撑出省界、压住邻国名（5000 省实测截图）
           const chars = Array.from(String(lb.text || '')).length;
