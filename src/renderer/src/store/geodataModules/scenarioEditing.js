@@ -5332,20 +5332,26 @@ export function createScenarioEditingModule(ctx) {
       const width = 1152;
       // 掩膜口径与渲染层**同一份函数**（`reliefLandRingsFor({landFeatures})`）：只传数组
       // 会绕过 `__SITIAN_RELIEF_MASK__` 开关，烘出来的图跟屏幕上那张对不上。
-      const built = buildHeightmapRaster(hm, 'relief', {
-        ...RELIEF_BAKE_OPTS,
-        bakeWidth: width,
-        landRings: reliefLandRingsFor({ landFeatures }),
-      });
-      if (!built || !built.canvas || typeof built.canvas.toDataURL !== 'function') return null;
-      const dataUrl = built.canvas.toDataURL('image/png');
+      const landRings = reliefLandRingsFor({ landFeatures });
+      const bakeAt = (w) => {
+        const b = buildHeightmapRaster(hm, 'relief', { ...RELIEF_BAKE_OPTS, bakeWidth: w, landRings });
+        if (!b || !b.canvas || typeof b.canvas.toDataURL !== 'function') return null;
+        const d = b.canvas.toDataURL('image/png');
+        if (!d || d.length < 512) return null;
+        return { width: w, minX: b.minX, minY: b.minY, w: b.w, h: b.h, dataUrl: d };
+      };
+      const full = bakeAt(width);
       // 1.5MB 的 base64 大约 800KB 的图：超过就不塞进项目文件（宁可不存，不把项目变相册）
-      if (!dataUrl || dataUrl.length < 1024 || dataUrl.length > 1_500_000) return null;
+      if (!full || full.dataUrl.length > 1_500_000) return null;
+      // 小档（288 宽，约 20~40KB）：开图第一帧先贴它 —— 解码只要几十毫秒，
+      // 屏幕上不会出现"先空一帧再出地形"，清晰版解好再替换（2026-12-03 用户选这条路）。
+      const thumb = bakeAt(288);
       return {
         key: `${stamp}|${styleKey}`,
         width,
-        minX: built.minX, minY: built.minY, w: built.w, h: built.h,
-        dataUrl,
+        minX: full.minX, minY: full.minY, w: full.w, h: full.h,
+        dataUrl: full.dataUrl,
+        thumb: thumb ? { width: 288, minX: thumb.minX, minY: thumb.minY, w: thumb.w, h: thumb.h, dataUrl: thumb.dataUrl } : null,
       };
     } catch (e) {
       return null;

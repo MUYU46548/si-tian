@@ -86,48 +86,86 @@ async function decodeDataUrl(rec) {
 
 /**
  * 项目里存的那张浮雕图命中就直接用；正在解码时返回 `null`（这一帧先不画浮雕）。
- * 宽度：存进去的是 1152（`bakeWidthFor` 的上限），所以开图任何缩放都够。
+ *
+ * 两档（2026-12-03 用户选"小档先顶一帧"）：
+ *   · `rec.thumb`（288 宽，几十 KB）→ **先贴**：解码几十毫秒，屏幕上不出现空地形；
+ *   · `rec.dataUrl`（1152 宽）→ 视觉够清晰的那张，解好之后**替换**掉小档并重画一帧。
+ * 语义：undefined = 项目里没有（或过期）→ 调用方照常现烘；null = 有、正在解小档 → 这一帧先不烘。
  */
 function useProjectCache(baseMap, dk, need, hm, stamp, styleKey) {
   const rec = baseMap && baseMap.reliefCache;
-  // 语义：undefined = 项目里没有（或过期） → 调用方照常现烘；
-  //       null      = 有、正在解码 → 调用方**这一帧先不烘**（否则缓存永远白存）；
-  //       对象      = 命中
-  try {
-    if (typeof window !== 'undefined' && window && window.__SITIAN_RELIEF_CACHE_DEBUG__) {
-      console.error('[relief-proj]', 'hasBaseMap=', !!baseMap, 'hasCache=', !!(baseMap && baseMap.reliefCache),
-        'recKey=', rec && rec.key, 'dk=', dk, 'need=', need, 'recW=', rec && rec.width);
-    }
-  } catch (e) { /* 日志 */ }
+  const dbg = (...a) => {
+    try {
+      if (typeof window !== 'undefined' && window && window.__SITIAN_RELIEF_CACHE_DEBUG__) console.error('[relief-proj]', ...a);
+    } catch (e) { /* 日志 */ }
+  };
   if (!rec || rec.key !== dk || projFailed.has(dk)) return undefined;
-  if (!(Number(rec.width) >= need)) return undefined;  // 存的那张比现在需要的窄 → 走现烘
-  const hit = projDecoded.get(dk);
-  if (hit) {
-    slot = { hm, stamp, width: Number(rec.width) || need, styleKey, raster: hit };
-    return hit;
+  dbg('cache', 'need=', need, 'fullW=', rec.width, 'thumb=', !!(rec.thumb && rec.thumb.dataUrl));
+
+  // ① 清晰版已经解好 → 直接用
+  const full = projDecoded.get(dk);
+  if (full && Number(rec.width) >= need) {
+    slot = { hm, stamp, width: Number(rec.width) || need, styleKey, raster: full };
+    return full;
   }
-  if (!projPending.has(dk)) {
-    const t0 = Date.now();
-    projPending.set(dk, t0);
-    decodeDataUrl(rec).then((raster) => {
-      projPending.delete(dk);
-      const ms = Date.now() - t0;
-      try {
-        if (typeof window !== 'undefined' && window && window.__SITIAN_RELIEF_CACHE_DEBUG__) {
-          console.error('[relief-proj] decode', ms + 'ms', raster ? 'ok' : 'fail');
-        }
-      } catch (e) { /* 日志 */ }
-      if (!raster) { projFailed.add(dk); notifyRerender(); return; }
-      projDecoded.set(dk, raster);
-      notifyRerender();
-    }).catch(() => { projPending.delete(dk); projFailed.add(dk); notifyRerender(); });
+
+  // ② 小档已经解好 → 先贴它（同时后台解清晰版）
+  const thumb = thumbDecoded.get(dk);
+  if (thumb) {
+    slot = { hm, stamp, width: Math.max(need, Number(rec.width) || need), styleKey, raster: thumb };
+    startFullDecode(rec, dk);
+    return thumb;
   }
-  // 让路：解码期间这一帧先不烘（否则缓存白存）。开关 `window.__SITIAN_RELIEF_DEFER__`
-  // 默认开；实测 data URL 解码 1.3~2.7s、现烘 0.53s 时它是负优化，需要按实测决定开/关。
-  const deferOn = typeof window === 'undefined' || !window || window.__SITIAN_RELIEF_DEFER__ !== false;
-  if (deferOn && Date.now() - projPending.get(dk) < 3000) return null;
-  // 解码还没回来：照常现烘（后台解码完成后，下一次重画会命中）
+
+  // ③ 小档没解 → 立刻开始解；这一帧让路（解码通常几十毫秒，比现烘 0.5s 划算）
+  const thumbRec = rec.thumb && rec.thumb.dataUrl ? rec.thumb : null;
+  if (thumbRec) {
+    if (!thumbPending.has(dk) && !thumbFailed.has(dk)) startThumbDecode(thumbRec, dk);
+    const deferOn = typeof window === 'undefined' || !window || window.__SITIAN_RELIEF_DEFER__ !== false;
+    if (deferOn && thumbPending.has(dk) && Date.now() - thumbPending.get(dk) < 2000) return null;
+  }
+  // ④ 没有小档（老项目）→ 后台解清晰版，这一帧照常现烘
+  startFullDecode(rec, dk);
   return undefined;
+}
+
+const thumbDecoded = new Map();
+const thumbPending = new Map();
+const thumbFailed = new Set();
+
+function startThumbDecode(rec, dk) {
+  const t0 = Date.now();
+  thumbPending.set(dk, t0);
+  decodeDataUrl(rec).then((raster) => {
+    thumbPending.delete(dk);
+    const ms = Date.now() - t0;
+    try {
+      if (typeof window !== 'undefined' && window && window.__SITIAN_RELIEF_CACHE_DEBUG__) {
+        console.error('[relief-proj] thumb decode', ms + 'ms', raster ? 'ok' : 'fail');
+      }
+    } catch (e) { /* 日志 */ }
+    if (!raster) { thumbFailed.add(dk); notifyRerender(); return; }
+    thumbDecoded.set(dk, raster);
+    notifyRerender();
+  }).catch(() => { thumbPending.delete(dk); thumbFailed.add(dk); notifyRerender(); });
+}
+
+function startFullDecode(rec, dk) {
+  if (projDecoded.has(dk) || projPending.has(dk) || projFailed.has(dk)) return;
+  const t0 = Date.now();
+  projPending.set(dk, t0);
+  decodeDataUrl(rec).then((raster) => {
+    projPending.delete(dk);
+    const ms = Date.now() - t0;
+    try {
+      if (typeof window !== 'undefined' && window && window.__SITIAN_RELIEF_CACHE_DEBUG__) {
+        console.error('[relief-proj] full decode', ms + 'ms', raster ? 'ok' : 'fail');
+      }
+    } catch (e) { /* 日志 */ }
+    if (!raster) { projFailed.add(dk); notifyRerender(); return; }
+    projDecoded.set(dk, raster);
+    notifyRerender();
+  }).catch(() => { projPending.delete(dk); projFailed.add(dk); notifyRerender(); });
 }
 
 // 落盘缓存：`disk` = 已经读进内存的那几张（key → {width, raster}）；`diskPending` = 正在读的 key
