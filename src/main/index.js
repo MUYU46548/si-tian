@@ -110,7 +110,12 @@ function createWindow() {
   applyWindowMode(mainWindow, getWindowMode());
 
   if (process.env.NODE_ENV === 'development') {
-    mainWindow.loadURL('http://localhost:5180');
+    // 2026-12-03：开发态 URL 可被环境变量覆盖（默认仍是 5180）。
+    // 起因：本机另一个项目的 dev server 占着 5180，示例生成器/截图只能起在别的端口；
+    // 而这里原来写死 5180 → 真实 Electron 会去连别人的页面（应用挂载超时）。
+    // 打包态走 file://，这个分支只在 dev 用。
+    const devPort = Number(process.env.SITIAN_DEV_PORT) || 5180;
+    mainWindow.loadURL(process.env.SITIAN_DEV_URL || `http://localhost:${devPort}`);
     if (process.env.OPEN_DEVTOOLS === '1') {
       mainWindow.webContents.openDevTools();
     }

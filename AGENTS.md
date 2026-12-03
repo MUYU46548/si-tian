@@ -66,7 +66,7 @@
 
 | 命令 | 干什么 / 判据 |
 |---|---|
-| `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare <a> <b>]` | N1 像素基线：拍 / 对拍三枚指纹（整图 + 关标注 + 河层）。**改观感必须重立**并在这里写新 tag；当前 `v20261129d` 已漂移，重立见卡 `像素基线-v20261129d-已漂移基-eb8272e2` |
+| `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare <a> <b>]` | N1 像素基线：拍 / 对拍三枚指纹（整图 + 关标注 + 河层）。**改观感必须重立**并在这里写新 tag；当前 = **`v20261203a`**（`hash e971a63c` / `hashNoLabels 84153a5c` / **`riverHash c76405c6`**，2026-12-03 立：省界有机化 + 省名分档 + 海名描边 + 河宽下限 2.2px）。旧的 `v20261129d` 作废 |
 | `python scripts/tests/tools/probe_scale_frames.py --project <f> --key <k> [--profile] [--profile-open]` | 规模帧时间（开图 / 暖帧 / 平移 / 放大），**性能账唯一入口** |
 | `node scripts/tests/tools/make_bench_project.mjs --provinces N --grid G` | 造压测项目（1 万 / 2 万省） |
 | `node scripts/tests/tools/probe_snapshot_depth.mjs` | 快照能退几步（**只读**真实项目，逐份 restore 核对内容） |
