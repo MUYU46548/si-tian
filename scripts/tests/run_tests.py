@@ -58,8 +58,20 @@ for _stream in (sys.stdout, sys.stderr):
 from lib.cdp import find_page_ws, wait_for  # noqa: E402
 from lib.helpers import open_harness_project, set_real_data  # noqa: E402
 
-DEV_PORT = 5180
-CDP_PORT = 9222
+# 🔴 2026-12-03：端口可被环境变量覆盖。起因：本机另一个项目（绒花墨坊 console）的 dev server
+#    正占着 5180，而 ree_port() 会 	askkill /F 掉**任何**占着该端口的进程 ——
+#    等于司天的截图/回归会把别人的开发服务器杀掉。覆盖口让两边能同时跑：
+#      SITIAN_DEV_PORT=5190 SITIAN_CDP_PORT=9232 python scripts/tests/tools/shot_real_project.py …
+#    默认值不变（5180 / 9222），老脚本与文档一字不用改。
+def _env_port(name, default):
+    try:
+        v = int(str(os.environ.get(name) or '').strip())
+        return v if 1 <= v <= 65535 else default
+    except Exception:
+        return default
+
+DEV_PORT = _env_port('SITIAN_DEV_PORT', 5180)
+CDP_PORT = _env_port('SITIAN_CDP_PORT', 9222)
 INDEX_HTML = os.path.join(ROOT, 'src', 'renderer', 'index.html')
 MOCK_DATA_DIR = os.path.join(ROOT, 'src', 'renderer', 'mock-data')
 # 环境相关常量：可用环境变量覆盖（SITIAN_VAULT / SITIAN_EDGE_EXE），也可用 --vault / --edge 覆盖

@@ -4542,7 +4542,14 @@ export function createScenarioEditingModule(ctx) {
     if (t.kind !== 'planet' && opts.rivers !== false) {
       try {
         const net = buildRiverNetwork(
-          { grid: payload.grid, h: payload.h, lakes: payload.lakes },
+          // 🔴 2026-12-03 修（用户："气候和地形都做完了吗？河流不应该跟那些东西联动吗？"）：
+          //    这里原来只传 `{ grid, h, lakes }` —— 气候刚在上面算出来、就躺在 `payload` 里，
+          //    却**没交给河网生成器**。`buildRiverNetwork` 的口径是"降水当 flux 权重"
+          //    （`hm.prec` 全 0 时按均匀降雨兜底），所以生成出来的 656 条河**与降水无关**：
+          //    实测 sample 落库数据 corr(width, 沿线降水) = 0.022，干湿两半的河格覆盖
+          //    36.8% / 47.7%（几乎一样）。同一份地形喂上 prec 后：干区 25.4%、湿区 64.4%，
+          //    全干区起河的条数 214 → 141。这一行就是"气候→河流"的唯一接线点。
+          { grid: payload.grid, h: payload.h, lakes: payload.lakes, temp: payload.temp, prec: payload.prec, biome: payload.biome },
           // 河网阈值（2026-11-08）：面板上那两个可选门槛 —— **默认 0 时一个键都不传**，
           // 所以“老参数重新生成”仍然逐字节一致（`toRiverOptions` 的注释里写了为什么）。
           { minFlux: MIN_FLUX_TO_FORM_RIVER + 90, ...riverOpts },

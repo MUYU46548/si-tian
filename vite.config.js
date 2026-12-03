@@ -41,7 +41,11 @@ export default defineConfig({
     format: 'iife',
   },
   server: {
-    port: 5180,
+    // 2026-12-03：端口可被 `SITIAN_DEV_PORT` 覆盖（默认仍是 5180）。
+    // 起因：另一项目的 dev server 占着 5180 时，司天的截图/回归脚本会把**别人的**服务器
+    // 当成自己的旧实例 taskkill 掉；有覆盖口才能两边并存（与 `scripts/tests/run_tests.py`
+    // 读同一个环境变量）。
+    port: Number(process.env.SITIAN_DEV_PORT) || 5180,
     strictPort: true,
   },
   resolve: {

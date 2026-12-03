@@ -6,16 +6,32 @@
 用法：from lib.cdp import CDP, wait_for
 """
 import json
+import os
 import time
 import urllib.request
 
 import websocket
 
-CDP_PORT = 9222
-APP_URL = 'http://localhost:5180/'
+# 🔴 2026-12-03：端口可被环境变量覆盖（默认值不变）。起因：另一项目的 dev server 占着 5180 时，
+#    司天的截图/回归脚本会把别人的服务器当成自己的旧实例 taskkill 掉。覆盖口：
+#      SITIAN_DEV_PORT=5190 SITIAN_CDP_PORT=9232 python scripts/tests/tools/shot_real_project.py …
+#    与 scripts/tests/run_tests.py、vite.config.js 读同一组变量。
+def _env_port(name, default):
+    try:
+        v = int(str(os.environ.get(name) or '').strip())
+        return v if 1 <= v <= 65535 else default
+    except Exception:
+        return default
 
 
-def find_page_ws(port=CDP_PORT, timeout=30, prefer_prefix='http://localhost:5180'):
+CDP_PORT = _env_port('SITIAN_CDP_PORT', 9222)
+DEV_PORT = _env_port('SITIAN_DEV_PORT', 5180)
+APP_URL = 'http://localhost:%d/' % DEV_PORT
+
+
+def find_page_ws(port=CDP_PORT, timeout=30, prefer_prefix=None):
+    if prefer_prefix is None:
+        prefer_prefix = APP_URL
     """通过 /json 获取第一个 page target 的 webSocketDebuggerUrl。
 
     🔴 必须优先挑**应用页**（2026-10-19 实测）：Edge 在一次 PNG 导出后会打开

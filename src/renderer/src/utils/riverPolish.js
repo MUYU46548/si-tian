@@ -95,7 +95,7 @@ export function smoothControlPoints(points, opts = {}) {
 //   真实地图（EU4 也是）在这一档只画**主河**，支流是拉近才出现的 —— 这不是藏数据，
 //   是制图的分级（generalization）；数据一条没动，拉近就全回来。
 // 口径：`frac = 本档保留的最小 width/最宽 width`
-//   · scale ≤ minScale（默认 0.55，即适屏档）→ frac = minFrac（默认 0.16 → sample 留 32 条）
+//   · scale ≤ minScale（默认 0.55，即适屏档）→ frac = minFrac（默认 0.10 → sample 留 88 条）
 //   · scale ≥ fullScale（默认 1.9）→ frac = 0（全画）
 //   · 中间线性过渡（不会有"忽然一半河没了"的跳变感，因为过渡是连续的）
 // 覆盖口（排障/对照用）：
@@ -103,7 +103,7 @@ export function smoothControlPoints(points, opts = {}) {
 export const RIVER_LOD_DEFAULTS = Object.freeze({
   minScale: 0.55,
   fullScale: 1.9,
-  minFrac: 0.16,
+  minFrac: 0.10,
 });
 
 function lodOverrideFrac() {
