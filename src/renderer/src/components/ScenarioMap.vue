@@ -996,7 +996,7 @@ import { ensureMapFont } from '../utils/mapFont';
 import { drawBackgroundLayer, drawBiomeLegendLayer } from '../scenario/layers/background';
 import { renderProfiler, attachFrameTotal } from '../scenario/renderProfile';
 import { rasterProgressiveOpts, setRasterRefineHandler, bakeWidthFor } from '../scenario/rasterRefine';
-import { reliefRasterForBaseMap } from '../scenario/reliefRasterSlot';
+import { reliefRasterForBaseMap, warmReliefForBaseMap } from '../scenario/reliefRasterSlot';
 import { reliefPatchPass } from '../scenario/viewBake';
 import { attachProvinceFillBitmap } from '../scenario/provinceFillBake';   // 规模刀 2：省色块整幅位图
 import { ensureStrokeBaseFrame } from '../scenario/strokeBaseFrame';
@@ -3950,6 +3950,14 @@ function getReliefRaster() {
   const hm = baseMapKey.value ? store.getHeightmapFor(baseMapKey.value) : null;
   return hm ? reliefRasterForBaseMap(hm, bakeWidthFor(hm, cameraScale.value), baseMap.value) : null;
 }
+
+// 预热浮雕的**落盘缓存**（2026-12-03）：高度图一到位就去读盘（异步），
+// 赶在第一次绘制之前 —— 否则第一次绘制注定现烘，缓存等于白存。
+watch(
+  () => (baseMapKey.value ? store.getHeightmapFor(baseMapKey.value) : null),
+  (hm) => { if (hm) warmReliefForBaseMap(hm); },
+  { immediate: true },
+);
 
 /**
  * 导出的地形底图快照（2026-10-27）：“导出 = 你看到的那张图”。

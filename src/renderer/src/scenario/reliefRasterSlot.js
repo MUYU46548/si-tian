@@ -13,12 +13,19 @@
 //
 // 为什么单独一个模块：`ScenarioMap.vue` 有 6,120 行闸门（`unit/test_scenario_map_split.js` m1），
 // 这段解释与状态放进去就要挤掉别的代码。
+//
+// ── 落盘缓存（2026-12-03，用户："一次烘焙好的地形底图非常有潜力"）────────────────────
+// 内存槽只管"这一次运行"；关掉应用再开，整幅还是要重烘（实测 549ms / 1152×722）。
+// 所以烘完顺手写一份 PNG 到 IndexedDB（`scenario/reliefCacheIdb.js`，键 = 内容指纹 + 口径），
+// 下次开图**先查盘**：命中就直接贴、不烘。任何异常（隐私模式 / 配额满）都静默降级成"没缓存"。
 
 import { buildHeightmapRaster, reliefStyleKey } from '../utils/heightmapRaster';
 import { heightmapStamp } from '../utils/heightmapStamp';
 
 export { heightmapStamp };
 import { reliefLandRings, reliefMaskEnabled } from '../utils/reliefLandMask';
+import { idbGetRelief, idbPutRelief } from './reliefCacheIdb';
+import { notifyRerender } from './rasterRefine';
 
 /**
  * 浮雕烘焙的取色参数（**唯一一份**）：整幅栅格与视口块（`viewBake.js`）必须同口径，
@@ -32,6 +39,34 @@ export function reliefLandRingsFor(baseMap) {
 }
 
 let slot = { hm: null, stamp: '', width: 0, styleKey: '', raster: null };
+
+// 落盘缓存：`disk` = 已经读进内存的那几张（key → {width, raster}）；`diskPending` = 正在读的 key
+const disk = new Map();
+const diskPending = new Map();   // dk → 开始读的时间（读盘期间先别烘，最多等 400ms）
+const diskKey = (stamp, styleKey) => `${stamp}|${styleKey}`;
+
+/** Blob(PNG) → 画布；解不出来就返回 null（当作没缓存） */
+async function decodeRaster(rec) {
+  if (!rec || !rec.blob || typeof document === 'undefined') return null;
+  const url = URL.createObjectURL(rec.blob);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error('decode-failed'));
+      i.src = url;
+    });
+    const cv = document.createElement('canvas');
+    cv.width = img.naturalWidth || img.width;
+    cv.height = img.naturalHeight || img.height;
+    cv.getContext('2d').drawImage(img, 0, 0);
+    return { canvas: cv, minX: rec.minX, minY: rec.minY, w: rec.w, h: rec.h };
+  } catch (e) {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 
 /**
  * 剧本视图浮雕栅格（`ScenarioMap` 的唯一入口，2026-11-29 从组件里搬出来）。
@@ -54,6 +89,26 @@ export function reliefRasterForBaseMap(hm, need, baseMap) {
 }
 
 /**
+ * 预热落盘缓存（**在高度图一到就调，别等第一次绘制** —— 读盘是异步的，
+ * 等绘制时才发起，第一次绘制注定还是要现烘，缓存等于白存）。
+ * 命中后 `reliefRasterFor` 会直接贴、不烘。
+ */
+export function warmReliefDiskCache(hm, styleKey) {
+  if (!hm || typeof indexedDB === 'undefined') return;
+  const dk = diskKey(heightmapStamp(hm), String(styleKey || ''));
+  if (disk.has(dk) || diskPending.has(dk)) return;
+  diskPending.set(dk, Date.now());
+  idbGetRelief(dk).then(async (rec) => {
+    diskPending.delete(dk);
+    if (!rec) return;
+    const raster = await decodeRaster(rec);
+    if (!raster) return;
+    disk.set(dk, { width: Number(rec.width) || 0, raster });
+    notifyRerender();
+  }).catch(() => { diskPending.delete(dk); });
+}
+
+/**
  * 取（必要时烘）浮雕整幅栅格。
  * @param {object} hm 高度图（**对象引用**就是缓存键：换对象 = 内容变了）
  * @param {number} need 当前缩放需要的烘焙宽度（`bakeWidthFor` 算出来的）
@@ -62,14 +117,57 @@ export function reliefRasterForBaseMap(hm, need, baseMap) {
  * @param {(width:number)=>object} build 烘焙函数（返回 `{canvas,minX,minY,w,h}`）
  * @returns {object|null}
  */
+/** 视图用的一行封装：口径（色带+掩膜）由本模块自己算，调用方只给高度图 */
+export function warmReliefForBaseMap(hm) {
+  warmReliefDiskCache(hm, reliefStyleKey());
+}
+
 export function reliefRasterFor(hm, need, styleKey, build) {
   if (!hm) return null;
   const key = String(styleKey || '');
   const stamp = heightmapStamp(hm);
-  // 命中条件：**内容指纹**相同（不是对象引用） + 口径相同 + 已有宽度够用
+  // ① 内存槽命中：内容指纹相同 + 口径相同 + 已有宽度够用
   if (slot.raster && slot.stamp === stamp && slot.styleKey === key && slot.width >= need) return slot.raster;
+  const dk = diskKey(stamp, key);
+  const dbg = (...a) => { try { if (typeof window !== 'undefined' && window && window.__SITIAN_RELIEF_CACHE_DEBUG__) console.error('[relief-slot]', ...a); } catch (e) { /* 日志 */ } };
+  dbg('call', Math.round(performance.now()), 'slotHit=', !!(slot.raster && slot.stamp === stamp && slot.styleKey === key && slot.width >= need), 'cached=', !!disk.get(dk), 'pending=', diskPending.has(dk));
+  // ② 落盘缓存命中（上次运行烘的那张）→ 直接提升进内存槽，**不烘**
+  const cached = disk.get(dk);
+  if (cached && cached.width >= need) {
+    slot = { hm, stamp, width: cached.width, styleKey: key, raster: cached.raster };
+    return cached.raster;
+  }
+  // ③ 盘上还没读进来：异步读一次（读完重画一帧，这一帧先用现烘的）
+  if (!cached && !diskPending.has(dk)) {
+    diskPending.set(dk, Date.now());
+    idbGetRelief(dk).then(async (rec) => {
+      diskPending.delete(dk);
+      if (!rec) { notifyRerender(); return; }
+      const raster = await decodeRaster(rec);
+      if (!raster) { notifyRerender(); return; }
+      disk.set(dk, { width: Number(rec.width) || 0, raster });
+      notifyRerender();
+    }).catch(() => { diskPending.delete(dk); notifyRerender(); });
+  }
+  // ③.5 **不要再做"读盘期间先不烘"**（2026-12-03 实测两次，都失败）：
+  //   首次绘制发生在适屏还没停稳的时候（need 会从 1024 跳到 1152），让路只会把烘焙推到
+  //   一个更小的宽度，然后又因为宽度不够再烘一次 —— 实测从 2 张变成 3 张，还丢了一帧浮雕。
+  //   正解在装载链路：**定稿时烘一张、开图前就拿到**（方寸卡「地形底图一次烘焙」的下一步）。
+  // ④ 现烘，并顺手落盘（下一次开图就不用烘了）
   const built = build(need);
-  if (built) slot = { hm, stamp, width: need, styleKey: key, raster: built };
+  if (built) {
+    slot = { hm, stamp, width: need, styleKey: key, raster: built };
+    try {
+      if (built.canvas && typeof built.canvas.toBlob === 'function') {
+        built.canvas.toBlob((blob) => {
+          if (!blob) return;
+          idbPutRelief(dk, {
+            width: need, blob, minX: built.minX, minY: built.minY, w: built.w, h: built.h,
+          }).then((ok) => { if (ok) disk.set(dk, { width: need, raster: built }); }).catch(() => {});
+        }, 'image/png');
+      }
+    } catch (e) { /* 落盘失败不影响这一帧 */ }
+  }
   return built;
 }
 
