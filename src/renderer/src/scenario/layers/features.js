@@ -25,7 +25,7 @@ import {
   collapseReversedRiverPoints, offsetPolyline, offsetPolylineVariable, riverSelGapForWidth,
 } from '../../utils/riverRender';
 import { weldRiverJunctions, snapRiverTails } from '../../utils/fmg/rivers';
-import { clipPolylineToCoast, MOUTH_OVERSHOOT } from '../../utils/coastline';
+import { clipPolylineToCoast, MOUTH_OVERSHOOT, MOUTH_PULLBACK } from '../../utils/coastline';
 import { smoothControlPoints, riverPassesLod } from '../../utils/riverPolish';
 
 /** 本图河曲线缓存（键 = 底图 rivers 数组引用；焊接/接尾巴与相机无关） */
@@ -198,7 +198,15 @@ export function drawRiverPathsLayer(c, view) {
       let curve = polished.length >= 3 ? catmullRomPoints(polished, 6) : polished;
       // 平滑之后再裁：Catmull-Rom 本身会把链尾拖出岸外一小段（旧注释已记过这笔）。
       if (coastMask && curve.length >= 2) {
-        const res = clipPolylineToCoast(curve, coastMask.lookup, { keepOvershoot: MOUTH_OVERSHOOT });
+        // 2026-12-03（用户：「河流过穿入海」）：裁到岸线之后还要**往陆侧回缩半个线宽**——
+        // 描边是 `lineCap:'round'`，端点会再往外画 6 世界单位（最粗河宽 12）≈ 10px。
+        // `MOUTH_PULLBACK` 让"描边的外沿"贴住海岸线，河口既不悬空也不捅进海里。
+        // 回缩量按**这条河自己的半宽**给：细支流 2.2 世界单位就够，干流最粗 12 → 要 6。
+        const halfW = basemapRiverWidthWorld(r, view.getMaxRiverWidth()) / 2;
+        const res = clipPolylineToCoast(curve, coastMask.lookup, {
+          keepOvershoot: MOUTH_OVERSHOOT,
+          pullBack: Math.max(MOUTH_PULLBACK, halfW),
+        });
         if (res.dropped) coastDroppedKept++;          // 整条都在水里：宁可画着让它可选中/可删，也不静默消失
         else if (res.trimmed) { curve = res.points; coastClipped++; }
       }

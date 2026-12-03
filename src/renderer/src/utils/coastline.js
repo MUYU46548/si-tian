@@ -32,6 +32,9 @@
  */
 export const MOUTH_OVERSHOOT = 0.6;
 
+/** 河口回缩量（世界单位）：描边端点是圆的，会再多画半个线宽 —— 裁到岸线后往回退这么多 */
+export const MOUTH_PULLBACK = 2.2;
+
 /**
  * 建“陆地掩膜”索引。
  *
@@ -186,6 +189,19 @@ export function clipPolylineToCoast(points, isLand, opts = {}) {
     try { return !!isLand(p.x, p.y); } catch (_) { return true; }   // 判定抛错 → 当陆地（宁可不裁）
   };
 
+  // 2026-12-03（用户：「河流过穿入海」）：河是**带线宽的描边**，`lineCap:'round'` 会在端点
+  // 再往外画半个线宽（最粗 12 世界单位 → 6 单位 ≈ 10px）。所以裁到岸线之后还要**往陆侧回缩**
+  // `pullBack`（世界单位），让"描边的外沿"刚好贴住海岸线。默认 0 = 旧行为。
+  const pullBack = Number.isFinite(opts.pullBack) ? Math.max(0, opts.pullBack) : 0;
+  const backOff = (from, to) => {
+    if (!(pullBack > 0)) return to;
+    const dx = to.x - from.x, dy = to.y - from.y;
+    const d = Math.hypot(dx, dy);
+    if (!(d > 1e-9)) return to;
+    const k = Math.min(1, pullBack / d);
+    return { x: to.x - dx * k, y: to.y - dy * k };
+  };
+
   let cut = src;
   let trimmed = false;
 
@@ -197,13 +213,13 @@ export function clipPolylineToCoast(points, isLand, opts = {}) {
     const a = src[end], b = src[end + 1];
     const cross = crossingPoint(a, b, landAt);
     cut = src.slice(0, end + 1);
+    let mouth = cross;
     if (keep > 0) {
       const d = Math.hypot(b.x - cross.x, b.y - cross.y);
       const k = d > 1e-9 ? Math.min(1, keep / d) : 0;
-      cut.push({ x: cross.x + (b.x - cross.x) * k, y: cross.y + (b.y - cross.y) * k });
-    } else {
-      cut.push(cross);
+      mouth = { x: cross.x + (b.x - cross.x) * k, y: cross.y + (b.y - cross.y) * k };
     }
+    cut.push(backOff(a, mouth));
     trimmed = true;
   }
 

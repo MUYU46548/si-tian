@@ -6,7 +6,7 @@
 
 import { DEFAULT_SCENARIO_GROUP } from '../../utils/scenarioGroups';
 import { buildSkeleton, conformToSkeleton } from '../../utils/provinceShape';
-import { clipPolylinesToCoast, clipSegmentToLand } from '../../utils/coastline';
+import { clipPolylinesToCoast, clipSegmentToLand, MOUTH_OVERSHOOT } from '../../utils/coastline';
 import { collapseReversedRiverPoints } from '../../utils/riverRender';
 import { currentOwnerRef, isStriped } from '../../utils/scenarioTimeline';
 import { nextProvinceColor } from '../../utils/scenarioPalette';
@@ -142,8 +142,10 @@ function getDisplayRivers() {
   let out = imported;
   const mask = getLandMask();
   if (mask && imported.length) {
-    // keepOvershoot = 0.6 格：让河口"咬"住海面一点点，贴死在岸线上会显得河没入海
-    out = clipPolylinesToCoast(imported, mask.lookup, { keepOvershoot: 8 }).list;
+    // 2026-12-03（用户：「河流过穿入海」）：这里原来写死 `keepOvershoot: 8`（世界单位），
+    // 158% 档 ≈ 12.6 屏幕像素 —— 每条入海河都拖出去一截。改成与导入河/手画河**同一个**
+    // `MOUTH_OVERSHOOT`（0.6 ≈ 1px），河口仍然咬住海面，但不再捅进海里。
+    out = clipPolylinesToCoast(imported, mask.lookup, { keepOvershoot: MOUTH_OVERSHOOT }).list;
   }
   st.displayRiverCache = { terrain, rivers, out };
   return out;
