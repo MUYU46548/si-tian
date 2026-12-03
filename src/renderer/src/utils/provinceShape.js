@@ -523,29 +523,11 @@ const renderRingCache = new WeakMap();
  */
 function looksGridDerived(points) {
   const n = points.length;
-  // 64 点以下不认（手绘/描点会先过 `simplifyClosedTrace`，点数少且方向连续；
-  // 格点环是几百上千点，这个门槛不会漏掉它，也不会去削用户刻意摆的尖角）。
-  if (n < 64) return false;
-  // 2026-12-03 二次修正：first pass 用“轴对齐”判据，实测**抓不到** ——
-  // 格点环是 marching-squares 轮廓，台阶是**45° 对角**的（不是纯横竖），轴对齐占比上不去。
-  // 改用真正稳定的判据：**方向变化频率**。格点环每个 1~2 世界单位的台阶就转一次向，
-  // 手绘/描点的环相邻边方向连续。抽 200 条边看中位转角：≥ 18° 就是台阶。
-  const step = Math.max(1, Math.floor(n / 200));
-  const turns = [];
-  for (let i = 0; i < n; i += step) {
-    const a = points[i];
-    const b = points[(i + step) % n];
-    const c = points[(i + step * 2) % n];
-    if (!a || !b || !c) continue;
-    const a1 = Math.atan2(py(b) - py(a), px(b) - px(a));
-    const a2 = Math.atan2(py(c) - py(b), px(c) - px(b));
-    let d = Math.abs(a2 - a1);
-    if (d > Math.PI) d = Math.PI * 2 - d;
-    turns.push(d);
-  }
-  if (!turns.length) return false;
-  turns.sort((x, y) => x - y);
-  return turns[Math.floor(turns.length / 2)] >= 0.31;   // 18°
+  // 2026-12-03 三次修正：**判据就是要简单**。前两版（轴对齐 / 中位转角）都实测漏检
+  // （同一条海岸线不同省的中位转角 0.15~1.04 都有，门槛卡在中间就漏）。
+  // 现在只认点数：≥64 点的环一定是**机器生成**的（手绘/描点会先过 `simplifyClosedTrace`，
+  // 落库时点数远小于这个量级；带贝塞尔控制柄的环下面还有单独的逃生口）。
+  return n >= 64;
 }
 
 export function ringPointsForRender(ring, pins) {
@@ -564,7 +546,10 @@ export function ringPointsForRender(ring, pins) {
     renderRingCache.set(key, { pins: pinSet, out: ring.points });
     return ring.points;
   }
-  const out = smoothRing(ring.points, 2, pinSet);
+  // 2026-12-03（用户「省份边界像针扎」）：2 轮不够 —— 格点环在 4 点跨度上的**中位转角 37°**
+  //   （实测 40 个省的抽样），2 轮 Chaikin 只削掉一半，屏幕上还剩 1~2px 的锯齿。
+  //   3 轮：转角降到 ~1/8，且**只切角不外扩**（交点表照旧钉死共享链两端，不会开洞）。
+  const out = smoothRing(ring.points, 3, pinSet);
   renderRingCache.set(key, { pins: pinSet, out });
   return out;
 }
