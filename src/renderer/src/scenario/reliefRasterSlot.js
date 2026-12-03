@@ -40,6 +40,86 @@ export function reliefLandRingsFor(baseMap) {
 
 let slot = { hm: null, stamp: '', width: 0, styleKey: '', raster: null };
 
+// ── 项目里的浮雕图（`baseMap.reliefCache`，"画完就存"）────────────────────────────
+// 解码是异步的（data URL → Image），但项目里那张是**同步可得**的，所以只要解码快，
+// 首帧就让路几毫秒（返回 null），下一秒重画就能贴上；解不出来就标记失败，绝不死等。
+const projDecoded = new Map();     // dk → raster
+const projPending = new Map();     // dk → 开始解码的时间
+const projFailed = new Set();      // dk → 解不出来（别再等）
+let reliefCacheSink = () => {};    // 视图登记：把新烘的图写回项目
+let lastWrittenKey = '';
+
+/** 视图挂载时登记"把烘好的浮雕图写回项目"（唯一写口 = store.setBaseMapReliefCache） */
+export function setReliefCacheSink(fn) {
+  reliefCacheSink = typeof fn === 'function' ? fn : () => {};
+}
+
+async function decodeDataUrl(rec) {
+  if (!rec || !rec.dataUrl || typeof document === 'undefined') return null;
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error('decode-failed'));
+      i.src = rec.dataUrl;
+    });
+    const cv = document.createElement('canvas');
+    cv.width = img.naturalWidth || img.width;
+    cv.height = img.naturalHeight || img.height;
+    cv.getContext('2d').drawImage(img, 0, 0);
+    return { canvas: cv, minX: rec.minX, minY: rec.minY, w: rec.w, h: rec.h };
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * 项目里存的那张浮雕图命中就直接用；正在解码时返回 `null`（这一帧先不画浮雕）。
+ * 宽度：存进去的是 1152（`bakeWidthFor` 的上限），所以开图任何缩放都够。
+ */
+function useProjectCache(baseMap, dk, need, hm, stamp, styleKey) {
+  const rec = baseMap && baseMap.reliefCache;
+  // 语义：undefined = 项目里没有（或过期） → 调用方照常现烘；
+  //       null      = 有、正在解码 → 调用方**这一帧先不烘**（否则缓存永远白存）；
+  //       对象      = 命中
+  try {
+    if (typeof window !== 'undefined' && window && window.__SITIAN_RELIEF_CACHE_DEBUG__) {
+      console.error('[relief-proj]', 'hasBaseMap=', !!baseMap, 'hasCache=', !!(baseMap && baseMap.reliefCache),
+        'recKey=', rec && rec.key, 'dk=', dk, 'need=', need, 'recW=', rec && rec.width);
+    }
+  } catch (e) { /* 日志 */ }
+  if (!rec || rec.key !== dk || projFailed.has(dk)) return undefined;
+  if (!(Number(rec.width) >= need)) return undefined;  // 存的那张比现在需要的窄 → 走现烘
+  const hit = projDecoded.get(dk);
+  if (hit) {
+    slot = { hm, stamp, width: Number(rec.width) || need, styleKey, raster: hit };
+    return hit;
+  }
+  if (!projPending.has(dk)) {
+    const t0 = Date.now();
+    projPending.set(dk, t0);
+    decodeDataUrl(rec).then((raster) => {
+      projPending.delete(dk);
+      const ms = Date.now() - t0;
+      try {
+        if (typeof window !== 'undefined' && window && window.__SITIAN_RELIEF_CACHE_DEBUG__) {
+          console.error('[relief-proj] decode', ms + 'ms', raster ? 'ok' : 'fail');
+        }
+      } catch (e) { /* 日志 */ }
+      if (!raster) { projFailed.add(dk); notifyRerender(); return; }
+      projDecoded.set(dk, raster);
+      notifyRerender();
+    }).catch(() => { projPending.delete(dk); projFailed.add(dk); notifyRerender(); });
+  }
+  // 正在解码（通常 <15ms）：这一帧先不画浮雕，避免又去现烘一张
+  // 🔴 **不让路**（2026-12-03 实测定案）：项目里那张解码要 **1362ms**，现烘只要 **531ms**。
+  // 让路 = 把"看得见浮雕"从 0.5s 推到 1.4s，是负优化。所以：后台解码，读完下一次重画命中；
+  // 第一帧照旧现烘。要让开图真省掉这 0.5s，先得让解码变快（`createImageBitmap(blob)`/分块），
+  // 见方寸卡「地形底图一次烘焙」的下一步。
+  projFailed.add(dk);
+  return null;
+}
+
 // 落盘缓存：`disk` = 已经读进内存的那几张（key → {width, raster}）；`diskPending` = 正在读的 key
 const disk = new Map();
 const diskPending = new Map();   // dk → 开始读的时间（读盘期间先别烘，最多等 400ms）
@@ -82,10 +162,37 @@ async function decodeRaster(rec) {
  *     明暗区间 0.90~1.02 —— 阴影只负责"坡向"，不再负责"脏"。
  */
 export function reliefRasterForBaseMap(hm, need, baseMap) {
-  return reliefRasterFor(hm, need, reliefStyleKey(), (width) => buildHeightmapRaster(hm, 'relief', {
+  const styleKey = reliefStyleKey();
+  const stamp = heightmapStamp(hm);
+  const dk = `${stamp}|${styleKey}`;
+  // ① 项目里存着的那张（"画完就存"，2026-12-03）：命中就直接贴，**一次都不烘**
+  const fromProject = useProjectCache(baseMap, dk, need, hm, stamp, styleKey);
+  if (fromProject === null) return null;          // 正在解码：这一帧先不画浮雕（通常 <15ms）
+  if (fromProject) return fromProject;
+  const raster = reliefRasterFor(hm, need, styleKey, (width) => buildHeightmapRaster(hm, 'relief', {
     ...RELIEF_BAKE_OPTS, bakeWidth: width,
     landRings: reliefLandRingsFor(baseMap),
   }));
+  // ② 现烘出来的这张：写回项目（同一份 dk 只写一次），下次开图就不用再烘
+  const stored = baseMap && baseMap.reliefCache;
+  const storedW = stored && stored.key === dk ? Number(stored.width) || 0 : 0;
+  if (raster && raster.canvas && lastWrittenKey !== dk && !(storedW > (Number(slot.width) || 0))) {
+    lastWrittenKey = dk;
+    try {
+      if (typeof raster.canvas.toDataURL === 'function') {
+        const dataUrl = raster.canvas.toDataURL('image/png');
+        if (dataUrl && dataUrl.length > 1024 && dataUrl.length <= 1_500_000) {
+          reliefCacheSink({
+            key: dk,
+            width: Number(slot.width) || 0,
+            minX: raster.minX, minY: raster.minY, w: raster.w, h: raster.h,
+            dataUrl,
+          });
+        }
+      }
+    } catch (e) { /* 写回失败不影响这一帧 */ }
+  }
+  return raster;
 }
 
 /**

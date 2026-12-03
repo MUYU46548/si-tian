@@ -15,6 +15,12 @@ import { provinceAdjacency, growPolities } from '../../utils/provinceGen/politie
 import { buildScenarioPayload } from '../../utils/provinceGen/scenario';
 import { generateNames } from '../../utils/provinceGen/names';
 import { createFmgRandom } from '../../utils/fmg/rng';
+// 浮雕底图（2026-12-03，"底图画完就直接存"）：生成/保存世界时顺手把**那张图**烘出来存进项目，
+// 开图直接贴 → 不再是每次打开都花 0.9s 现算。取色与渲染层同一份（`heightmapRaster` + `RELIEF_BAKE_OPTS`），
+// 不另写第二套口径。
+import { buildHeightmapRaster, reliefStyleKey } from '../../utils/heightmapRaster';
+import { RELIEF_BAKE_OPTS, reliefLandRingsFor } from '../../scenario/reliefRasterSlot';
+import { heightmapStamp } from '../../utils/heightmapStamp';
 
 // ── A1/M1（2026-09-24）：高度图归属访问 ──────────────────────────────────────
 // 规则与理由见 utils/heightmapAccess.js 与 docs/A1_DATA_MODEL_DECISION.md。
@@ -5261,12 +5267,19 @@ export function createScenarioEditingModule(ctx) {
     const now = new Date().toISOString();
     const beforeBm = bm;
     const beforeSc = sc;
+    // ── 浮雕底图：**画完就存**（2026-12-03 用户："底图画完就直接存了吗？"）──────────
+    // 高度图/省界/河都在项目里，唯独"由高度图算出来的那张浮雕"没存 → 每次开图重算 0.9s。
+    // 这里在**生成世界这一笔**里把那张图烘好（1152 宽，与渲染层同一份取色/掩膜口径），
+    // 存进 `baseMaps[key].reliefCache`，下次开图直接解码贴图。
+    // 存不下（图 > ~1.5MB base64）就不存：宁可不存，也不让项目文件变成相册。
+    const reliefCache = bakeReliefCache(payload.heightmap, payload.landFeatures);
     const afterBm = {
       ...bm,
       heightmap: payload.heightmap,
       terrain: payload.terrain,
       // 河与地形同一笔：撤销时一起回退（`buildRiverNetwork` 的输入就是上面那份高度图）
       rivers: riversAfter,
+      reliefCache: reliefCache || null,
       // 旧地形注记同理：山系/海域/平原名还指着旧地形的坐标
       terrainLabels: [],
       // 🔴 旧海岸环（landFeatures）是"高精度海岸"的唯一来源，新地图上叠着旧海岸 =
@@ -5301,6 +5314,54 @@ export function createScenarioEditingModule(ctx) {
       stats: payload.meta,
       message: `已生成 ${payload.meta.provinces} 省 / ${payload.meta.polities} 势力（一条 Ctrl+Z 可撤回）`,
     };
+  }
+
+  /**
+   * 烘一张浮雕底图（存进项目用）。返回 `{ key, width, minX, minY, w, h, dataUrl }` 或 null。
+   *
+   * 口径与渲染层**同一份**：`buildHeightmapRaster(hm,'relief', ...)` + `RELIEF_BAKE_OPTS` +
+   * 掩膜（`landFeatures`，与画出来的海岸线对齐）。宽度固定 1152（= `bakeWidthFor` 的上限），
+   * 所以开图时"需要宽度"永远 ≤ 存进去的宽度 → 直接命中。
+   */
+  function bakeReliefCache(hm, landFeatures) {
+    try {
+      if (!hm || !hm.grid || !Array.isArray(hm.grid.points) || !hm.grid.points.length) return null;
+      const stamp = heightmapStamp(hm);
+      if (!stamp) return null;
+      const styleKey = reliefStyleKey();
+      const width = 1152;
+      // 掩膜口径与渲染层**同一份函数**（`reliefLandRingsFor({landFeatures})`）：只传数组
+      // 会绕过 `__SITIAN_RELIEF_MASK__` 开关，烘出来的图跟屏幕上那张对不上。
+      const built = buildHeightmapRaster(hm, 'relief', {
+        ...RELIEF_BAKE_OPTS,
+        bakeWidth: width,
+        landRings: reliefLandRingsFor({ landFeatures }),
+      });
+      if (!built || !built.canvas || typeof built.canvas.toDataURL !== 'function') return null;
+      const dataUrl = built.canvas.toDataURL('image/png');
+      // 1.5MB 的 base64 大约 800KB 的图：超过就不塞进项目文件（宁可不存，不把项目变相册）
+      if (!dataUrl || dataUrl.length < 1024 || dataUrl.length > 1_500_000) return null;
+      return {
+        key: `${stamp}|${styleKey}`,
+        width,
+        minX: built.minX, minY: built.minY, w: built.w, h: built.h,
+        dataUrl,
+      };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /**
+   * 把烘好的浮雕图写回底图（**不进 undo**：它是派生物，不是用户编辑）。
+   * 保存时随项目一起落盘；开图时 `reliefRasterSlot` 直接拿它，不再现烘。
+   */
+  function setBaseMapReliefCache(baseMapKey, cache) {
+    const cur = baseMaps.value[baseMapKey];
+    if (!cur) return false;
+    baseMaps.value = { ...baseMaps.value, [baseMapKey]: { ...cur, reliefCache: cache || null } };
+    if (typeof scheduleAutoSave === 'function') scheduleAutoSave();
+    return true;
   }
 
   /**
@@ -5400,6 +5461,7 @@ export function createScenarioEditingModule(ctx) {
     synthesizeBaseMapTerrain,
     generateCellsProvinces,
     generateWorld,
+    setBaseMapReliefCache,
     // A6（2026-10-29）：行星侧同一个实现（目标只是"容器不同"，推演/手绘/气候不复制）
     synthesizePlanetTerrain,
     // 2026-10-25（P0-1）：参数化预览（**只读**，返回 1~4 张候选给面板画缩略图；不写任何数据）

@@ -11,6 +11,12 @@
 // 本文件**不 import 任何东西**（纯函数、可在 Node 里单测）—— 别把渲染依赖带进来。
 
 /**
+ * 高度图内容指纹。
+ *
+ * 🔴 求和用**整数**（每格 ×1000 取整）：同一份数据在"刚生成时是普通数组、存盘再读回来是
+ * Float32Array"两种情况下，浮点求和的尾数会差（实测 572800.6295641974 vs 572800.636），
+ * 指纹就永远对不上、缓存永远不命中。量化到 1e-3 之后两边都是同一个整数。
+ *
  * @param {{h?:ArrayLike<number>, grid?:{cellsX?:number, cellsY?:number, spacing?:number}, shoreline?:Array}} hm
  * @returns {string} 指纹（空高度图返回 ''）
  */
@@ -19,10 +25,11 @@ export function heightmapStamp(hm) {
   const grid = hm.grid || {};
   const h = hm.h || [];
   const n = h.length | 0;
-  // 全量求和（不是抽样）：24k 格 ≈ 一次 0.05ms，但**任何一格**改动都必须换指纹 ——
-  // 抽样版（每 97 格取一个）实测会漏掉改动（单测 a2 抓到过），那种指纹等于没有。
   let sum = 0;
-  for (let i = 0; i < n; i++) sum = (sum + (Number(h[i]) || 0)) % 1000003;
+  for (let i = 0; i < n; i++) {
+    const v = Number(h[i]);
+    if (Number.isFinite(v)) sum += Math.round(v * 1000);
+  }
   const shore = hm.shoreline && hm.shoreline.length ? hm.shoreline.length : 0;
   return `${grid.cellsX | 0}x${grid.cellsY | 0}|${n}|${sum}|${shore}|${Number(grid.spacing) || 0}`;
 }

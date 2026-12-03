@@ -996,7 +996,7 @@ import { ensureMapFont } from '../utils/mapFont';
 import { drawBackgroundLayer, drawBiomeLegendLayer } from '../scenario/layers/background';
 import { renderProfiler, attachFrameTotal } from '../scenario/renderProfile';
 import { rasterProgressiveOpts, setRasterRefineHandler, bakeWidthFor } from '../scenario/rasterRefine';
-import { reliefRasterForBaseMap, warmReliefForBaseMap } from '../scenario/reliefRasterSlot';
+import { reliefRasterForBaseMap, warmReliefForBaseMap, setReliefCacheSink } from '../scenario/reliefRasterSlot';
 import { reliefPatchPass } from '../scenario/viewBake';
 import { attachProvinceFillBitmap } from '../scenario/provinceFillBake';   // 规模刀 2：省色块整幅位图
 import { ensureStrokeBaseFrame } from '../scenario/strokeBaseFrame';
@@ -5041,7 +5041,13 @@ onMounted(async () => {
   }
   if (!cvs) return;
   ctx.value = cvs.getContext('2d');
-  setRasterRefineHandler(() => render(), () => (baseMapKey.value ? store.getHeightmapFor(baseMapKey.value) : null)); window.__SITIAN_RENDER__ = render; window.__SITIAN_OPEN_STAGES__ = { t0: (performance.now ? performance.now() : Date.now()), firstFrameStart: null, fullStart: null };
+  setRasterRefineHandler(() => render(), () => (baseMapKey.value ? store.getHeightmapFor(baseMapKey.value) : null));
+  // 浮雕底图写回项目的唯一出口（2026-12-03）：烘完一张就把 data URL 交给 store，
+  // 保存时随项目落盘 —— 下次开图直接解码贴图，不再现烘。
+  setReliefCacheSink((cache) => {
+    const k = baseMapKey.value;
+    if (k && cache && cache.key) store.setBaseMapReliefCache(k, cache);
+  }); window.__SITIAN_RENDER__ = render; window.__SITIAN_OPEN_STAGES__ = { t0: (performance.now ? performance.now() : Date.now()), firstFrameStart: null, fullStart: null };
   // 排障口（2026-11-29）：相机停稳。隐藏窗口里 140ms 的 settle 定时器会被节流，截图脚本
   // 只能拿到"cameraMotion=true"的帧（标签层整层跳过，看起来像标签没画）。这里清标志 + 立即重绘。
   window.__SITIAN_CAMERA_SETTLE__ = () => { settleCamera(); };

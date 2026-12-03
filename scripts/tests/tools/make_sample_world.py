@@ -351,22 +351,6 @@ def main():
         })()""")
         print('保存:', saved)
 
-        # 4.5) 裁掉自动快照：项目文件里 `snapshots` 是**整份地图的副本**，
-        #      cells 世界一份就 9.5MB（示例 19.6MB 里的一半）—— 示例是演示件，不背这份历史。
-        #      实测：裁掉后 19.6MB → 10.1MB，图一模一样（截图逐像素同）。
-        try:
-            with open(file_path, 'r', encoding='utf-8') as f:
-                proj = json.load(f)
-            n = len(proj.get('snapshots') or [])
-            if n:
-                proj['snapshots'] = []
-                with open(file_path, 'w', encoding='utf-8') as f:
-                    json.dump(proj, f, ensure_ascii=False, separators=(',', ':'))
-                print('快照: 裁掉 %d 条（%d 字节 → %d 字节）'
-                      % (n, len(json.dumps(proj)) , os.path.getsize(file_path)))
-        except Exception as e:
-            print('裁快照失败（不影响示例）:', e)
-
         # 5) 进剧本视图、选中示例底图、适屏，再截一张图供人眼复核
         try:
             cdp.eval("""(() => {
@@ -425,6 +409,19 @@ def main():
             except Exception as e:
                 print('污染检查失败：', e)
                 return 1
+            # 🔴 裁自动快照必须放在**最后**（2026-12-03 实测）：步骤 4 存盘后会继续点 UI，
+            #    应用会自动保存 → 快照又写回来。这里裁完就退出进程，不会再被覆盖。
+            try:
+                with open(file_path, encoding='utf-8') as f:
+                    proj = _json.load(f)
+                n = len(proj.get('snapshots') or [])
+                if n:
+                    proj['snapshots'] = []
+                    with open(file_path, 'w', encoding='utf-8') as f:
+                        _json.dump(proj, f, ensure_ascii=False, separators=(',', ':'))
+                    print('快照: 裁掉 %d 条 → %.1fMB' % (n, os.path.getsize(file_path) / 1048576.0))
+            except Exception as e:
+                print('裁快照失败（不影响示例）:', e)
             print('PROVINCES=%d' % gj.get('terrain', 0))
             return 0
         print('没有生成项目文件')
