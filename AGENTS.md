@@ -68,7 +68,7 @@
 
 | 命令 | 干什么 / 判据 |
 |---|---|
-| `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare <a> <b>]` | N1 像素基线：拍 / 对拍三枚指纹（整图 + 关标注 + 河层）。**改观感必须重立**并在这里写新 tag；当前 = **`v20261204c`**（`hash 78d39c30` / `hashNoLabels 3b238d4` / **`riverHash 488df2dc`**，2026-12-03 夜立：**河色沉到 `#4b7a96`** + 格点环平滑（海岸/省界台阶）+ 浅海带 5px/0.34 + 岸线 1.4px + 省名/国名字号收敛）。旧的 `v20261204b` / `v20261204a` / `v20261203f` / `v20261203e` / `v20261203a` / `v20261129d` 作废 |
+| `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare <a> <b>]` | N1 像素基线：拍 / 对拍三枚指纹（整图 + 关标注 + 河层）。**改观感必须重立**并在这里写新 tag；当前 = **`v20261204d`**（`hash e92cd6ac` / `hashNoLabels 2c7b3379` / **`riverHash 6c308dbc`**，2026-12-03 夜立：**政治水洗 0.50 → 0.35**（地形从省色下透出来）+ 河色沉 `#4b7a96` + 格点环平滑 + 浅海带 5px/0.34 + 岸线 1.4px + 省名/国名字号收敛）。旧的 `v20261204c` / `v20261204b` / `v20261204a` / `v20261203f` / `v20261203e` / `v20261203a` / `v20261129d` 作废 |
 | `python scripts/tests/tools/probe_scale_frames.py --project <f> --key <k> [--profile] [--profile-open]` | 规模帧时间（开图 / 暖帧 / 平移 / 放大），**性能账唯一入口** |
 | `node scripts/tests/tools/make_bench_project.mjs --provinces N --grid G` | 造压测项目（1 万 / 2 万省） |
 | `node scripts/tests/tools/probe_snapshot_depth.mjs` | 快照能退几步（**只读**真实项目，逐份 restore 核对内容） |

@@ -57,7 +57,9 @@ export const EXPORT_OCEAN = '#24455f';
  * 对照口：`window.__SITIAN_POLITICAL_WASH__`（非法值回落 0.50，默认 undefined = 产品口径）。
  * 搬出 `ScenarioMap.vue` 的原因之一：那个文件有 6,120 行闸门（`unit/test_scenario_map_split.js` m1）。
  */
-export const POLITICAL_WASH = 0.5;
+// 2026-12-03（用户「整个地图都烂死了 / 还差得很远」）：0.50 在屏幕上把浮雕压成一张平色纸，
+// 实测 wash 0.32 时山脊/谷地读得出来、省色仍分得开。取 0.35（0.50 的一半多一点）。
+export const POLITICAL_WASH = 0.35;
 
 /** 当前政治水洗比例（读对照口；非法值回落产品默认） */
 export function politicalWashNow() {
