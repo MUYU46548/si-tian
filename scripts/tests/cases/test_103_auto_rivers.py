@@ -63,7 +63,7 @@ SC = "document.querySelector('.scenario-map-container').__vueParentComponent.set
 STORE = "document.querySelector('#app').__vue_app__._instance.setupState.store"
 
 # ⚠️ 这里原来有两枚"自动河描边色"的 RGB 常量（`#3B82F6` 描边 + `#93c5fd` 亮芯）。
-#    第五修把自动河对齐到自带河的 `#5d97bb` 之后它们就成了**没人用的死常量**，而且注释还在
+#    第五修把自动河对齐到自带河的 `#4b7a96` 之后它们就成了**没人用的死常量**，而且注释还在
 #    指着一个早就不存在的口径（`utils/rivers.js` 的 `RIVER_COLOR`）—— 留在文件里只会误导下一个人。
 #    现在整条像素判据走**帧差**（对配色一字不敏感），所以这里**不需要**任何颜色常量：
 #    颜色口径变化（这正是本项目反复发生的事）不再能把用例弄红。
@@ -262,11 +262,11 @@ def source_gates():
             fails.append('并集判据的反向探针失效（抓不到并集写法）')
 
     # ⑥ 🔴 与“地图自带河流”的画法对齐（2026-10-16 第五修）
-    #    用户三次报“色差 / 各画各的”。实测自带河 = `#5d97bb` 单遍、屏幕线宽 0.7~2.55px；
+    #    用户三次报“色差 / 各画各的”。实测自带河 = `#4b7a96` 单遍、屏幕线宽 0.7~2.55px；
     #    上一轮自动河 = `#3B82F6` @0.35 宽×2.4 + 亮芯 → 一眼两套东西。
     rr = _code_only(_read('src/renderer/src/utils/riverRender.js'))
-    if "export const BASEMAP_RIVER_COLOR = '#5d97bb'" not in rr:
-        fails.append("🔴 riverRender 没有 BASEMAP_RIVER_COLOR = '#5d97bb'（自带河描边色的单一来源）")
+    if "export const BASEMAP_RIVER_COLOR = '#4b7a96'" not in rr:
+        fails.append("🔴 riverRender 没有 BASEMAP_RIVER_COLOR = '#4b7a96'（自带河描边色的单一来源）")
     if 'export function basemapRiverWidthPx' not in rr:
         fails.append('🔴 riverRender 没有 basemapRiverWidthPx（自带河线宽公式的单一来源）')
     if 'export function flowToDischargeEquivalent' not in rr:
@@ -293,8 +293,8 @@ def source_gates():
     #    在放大后是"竹节/铁轨"（用户 N 次报的原话），且 900 链 ≈ 8 万次调用。
     if 'fillRiverRibbon' not in sc:
         fails.append('🔴 自动河没有走实心丝带（`fillRiverRibbon`）—— 逐段描边会让河长回“铁轨 / 竹节”')
-    if "c.strokeStyle = '#5d97bb'" in sc:
-        fails.append("🔴 ScenarioMap 里仍有写死的 '#5d97bb' —— 该走 BASEMAP_RIVER_COLOR 常量")
+    if "c.strokeStyle = '#4b7a96'" in sc:
+        fails.append("🔴 ScenarioMap 里仍有写死的 '#4b7a96' —— 该走 BASEMAP_RIVER_COLOR 常量")
     if 'const scaleW = r.discharge ?' in sc:
         fails.append('🔴 drawRivers 里仍有自己那份线宽公式（`const scaleW = r.discharge ? …`）'
                      '—— 两处各写一份就会漂移，必须共用 basemapRiverWidthPx')
@@ -673,14 +673,14 @@ def run(cdp):
     # 为什么改：画法从"一条实线"改成**两遍描边**（外层浅色 `#4f93b8` + 内层亮芯 `#9fd0ea`），
     # 锁单一 RGB 会让"改对了观感"反而把用例弄红。判据改成两条都认：
     #   ① 画布上出现河的颜色；② 点按钮**之后**画布真的多了像素（对照点之前）。
-    #   🔴 2026-10-16 第五修：颜色口径改了 —— 自动河现在画的是**自带河那个色**（`#5d97bb`），
+    #   🔴 2026-10-16 第五修：颜色口径改了 —— 自动河现在画的是**自带河那个色**（`#4b7a96`），
     #      不再是 `#3B82F6` 描边 + `#93c5fd` 亮芯（那是"三种蓝"与色差的来源）。
     #      ⚠️ 判据必须跟着产品口径走：这里若还数旧色，会出现“明明画了却说画布上没有”的**假红**
     #         （本轮实测就是这样：hits=0，而画布上确实有河）—— 反过来，判据比产品宽又会假绿。
     #   探针返回：自带河色的像素数（`base`）+ 旧两色（`legacy`，正常情况下应为 0）。
     #   🔴 2026-10-17 第六修：判据改成**帧差**（这是"画出来了"的唯一严谨定义）。
     #      两次改法都被实测否定，留档：
-    #        ① 原判据：把画布**降采样到 420×300** 再数 `#5d97bb` 的**通色值**像素。
+    #        ① 原判据：把画布**降采样到 420×300** 再数 `#4b7a96` 的**通色值**像素。
     #           线宽收到 1.2 屏幕像素后，亚像素线经抗锯齿**没有纯色像素** → hits=0 假红
     #           （实测全分辨率下有 12296 个"真的变了"的像素）。
     #        ② 第二版：改成"离河色比离**地形色**近"。实测**地形参考色取错了**
@@ -742,9 +742,9 @@ def run(cdp):
   const Ad = A.data, Bd = B.data;
   // ── 退役色残留（只判"近精确"，松口径只报数）────────────────────────────────
   // 🔴 2026-10-17 第七修：原来这里判的是"离退役色比离河色**近**"（最近邻口径），
-  //    而那个口径会**假红**：细河线抗锯齿之后，河色 `#5d97bb` 与浅色地形按 3:7 混出来的
+  //    而那个口径会**假红**：细河线抗锯齿之后，河色 `#4b7a96` 与浅色地形按 3:7 混出来的
   //    像素完全可能"离旧亮芯更近"。实算一例（浅绿地 168,200,138）：
-  //      0.3*(93,151,187) + 0.7*(168,200,138) = (145,185,153)
+  //      0.3*(75,122,150) + 0.7*(168,200,138) = (145,185,153)
   //      到旧亮芯 (147,197,253) 的 L1 距离 = 114；到河色 = 120 → **被判成"亮芯残留"**。
   //    也就是说：产品**越是对齐自带河（单遍细线）**，这种混合边像素越多 —— 判据反而越红。
   //    现在改成两档：

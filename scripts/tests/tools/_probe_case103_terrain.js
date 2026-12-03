@@ -33,7 +33,7 @@
   out.spacingPxAfter = Math.round(sp * sc.cameraScale * 100) / 100;
   out.netMinPxAfter = Math.round(sc.riverMinWidthForNet() * 100) / 100;
   out.hint = String(sc.provinceHint || '').slice(0, 140);
-  // 全画布统计河色（#5d97bb 附近，与 test_103 同口径但更宽）
+  // 全画布统计河色（#4b7a96 附近，与 test_103 同口径但更宽）
   sc.render();
   await new Promise(r => setTimeout(r, 120));
   const ctx2 = cvs.getContext('2d');

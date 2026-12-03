@@ -107,7 +107,7 @@ async function main() {
     const c = stubCtx();
     const pts = Array.from({ length: 40 }, (_, i) => ({ x: i * 10, y: Math.sin(i / 5) * 20 }));
     const widths = pts.map((_, i) => 1 + i * 0.1);
-    const n = RR.strokeTaperedLine(c, pts, widths, { color: '#5d97bb', chunks: 8 });
+    const n = RR.strokeTaperedLine(c, pts, widths, { color: '#4b7a96', chunks: 8 });
     assert(n === 8, `块数应为 8，实际 ${n}`);
     assert(c.calls.stroke === 8, `stroke 次数应为 8，实际 ${c.calls.stroke}`);
     assert(c.calls.fill === 0, `不该有 fill（多边形路线会自交出洞），实际 ${c.calls.fill}`);

@@ -255,7 +255,7 @@ EXPORT_JS = r"""(async () => {
   notes.svgPathCount = (svgText.match(/<path /g) || []).length;
   notes.svgTextCount = (svgText.match(/<text /g) || []).length;
   notes.svgPatternCount = (svgText.match(/<pattern /g) || []).length;
-  // 2026-11-27：河身色（#5d97bb）必须在 SVG 里 —— 河名一直有，河身此前一条都没有
+  // 2026-11-27：河身色（#4b7a96）必须在 SVG 里 —— 河名一直有，河身此前一条都没有
   notes.svgHasRiverColor = svgText.toUpperCase().indexOf('5D97BB') >= 0;
   // 文本层：势力名（整图 = 适屏档，画布与导出同一档位；省名只在放大档）+ 图例/剧本名
   // 2026-12-01：旧断言要的是“省名 甲省/乙省 + 白字”，那是 11-29 档位互斥之前的图；
@@ -292,7 +292,7 @@ EXPORT_JS = r"""(async () => {
 
   // ── 画布 ↔ 导出 的存在性对拍（2026-12-02）──────────────────────────────
   // 同一份 fixture：导出 PNG 上有的道路/首都星标/河流，画布（fit）上也必须真有。
-  // 颜色一律取生产常量（ROUTE_STYLES #d06324 / BURG_SIZES #ffd700 / 河 #5d97bb），
+  // 颜色一律取生产常量（ROUTE_STYLES #d06324 / BURG_SIZES #ffd700 / 河 #4b7a96），
   // 这边不另抄一份色值表 —— 否则“对拍”只是两张各自写死的图。
   let canvasParity = {};
   try {
@@ -544,7 +544,7 @@ def run(cdp):
     if not notes1.get('svgHasLabelInk'):
         fails.append('SVG 里没有墨字标注（fill="rgba(28, 22, 15, 0.88)"，与画布 POLITY_LABEL_STYLE 同源）')
     if not notes1.get('svgHasRiverColor'):
-        fails.append('SVG 里没有河流色 #5D97BB —— 河身没进导出（只有河名）')
+        fails.append('SVG 里没有河流色 #4B7A96 —— 河身没进导出（只有河名）')
     if not notes1.get('svgHasRouteColor'):
         fails.append('SVG 里没有道路色 #D06324 —— 道路层没进导出')
     if not notes1.get('svgHasBurgStar'):

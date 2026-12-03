@@ -266,7 +266,7 @@
     }
   }
 
-  // 颜色：**河身中段**取 5 点，与 #5d97bb 的最大通道偏差
+  // 颜色：**河身中段**取 5 点，与 #4b7a96 的最大通道偏差
   // ⚠️ 刻意避开最靠近源头的那一段：那里线宽不到 1 像素，画布上根本不存在"纯色像素"
   //    （整条线都是抗锯齿混色），拿它当判据会得到 20+ 的假偏差。源头那一点单独记一栏。
   const colorAt = (frac) => {
@@ -297,7 +297,7 @@
   out.thinHead = { frac: 0.12, color: headThin,
     dev: headThin ? Math.max(Math.abs(headThin[0] - 93), Math.abs(headThin[1] - 151), Math.abs(headThin[2] - 187)) : null,
     note: '最靠近源头那一段线宽 <1px → 画布上没有纯色像素；dev 大是抗锯齿混色，不是"第二种蓝"' };
-  out.targetColor = '#5d97bb (93,151,187)';
+  out.targetColor = '#4b7a96 (75,122,150)';
   out.alphaNote = '手画河水面 alpha 0.95 + 岸线 0.55 → 纯色像素的理论偏差下限 ≈4（不是 0）';
 
   revealOverlays();

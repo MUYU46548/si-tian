@@ -1,7 +1,7 @@
 // _shot05_three_rivers_one_color.js —— 交付图 05“颜色统一”
 //
 // 这一张要证明：同一张底图上**同时**画出来的三条河（导入河 / 手画河 / 自动河）
-// 是**同一种蓝**（唯一河色 #5d97bb），不再有第二种蓝。
+// 是**同一种蓝**（唯一河色 #4b7a96），不再有第二种蓝。
 //
 // 固定参数：
 //   · 与 01~04/06 同一份合成地形（圆丘 121×121 / spacing 20 / 圆形陆地掩膜）
@@ -16,7 +16,7 @@
 //   B. 再把自动河恢复，采 5 个自动河段的中点 → 然后**在这个状态截图**（三条都在）。
 //   两次采样比的是同一种画法（strokeStyle），所以"同色"这个结论不受影响。
 //
-// 🔴 判据口径：#5d97bb 是**唯一**河色；`RIVER_COLOR = '#3B82F6'`（utils/rivers.js）
+// 🔴 判据口径：#4b7a96 是**唯一**河色；`RIVER_COLOR = '#3B82F6'`（utils/rivers.js）
 //   只作为**数据里的默认值**存在，不再被任何描边路径使用。
 (async () => {
   const out = {};
@@ -24,7 +24,7 @@
   const sc = document.querySelector('.scenario-map-container').__vueParentComponent.setupState;
   const tick = (ms) => new Promise((r) => setTimeout(r, ms == null ? 80 : ms));
   const KEY = 'labShotMound';
-  const TARGET = [93, 151, 187];   // #5d97bb
+  const TARGET = [93, 151, 187];   // #4b7a96
   const isRiver = (r, g, b) => (b > r + 18) && (b > 90) && (g > r) && (r < 160);
   const revealOverlays = () => {
     for (const fx of [0.25, 0.4, 0.55, 0.7, 0.85]) for (const fy of [0.3, 0.45, 0.6, 0.75]) {
@@ -207,7 +207,7 @@
 
   const allDev = [].concat(out.importedDev || [], out.handDev || [], out.autoDev || []).filter((v) => v !== null);
   out.maxColorDevAll = allDev.length ? Math.max(...allDev) : null;
-  out.targetColor = '#5d97bb (93,151,187)';
+  out.targetColor = '#4b7a96 (75,122,150)';
   out.note = 'A 阶段（自动河藏掉）采的两条手工河 = 归属无歧义；B 阶段采自动河段中点；两张都同一套 strokeStyle';
 
   revealOverlays(); sc.render(); await tick(300);

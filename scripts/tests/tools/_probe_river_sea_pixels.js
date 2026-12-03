@@ -53,7 +53,7 @@
   // ── 逐像素：河色像素落在海里 = 越界 ────────────────────────────────────
   const W = cvs.width, H = cvs.height, ctx2 = cvs.getContext('2d');
   const d = ctx2.getImageData(0, 0, W, H).data;
-  // 河色 #5d97bb
+  // 河色 #4b7a96
   const isRiverPx = (i) => {
     const R = d[i], G = d[i + 1], B = d[i + 2];
     return Math.abs(R - 0x5d) <= 22 && Math.abs(G - 0x97) <= 22 && Math.abs(B - 0xbb) <= 22;

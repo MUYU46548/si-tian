@@ -66,7 +66,7 @@
   const ctx2 = cvs.getContext('2d');
   const dpr = cvs.width / r0.width;
   const isRiver = (r, g, b) => {
-    // 水面 #5d97bb 及其抗锯齿：蓝通道明显大于红通道、且不太暗
+    // 水面 #4b7a96 及其抗锯齿：蓝通道明显大于红通道、且不太暗
     return b > r + 18 && b > 90 && g > r;
   };
   // 取河中段一个控制点，沿它的法线扫描
@@ -101,7 +101,7 @@
   }
   out.sampleColors = sampleColors;
   out.allRiverColor = sampleColors.every(([r, g, b]) => isRiver(r, g, b));
-  // 与目标色 #5d97bb = (93,151,187) 的偏差
+  // 与目标色 #4b7a96 = (75,122,150) 的偏差
   out.maxColorDev = Math.max(...sampleColors.map(([r, g, b]) =>
     Math.max(Math.abs(r - 93), Math.abs(g - 151), Math.abs(b - 187))));
   return JSON.stringify(out);

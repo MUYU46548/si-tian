@@ -70,7 +70,7 @@ PROBE = r"""
   const perRiver = {};
   let riverStrokes = 0;
   for (const rec of window.__dup) {
-    if (rec.style !== '#5d97bb') continue;
+    if (rec.style !== '#4b7a96') continue;
     const k = key(rec.x, rec.y);
     if (!starts[k]) continue;
     riverStrokes++;

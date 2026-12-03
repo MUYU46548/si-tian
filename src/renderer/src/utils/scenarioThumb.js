@@ -26,7 +26,7 @@ import { openingSituation } from './scenarioCards.js';
 const THUMB_W = 680, THUMB_H = 400;          // 卡片缩略图尺寸（烘焙分辨率；CSS 里等比缩到卡宽）
 const SEA_COLOR = '#132b40';
 const LAND_FALLBACK = '#2e4a33';             // 无高度图时的陆地底色
-const RIVER_COLOR = '#5d97bb';               // 与画布自带河同色（BASEMAP_RIVER_COLOR 口径）
+const RIVER_COLOR = '#4b7a96';               // 与画布自带河同色（BASEMAP_RIVER_COLOR 口径）
 const BORDER_STROKE = 'rgba(12,16,22,0.55)';
 
 /* ══════════ 烘成品位图缓存（P0-2，2026-10-17 第三轮）══════════

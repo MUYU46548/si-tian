@@ -2294,7 +2294,7 @@ function drawCoastlineAndRidges(ctx) {
   ctx.save();
 
   // 海岸线
-  ctx.strokeStyle = '#5d97bb';
+  ctx.strokeStyle = '#4b7a96';
   ctx.lineWidth = 1.5 / zoom;
   ctx.beginPath();
   for (const seg of coastSegments) {

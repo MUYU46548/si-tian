@@ -417,7 +417,7 @@ export function useFullMapExport({ store, props, emit, renderer, currentMapData,
         const d = svgPathD(pts, { closed: false, straight: true });
         if (!d) continue;
         body.push(svgPath(d, {
-          fill: 'none', stroke: river.color || '#5d97bb',
+          fill: 'none', stroke: river.color || '#4b7a96',
           'stroke-width': river.width || 2, 'stroke-linecap': 'round',
         }));
       }

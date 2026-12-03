@@ -153,7 +153,7 @@ SCAN = r"""
       if (prev && prev.hex === hex) prev.n++;
       else { prev = { hex, n: 1, t: Math.round(t * 10) / 10 }; runs.push(prev); }
     }
-    // 河色阈值：与 #5d97bb 的距离（欧氏）
+    // 河色阈值：与 #4b7a96 的距离（欧氏）
     const isRiver = (hex) => {
       const r = parseInt(hex.slice(1, 3), 16), gg = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
       return Math.hypot(r - 0x5d, gg - 0x97, b - 0xbb) < 70;

@@ -1228,7 +1228,7 @@ import { buildLandMask, clipPolylineToCoast, clipPolylinesToCoast, clipSegmentTo
 //    画布上**只许有一个河色** = `RIVER_DRAW_COLOR`（`utils/riverRender.js`）。
 //    ⚠️ 本文件**不许再 import `RIVER_COLOR`**：那是"写进数据的默认值"，它一旦被用来描边，
 //       手画河就会与自带河/自动河分成两种蓝 —— 用户 2026-10-17 的截图正是如此
-//       （同一条河一半 #5d97bb 一半 #3B82F6）。`test_103` / `test_107` 有源码守卫。
+//       （同一条河一半 #4b7a96 一半 #3B82F6）。`test_103` / `test_107` 有源码守卫。
 // 🔴 2026-10-17（剧本底图节点编辑）：底图侧此前**只能整条删了重画** ——
 //    这里补上的三件（点河身=加拐点 / 拖节点=微调 / Del=删这个节点）用的判定与行星图
 //    **同一份**纯函数（`hitTestRiver` / `findRiverSegment` / `insertNodeBetween` /
@@ -1273,7 +1273,7 @@ import { beginInteraction, endInteraction } from '../utils/interactionGate';
 import {
   RIVER_STROKE, buildRiverPolyline, strokeRiver, strokeRiverNetwork, riverWidthAt,
   // 🔴 2026-10-16 第五修：与“地图自带河流”**逐字对齐**的画法常量/公式 ——
-  //    色 `#5d97bb`、线宽 `width*6*max(sqrt(discharge)/14, 0.6)` 夹在 0.7~4 屏幕像素。
+  //    色 `#4b7a96`、线宽 `width*6*max(sqrt(discharge)/14, 0.6)` 夹在 0.7~4 屏幕像素。
   // 🔴 2026-10-17 第六修：`RIVER_DRAW_COLOR` 是**唯一**河色；`drawCurvedRiver` 是
   //    “会弯 + 从头到尾变粗”的唯一实现（手画河 / 预览都走它，不再逐点画圆）。
   BASEMAP_RIVER_COLOR, RIVER_DRAW_COLOR, RIVER_BANK_COLOR, basemapRiverWidthPx, basemapRiverWidthWorld,
@@ -4748,7 +4748,7 @@ function renderFrame() {
     if (net.length) {
       // 🔴 2026-10-16 第五修：**观感与地图自带河流对齐** —— 同一个色、同一条线宽公式、同样单遍实线。
       //    实测（真实 desite 底图，zoom=1）：
-      //      · 自带河 `#5d97bb` 单遍，屏幕线宽 p50 **0.70px** / max 2.55px；
+      //      · 自带河 `#4b7a96` 单遍，屏幕线宽 p50 **0.70px** / max 2.55px；
       //      · 上一轮自动河 `#3B82F6` @0.35 宽×2.4 + 亮芯 `#93c5fd` → p50 **0.80px 实心 + 1.92px 光晕**。
       //    于是自动河像"发光的中蓝带子"、自带河像"贴着地形的细暗线"，一眼两套东西（用户原话：
       //    “依旧色差，依旧和底图自带河流各画各的”）。

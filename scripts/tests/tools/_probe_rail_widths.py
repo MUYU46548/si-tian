@@ -221,7 +221,7 @@ MEASURE = r"""
     return {
       z, widthOverride, cvY, x0, x1, camWanted: wantedScale, camActual: sm.cameraScale, midScreen,
       pageX: sx, pageY: y,
-      waterPx: runs.filter(r => d(r.hex, '#5d97bb') < 45).reduce((a, r) => a + r.n, 0),
+      waterPx: runs.filter(r => d(r.hex, '#4b7a96') < 45).reduce((a, r) => a + r.n, 0),
       bankPx: runs.filter(r => d(r.hex, '#3f6478') < 45).reduce((a, r) => a + r.n, 0),
       wideStrokes: log.filter(e => e.devPx >= 2).map(e => e.c + ' w' + e.w + ' ta' + e.ta + ' cam' + e.camScale + '=' + e.devPx + 'px')
                       .filter((v, i, a) => a.indexOf(v) === i).slice(0, 10),
@@ -229,7 +229,7 @@ MEASURE = r"""
       bankWaterPairs: (() => {
         const out = [];
         for (let i = 0; i + 1 < log.length; i++) {
-          if (log[i].c === '#3f6478' && log[i + 1].c === '#5d97bb') {
+          if (log[i].c === '#3f6478' && log[i + 1].c === '#4b7a96') {
             out.push({ bankW: log[i].w, waterW: log[i + 1].w, ta: log[i].ta, cam: log[i].camScale });
             if (out.length >= 6) break;
           }
@@ -336,22 +336,22 @@ def main():
   const out = {};
   // (a) 世界单位 8.4 + scale(16)：数学要求 8.4*16 = 134 设备像素
   out.world8_4_scaled16 = measure((g) => {
-    g.scale(16, 16); g.strokeStyle = '#5d97bb'; g.lineWidth = 8.4; g.lineCap = 'butt';
+    g.scale(16, 16); g.strokeStyle = '#4b7a96'; g.lineWidth = 8.4; g.lineCap = 'butt';
     g.beginPath(); g.moveTo(12, 1); g.lineTo(12.001, 2); g.stroke();
   });
   // (b) 已经换算成设备单位 0.52（= 8.4/16）在 scale(16) 下：
   out.device0_52_scaled16 = measure((g) => {
-    g.scale(16, 16); g.strokeStyle = '#5d97bb'; g.lineWidth = 0.52; g.lineCap = 'butt';
+    g.scale(16, 16); g.strokeStyle = '#4b7a96'; g.lineWidth = 0.52; g.lineCap = 'butt';
     g.beginPath(); g.moveTo(12, 1); g.lineTo(12.001, 2); g.stroke();
   });
   // (c) 不缩放、直接 8.4 设备像素（1x 的理论值）
   out.plain8_4 = measure((g) => {
-    g.strokeStyle = '#5d97bb'; g.lineWidth = 8.4; g.lineCap = 'butt';
+    g.strokeStyle = '#4b7a96'; g.lineWidth = 8.4; g.lineCap = 'butt';
     g.beginPath(); g.moveTo(200, 20); g.lineTo(200, 40); g.stroke();
   });
   // (d) 缩放 16 但线宽极大（200 世界单位 = 3200 设备像素）：看 Skia 有没有夹
   out.world200_scaled16 = measure((g) => {
-    g.scale(16, 16); g.strokeStyle = '#5d97bb'; g.lineWidth = 200; g.lineCap = 'butt';
+    g.scale(16, 16); g.strokeStyle = '#4b7a96'; g.lineWidth = 200; g.lineCap = 'butt';
     g.beginPath(); g.moveTo(12, 1); g.lineTo(12.001, 2); g.stroke();
   });
   return JSON.stringify(Object.assign(out, { fails: [] }));

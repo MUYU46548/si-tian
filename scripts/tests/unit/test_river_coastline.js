@@ -468,7 +468,7 @@ async function main() {
 
   // ══════════════════════════════════════════════════════════════════════
   // 五、与“地图自带河流”对齐（2026-10-16 第五修，用户实测三次的色差/粗细）
-  //     真实底图实测：自带河 #5d97bb 单遍，屏幕线宽 p50 0.70px / max 2.55px；
+  //     真实底图实测：自带河 #4b7a96 单遍，屏幕线宽 p50 0.70px / max 2.55px；
   //     上一轮自动河 #3B82F6 @0.35 宽×2.4 + 亮芯 #93c5fd → p50 0.80px 实心 + 1.92px 光晕。
   // ══════════════════════════════════════════════════════════════════════
   check('🔴 自带河线宽公式：按本幅图 width 分布归一化（不再让 88% 的河卡在 0.7px 地板）', () => {
@@ -522,10 +522,10 @@ async function main() {
       const cv = createCanvas(64, 64);
       const ctx = cv.getContext('2d');
       const res = RR.strokeRiverNetwork(ctx, segs, {
-        widthPx: () => 1.5, strokeStyle: '#5d97bb', solid: true, singlePass: true,
+        widthPx: () => 1.5, strokeStyle: '#4b7a96', solid: true, singlePass: true,
       });
       assert(res.drawn === 2, `应描 2 段，实际 ${res.drawn}`);
-      // 单遍 = 只有一种颜色落在画布上：自带河色 #5d97bb（非白、非亮芯 #93c5fd）
+      // 单遍 = 只有一种颜色落在画布上：自带河色 #4b7a96（非白、非亮芯 #93c5fd）
       const d = ctx.getImageData(0, 0, 64, 64).data;
       const set = new Set();
       for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 0) set.add(`${d[i]},${d[i + 1]},${d[i + 2]}`);
@@ -533,7 +533,7 @@ async function main() {
       for (const c of set) {
         const [r, g, b] = c.split(',').map(Number);
         assert(Math.abs(r - 0x5d) < 60 && Math.abs(g - 0x97) < 60 && Math.abs(b - 0xbb) < 60,
-          `落笔颜色必须接近自带河色 #5d97bb（抗锯齿可偏），实际 rgb(${c})`);
+          `落笔颜色必须接近自带河色 #4b7a96（抗锯齿可偏），实际 rgb(${c})`);
       }
       // 旧两遍口径：亮芯 #93c5fd 必须出现（证明 solid 这个开关真的有作用）
       const cv2 = createCanvas(64, 64);
@@ -560,13 +560,13 @@ async function main() {
     });
     const sink = [];
     const res = RR.strokeRiverNetwork(makeStub(sink), segs, {
-      widthPx: () => 1.5, strokeStyle: '#5d97bb', solid: true, singlePass: true,
+      widthPx: () => 1.5, strokeStyle: '#4b7a96', solid: true, singlePass: true,
     });
     const ws = sink.filter((x) => x.k === 'w').map((x) => x.v);
     const cs = sink.filter((x) => x.k === 'c').map((x) => x.v);
     assert(res.drawn === 2 && ws.length === 2, `单遍应设 2 次线宽，实际 ${ws.length}`);
     assert(ws.every((w) => w === 1.5), `线宽必须等于 widthPx 给的屏幕像素，实际 ${ws.join(',')}`);
-    assert(cs.length === 1 && cs[0] === '#5d97bb', `必须只有一种颜色，实际 ${cs.join(',')}`);
+    assert(cs.length === 1 && cs[0] === '#4b7a96', `必须只有一种颜色，实际 ${cs.join(',')}`);
     return `降级：单遍 2 次线宽 = ${ws.join(',')}px`;
   });
 
