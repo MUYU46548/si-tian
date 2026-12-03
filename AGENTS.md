@@ -46,6 +46,8 @@
 - `npm run prune-backups [-- --keep 5]`：备份轮转（留最近 3 份，超出的"复制 → 校验 → 删源"移到归档盘，**不删**）
 - `node scripts/rearrange-furniture-sizes.mjs --project <f.sitian> [--apply] [--json]`：家具尺寸重排
   （只动家具、保持中心点、容差内不动、缺尺寸不猜）
+- `node scripts/organic-borders.mjs --project <f.sitian> [--apply]`：**省界有机化**（默认 dry-run；
+  只动相邻两省共用边界，先焊接交汇点再按链重建；写前备份 + 写后读回校验；打印"共享边界近直段占比"前后值）
 - `node scripts/privacy-scan.mjs [--signature] [--self-test]`：隐私与署名扫描（发布门槛③，**必须 0 命中**；
   词表在 `scripts/privacy-terms.js`，明文不落库）
 - `node scripts/quote-audit.mjs`（直角引号：界面 0 / 代码 0）·

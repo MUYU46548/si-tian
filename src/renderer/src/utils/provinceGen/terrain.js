@@ -155,9 +155,12 @@ export function buildTerrain(cells, o = {}) {
     // 海岸由两者共同决定：核给大陆，细节给海湾/半岛。细节必须放大到与核同量级，
     // 否则 fBm 的方差太小（±0.1），海岸仍是一圈光滑椭圆（2026-11-28 前两版就是这样）。
     let v = mask * 0.8 + detail * 2.4;
+    // 边缘闭合（2026-12-03 加宽）：原来只闭 4%，大陆核会顶穿图幅 → 陆地被图幅切出一条**直边**，
+    // 屏幕上就是"地图被看不见的方框锁死，边缘平得发指"（用户批注 1）。现在闭 10%，
+    // 且把"核外"压得更狠，保证图幅四边永远留一圈海。
     const edgeDist = Math.min(x, width - x, y, height - y) / Math.min(width, height);
-    const edgeK = smoothstep(edgeDist / 0.04);
-    v = v * edgeK - (1 - edgeK) * 3.0;      // 边缘乘性闭合：再高的噪声也顶不出去
+    const edgeK = smoothstep(edgeDist / 0.10);
+    v = v * edgeK - (1 - edgeK) * 4.0;      // 边缘乘性闭合：再高的噪声也顶不出去
     score[i] = v;
     if (v > maxScore) maxScore = v;
     if (v < minScore) minScore = v;

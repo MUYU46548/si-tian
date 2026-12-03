@@ -5176,10 +5176,15 @@ export function createScenarioEditingModule(ctx) {
     const cells = buildCells({ width, height, spacing, jitter: 0.9, rng: createFmgRandom(seed) });
     const terrain = buildTerrain(cells, { seed, landRatio: Number(opts.landRatio) || 0.4 });
     const provinces = growProvinces(cells, terrain, { count: provinceCount, rng: createFmgRandom(seed + 1) });
-    const borders = buildProvinceBorders(cells, provinces.labels, { smoothIters: 2, noiseAmp: spacing * 0.35 });
+    // 省界观感（2026-12-03 用户批注 2「锯齿感太强、恐怖恶心」）：
+    //   边界噪声原来给 spacing×0.35（8.16 单位格距 → ±2.9 单位抖动）+ 2 层平滑，
+    //   屏幕上是一圈毛刺。现在降到 ×0.16、平滑保持 2 层（3 层会把顶点翻倍，示例文件 20.7→41MB） —— 形状本身已经由 cell 链决定，
+    //   不需要再靠大噪声"造碎感"。
+    const borderNoise = spacing * 0.16;
+    const borders = buildProvinceBorders(cells, provinces.labels, { smoothIters: 2, noiseAmp: borderNoise });
     const rings = buildProvinceRings(cells, provinces.labels, borders);
     // 海岸环：同一批 cell 边（陆地↔海），给产品的海岸描边/海深掩膜用
-    const coastRings = buildCoastRings(cells, provinces.labels, { smoothIters: 2, noiseAmp: spacing * 0.35 });
+    const coastRings = buildCoastRings(cells, provinces.labels, { smoothIters: 2, noiseAmp: borderNoise });
     const padj = provinceAdjacency(cells, provinces.labels, provinces.count);
     // 2026-12-02：加权生长 —— 少数大国 + 大量小国（旧 BFS 等速，300 势力一样大）
     const polities = growPolities(padj, { count: polityCount, rng: createFmgRandom(seed + 2), strengthBias: 1 });
@@ -5236,6 +5241,23 @@ export function createScenarioEditingModule(ctx) {
       colorOfPolity: (k) => POL_COLORS[k % POL_COLORS.length],
     });
 
+    // ── 河网（2026-12-03，用户："把 cells 作为唯一生成器" 的第一步）────────────────
+    // 旧代码这里写 `rivers: []`，注释是"河网从 cells 地形重生成是后续一刀"—— 那一刀一直没落地，
+    // 于是 cells 世界**一条河都没有**（示例实测：0 条，而 Voronoi 世界 949 条）。
+    // 现在用**同一份高度图 + 同一个** `buildRiverNetwork`（与 Voronoi 地形那条路同一实现，
+    // 不新写第二套），落库前裁到海岸线（`landMaskFor`，与渲染同一个陆地定义）。
+    let riversAfter = [];
+    try {
+      const hm = payload.heightmap || {};
+      const mask = landMaskFor(payload.terrain || []);
+      const net = buildRiverNetwork(
+        { grid: hm.grid, h: hm.h, lakes: hm.lakes, temp: hm.temp, prec: hm.prec, biome: hm.biome },
+        { minFlux: MIN_FLUX_TO_FORM_RIVER + 90 },
+      );
+      riversAfter = toStoredRivers(net, { isLand: mask ? mask.lookup : undefined });
+    } catch (e) {
+      riversAfter = [];
+    }
     const now = new Date().toISOString();
     const beforeBm = bm;
     const beforeSc = sc;
@@ -5243,9 +5265,8 @@ export function createScenarioEditingModule(ctx) {
       ...bm,
       heightmap: payload.heightmap,
       terrain: payload.terrain,
-      // 🔴 旧河流是按旧高度图生成的，与新地形/新省界对不上 —— 同一条 undo 里清掉
-      //    （河网从 cells 地形重生成是后续一刀，别让两套地形叠在一起）
-      rivers: [],
+      // 河与地形同一笔：撤销时一起回退（`buildRiverNetwork` 的输入就是上面那份高度图）
+      rivers: riversAfter,
       // 旧地形注记同理：山系/海域/平原名还指着旧地形的坐标
       terrainLabels: [],
       // 🔴 旧海岸环（landFeatures）是"高精度海岸"的唯一来源，新地图上叠着旧海岸 =
@@ -5280,6 +5301,49 @@ export function createScenarioEditingModule(ctx) {
       stats: payload.meta,
       message: `已生成 ${payload.meta.provinces} 省 / ${payload.meta.polities} 势力（一条 Ctrl+Z 可撤回）`,
     };
+  }
+
+  /**
+   * **唯一的世界生成入口**（2026-12-03 用户拍板："把 cells 作为唯一生成器"）。
+   *
+   * 为什么需要这一层：产品原先有两条"一键生成整个世界"的路 ——
+   *   · `generateLandmass`（Voronoi 凸块铺底 + 地形推演）
+   *   · `generateCellsProvinces`（cells 格点 → 沿格生长 → 共享边链）
+   * 两者都写 `baseMaps[key].terrain` 与剧本归属，产出物却不是同一种东西（凸细胞 vs 非凸生长省），
+   * 用户看到的"生成器不唯一"就是这个。现在**世界级生成只走 cells**：
+   * `generateLandmass` 降级为"旧形状铺底 / 局部重切"（`LandmassPanel` 里那条显式旧工具），
+   * 默认流程（简易模式「一键生成」等）一律调这里。
+   *
+   * @param {string} baseMapKey
+   * @param {{provinces?:number, polities?:number, seed?:number, scenarioId?:string,
+   *          scenarioName?:string, force?:boolean}} [opts]
+   */
+  function generateWorld(baseMapKey, opts = {}) {
+    if (!baseMaps.value[baseMapKey]) {
+      return { ok: false, reason: 'no-basemap', message: '先选一张底图' };
+    }
+    let scenarioId = opts.scenarioId || Object.keys(scenarios.value)[0] || '';
+    if (!scenarioId) {
+      scenarioId = `${baseMapKey}/示例时代一`;
+      createScenario(scenarioId, {
+        ownerKey: baseMapKey,
+        name: opts.scenarioName || '示例时代一',
+        order: 1,
+        era: { roman: 'I', label: '初', startYear: '100', endYear: '300' },
+        polities: [],
+        ownership: {},
+      });
+      if (!scenarios.value[scenarioId]) {
+        return { ok: false, reason: 'no-scenario', message: '剧本没建出来（项目可能是只读）' };
+      }
+    }
+    return generateCellsProvinces(baseMapKey, {
+      provinces: opts.provinces,
+      polities: opts.polities,
+      seed: opts.seed,
+      scenarioId,
+      force: opts.force !== false,
+    });
   }
 
   return {
@@ -5335,6 +5399,7 @@ export function createScenarioEditingModule(ctx) {
     // 2026-10-17 第八修·改向：自建底图的**本地地形起点**（按陆地轮廓生成，落库进 undo）
     synthesizeBaseMapTerrain,
     generateCellsProvinces,
+    generateWorld,
     // A6（2026-10-29）：行星侧同一个实现（目标只是"容器不同"，推演/手绘/气候不复制）
     synthesizePlanetTerrain,
     // 2026-10-25（P0-1）：参数化预览（**只读**，返回 1~4 张候选给面板画缩略图；不写任何数据）

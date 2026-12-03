@@ -38,10 +38,10 @@
     <Teleport to="body">
       <div v-if="landmassOpen" class="gen-float" data-testid="landmass-wrap">
         <div class="resample-panel">
+          <!-- 2026-12-03：本面板已退成"只看形状、不落库"（世界生成统一走 cells），
+               所以不再监听 `@apply`（旧铺底那条口子已删）。 -->
           <LandmassPanel
             :base-map-key="baseMapKey"
-            :has-terrain="provinceCount > 0"
-            @apply="applyLandmassResult"
             @close="landmassOpen = false"
           />
         </div>

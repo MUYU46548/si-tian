@@ -108,17 +108,15 @@
     <div v-if="progress" class="lgen-progress" data-testid="lgen-progress">{{ progress }}</div>
 
     <div class="lgen-actions">
-      <button class="lgen-btn primary" :disabled="busy || !candidates.length" data-testid="lgen-apply" @click="apply">
-        {{ busy ? '铺底中…' : `造陆并铺 ${params.provinceCount} 省` }}
-      </button>
-      <button class="lgen-btn" data-testid="lgen-cancel" @click="$emit('close')">取消</button>
+      <!-- 2026-12-03（用户拍板「把 cells 作为唯一生成器」）：这里原来有「造陆并铺 N 省」，
+           它走的是 `generateLandmass`（Voronoi 凸块铺底）—— 第二套世界生成器，已退掉。
+           本面板现在**只出形状候选、不落库**：真要生成世界，去简易模式 / FMG 面板的「生成省（cells）」。 -->
+      <button class="lgen-btn" data-testid="lgen-cancel" @click="$emit('close')">关闭</button>
     </div>
     <div class="lgen-note">
-      ⚠️ 造陆会**替换**这张底图现有陆地与省份（一次性 Ctrl+Z 可整体退回）。
-      已有归属键会随旧省份一起退回 —— 不会只退一半。
-      手绘地形（笔刷刷过的高度）**默认按图幅相对位置搬到新地形**，可在上方关掉；换种子 = 全新世界，不保留。
-      缩略图里**海岸线来自轮廓、山地河湖来自同一份地形高度图**（绿=低地、褐=山地、灰=高山），
-      所以预览里看到的地形就是铺底后地形层的那份；铺底本身在点“造陆”后才算。
+      ⚠️ 本面板**只做形状预览，不改数据**（旧铺底路已退掉，世界生成统一走 cells）。
+      缩略图里的海岸线来自轮廓、山地河湖来自同一份地形高度图（绿=低地、褐=山地、灰=高山），
+      只用来看"造出来的陆地大概长什么样"。
     </div>
   </div>
 </template>
@@ -139,7 +137,7 @@ const props = defineProps({
   baseMapKey: { type: String, default: '' },
   hasTerrain: { type: Boolean, default: false },
 });
-const emit = defineEmits(['apply', 'close']);
+const emit = defineEmits(['close']);   // 'apply' 已退（世界生成统一走 cells）
 
 const store = useGeodataStore();
 const fields = LAND_PARAM_FIELDS;
@@ -368,47 +366,10 @@ function drawAll() {
   for (const c of candidates.value) drawOne(c);
 }
 
-async function apply() {
-  const c = candidates.value[selected.value];
-  if (!c) return;
-  if (props.hasTerrain && !confirm(
-    '这张底图已经有陆地/省份。\n\n造陆会整张替换它们（连同归属键），一次 Ctrl+Z 可整体退回。\n\n'
-    + (handCount.value
-      ? `另有 ${handCount.value} 格手绘地形 —— 本次${keepHandEdits.value ? '会按图幅相对位置尽量保留（换种子则不保留）' : '会全部丢弃'}。\n\n`
-      : '')
-    + '继续吗？',
-  )) return;
-  busy.value = true;
-  warn.value = '';
-  progress.value = '正在铺底切省…';
-  try {
-    // 轮廓参数用**选中那张候选**（保证应用结果与缩略图一致）；
-    // “铺底块数/世界尺寸/地形精度”是应用期参数（不影响轮廓），取滑块**当前值** ——
-    // 候选是改这些之前生成的，直接从 c.params 取会把新值丢掉（2026-11-27 与 provinceCount 同一条坑）。
-    const applyParams = {
-      ...c.params,
-      provinceCount: Number(params.provinceCount),
-      worldWidth: Number(params.worldWidth),
-      worldHeight: Number(params.worldHeight),
-      terrainCells: Number(params.terrainCells),
-    };
-    const r = await store.generateLandmass(props.baseMapKey, applyParams, {
-      force: props.hasTerrain,
-      keepHandEdits: keepHandEdits.value,
-      onProgress: (p) => { progress.value = p && p.message ? p.message : '正在铺底…'; },
-    });
-    if (!r || r.ok === false) {
-      warn.value = (r && r.message) || '造陆失败';
-      return;
-    }
-    emit('apply', r);
-  } catch (err) {
-    warn.value = `造陆失败：${(err && err.message) || err}`;
-  } finally {
-    busy.value = false;
-    progress.value = '';
-  }
-}
+// 2026-12-03（用户拍板「把 cells 作为唯一生成器」）：原来的 `apply()` 走
+// `store.generateLandmass`（Voronoi 凸块铺底）—— 那是第二套世界生成器，已退掉。
+// 本面板现在**只出形状候选、不写任何数据**；世界生成统一走 `store.generateWorld`（cells）。
+// 旧实现的参数（applyParams / keepHandEdits / 手绘地形迁移）随函数一起删除，没有第二份留在这里。
 
 watch(() => props.baseMapKey, () => {
   candidates.value = [];

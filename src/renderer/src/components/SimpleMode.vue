@@ -444,8 +444,12 @@ async function generateNow() {
       }
       pickedKey.value = key;
     }
-    // 造陆 + 铺底切省：store 的既有动作，LandmassPanel 的“应用”调的是同一个函数
-    const r = await store.generateLandmass(key, {}, {
+    // 世界生成**只走 cells**（2026-12-03 用户拍板"把 cells 作为唯一生成器"）：
+    // 以前这里调 `generateLandmass`（Voronoi 凸块铺底），与 FmgPanel 的 cells 是两套世界，
+    // 形状/名字/势力的口径都不一样。现在统一走 `store.generateWorld`（内部 = generateCellsProvinces）。
+    const r = await store.generateWorld(key, {
+      provinces: 360,
+      polities: 14,
       onProgress: (p) => { message.value = (p && p.message) || '正在生成…'; },
     });
     if (!r || r.ok === false) {

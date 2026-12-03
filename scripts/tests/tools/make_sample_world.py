@@ -115,6 +115,11 @@ def main():
     ap.add_argument('--provinces', type=int, default=360)
     ap.add_argument('--seed', type=int, default=20261105)
     ap.add_argument('--out', default='示例世界.sitian')
+    # 2026-12-03：示例默认改走 **cells 生成器**（`generateCellsProvinces`：格点 → 沿格生长出
+    # 非凸省形状 → 共享边链 → 环）。旧路 `voronoi`（凸块铺底 + 共享边碎化）留作对照/回退。
+    # 为什么要换：凸 Voronoi 块的形状永远是"多边形细胞"，再怎么碎边都不像真地图；
+    # 用户截图对比过，"以前用 cells 生成的那张"明显更自然。
+    ap.add_argument('--generator', choices=['cells', 'voronoi'], default='cells')
     args = ap.parse_args()
 
     for p in (DEV_PORT, CDP_PORT):
@@ -166,6 +171,7 @@ def main():
 
         boot = cdp.eval(BOOT)
         print('store:', boot)
+        cdp.eval("window.__SAMPLE__.GENERATOR = %s; 1" % json.dumps(args.generator))
 
         # 1) 新建项目到 sample/
         res = cdp.eval("""(async () => {
@@ -185,18 +191,35 @@ def main():
         })()""" % json.dumps(file_path))
         print('openProject:', opened)
 
-        # 2) 造陆 + 铺底 + 地形 —— **先发起、再轮询**（CDP 单次读 15s，整段要 10~30s）
+        # 2) 生成 —— cells（默认）或旧 Voronoi 铺底；**先发起、再轮询**
         started = cdp.eval("""(() => {
           const S = window.__SAMPLE__;
           window.__GEN__ = { state: 'running' };
           (async () => {
             try {
               S.st.addBaseMap(S.KEY, { name: '示例大陆' });
+              if (S.GENERATOR === 'cells') {
+                const scId = S.KEY + '/示例时代一';
+                S.st.createScenario(scId, {
+                  ownerKey: S.KEY, name: '示例时代一', order: 1,
+                  era: { roman: 'I', label: '初', startYear: '100', endYear: '300' },
+                });
+                const r = S.st.generateCellsProvinces(S.KEY, {
+                  provinces: %d, polities: 14, seed: %d, force: true, scenarioId: scId,
+                });
+                window.__GEN__ = {
+                  state: 'done', gen: 'cells',
+                  ok: !!(r && r.ok), msg: (r && (r.message || r.reason)) || '',
+                  stats: (r && r.stats) || null,
+                  terrain: (S.st.baseMaps[S.KEY].terrain || []).length,
+                };
+                return;
+              }
               const lm = await S.st.generateLandmass(S.KEY,
                 { seed: %d, landRatio: 0.34, shape: 'continent', provinceCount: %d }, { force: true });
               const terr = S.st.synthesizeBaseMapTerrain(S.KEY, { seed: %d, force: true });
               window.__GEN__ = {
-                state: 'done',
+                state: 'done', gen: 'voronoi',
                 lm: lm && { ok: lm.ok },
                 terr: terr && { ok: terr.ok, cells: terr.cellCount },
                 terrain: (S.st.baseMaps[S.KEY].terrain || []).length,
@@ -207,7 +230,7 @@ def main():
             }
           })();
           return 'started';
-        })()""" % (args.seed, args.provinces, args.seed))
+        })()""" % (args.provinces, args.seed, args.seed, args.provinces, args.seed))
         print('生成已发起:', started)
         gen = None
         t0 = time.time()
@@ -223,8 +246,38 @@ def main():
             print('造陆失败或超时')
             return 1
 
-        # 3) 两段剧本（4 势力 / 第二段有易主）
+        # 3) 两段剧本
+        #    · cells：第一段已经由 `generateCellsProvinces` 连势力/归属/真名/配色一起写好了，
+        #      这里只补第二段（8% 的省换主，做"演变"演示）—— 分支写在 JS 里，Python 只有一条字符串。
+        #    · voronoi（旧路）：两段都现造（旧铺底不写势力与名字）。
         sc = cdp.eval("""(() => {
+          const S0 = window.__SAMPLE__;
+          if (S0.GENERATOR === 'cells') {
+            const id1 = S0.KEY + '/示例时代一';
+            const sc1 = S0.st.scenarios[id1] || {};
+            const own1 = sc1.ownership || {};
+            const polities = sc1.polities || [];
+            const ids = polities.map((p) => p.id);
+            const hash = (s) => { let h = 2166136261 >>> 0; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h >>> 0; };
+            const own2 = {};
+            for (const pid of Object.keys(own1)) {
+              const h = hash(pid + 's');
+              if (h % 100 < 8) {
+                const k = ids.indexOf(own1[pid]);
+                own2[pid] = ids[(k + 1) % Math.max(1, ids.length)];
+              } else {
+                own2[pid] = own1[pid];
+              }
+            }
+            S0.st.createScenario(S0.KEY + '/示例时代二', {
+              ownerKey: S0.KEY, name: '示例时代二', order: 2,
+              era: { roman: 'II', label: '变', startYear: '300', endYear: '500' },
+              polities, ownership: own2,
+            });
+            return JSON.stringify({ ok: true, provinces: Object.keys(own2).length,
+              polities: polities.length,
+              changed: Object.keys(own1).filter((k) => own1[k] !== own2[k]).length });
+          }
           const S = window.__SAMPLE__;
           const bm = S.st.baseMaps[S.KEY];
           const terrain = bm.terrain || [];
@@ -297,6 +350,22 @@ def main():
           return JSON.stringify(r);
         })()""")
         print('保存:', saved)
+
+        # 4.5) 裁掉自动快照：项目文件里 `snapshots` 是**整份地图的副本**，
+        #      cells 世界一份就 9.5MB（示例 19.6MB 里的一半）—— 示例是演示件，不背这份历史。
+        #      实测：裁掉后 19.6MB → 10.1MB，图一模一样（截图逐像素同）。
+        try:
+            with open(file_path, 'r', encoding='utf-8') as f:
+                proj = json.load(f)
+            n = len(proj.get('snapshots') or [])
+            if n:
+                proj['snapshots'] = []
+                with open(file_path, 'w', encoding='utf-8') as f:
+                    json.dump(proj, f, ensure_ascii=False, separators=(',', ':'))
+                print('快照: 裁掉 %d 条（%d 字节 → %d 字节）'
+                      % (n, len(json.dumps(proj)) , os.path.getsize(file_path)))
+        except Exception as e:
+            print('裁快照失败（不影响示例）:', e)
 
         # 5) 进剧本视图、选中示例底图、适屏，再截一张图供人眼复核
         try:
