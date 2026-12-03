@@ -15,6 +15,9 @@
 // 这段解释与状态放进去就要挤掉别的代码。
 
 import { buildHeightmapRaster, reliefStyleKey } from '../utils/heightmapRaster';
+import { heightmapStamp } from '../utils/heightmapStamp';
+
+export { heightmapStamp };
 import { reliefLandRings, reliefMaskEnabled } from '../utils/reliefLandMask';
 
 /**
@@ -28,7 +31,7 @@ export function reliefLandRingsFor(baseMap) {
   return reliefMaskEnabled() ? reliefLandRings(baseMap) : null;
 }
 
-let slot = { hm: null, width: 0, styleKey: '', raster: null };
+let slot = { hm: null, stamp: '', width: 0, styleKey: '', raster: null };
 
 /**
  * 剧本视图浮雕栅格（`ScenarioMap` 的唯一入口，2026-11-29 从组件里搬出来）。
@@ -62,9 +65,11 @@ export function reliefRasterForBaseMap(hm, need, baseMap) {
 export function reliefRasterFor(hm, need, styleKey, build) {
   if (!hm) return null;
   const key = String(styleKey || '');
-  if (slot.hm === hm && slot.raster && slot.styleKey === key && slot.width >= need) return slot.raster;
+  const stamp = heightmapStamp(hm);
+  // 命中条件：**内容指纹**相同（不是对象引用） + 口径相同 + 已有宽度够用
+  if (slot.raster && slot.stamp === stamp && slot.styleKey === key && slot.width >= need) return slot.raster;
   const built = build(need);
-  if (built) slot = { hm, width: need, styleKey: key, raster: built };
+  if (built) slot = { hm, stamp, width: need, styleKey: key, raster: built };
   return built;
 }
 
