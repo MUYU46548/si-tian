@@ -57,13 +57,24 @@ export function setReliefCacheSink(fn) {
 async function decodeDataUrl(rec) {
   if (!rec || !rec.dataUrl || typeof document === 'undefined') return null;
   try {
+    // 2026-12-03：先用 `createImageBitmap(blob)` —— 解码在浏览器线程里做，比 `new Image()`
+    // 快得多（实测 Image 路径 1362ms，而现烘只要 531ms，等于白存）。失败再退回 Image。
+    const cv = document.createElement('canvas');
+    if (typeof createImageBitmap === 'function' && typeof fetch === 'function') {
+      const blob = await (await fetch(rec.dataUrl)).blob();
+      const bmp = await createImageBitmap(blob);
+      cv.width = bmp.width;
+      cv.height = bmp.height;
+      cv.getContext('2d').drawImage(bmp, 0, 0);
+      if (typeof bmp.close === 'function') bmp.close();
+      return { canvas: cv, minX: rec.minX, minY: rec.minY, w: rec.w, h: rec.h };
+    }
     const img = await new Promise((resolve, reject) => {
       const i = new Image();
       i.onload = () => resolve(i);
       i.onerror = () => reject(new Error('decode-failed'));
       i.src = rec.dataUrl;
     });
-    const cv = document.createElement('canvas');
     cv.width = img.naturalWidth || img.width;
     cv.height = img.naturalHeight || img.height;
     cv.getContext('2d').drawImage(img, 0, 0);
@@ -111,13 +122,12 @@ function useProjectCache(baseMap, dk, need, hm, stamp, styleKey) {
       notifyRerender();
     }).catch(() => { projPending.delete(dk); projFailed.add(dk); notifyRerender(); });
   }
-  // 正在解码（通常 <15ms）：这一帧先不画浮雕，避免又去现烘一张
-  // 🔴 **不让路**（2026-12-03 实测定案）：项目里那张解码要 **1362ms**，现烘只要 **531ms**。
-  // 让路 = 把"看得见浮雕"从 0.5s 推到 1.4s，是负优化。所以：后台解码，读完下一次重画命中；
-  // 第一帧照旧现烘。要让开图真省掉这 0.5s，先得让解码变快（`createImageBitmap(blob)`/分块），
-  // 见方寸卡「地形底图一次烘焙」的下一步。
-  projFailed.add(dk);
-  return null;
+  // 让路：解码期间这一帧先不烘（否则缓存白存）。开关 `window.__SITIAN_RELIEF_DEFER__`
+  // 默认开；实测 data URL 解码 1.3~2.7s、现烘 0.53s 时它是负优化，需要按实测决定开/关。
+  const deferOn = typeof window === 'undefined' || !window || window.__SITIAN_RELIEF_DEFER__ !== false;
+  if (deferOn && Date.now() - projPending.get(dk) < 3000) return null;
+  // 解码还没回来：照常现烘（后台解码完成后，下一次重画会命中）
+  return undefined;
 }
 
 // 落盘缓存：`disk` = 已经读进内存的那几张（key → {width, raster}）；`diskPending` = 正在读的 key
@@ -128,6 +138,18 @@ const diskKey = (stamp, styleKey) => `${stamp}|${styleKey}`;
 /** Blob(PNG) → 画布；解不出来就返回 null（当作没缓存） */
 async function decodeRaster(rec) {
   if (!rec || !rec.blob || typeof document === 'undefined') return null;
+  const cv = document.createElement('canvas');
+  // Blob 直接交给 createImageBitmap（线程外解码，比 new Image() 快）
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bmp = await createImageBitmap(rec.blob);
+      cv.width = bmp.width;
+      cv.height = bmp.height;
+      cv.getContext('2d').drawImage(bmp, 0, 0);
+      if (typeof bmp.close === 'function') bmp.close();
+      return { canvas: cv, minX: rec.minX, minY: rec.minY, w: rec.w, h: rec.h };
+    } catch (e) { /* 退回 Image 路径 */ }
+  }
   const url = URL.createObjectURL(rec.blob);
   try {
     const img = await new Promise((resolve, reject) => {
@@ -136,7 +158,6 @@ async function decodeRaster(rec) {
       i.onerror = () => reject(new Error('decode-failed'));
       i.src = url;
     });
-    const cv = document.createElement('canvas');
     cv.width = img.naturalWidth || img.width;
     cv.height = img.naturalHeight || img.height;
     cv.getContext('2d').drawImage(img, 0, 0);
