@@ -117,8 +117,10 @@ export function drawPoliticalCoastLayer(c, view) {
   // 2026-12-03（用户「方块图+沙滩」；`build/regen-terrain/blob-r5.png` 实测）：
   //   平海 + 1.2px 岸线 = 海陆直接对撞，看起来像剪贴。EU4 的**浅海带**是能看见的：
   //   外圈 5px/0.34 的浅水 + 1.4px 的暗岸线（原来是 3px/0.18，屏幕上等于没有）。
-  c.lineWidth = view.px(5);
-  c.strokeStyle = 'rgba(120, 180, 190, 0.34)';
+  // 2026-12-03 二次（用户：「白边像白色霉菌」）：5px/0.34 的浅青带在深海上就是一圈发白的霉斑。
+  // 改成更深的蓝灰 + 收细：3px / rgba(26,54,76,0.34) —— 读作近岸水深，不再发白。
+  c.lineWidth = view.px(3);
+  c.strokeStyle = 'rgba(26, 54, 76, 0.34)';
   strokePaths(c, paths, d.coasts, true, view);
   // 2026-11-03 三级线宽：海岸 1.6 > 国界 1.2 > 省界 0.7 —— 海岸最重，因为它是"地形/海"的界，
   // 也是 EU4 里最粗的一级（原先 1.1 与省界 0.9 几乎一样粗，读不出层级）。

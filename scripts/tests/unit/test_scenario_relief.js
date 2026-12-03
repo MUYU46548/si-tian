@@ -146,7 +146,7 @@ async function main() {
     return 'alpha=1';
   });
 
-  check('c6 三级线宽：政治档海岸线 1.4px（仍重于省界 0.7），浅海光带 5px', () => {
+  check('c6 三级线宽：政治档海岸线 1.4px（仍重于省界 0.7），近岸带 3px', () => {
     const widths = [];
     const view = {
       rasterLayer: 'landsea', w: 800, h: 600, px: (v) => v,
@@ -159,9 +159,9 @@ async function main() {
     C.drawPoliticalCoastLayer(ctx, view);
     assert(widths.length === 2, `应画两遍（浅海光带 + 海岸线），实测 ${widths.length}`);
     // 2026-11-03 第 2 刀：5px/0.38 的青带在深色底上会发光（probe1.png 实证），降到 3px/0.18；
-    // 2026-12-03（用户「方块图+沙滩」）：3px/0.18 在屏幕上等于没有，浅海带回到 5px/0.34、
+    // 2026-12-03 二次（用户「白边像白色霉菌」）：5px 的浅青带发白，收成 3px 的深蓝灰；
     // 岸线 1.4px —— **层级不变**：海岸仍重于省界（0.7），这是三级线宽的设计意图。
-    assert(widths[0] === 5, `浅海光带应 5px，实测 ${widths[0]}`);
+    assert(widths[0] === 3, `近岸带应 3px，实测 ${widths[0]}`);
     assert(widths[1] === 1.4, `海岸线应 1.4px（三级里仍重于省界），实测 ${widths[1]}`);
     assert(widths[1] > 0.7, `海岸线必须重于省界 0.7，实测 ${widths[1]}`);
     return `5px 带 + 1.4px 岸线`;
