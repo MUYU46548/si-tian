@@ -73,6 +73,20 @@ const key = (p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`;
     return `${a.length} 个点完全重合`;
   });
 
+  check('a2 共享边顶点切分不同（一侧多一个中点）也能认出并两侧一致', () => {
+    // B 的共享边上多一个 (10,5) —— 端点不相等，但几何重合。示例世界就是这种（123/1293 精确相等）
+    const A2 = [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }];
+    const B2 = [{ x: 20, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 20 }, { x: 20, y: 20 }, { x: 20, y: 10 }];
+    const [xa, xb] = fractalizeRings([A2, B2]);
+    const band = (ring) => ring.filter((p) => Math.abs(p.x - 20) < 3).map(key).sort();
+    const pa = band(xa), pb = band(xb);
+    assert(pa.length > 3, `共享边没有细分：A 侧只有 ${pa.length} 点`);
+    assert(JSON.stringify(pa) === JSON.stringify(pb), `切分不同时两侧不一致：\nA=${pa.join(' ')}\nB=${pb.join(' ')}`);
+    // 海岸（x=0）仍然原样
+    assert(xa.filter((p) => Math.abs(p.x) < 1e-9).length === 2, 'A 的海岸边被动了');
+    return `两侧各 ${pa.length} 点完全重合（B 原本多一个中点）`;
+  });
+
   check('b1 只细分共享边；海岸/独有边一个字不动', () => {
     assert(ra.length > A.length, `A 没被细分：${A.length} → ${ra.length}`);
     const coast = coastPts(ra);
