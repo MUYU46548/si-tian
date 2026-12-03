@@ -340,7 +340,11 @@ export function createLabelLayers() {
           const info = ringWorldInfo(pts);
           if (worldRect && (info.box.maxX < worldRect.minX || info.box.minX > worldRect.maxX
             || info.box.maxY < worldRect.minY || info.box.minY > worldRect.maxY)) continue;
-          if (!labelFitsOnScreen(info.area, scale, LABEL_MIN_AREA_PX.province)) continue;
+          // 🔴 2026-12-03（用户："文字互相遮挡"）：概览档（视野 < 100%）把省名的面积门槛抬到 2.4 倍。
+          // 原来 900px² 放行的一批小省，名字（如"新省份 53"）根本装不进省界，最后全走 forced
+          // 压在一起。概览档应当是**地图概括**：只标大的，小的等放大再出现。
+          const provMinAreaPx = LABEL_MIN_AREA_PX.province * (scale < 1 ? 2.4 : 1);
+          if (!labelFitsOnScreen(info.area, scale, provMinAreaPx)) continue;
         }
         provinces.push({
           id: prov.id,
@@ -687,7 +691,13 @@ export function createLabelLayers() {
     // 2026-11-30（一次尝试）：只缩过 1 轮时字号还可能是 30~48px，直接强制会压住一片，
     // 统一压到 16~18px（旧 6 轮路径本来也会缩到这个区间）；关掉开关时保持旧口径。
     const forced = [];
+    // 🔴 2026-12-03（用户："文字互相遮挡"）：概览档**不再**把装不下的省名强制塞回落点。
+    // 原来 remaining 里的省名一律 forced 到 16~18px（"没字的省不能接受"，2026-11-29 定的），
+    // 72 个省在 fit 档根本不可能都装下 → 屏幕上是一坨重叠字。现在是地图概括：
+    // 概览档装不下就不标（放大到 100% 以上再按老口径强制，那时的密度是合理的）。
+    const overviewDrop = scale < 1;
     for (const c of remaining) {
+      if (overviewDrop && c.kind === 'province') continue;
       const curFs = Number(c.style && c.style.fontSize) || 18;
       // 2026-11-30 A/B 实测：弯排省名（spine）被压到 18px 后，脊线排不下会退回水平小字
       // （「川营」从沿脊线的大字变成 16px 横排）。弯排的几何本身已验证在省内，保留 0.85× 字号
@@ -971,12 +981,22 @@ export function createLabelLayers() {
       const kind = lb && lb.kind === 'sea' ? 'sea' : (lb && lb.kind === 'plain' ? 'plain' : 'range');
       const pts = (lb && lb.points) || [];
       if (!name || pts.length < (kind === 'plain' ? 1 : 2)) continue;
+      // 🔴 2026-12-03（用户："海洋标注根本看不清，白边过浓"）：海名不能沿用陆地的"深字 + 浅描边"。
+      //    深棕字压在深蓝海面上对比只有 ~1.5:1，读出来的其实是那圈奶白描边 —— 远看就是一团白边。
+      //    海名改成**浅青字 + 深色细描边**（与陆地注记相反），描边只补一点轮廓。
+      const st = kind === 'sea'
+        ? {
+            ...style,
+            color: '#d7e6f0',
+            stroke: { enabled: true, color: 'rgba(11, 26, 40, 0.62)', width: 1.1 },
+          }
+        : style;
 
       // 平原：点注记 —— 不参与沿路径排字，落在取的点上（视口外跳过）
       if (kind === 'plain') {
         const sp = toScreen(pts[0]);
         if (sp.x < -60 || sp.x > W + 60 || sp.y < -30 || sp.y > H + 30) continue;
-        drawStyledLabel(c, name, pts[0].x, pts[0].y, style, {
+        drawStyledLabel(c, name, pts[0].x, pts[0].y, st, {
           align: 'center', baseline: 'middle', screenScale: scale,
         });
         continue;
@@ -995,23 +1015,23 @@ export function createLabelLayers() {
 
       const scr = pts.map(toScreen);
       const layout = layoutTextAlongPath(name, scr, {
-        fontSize: style.fontSize,
-        letterSpacing: kind === 'sea' ? 6 : 2,
+        fontSize: st.fontSize,
+        letterSpacing: kind === 'sea' ? 3 : 2,
         maxTiltDeg: 55,
-        measure: (ch) => Math.max(2, measureTextWithStyle(ch, style).w - 6),
+        measure: (ch) => Math.max(2, measureTextWithStyle(ch, st).w - 6),
       });
       // 折叠退让：急弯处字叠字 → 退回水平字
-      if (layout.ok && !placedCharsOverlap(layout.placed, style.fontSize)) {
+      if (layout.ok && !placedCharsOverlap(layout.placed, st.fontSize)) {
         const placedWorld = layout.placed.map((p) => ({
           ch: p.ch,
           x: (p.x - view.cameraX) / scale,
           y: (p.y - view.cameraY) / scale,
           angle: p.angle,
         }));
-        drawTextAlongPath(c, placedWorld, style, { screenScale: scale });
+        drawTextAlongPath(c, placedWorld, st, { screenScale: scale });
       } else {
         const mid = pts[Math.floor(pts.length / 2)] || pts[0];
-        drawStyledLabel(c, name, mid.x, mid.y, style, {
+        drawStyledLabel(c, name, mid.x, mid.y, st, {
           align: 'center', baseline: 'middle', screenScale: scale,
         });
       }

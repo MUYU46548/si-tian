@@ -59,8 +59,10 @@ export const RIVER_LABEL_DEFAULTS = Object.freeze({
 export const TERRAIN_LABEL_DEFAULTS = Object.freeze({
   color: '#3f3222',
   size: 16,
-  haloColor: 'rgba(248, 244, 232, 0.92)',
-  haloWidth: 2.2,
+  // 2026-12-03（用户："海洋标注根本看不清，白边过浓"）：描边 2.2 → 1.1、浓度 0.92 → 0.72。
+  // 原来在深蓝海面上，细衬线字 16px 配 2.2 的奶白描边，远看只剩一圈白边；描边只该"提一点轮廓"。
+  haloColor: 'rgba(248, 244, 232, 0.72)',
+  haloWidth: 1.1,
   fontFamily: 'serif',
 });
 
