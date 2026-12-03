@@ -23,6 +23,11 @@ import { rasterProgressiveOpts, bakeWidthFor, worldWidthOf, notifyRerender, bake
 import { RELIEF_BAKE_OPTS, reliefLandRingsFor } from './reliefRasterSlot';
 
 const IDLE_MS = 260;        // 相机静止多久才开烘
+// 开图后的**第一次**视口块烘焙要往后挪（2026-12-03）：开图那 1~2 秒主线程本来就在画省界/标签，
+// 这时插一块 1024×499 的烘焙（实测 378ms）会和首帧抢同一颗核 —— 用户听到的就是"开图时风扇狂转"。
+// 挪到 FIRST_BAKE_MS 之后：首帧先出，块在后台补，画面只是先软一点。
+const FIRST_BAKE_MS = 1400;
+let firstBakeAt = 0;
 const PATCH_MAX_PX = 1024;  // 视口块的最大边长（像素）
 const MAX_AGE_MS = 1200;    // 交互还没停就别一直等：超过这个时长不再推迟（宁可慢一点也不至于永远模糊）
 
@@ -134,7 +139,12 @@ export function noteView(view) {
   // 手势期间不烘（这就是用户听到风扇满转的那一段）；但别无限推迟：超过 MAX_AGE_MS 就照烘
   const now = Date.now();
   if (!state.deferredSince) state.deferredSince = now;
-  const wait = (isInteractionActive() && now - state.deferredSince < MAX_AGE_MS) ? 180 : IDLE_MS;
+  const wait0 = (isInteractionActive() && now - state.deferredSince < MAX_AGE_MS) ? 180 : IDLE_MS;
+  // 首次（开图）那一块：至少等到 FIRST_BAKE_MS 之后，别和首帧抢核
+  if (!firstBakeAt) firstBakeAt = now;
+  const wait = !state.patches && now - firstBakeAt < FIRST_BAKE_MS
+    ? Math.min(FIRST_BAKE_MS, Math.max(wait0, FIRST_BAKE_MS - (now - firstBakeAt)))
+    : wait0;
   state.timer = setTimeout(() => {
     state.timer = null;
     state.deferredSince = 0;
