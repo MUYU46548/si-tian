@@ -114,13 +114,16 @@ export function drawPoliticalCoastLayer(c, view) {
   // 真机截图（build/pixel-baseline/probe1.png）复核：5px 宽、0.38 alpha 的青带在深色底上会**发光**，
   // 像给陆地套了一圈塑料边 —— 它压过了地形本身，正是“好几张地图叠在一起”的来源之一。
   // 现在的口径：只要海侧有一点点更亮的浅水，不许成环、不许发亮。
-  c.lineWidth = view.px(3);
-  c.strokeStyle = 'rgba(120, 180, 190, 0.18)';
+  // 2026-12-03（用户「方块图+沙滩」；`build/regen-terrain/blob-r5.png` 实测）：
+  //   平海 + 1.2px 岸线 = 海陆直接对撞，看起来像剪贴。EU4 的**浅海带**是能看见的：
+  //   外圈 5px/0.34 的浅水 + 1.4px 的暗岸线（原来是 3px/0.18，屏幕上等于没有）。
+  c.lineWidth = view.px(5);
+  c.strokeStyle = 'rgba(120, 180, 190, 0.34)';
   strokePaths(c, paths, d.coasts, true, view);
   // 2026-11-03 三级线宽：海岸 1.6 > 国界 1.2 > 省界 0.7 —— 海岸最重，因为它是"地形/海"的界，
   // 也是 EU4 里最粗的一级（原先 1.1 与省界 0.9 几乎一样粗，读不出层级）。
-  c.lineWidth = view.px(1.2);
-  c.strokeStyle = 'rgba(44, 92, 122, 0.42)';
+  c.lineWidth = view.px(1.4);
+  c.strokeStyle = 'rgba(30, 66, 92, 0.60)';
   strokePaths(c, paths, d.coasts, true, view);
   c.restore();
 }
