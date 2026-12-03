@@ -178,10 +178,15 @@ function main() {
       else unknown.push(name);
     }
     assert(!unknown.length, `调用了 store 上不存在的动作：${unknown.join(', ')}`);
-    // 四个动作各自必须真的落到既有能力上（名字改写时这里先红）
-    for (const must of ['generateLandmass', 'importFromScenariosJson', 'addBaseMap']) {
+    // 三个动作各自必须真的落到既有能力上（名字改写时这里先红）
+    // 2026-12-03（用户拍板“把 cells 作为唯一生成器”）：世界生成收敛到 `generateWorld`，
+    // 简易模式**不再**调 `generateLandmass`（Voronoi 凸块铺底 = 第二套生成器，已退掉）。
+    // 判据跟着代码走、且**更严**：正反两条都判（`test_single_world_generator` a2 同口径）。
+    for (const must of ['generateWorld', 'importFromScenariosJson', 'addBaseMap']) {
       assert(calls.includes(must), `没有复用既有能力：store.${must}(…) 不见了`);
     }
+    assert(!calls.includes('generateLandmass'),
+      '简易模式又调回 store.generateLandmass 了（世界生成必须只有 generateWorld 一条）');
     // 光"模块里有这个 function"不够 —— 装配进 store 的出口必须是同一个模块（漏了 spread = 画布上没有它）
     const geo = codeOnly(read(GEO));
     for (const spread of ['...scenarioEditingModule', '...provinceEditingModule']) {

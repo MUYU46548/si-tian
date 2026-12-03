@@ -10,7 +10,7 @@
  *
  * 判据：
  *   a1 世界级入口只有 `store.generateWorld`，它内部调 `generateCellsProvinces`
- *   a2 简易模式「一键生成」调 `generateWorld`，**不再**调 `generateLandmass`
+ *   a2 简易模式“一键生成”调 `generateWorld`，**不再**调 `generateLandmass`
  *   a3 `generateLandmass` 的调用点只允许在 `LandmassPanel.vue`（显式旧工具）里
  *   a4 反向探针：把简易模式那行换回 `generateLandmass`，a2 必须红（证明判据不是常量）
  */
@@ -51,7 +51,7 @@ check('a1 世界级入口只有一个：generateWorld → generateCellsProvinces
   return 'generateWorld → generateCellsProvinces';
 });
 
-check('a2 简易模式「一键生成」走 generateWorld，不再走 generateLandmass', () => {
+check('a2 简易模式“一键生成”走 generateWorld，不再走 generateLandmass', () => {
   const src = read(SIMPLE);
   assert(callsOf(src, 'generateWorld') >= 1, 'SimpleMode 没调 store.generateWorld');
   assert(callsOf(src, 'generateLandmass') === 0, 'SimpleMode 还在调 store.generateLandmass（世界生成没有被收敛）');

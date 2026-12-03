@@ -108,9 +108,9 @@
     <div v-if="progress" class="lgen-progress" data-testid="lgen-progress">{{ progress }}</div>
 
     <div class="lgen-actions">
-      <!-- 2026-12-03（用户拍板「把 cells 作为唯一生成器」）：这里原来有「造陆并铺 N 省」，
+      <!-- 2026-12-03（用户拍板“把 cells 作为唯一生成器”）：这里原来有“造陆并铺 N 省”，
            它走的是 `generateLandmass`（Voronoi 凸块铺底）—— 第二套世界生成器，已退掉。
-           本面板现在**只出形状候选、不落库**：真要生成世界，去简易模式 / FMG 面板的「生成省（cells）」。 -->
+           本面板现在**只出形状候选、不落库**：真要生成世界，去简易模式 / FMG 面板的“生成省（cells）”。 -->
       <button class="lgen-btn" data-testid="lgen-cancel" @click="$emit('close')">关闭</button>
     </div>
     <div class="lgen-note">
@@ -366,7 +366,7 @@ function drawAll() {
   for (const c of candidates.value) drawOne(c);
 }
 
-// 2026-12-03（用户拍板「把 cells 作为唯一生成器」）：原来的 `apply()` 走
+// 2026-12-03（用户拍板“把 cells 作为唯一生成器”）：原来的 `apply()` 走
 // `store.generateLandmass`（Voronoi 凸块铺底）—— 那是第二套世界生成器，已退掉。
 // 本面板现在**只出形状候选、不写任何数据**；世界生成统一走 `store.generateWorld`（cells）。
 // 旧实现的参数（applyParams / keepHandEdits / 手绘地形迁移）随函数一起删除，没有第二份留在这里。
