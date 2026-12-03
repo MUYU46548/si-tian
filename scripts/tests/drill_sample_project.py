@@ -4,7 +4,7 @@
 
 判据（全真机，不 mock）：
   1) `sitianAPI.sampleProjectOpen()` 把安装包里的示例**复制**到文档目录，返回可写路径；
-  2) 盘上那份副本能打开，且**72 省 / 2 段剧本 / 有河**（不是空壳）；
+  2) 盘上那份副本能打开，且**360 省 / 2 段剧本 / 有河**（不是空壳）；
   3) 仓里的原件 `sample/示例世界.sitian` **一个字节都没变**（复制而不是就地打开）。
 
 用法：python scripts/tests/drill_sample_project.py
@@ -30,7 +30,15 @@ for _s in (sys.stdout, sys.stderr):
         pass
 
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
-DEV_PORT = 5180
+def _env_port(name, default):
+    try:
+        v = int(str(os.environ.get(name) or '').strip())
+        return v if 1 <= v <= 65535 else default
+    except Exception:
+        return default
+
+
+DEV_PORT = _env_port('SITIAN_DEV_PORT', 5180)
 CDP_PORT = 9224
 SRC = os.path.join(ROOT, 'sample', '示例世界.sitian')
 
@@ -141,8 +149,8 @@ def main():
         })()""" % json.dumps(path))
         o = json.loads(opened) if isinstance(opened, str) else opened
         ck('副本能打开且不是空壳', bool(o and o.get('ok')), o)
-        ck('示例规模：72 省 / 2 段剧本 / 有河',
-           int((o or {}).get('provinces') or 0) >= 60 and int((o or {}).get('scenarios') or 0) >= 1
+        ck('示例规模：360 省 / 2 段剧本 / 有河',
+           int((o or {}).get('provinces') or 0) >= 300 and int((o or {}).get('scenarios') or 0) >= 1
            and int((o or {}).get('rivers') or 0) > 0, o)
         ck('示例带实体树（世界 → 行星 → 区域）',
            int((o or {}).get('entities') or 0) >= 4 and bool((o or {}).get('hasWorld')), o)

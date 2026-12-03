@@ -7,7 +7,7 @@
 **同一能力两份实现**——迟早漂移。这里起真实 Electron，点同样的 store 入口，再存盘。
 
 产物：`sample/示例世界.sitian`（入库；随安装包发布）。
-用法：python scripts/tests/tools/make_sample_world.py [--provinces 72] [--seed 20261105]
+用法：python scripts/tests/tools/make_sample_world.py [--provinces 360] [--seed 20261105]
 """
 import argparse
 import base64
@@ -112,7 +112,7 @@ BOOT = """(async () => {
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--provinces', type=int, default=72)
+    ap.add_argument('--provinces', type=int, default=360)
     ap.add_argument('--seed', type=int, default=20261105)
     ap.add_argument('--out', default='示例世界.sitian')
     args = ap.parse_args()
@@ -226,15 +226,37 @@ def main():
         # 3) 两段剧本（4 势力 / 第二段有易主）
         sc = cdp.eval("""(() => {
           const S = window.__SAMPLE__;
-          const provs = (S.st.baseMaps[S.KEY].terrain || []).map((p) => p.id);
-          const names = ['甲国', '乙国', '丙国', '丁国'];
-          const colors = ['#c23b3b', '#3b6fc2', '#4aa06a', '#b08a3e'];
-          const polities = names.map((n, i) => ({ id: 'P' + (i + 1), name: n, color: colors[i] }));
+          const bm = S.st.baseMaps[S.KEY];
+          const terrain = bm.terrain || [];
+          const syl = ['青','岚','苍','朔','云','霜','霁','澜','川','陇','越','吴','燕','秦','晋','凉','幽','并','冀','扬','荆','益','交','雍','豫','徐','兖','岱'];
+          const suf = ['郡','州','原','川','岭','野','丘','关','城','台','泽','坂'];
+          const hash = (s) => { let h = 2166136261 >>> 0; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h >>> 0; };
+          const nameOf = (id) => { const h = hash(id); return syl[h % syl.length] + syl[(h >>> 5) % syl.length] + suf[(h >>> 11) % suf.length]; };
+          const centOf = (p) => { let x = 0, y = 0; const pts = p.points || []; for (const q of pts) { x += q.x; y += q.y; } const n = pts.length || 1; return { x: x / n, y: y / n }; };
+          const ordered = terrain.map((p) => ({ p, c: centOf(p) })).sort((a, b) => a.c.x - b.c.x);
+          // 14 个势力按 x 分带（连片王国，不是随手分色）
+          const P = 14;
+          const polNames = ['云','岚','苍','朔','霁','朔','澜','陇','越','燕','秦','晋','凉','幽'];
+          const colors = ['#b8433f','#3f6ea8','#4f8a5c','#b08a3e','#7a4f9a','#3f8f8a','#a85f3f','#5f7fa8','#8a6a3f','#4f6a3f','#9a4f6a','#3f5a8a','#8a8a3f','#6a4f8a'];
+          const polities = Array.from({ length: P }, (_, i) => ({ id: 'P' + (i + 1), name: polNames[i] + '国', color: colors[i] }));
+          const shade = (hex, k) => {
+            const n = parseInt(hex.slice(1), 16);
+            const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+              .map((v) => Math.max(0, Math.min(255, Math.round(v * k))));
+            return '#' + ch.map((v) => v.toString(16).padStart(2, '0')).join('');
+          };
+          const per = Math.ceil(ordered.length / P);
           const own1 = {}, own2 = {};
-          provs.forEach((id, i) => {
-            own1[id] = polities[i % 4].id;
-            own2[id] = (i % 11 === 0) ? polities[(i + 2) % 4].id : own1[id];
+          ordered.forEach((it, idx) => {
+            const k = Math.min(P - 1, Math.floor(idx / per));
+            const pol = polities[k];
+            const jitter = 0.92 + ((hash(it.p.id) % 17) / 100);
+            it.p.name = nameOf(it.p.id);
+            it.p.color = shade(pol.color, jitter);
+            own1[it.p.id] = pol.id;
+            own2[it.p.id] = (hash(it.p.id + 's') % 100 < 8) ? polities[Math.min(P - 1, k + 1)].id : pol.id;
           });
+          const provs = ordered.map((it) => it.p.id);
           S.st.createScenario(S.KEY + '/示例时代一', {
             ownerKey: S.KEY, name: '示例时代一', order: 1,
             era: { roman: 'I', label: '初', startYear: '100', endYear: '300' },
