@@ -75,6 +75,7 @@ import { nextProvinceColor } from '../../utils/scenarioPalette';
 // 套索采样点简化：鼠标 mousemove 每动一次落一点（去重阈值 1e-6 世界单位 ≈ 必落）
 // → 长按拖一大圈会有上千点。矢量布尔虽是 O(n log n)，但上千点仍不值得 → 复用同一条简化管线。
 import { simplifyClosedTrace } from '../../utils/regionTrace';
+import { fractalizeRings } from '../../utils/ringFractal';
 import { toRaw } from 'vue';
 // 归属键迁移（2026-10-24 第 4 件第二刀续）：一省拆多省 / 删省时，**账本与基线**也必须跟着改
 // （只迁 `ownership`/`changeEvents` 会让"账本投影 == 缓存"断掉，之后归属编辑永远进不了账）。
@@ -1941,6 +1942,32 @@ export function createProvinceEditingModule(ctx) {
     }
 
     // ④ 落库（新省 + 归属迁移，同一条 undo）
+    // ── ③.5 省界有机化（2026-12-03，用户：**轮廓怪异/边界扭曲**）──────────────────
+    // Voronoi 凸块的边是**直边**，直接当省界画出来就是多边形（实测真实项目 415 省顶点中位 8 个）。
+    // 这里在落库前把**共享边**细分 + 确定性噪声位移（`utils/ringFractal.js`）：
+    //   · 只动相邻两省共用的边 —— 海岸/外轮廓不动（否则与陆地掩膜、河流裁岸、导出都对不上）；
+    //   · 同一条边两侧用同一组位移 → 不会裂缝；幅度按边长比例、首层封顶。
+    // 数据不兼容旧版：老项目要重跑一次铺底（或用 `scripts/organic-borders.mjs` 迁移）。
+    if (cells.length) {
+      const refs = [];
+      const ringsForFractal = [];
+      for (const c of cells) {
+        for (let pi = 0; pi < c.mp.length; pi++) {
+          for (let rri = 0; rri < c.mp[pi].length; rri++) {
+            const ring = c.mp[pi][rri];
+            if (!Array.isArray(ring) || ring.length < 3) continue;
+            refs.push({ c, pi, rri });
+            ringsForFractal.push(ring.map((pt) => ({ x: pt[0], y: pt[1] })));
+          }
+        }
+      }
+      if (ringsForFractal.length) {
+        const fractal = fractalizeRings(ringsForFractal);
+        refs.forEach((ref, i) => {
+          ref.c.mp[ref.pi][ref.rri] = fractal[i].map((p) => [p.x, p.y]);
+        });
+      }
+    }
     if (cancelled()) return abort();
     report('commit', cells.length, cells.length, '正在写入省份…');
     await yieldToPaint();                       // 让"正在写入"先画出去（落库这一下也是同步的）
