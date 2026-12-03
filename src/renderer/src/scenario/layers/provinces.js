@@ -67,6 +67,10 @@ export function paintProvinceBodies(c, view, terrain, fills = true) {
   // 线宽/虚线段都是“相机 → 像素”的函数，一帧里不变：提到循环外
   const pxDash = view.px(6), pxGap = view.px(4), pxSea = view.px(1.2);
   const pxSame = view.px(1.6), pxNoFill = view.px(0.9);
+  // 2026-12-03（「省份边界像针扎」）：同色缝描边也走 miter → 每个尖角往外扎 1.6px 的刺。
+  // 圆角接头后缝照样盖住、尖刺消失（`build/regen-terrain/crop-saw.png` 6× 对照）。
+  c.lineJoin = 'round';
+  c.lineCap = 'round';
   for (let i = 0; i < terrain.length; i++) {
     const rp = view.rawProvOf(terrain[i]);
     // 路径按省缓存（Path2D）：几何不变时每帧只做 fill/stroke，不再重描 2.4 万个顶点
@@ -277,6 +281,11 @@ export function drawProvinceBordersLayer(c, view) {
   if (faint) c.globalAlpha = 0.42;
   c.strokeStyle = view.PROVINCE_BORDER_COLOR;
   c.lineWidth = view.px(view.PROVINCE_BORDER_PX * (faint ? 0.8 : 1));
+  // 🔴 2026-12-03（用户：「省份边界像针扎」；`build/regen-terrain/crop-saw.png` 6× 实测）：
+  //    0.9px 的细线在**尖角**上走的是 canvas 默认 `miter` 接头 —— 每个锐角都往外扎一根
+  //    1~3px 的尖刺，放大 6 倍就是一圈"针"。改成 `round` 后尖刺消失、转角变圆（EU4 也是圆角）。
+  c.lineJoin = 'round';
+  c.lineCap = 'round';
   if (canBatch) {
     const all = new Path2D();
     let any = false;

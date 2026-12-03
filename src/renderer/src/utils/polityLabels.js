@@ -303,9 +303,10 @@ export const PROVINCE_LABEL_STYLE = Object.freeze({
   //   ① 字重 bold、字号按省的大小给（见 `labels.js`，15~32px），不再恒定 12px；
   //   ② 保留一圈**细**亮边（1.2px/0.5）：12px 时它会糊成浅底药丸，20px+ 粗体下只是分离边。
   color: 'rgba(20, 16, 12, 0.95)',
-  // 2026-11-29（用户「文字描边随机消失」）：1.2/0.5 在浅黄底上几乎看不见 —— 抬到 1.6/0.72，
-  // 统一一圈细亮边；粗体+思源宋之后不会糊成药丸。
-  stroke: { enabled: true, color: 'rgba(250, 246, 235, 0.72)', width: 1.6 },
+  // 2026-12-03（「省名像贴纸」）：1.6/0.72 的奶白粗边在 20~30px 粗宋上就是一圈"贴纸边"，
+  // 放大看（`build/regen-terrain/crop-saw.png`）每个字都套着米色描边。EU4 的省名只有一层
+  // 极淡的分离边 —— 收细到 1.0/0.45，深底上仍能分离，浅底上不再成块。
+  stroke: { enabled: true, color: 'rgba(250, 246, 235, 0.45)', width: 1.0 },
   shadow: { enabled: false, color: 'rgba(0,0,0,0.6)', blur: 6 },
   background: { enabled: false, color: '#000000', opacity: 0.4, padding: 3 },
   lockScreenSize: true,

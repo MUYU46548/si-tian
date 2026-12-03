@@ -510,9 +510,49 @@ export { smoothPolyline, decimatePolyline, smoothRiverNodes } from './polylineSm
  */
 const renderRingCache = new WeakMap();
 
+/**
+ * 这条环像不像**格点轮廓**（2026-12-03，用户：「省份边界像针扎」「方块图」）。
+ *
+ * 病根：cell 换代把省界存成**格边折线**（大量轴对齐的 1~2 世界单位台阶），
+ * 但落库时**没有写 `fromGrid`**（`utils/provinceGen/borders.js` 只回环形，
+ * 组装处不给这个键）→ 渲染端 `ringPointsForRender` 直接原样画 → 屏幕上就是锯齿。
+ *
+ * 判据（只读、确定性、与数据量无关）：抽样看连续边，**轴对齐**（|dx| 或 |dy| 极小）的占比
+ * ≥ 55% 且点数 ≥ 24 → 按格点环处理（Chaikin 2 轮）。手绘/描点的环几乎不会轴对齐，
+ * 所以不会被误平滑（负向探针见 `test_ring_pins.js`）。
+ */
+function looksGridDerived(points) {
+  const n = points.length;
+  // 64 点以下不认（手绘/描点会先过 `simplifyClosedTrace`，点数少且方向连续；
+  // 格点环是几百上千点，这个门槛不会漏掉它，也不会去削用户刻意摆的尖角）。
+  if (n < 64) return false;
+  // 2026-12-03 二次修正：first pass 用“轴对齐”判据，实测**抓不到** ——
+  // 格点环是 marching-squares 轮廓，台阶是**45° 对角**的（不是纯横竖），轴对齐占比上不去。
+  // 改用真正稳定的判据：**方向变化频率**。格点环每个 1~2 世界单位的台阶就转一次向，
+  // 手绘/描点的环相邻边方向连续。抽 200 条边看中位转角：≥ 18° 就是台阶。
+  const step = Math.max(1, Math.floor(n / 200));
+  const turns = [];
+  for (let i = 0; i < n; i += step) {
+    const a = points[i];
+    const b = points[(i + step) % n];
+    const c = points[(i + step * 2) % n];
+    if (!a || !b || !c) continue;
+    const a1 = Math.atan2(py(b) - py(a), px(b) - px(a));
+    const a2 = Math.atan2(py(c) - py(b), px(c) - px(b));
+    let d = Math.abs(a2 - a1);
+    if (d > Math.PI) d = Math.PI * 2 - d;
+    turns.push(d);
+  }
+  if (!turns.length) return false;
+  turns.sort((x, y) => x - y);
+  return turns[Math.floor(turns.length / 2)] >= 0.31;   // 18°
+}
+
 export function ringPointsForRender(ring, pins) {
   if (!ring || !Array.isArray(ring.points)) return null;
-  if (!ring.fromGrid) return ring.points;
+  // 2026-12-03：旧项目里格点环没有 `fromGrid` 标记（见 `looksGridDerived` 注释）——
+  // 认识它，才不会把格边原样画成锯齿。
+  if (!ring.fromGrid && !looksGridDerived(ring.points)) return ring.points;
   // 2026-12-02：交点表由 `buildRingPins(terrain)` 注册到顶点数组上；显式传参优先（导出/用例）。
   const pinSet = pins === undefined ? ringPinsOf(ring.points) : (pins || null);
   // 2026-11-29（提速）：先查缓存，再扫 40 点控制柄 —— 之前每次 plan 都给 5000 省扫一遍
