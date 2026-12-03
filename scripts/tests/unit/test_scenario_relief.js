@@ -166,11 +166,11 @@ async function main() {
     return `3px 带 + 1.2px 岸线`;
   });
 
-  check('c7 源码守卫：省界线宽常量 = 0.7（三级里最细的一级）', () => {
+  check('c7 源码守卫：省界线宽常量 = 0.9（三级里最细的一级；2026-12-02 dc84744 按 EU4 参考上调）', () => {
     const src = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'ScenarioMap.vue'), 'utf8');
     const m = /const PROVINCE_BORDER_PX = ([\d.]+)\)?/.exec(src);
     assert(m, '找不到 PROVINCE_BORDER_PX');
-    assert(Number(m[1]) === 0.7, `省界应为 0.7，实测 ${m[1]}`);
+    assert(Number(m[1]) === 0.9, `省界应为 0.9，实测 ${m[1]}`);
     return `PROVINCE_BORDER_PX=${m[1]}`;
   });
 

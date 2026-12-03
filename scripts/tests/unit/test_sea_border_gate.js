@@ -159,14 +159,15 @@ async function main() {
     return 'ok';
   });
 
-  check('i 省界 LOD：世界档（可见 2715 省）陆地省界也不画（只留国界）', () => {
+  // 2026-12-02 dc84744 改向：世界档**照画省界但压淡**（EU4 口径），不再整层不画。判据随之改。
+  check('i 省界 LOD：世界档（可见 2715 省）照画但压淡（一次合成描边）', () => {
     const c = makeCtx();
     const many = Array.from({ length: 2715 }, (_, i) => ({ id: `l${i}`, kind: 'land' }));
     P.drawProvinceBordersLayer(c, makeBorderView('landsea', many, {
       cameraScale: 0.06, mapWorldSize: () => ({ w: 12000 }),
     }));
-    assert(c.calls.stroke === 0, `世界档陆地省界仍被描了 ${c.calls.stroke} 次`);
-    return '2715 可见省 → 0 stroke';
+    assert(c.calls.stroke === 1, `世界档陆地省界应合成描 1 次（压淡），实际 ${c.calls.stroke}`);
+    return '2715 可见省 → 1 stroke（压淡）';
   });
 
   check('j 省界 LOD 阈值：可见省 ≤800 画、>800 不画；底图未到不抛异常', () => {
@@ -187,8 +188,11 @@ async function main() {
     assert(P.provinceBordersVisible(makeBorderView('landsea', null)) === true, '空底图应安全返回 true');
     const src = fs.readFileSync(SRC, 'utf8');
     assert(/function provinceBordersVisible\s*\(/.test(src), '缺少 provinceBordersVisible');
-    assert(/if\s*\(showAll\)\s*\{/.test(src), '省界层没有 showAll 门');
-    return '3/800 画 · 801/2715 不画 · 区域画 · 世界不画';
+    // 2026-12-02 dc84744：世界档照画但压淡（alpha 0.42 / 线宽 ×0.8）—— 源码闸门跟着改向走
+    assert(/const faint = !showAll;/.test(src), '省界层没有 faint 门（>800 压淡）');
+    assert(/if \(faint\) c\.globalAlpha = 0\.42;/.test(src), '世界档没有压淡 alpha 0.42');
+    assert(/PROVINCE_BORDER_PX \* \(faint \? 0\.8 : 1\)/.test(src), '世界档没有压细 ×0.8');
+    return '3/800 画 · 801/2715 压淡照画 · 区域照画 · 世界档压淡';
   });
 
   const failed = results.filter((r) => !r.ok);
