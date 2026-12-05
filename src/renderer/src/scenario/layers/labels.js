@@ -264,6 +264,50 @@ export function createLabelLayers() {
    * 地形注记的**保留走廊**（2026-10-27，用户 gap #6）：山系/海域名沿脊线排，占的是一条线；
    * 别的标签压上去就白排了。这里把“名字实际会占的那一段”算成框交给 `layoutLabels` 当障碍物。
    */
+  /**
+   * 河身避让盒（2026-12-05，用户：省名压河）。
+   *
+   * 只给**省名**用：把当前视口内的河按 ~28px 一段采样成薄盒子（半宽 5px，比河身宽一点），
+   * 省名排布时会绕开这些盒子落点。河名/城镇名不挂它 —— 河名本来就该贴着河。
+   *
+   * 代价：盒子数封顶（`CAP`），692 条河的全量线段不会全进格子。视口外按屏幕包围盒粗筛。
+   */
+  function riverReserveBoxes(view, toScreen) {
+    const out = [];
+    const list = (view.baseMap && view.baseMap.rivers) || [];
+    if (!list.length) return out;
+    const CAP = 600;
+    const stepPx = 28;
+    const half = 5;
+    for (const r of list) {
+      if (out.length >= CAP) break;
+      const pts = (r && r.points) || [];
+      if (pts.length < 2) continue;
+      const scr = pts.map((p) => toScreen(p.x, p.y));
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const p of scr) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      if (maxX < -40 || minX > view.w + 40 || maxY < -40 || minY > view.h + 40) continue;
+      for (let i = 1; i < scr.length; i++) {
+        const a = scr[i - 1], b = scr[i];
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        if (!(len > 0)) continue;
+        for (let d = 0; d < len; d += stepPx) {
+          const t = d / len;
+          const x = a.x + (b.x - a.x) * t;
+          const y = a.y + (b.y - a.y) * t;
+          out.push({ x0: x - half, y0: y - half, x1: x + half, y1: y + half });
+          if (out.length >= CAP) return out;
+        }
+      }
+    }
+    return out;
+  }
+
   function terrainReserveBoxes(view, style, toScreen) {
     const out = [];
     const labels = (view.baseMap && view.baseMap.terrainLabels) || [];
@@ -699,6 +743,15 @@ export function createLabelLayers() {
     const reserve = (view.showTerrainNames && caps.terrainNames)
       ? terrainReserveBoxes(view, scaleStyle(terrainLabelTextStyle(), fontScale), toScreen)
       : [];
+    // 2026-12-05（用户：省名压河）：把可见河身采样成薄盒子，挂到**省名候选**的 obstacles 上 ——
+    // 只让省名绕开河，河名/城镇名/国名不受影响（河名本来就该贴着河）。
+    const riverBoxes = riverReserveBoxes(view, toScreen);
+    if (riverBoxes.length) {
+      for (const c of cands) {
+        if (c.kind !== 'province') continue;
+        c.obstacles = c.obstacles ? c.obstacles.concat(riverBoxes) : riverBoxes;
+      }
+    }
     // 第一遍：按省给的字号排。装不下的省名（= 用户看到的“随机丢字”）进**缩小重试**：
     // 只缩被丢的那批、已放下的大字不动。
     // 2026-11-30（EU4 式一次尝试）：默认**只重试 1 轮**，仍放不下的直接走下面的强制兜底。
@@ -717,7 +770,10 @@ export function createLabelLayers() {
       retryPasses += 1;
       for (const c of remaining) {
         const fs = Number(c.style && c.style.fontSize) || 20;
-        c.style = { ...c.style, fontSize: Math.max(18, fs * 0.85) };
+        // 2026-12-05（用户：小省名被挤没 / 错位）：原来缩到 18px 就停，放不下只能"强行压在落点"
+        // → 一堆 16~18px 的字互相压着，读起来既像丢了字又像标错了省。现在缩到 **11px** 再停：
+        // 小省宁可字小，也要各自站稳（EU4 的小邦也是小字，不是一坨）。
+        c.style = { ...c.style, fontSize: Math.max(11, fs * 0.85) };
       }
       // 已放下的框是硬保留区；给缩小后的省名留 2px 重叠余量（框内缩 2px 再当障碍）
       const obstacles = placedAll.map((p) => p.box).filter(Boolean)
@@ -752,8 +808,8 @@ export function createLabelLayers() {
       // 沿脊线画；只有直排/竖排/两行的失败者才压到 16~18px。
       const hasSpine = Array.isArray(c.spine) && c.spine.length >= 3;
       const forcedFs = onePass
-        ? (hasSpine ? Math.max(18, curFs) : Math.max(16, Math.min(18, curFs)))
-        : Math.max(16, curFs);
+        ? (hasSpine ? Math.max(18, curFs) : Math.max(13, Math.min(16, curFs)))
+        : Math.max(13, Math.min(16, curFs));
       forced.push({
         kind: c.kind,
         text: c.text,
