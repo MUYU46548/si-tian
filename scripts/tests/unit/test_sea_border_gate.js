@@ -66,7 +66,12 @@ function makeView(rasterLayer, kind) {
 
 async function main() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sitian-seagate-'));
-  fs.copyFileSync(SRC, path.join(tmp, 'provinces.js'));
+  // 2026-11-27：provinces.js 现在 import '../polityBorders.js'（国界接链平滑，纯函数、无依赖）。
+  // 本用例把 provinces.js **摊平**到临时目录根，所以那条 '../x' 会跑到上一级 —— 改写成 './x'
+  // 并把 polityBorders.js 一起搬过来（不往 %TEMP% 根写字）。
+  fs.writeFileSync(path.join(tmp, 'provinces.js'),
+    fs.readFileSync(SRC, 'utf8').replace(/'\.\.\/polityBorders\.js'/g, "'./polityBorders.js'"));
+  fs.copyFileSync(path.join(path.dirname(SRC), '..', 'polityBorders.js'), path.join(tmp, 'polityBorders.js'));
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
   const P = await import(pathToFileURL(path.join(tmp, 'provinces.js')).href);
 

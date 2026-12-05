@@ -27,7 +27,7 @@
  * 纯函数、无 DOM、无 store 依赖 → 可直接 Node 单测（`scripts/tests/unit/test_vertex_sharing.js`）。
  */
 
-import { provinceRings } from './provinceShape';
+import { provinceRings, ringPointsForRender } from './provinceShape';
 
 /** 顶点坐标的量化格边长（世界单位）。1e-3 远小于任何真实底图的顶点间距（米级），
  *  又足以吸收 JSON 往返的浮点尾差；`desite` 实测相邻省共边顶点是**逐位相同**的。 */
@@ -92,11 +92,13 @@ export function buildCoincidentIndex(provinces, { quantum = VERTEX_QUANTUM } = {
  * @param {Array} provinces `baseMap.terrain`
  * @returns {Map<string, {a:{x:number,y:number}, b:{x:number,y:number}, provs:number[]}>}
  */
-export function buildEdgeIndex(provinces, { quantum = VERTEX_QUANTUM } = {}) {
+export function buildEdgeIndex(provinces, { quantum = VERTEX_QUANTUM, render = false } = {}) {
   const index = new Map();
   (provinces || []).forEach((prov, provIdx) => {
     for (const ring of provinceRings(prov)) {
-      const pts = (ring && ring.points) || [];
+      // `render=true`：用**画布/导出实际描的**平滑环（`ringPointsForRender`），
+      // 否则国界边会落在原始格点上，和填色/省界差半格 —— 用户看到的“好几套渲染”。
+      const pts = (render ? (ringPointsForRender(ring) || (ring && ring.points)) : (ring && ring.points)) || [];
       const n = pts.length;
       if (n < 3) continue;
       for (let i = 0; i < n; i++) {
@@ -141,6 +143,22 @@ export function edgeIndexFor(terrain, { quantum = VERTEX_QUANTUM } = {}) {
   return index;
 }
 
+let _renderEdgeIndexCache = null;
+/**
+ * 带渲染平滑的共边索引（2026-11-27）：边端点取 `ringPointsForRender`，与填色/省界**同一份几何**。
+ * 只给“画国界/海岸”用；编辑用的同位顶点索引仍是原始格点（`buildCoincidentIndex`）。
+ *
+ * 缓存按 terrain 数组引用（与 `edgeIndexFor` 同一纪律：写口一律换数组）。
+ */
+export function renderEdgeIndexFor(terrain, { quantum = VERTEX_QUANTUM } = {}) {
+  if (quantum === VERTEX_QUANTUM && _renderEdgeIndexCache && _renderEdgeIndexCache.terrain === terrain) {
+    return _renderEdgeIndexCache.index;
+  }
+  const index = buildEdgeIndex(terrain, { quantum, render: true });
+  if (quantum === VERTEX_QUANTUM) _renderEdgeIndexCache = { terrain, index };
+  return index;
+}
+
 /**
  * 按归属把共边索引分拣成国界边（纯函数，**不碰几何** —— 可以接引用缓存的索引）。
  * 口径与 `buildPolityBorderEdges` 逐条相同：两侧都无主 → 不算国界。
@@ -174,7 +192,8 @@ export function buildPolityBordersFromEdges(index, owners) {
  * @returns {Array<{a:{x:number,y:number}, b:{x:number,y:number}, provs:number[]}>}
  */
 export function buildPolityBorderEdges(provinces, ownerOf, { quantum = VERTEX_QUANTUM } = {}) {
-  const index = edgeIndexFor(provinces, { quantum });
+  // 2026-11-27：国界边必须取**渲染环**的顶点，否则和省份填色/海岸不是同一条线。
+  const index = renderEdgeIndexFor(provinces, { quantum });
   const owners = (provinces || []).map((p, i) => String((ownerOf ? ownerOf(p, i) : '') || ''));
   return buildPolityBordersFromEdges(index, owners);
 }

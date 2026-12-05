@@ -15,6 +15,8 @@
 //   timeline, eraIndex, date, diffMode, mode, isStriped(tl, k, id, at), polityColor(sc, owner),
 //   provinceBBox(rp), selectedProvince, multiSelect, mergeProvId
 
+import { buildPolityBorderPolylines } from '../polityBorders.js';
+
 /** 颜色是否不透明（半透明色描边会变成可见的深色轮廓线） */
 export function isOpaqueColor(col) {
   if (typeof col !== 'string') return false;
@@ -66,6 +68,10 @@ export function paintProvinceBodies(c, view, terrain, fills = true) {
   const wash = view.politicalWash == null ? 1 : view.politicalWash;
   // 线宽/虚线段都是“相机 → 像素”的函数，一帧里不变：提到循环外
   const pxDash = view.px(6), pxGap = view.px(4), pxSea = view.px(1.2);
+  // 2.4px 是 WIP 在 5000 省上量出来的（RDP/Chaikin 后共边残留 1~2px 米色缝）。
+  // ⚠️ 水洗 <1 时这条同色描边**不是隐形的**（fill 0.35 再叠 stroke 0.35 ≈ 0.58），
+  //    宽度直接等于“边界变粗发黑”的量。HEAD 的 12-02 交点表已经把缝压到亚像素，
+  //    所以这里保留 1.6（相邻两省各 0.8px），只靠“第二遍”保证它不被后画的填色切掉。
   const pxSame = view.px(1.6), pxNoFill = view.px(0.9);
   // 2026-12-03（「省份边界像针扎」）：同色缝描边也走 miter → 每个尖角往外扎 1.6px 的刺。
   // 圆角接头后缝照样盖住、尖刺消失（`build/regen-terrain/crop-saw.png` 6× 对照）。
@@ -88,6 +94,8 @@ export function paintProvinceBodies(c, view, terrain, fills = true) {
       c.fill(path, 'evenodd');
     }
     // 同色描边（~1px）：抹掉相邻省份之间的**亚像素缝**（共享弧两端 Chaikin 邻域不同）
+    // 同色描边不在这一遍画 —— 挪到**第二遍**（见下）：这一遍只填色，
+    // 省得后画的邻省把先描的边切掉（三省交点处就剩一个米黄针孔）。
     if (rp.kind === 'sea') {
       // 2026-12-02：`landsea` 档（政治默认）的海面由栅格画深度色带；海省的淡虚线
       // 在每个海格上都会描一圈，5228 省场景 = 221 个海省 → 整片海变成六边形格纸
@@ -101,18 +109,29 @@ export function paintProvinceBodies(c, view, terrain, fills = true) {
         c.stroke(path);
         c.setLineDash([]);
       }
-    } else if (fills && isOpaqueColor(fillCol)) {
-      // 同色描边也走同一个水洗值：否则浮雕底上会浮出一圈“实色描边”（比省身还重）
-      c.globalAlpha = wash;
-      c.strokeStyle = fillCol;
-      // 1.6px：相邻两省各 0.8px 正好把 1~3px 的白点/针孔盖住
-      c.lineWidth = pxSame;
-      c.stroke(path);
     } else if (!fills) {
       // 不填色时，省界**必须**自己画出来（否则“没有省份”和“有省份”看起来一样）
       c.globalAlpha = alpha0;
       c.strokeStyle = view.BORDER_COLOR;
       c.lineWidth = pxNoFill;
+      c.stroke(path);
+    }
+  }
+  // 第二遍：所有填色画完，再统一描一次同色边（2026-11-27）。
+  // 第一遍是“填完立刻描”，后画的邻省填色会把先描的边切掉 —— 三省交点处就剩一个米黄针孔；
+  // 第二遍把同色边压在**全部填色**之上，针孔/白缝才真的被盖住。
+  // 同色描边也走同一个水洗值：否则浮雕底上会浮出一圈“实色描边”（比省身还重）。
+  if (fills) {
+    for (let i = 0; i < terrain.length; i++) {
+      const rp = view.rawProvOf(terrain[i]);
+      if (rp.kind === 'sea') continue;
+      const fillCol = view.getProvinceColor(rp);
+      if (!isOpaqueColor(fillCol)) continue;
+      const path = view.provincePathFor(rp, view.altStraight);
+      if (!path) continue;
+      c.globalAlpha = wash;
+      c.strokeStyle = fillCol;
+      c.lineWidth = pxSame;
       c.stroke(path);
     }
   }
@@ -199,21 +218,43 @@ export function drawProvincesLayer(c, view, opts = {}) {
  * 一次 `beginPath` 收全体、只 `stroke` 一次 —— 415 省底图上国界边可能上千条，逐条 stroke 会掉帧。
  * 画在省界**之前**（order 55 < 省界两遍法）：0.7px 的细省界盖住 1.2px 国界的中线，
  * 读起来才是"国界线外面还有一圈省界"的 EU4 层级，而不是两条线抢同一条边。
+ *
+ * 2026-11-27（HRE 参考图）：直接把共边线段连起来画，国家边是格子锯齿；改成
+ * 「边接链 → 每条链一条路径」。只改画法，不改几何/归属。
+ * 边端点已经由 `buildPolityBorderEdges` 取**渲染环**顶点（`renderEdgeIndexFor`），
+ * 所以接出来的链与省份填色/省界是同一条曲线 —— 不再有“国界和色块差半格”。
  */
+let _polityLineCache = { edges: null, lines: [] };
+
 export function drawPolityBordersLayer(c, view) {
   if (!view.baseMap || !view.baseMap.terrain) return;
   if (typeof view.polityBorderEdges !== 'function') return;
   const edges = view.polityBorderEdges();
   if (!edges || !edges.length) return;
+  let lines = null;
+  if (_polityLineCache.edges === edges) lines = _polityLineCache.lines;
+  else {
+    lines = buildPolityBorderPolylines(edges);
+    _polityLineCache = { edges, lines };
+  }
   c.save();
   c.strokeStyle = view.POLITY_BORDER_COLOR || 'rgba(46, 34, 26, 0.92)';
   c.lineWidth = view.px(view.POLITY_BORDER_PX == null ? 1.2 : view.POLITY_BORDER_PX);
   c.lineCap = 'round';
   c.lineJoin = 'round';
   c.beginPath();
-  for (const e of edges) {
-    c.moveTo(e.a.x, e.a.y);
-    c.lineTo(e.b.x, e.b.y);
+  if (lines && lines.length) {
+    for (const pts of lines) {
+      if (!pts || pts.length < 2) continue;
+      c.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y);
+    }
+  } else {
+    // 兜底：没有接成链时仍按边画（行为与旧版一致）
+    for (const e of edges) {
+      c.moveTo(e.a.x, e.a.y);
+      c.lineTo(e.b.x, e.b.y);
+    }
   }
   c.stroke();
   c.restore();

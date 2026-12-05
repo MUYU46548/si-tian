@@ -181,6 +181,46 @@ function placedCharsOverlap(placed, fontSize) {
 }
 
 /**
+ * 把标签落点夹回画布内（2026-11-27，HRE 参考图：贴边地名被裁半截）。
+ *
+ * 排布阶段只按世界坐标算，没算屏幕边缘；这里在**画之前**把落点夹进视口，
+ * 并给贴边的旋转字一个回正（斜排最容易只露半截）。宁可轻微重叠，也别让名字缺一半。
+ *
+ * @returns {{x:number, y:number, rotate:number}} 世界坐标 + 实际旋转角
+ */
+function clampLabelToCanvas(view, lb, scale) {
+  const s = Number(scale) || 1;
+  const style = lb.style || {};
+  const fs = Number(style.fontSize) || 12;
+  const lines = String(lb.text || '').split('\n');
+  const tw = Math.max(1, ...lines.map((t) => t.length)) * fs * 1.08;
+  const fh = fs * Math.max(1, lines.length) * 1.12;
+  const rot = Number(lb.rotate) || 0;
+  const co = Math.abs(Math.cos(rot)), si = Math.abs(Math.sin(rot));
+  const halfW = (tw / 2) * co + (fh / 2) * si;
+  const halfH = (tw / 2) * si + (fh / 2) * co;
+  const px = (Number(view.cameraX) || 0) + (Number(lb.wx) || 0) * s;
+  const py = (Number(view.cameraY) || 0) + (Number(lb.wy) || 0) * s;
+  // 实际字形比 `fontSize` 还高一截（行高 1.12 + 字距/描边）：留 0.9 字号的安全边。
+  const pad = Math.max(6, fs * 0.9);
+  // 🔴 只处理「被画布裁掉一截」的标签：整块都在画布外的（省在视口外）**不许**夹进来 ——
+  //    那会把视口外的省名拖到边缘的海面上，地名落到没有这块地的地方（2026-12-05 真机抓到）。
+  const left = px - halfW - pad, right = px + halfW + pad;
+  const top = py - halfH - pad, bottom = py + halfH + pad;
+  const intersects = right > 0 && left < view.w && bottom > 0 && top < view.h;
+  if (!intersects) return { x: lb.wx, y: lb.wy, rotate: rot };
+  const nearEdge = px < halfW + pad || px > view.w - halfW - pad
+    || py < halfH + pad || py > view.h - halfH - pad;
+  const cx = Math.min(Math.max(px, halfW + pad), Math.max(halfW + pad, view.w - halfW - pad));
+  const cy = Math.min(Math.max(py, halfH + pad), Math.max(halfH + pad, view.h - halfH - pad));
+  return {
+    x: (cx - (Number(view.cameraX) || 0)) / s,
+    y: (cy - (Number(view.cameraY) || 0)) / s,
+    rotate: nearEdge ? 0 : rot,
+  };
+}
+
+/**
  * 创建这一层的四个入口。**缓存按实例**（见文件头 ⚠️）。
  */
 export function createLabelLayers() {
@@ -959,13 +999,16 @@ export function createLabelLayers() {
       if (lb.kind === 'province' && Array.isArray(lb.spine) && lb.spine.length >= 3) {
         if (drawProvinceNameAlongSpine(c, view, lb, scale)) continue;
       }
-      drawStyledLabel(c, lb.text, lb.wx, lb.wy, lb.style, {
+      // 2026-11-27（HRE 参考图）：贴边地名被画布裁半截。排布阶段没算屏幕边缘；
+      // 这里不丢标签，只把落点**夹回画布内**（夹完可能与邻标重叠，但至少读得全）。
+      const placed = clampLabelToCanvas(view, lb, scale);
+      drawStyledLabel(c, lb.text, placed.x, placed.y, lb.style, {
         align: 'center',
         baseline: 'middle',
         screenScale: scale,
         highlight: lb.highlight,
         lines: lb.lines || undefined,
-        rotate: lb.rotate || 0,
+        rotate: placed.rotate,
       });
     }
   }

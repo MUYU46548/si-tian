@@ -330,17 +330,17 @@ async function main() {
     return `新数组 → 新索引；平移后国界 0 条`;
   });
 
-  check('e4 源码闸门：buildPolityBorderEdges 只许走 edgeIndexFor（热路径不许重建）', () => {
+  check('e4 源码闸门：buildPolityBorderEdges 只许走 renderEdgeIndexFor（热路径不许重建）', () => {
     const src = fs.readFileSync(path.join(SRC_DIR, 'vertexSharing.js'), 'utf8').replace(/\r\n/g, '\n');
     const at = src.indexOf('export function buildPolityBorderEdges');
     assert(at >= 0, '找不到 buildPolityBorderEdges');
     const end = src.indexOf('\n}', at);
     assert(end > at, '函数体切片失败');
     const body = src.slice(at, end);
-    assert(body.includes('edgeIndexFor('), '必须走引用缓存 edgeIndexFor()');
+    assert(body.includes('renderEdgeIndexFor('), '必须走引用缓存 renderEdgeIndexFor()');
     assert(!body.includes('buildEdgeIndex('),
       '不许直接调 buildEdgeIndex() —— 那正是“撤销一笔归属要重算 41.5 万顶点”的根因');
-    return '走 edgeIndexFor 引用缓存';
+    return '走 renderEdgeIndexFor 引用缓存';
   });
 
   // ── 汇总 ────────────────────────────────────────────────────────────────

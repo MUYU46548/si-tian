@@ -69,6 +69,9 @@ async function main() {
   // layers 里的 background/coast 现在 import '../openFast'（开图快路径原型）——
   // 必须把它一起搬进临时目录，否则 import 直接 ERR_MODULE_NOT_FOUND（整个文件红）
   fs.copyFileSync(path.join(SCENARIO, 'openFast.js'), path.join(tmp, 'openFast.js'));
+  // 2026-11-27：provinces.js 又 import 了 '../polityBorders.js'（国界接链平滑，纯函数、无依赖）。
+  // 临时目录的 layers/ 上一层就是 tmp 根，搬过去正好让 '../polityBorders.js' 解析到它。
+  fs.copyFileSync(path.join(SCENARIO, 'polityBorders.js'), path.join(tmp, 'polityBorders.js'));
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
   const B = await import(pathToFileURL(path.join(tmp, 'layers', 'background.js')).href);
   const P = await import(pathToFileURL(path.join(tmp, 'layers', 'provinces.js')).href);

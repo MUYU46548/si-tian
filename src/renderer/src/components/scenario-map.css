@@ -451,6 +451,10 @@
   border-bottom: 1px solid #334155;
   flex-wrap: wrap;
   align-items: center;
+  /* 300 势力时色板会铺满整屏，把画布挤到 200px（2026-11-27 实测）。
+     这里封顶三行、内部滚动：势力多时地图不再被色板吃掉。 */
+  max-height: 96px;
+  overflow-y: auto;
 }
 
 .palette-title {
