@@ -16,6 +16,7 @@
 //                      **依赖一律从 view 取**，所以这里不 import 渲染模块，只调这个回调。
 
 import { openFastSkipHeavy } from '../openFast.js';
+import { landUnionFor } from '../landUnion.js';
 
 /**
  * 海面平涂色（2026-12-02）：与 `scenarioPalette.EXPORT_OCEAN` / `heightmapRaster` 的平海色
@@ -34,36 +35,47 @@ export function drawBackgroundLayer(c, view) {
   c.fillStyle = SEA_FLAT_CSS;
   c.fillRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
 
+  // 陆地并集：网格与浮雕都裁到它里面（2026-12-05，见 `scenario/landUnion.js`）
+  const land = landUnionFor(view);
+
   // ── 地形浮雕底（2026-11-03，EU4 构图比例）────────────────────────────────
   // 用户对照 EU4 的原话：一屏约 65% 地形纹理 + 25% 政治水洗；我们原先 90% 是平涂色块，
   // 所以"参数怎么调都不像"。这里把高度图的山体阴影 + 地形色铺在**政治色之下**，
   // 省份填色由 `provinces.js` 按 view.politicalWash（~0.50）水洗上去。
   // 只在政治档画：height/temp/prec 等栅格档自己就是地形图，再叠一层会糊。
-  drawRelief(c, view);
+  drawRelief(c, view, land);
 
-  c.strokeStyle = 'rgba(255,255,255,0.03)';
-  c.lineWidth = view.px(1);
-  const step = view.GRID_STEP;
-  const startX = Math.floor(tl.x / step) * step;
-  const startY = Math.floor(tl.y / step) * step;
-  const endX = br.x + step;
-  const endY = br.y + step;
-  for (let x = startX; x <= endX; x += step) {
-    c.beginPath();
-    c.moveTo(x, startY);
-    c.lineTo(x, endY);
-    c.stroke();
-  }
-  for (let y = startY; y <= endY; y += step) {
-    c.beginPath();
-    c.moveTo(startX, y);
-    c.lineTo(endX, y);
-    c.stroke();
+  // ── 世界坐标网格（2026-12-05：只画在陆地上，海面保持干净）────────────────
+  // 屏上步长太小（<10px）就不画：缩到 0.1× 的大图上那是一层雾。
+  const stepPx = view.GRID_STEP * (Number(view.cameraScale) || 1);
+  if (stepPx >= 10) {
+    c.save();
+    if (land) c.clip(land);
+    c.strokeStyle = 'rgba(255,255,255,0.03)';
+    c.lineWidth = view.px(1);
+    const step = view.GRID_STEP;
+    const startX = Math.floor(tl.x / step) * step;
+    const startY = Math.floor(tl.y / step) * step;
+    const endX = br.x + step;
+    const endY = br.y + step;
+    for (let x = startX; x <= endX; x += step) {
+      c.beginPath();
+      c.moveTo(x, startY);
+      c.lineTo(x, endY);
+      c.stroke();
+    }
+    for (let y = startY; y <= endY; y += step) {
+      c.beginPath();
+      c.moveTo(startX, y);
+      c.lineTo(endX, y);
+      c.stroke();
+    }
+    c.restore();
   }
 }
 
 /** 浮雕底（一张预渲染栅格，drawImage 直接贴；不逐格重绘，见 heightmapRaster 的缓存口径） */
-export function drawRelief(c, view) {
+export function drawRelief(c, view, landClip = null) {
   if (!view.showRelief || typeof view.reliefRaster !== 'function') return;
   // 开图快路径（原型）：首帧不烘浮雕，先让省色块/边界出来；本模块会安排一次全量重绘
   if (openFastSkipHeavy()) return;
@@ -71,6 +83,9 @@ export function drawRelief(c, view) {
   try { r = view.reliefRaster(); } catch (_) { r = null; }
   if (!r || !r.canvas) return;
   c.save();
+  // 2026-12-05：裁到省份并集 —— 浮雕的 landFeatures 边缘比省填色宽出一圈，
+  // 不裁就是海岸那圈土黄"沙滩"（用户截图里南岸最明显）。
+  if (landClip) c.clip(landClip);
   c.globalAlpha = view.reliefAlpha == null ? 1 : view.reliefAlpha;
   c.imageSmoothingEnabled = true;
   c.imageSmoothingQuality = 'high';

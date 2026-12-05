@@ -72,6 +72,11 @@ async function main() {
   fs.writeFileSync(path.join(tmp, 'provinces.js'),
     fs.readFileSync(SRC, 'utf8').replace(/'\.\.\/polityBorders\.js'/g, "'./polityBorders.js'"));
   fs.copyFileSync(path.join(path.dirname(SRC), '..', 'polityBorders.js'), path.join(tmp, 'polityBorders.js'));
+  // 2026-12-05：provinces.js 还 import 了 '../landUnion.js'（陆地并集，纯函数）—— 同样摊平过来。
+  fs.writeFileSync(path.join(tmp, 'provinces.js'),
+    fs.readFileSync(path.join(tmp, 'provinces.js'), 'utf8')
+      .replace(/'\.\.\/landUnion\.js'/g, "'./landUnion.js'"));
+  fs.copyFileSync(path.join(path.dirname(SRC), '..', 'landUnion.js'), path.join(tmp, 'landUnion.js'));
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
   const P = await import(pathToFileURL(path.join(tmp, 'provinces.js')).href);
 
@@ -175,7 +180,7 @@ async function main() {
     return '2715 可见省 → 1 stroke（压淡）';
   });
 
-  check('j 省界 LOD 阈值：可见省 ≤800 画、>800 不画；底图未到不抛异常', () => {
+  check('j 省界强度：按省的屏幕尺寸分档（越小越淡越细）；省数判据仍保留', () => {
     assert(P.provinceBordersVisibleAt(3) === true, '3 省应画省界');
     assert(P.provinceBordersVisibleAt(800) === true, '800 省应画省界（含边界）');
     assert(P.provinceBordersVisibleAt(801) === false, '801 省应不画省界');
@@ -191,13 +196,28 @@ async function main() {
     })) === false, '世界档不应画省界');
     // 底图未到：null 不许抛，按“画”处理
     assert(P.provinceBordersVisible(makeBorderView('landsea', null)) === true, '空底图应安全返回 true');
+
+    // ── 2026-12-05：新增「按省在屏幕上多大」分档（300 省世界档此前完全不淡）──
+    const sq = (side) => [{ id: 'sq', kind: 'land',
+      points: [{ x: 0, y: 0 }, { x: side, y: 0 }, { x: side, y: side }, { x: 0, y: side }] }];
+    const big = sq(400);
+    assert(P.provinceBorderWeightFor(big, 1).faint === 0, '400 世界单位的大省 @1× → 满强度');
+    assert(P.provinceBorderWeightFor(big, 0.1).faint > 0, '同一个省缩到 40px → 必须压淡（判据不是恒真）');
+    const w40 = P.provinceBorderWeightFor(sq(40), 1);
+    const w12 = P.provinceBorderWeightFor(sq(12), 1);
+    assert(w40.faint >= 1 && w12.faint > w40.faint, '越小越淡（12px 比 40px 更淡）——单调性');
+    assert(w12.alpha < w40.alpha && w40.alpha < P.provinceBorderWeightFor(big, 1).alpha, 'alpha 单调递减');
+    assert(w12.widthScale < 1, '小省必须同时压细（否则 5000 省还是糊）');
+    assert(P.provinceBorderWeightFor(null, 1).faint === 0, '没有地形不许抛，按满强度兜底');
+
     const src = fs.readFileSync(SRC, 'utf8');
     assert(/function provinceBordersVisible\s*\(/.test(src), '缺少 provinceBordersVisible');
-    // 2026-12-02 dc84744：世界档照画但压淡（alpha 0.42 / 线宽 ×0.8）—— 源码闸门跟着改向走
-    assert(/const faint = !showAll;/.test(src), '省界层没有 faint 门（>800 压淡）');
-    assert(/if \(faint\) c\.globalAlpha = 0\.42;/.test(src), '世界档没有压淡 alpha 0.42');
-    assert(/PROVINCE_BORDER_PX \* \(faint \? 0\.8 : 1\)/.test(src), '世界档没有压细 ×0.8');
-    return '3/800 画 · 801/2715 压淡照画 · 区域照画 · 世界档压淡';
+    assert(/function provinceBorderWeightFor\s*\(/.test(src), '缺少 provinceBorderWeightFor');
+    // 源码闸门：省界层必须**用**这个档位（不是算完不用）
+    assert(/provinceBorderWeightFor\(terrain, view\.cameraScale\)/.test(src), '省界层没有按屏幕尺寸取档');
+    assert(/if \(faint\) c\.globalAlpha = weight\.alpha;/.test(src), '省界层没有把 alpha 落到档位上');
+    assert(/PROVINCE_BORDER_PX \* weight\.widthScale/.test(src), '省界层没有把线宽落到档位上');
+    return `大省满强度 / 40px→${w40.faint}档 / 12px→${w12.faint}档 · 省数判据仍保留`;
   });
 
   const failed = results.filter((r) => !r.ok);

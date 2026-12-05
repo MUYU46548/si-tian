@@ -16,6 +16,7 @@
 //   provinceBBox(rp), selectedProvince, multiSelect, mergeProvId
 
 import { buildPolityBorderPolylines } from '../polityBorders.js';
+import { landUnionFor } from '../landUnion.js';
 
 /** 颜色是否不透明（半透明色描边会变成可见的深色轮廓线） */
 export function isOpaqueColor(col) {
@@ -122,6 +123,11 @@ export function paintProvinceBodies(c, view, terrain, fills = true) {
   // 第二遍把同色边压在**全部填色**之上，针孔/白缝才真的被盖住。
   // 同色描边也走同一个水洗值：否则浮雕底上会浮出一圈“实色描边”（比省身还重）。
   if (fills) {
+    // 2026-12-05：裁到陆地并集 —— 1.6px 同色边居中描在海岸上，往海里溢出 0.8px，
+    // 在深色海面上就是一整圈发亮的陆地色描边（用户截图里的"沙滩"）。
+    // 裁进并集后只剩陆侧那半条；内陆共边两侧都在并集里，一个字不变。
+    const union = landUnionFor(view);
+    if (union) { c.save(); c.clip(union); }
     for (let i = 0; i < terrain.length; i++) {
       const rp = view.rawProvOf(terrain[i]);
       if (rp.kind === 'sea') continue;
@@ -134,6 +140,7 @@ export function paintProvinceBodies(c, view, terrain, fills = true) {
       c.lineWidth = pxSame;
       c.stroke(path);
     }
+    if (union) c.restore();
   }
 }
 
@@ -292,6 +299,55 @@ export function provinceBordersVisible(view) {
   return provinceBordersVisibleAt(n * ratio * ratio);
 }
 
+/**
+ * 省界**强度档**（2026-12-05，用户：截图里「省界在整幅档太密太黑」）。
+ *
+ * 旧口径只有一个开关：可见省数 > 800 才压淡（`provinceBordersVisible`）。于是 300 省的世界档
+ * 每条省界都是满强度 —— 屏幕上是一地碎格，读不出大国/小国/无主。
+ * 真正该看的是**省在屏幕上有多大**：EU4 的世界档省界"始终在、但很弱"，放大到省有拇指大就实线。
+ *
+ * 判据用**省包围盒边长的平均值**（格点环用 shoelace 太贵，包围盒足够分档），按 terrain 引用缓存。
+ * 返回 `{ faint, alpha, widthScale, avgPx }`；`faint: 0` = 满强度。
+ *
+ * ⚠️ 与 `polityLabels.provinceLabelTierFor` 的 40px 阈值**故意不共用**：那边判"要不要出省名"，
+ *    这边判"线该多粗"；两者要调的时机不同（名字可以说停就停，边界不能消失）。
+ */
+let _provSizeCache = null;
+export function provinceBorderWeightFor(terrain, scale) {
+  const list = Array.isArray(terrain) ? terrain : [];
+  const s = Number(scale);
+  if (!list.length || !(s > 0)) return { faint: 0, alpha: 1, widthScale: 1, avgPx: Infinity };
+  let hit = _provSizeCache && _provSizeCache.terrain === list ? _provSizeCache : null;
+  if (!hit) {
+    let sum = 0, n = 0;
+    for (const p of list) {
+      if (!p || p.kind === 'sea') continue;
+      const pts = Array.isArray(p.points) ? p.points : null;
+      if (!pts || pts.length < 3) continue;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (let i = 0; i < pts.length; i++) {
+        const x = Number(pts[i].x), y = Number(pts[i].y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+      const w = maxX - minX, h = maxY - minY;
+      if (!(w > 0 && h > 0)) continue;
+      sum += (w + h) / 2;                      // 平均边长（世界单位）
+      n += 1;
+    }
+    hit = { terrain: list, avg: n ? sum / n : 0 };
+    _provSizeCache = hit;
+  }
+  const avgPx = hit.avg * s;
+  if (avgPx >= 70) return { faint: 0, alpha: 1, widthScale: 1, avgPx };
+  if (avgPx >= 34) return { faint: 1, alpha: 0.55, widthScale: 0.85, avgPx };
+  if (avgPx >= 18) return { faint: 2, alpha: 0.34, widthScale: 0.72, avgPx };
+  return { faint: 3, alpha: 0.22, widthScale: 0.62, avgPx };
+}
+
 export function drawProvinceBordersLayer(c, view) {
   if (!view.baseMap || !view.baseMap.terrain) return;
   const multi = view.multiSelect;
@@ -300,9 +356,11 @@ export function drawProvinceBordersLayer(c, view) {
   // 5228 省场景 221 个海省，每个海格描一圈 0.7px 省界，整片海变成六边形格纸
   // （`build/accept-check/world.png`）。其它栅格档海省要自己填色/描边，保留原口径。
   const skipSea = view.rasterLayer === 'landsea';
-  // 2026-12-02：世界档 LOD —— 可见省数 > 800 时只画国界，不画省界。
-  const showAll = provinceBordersVisible(view);
-  // ── 第一遍：普通边界（不透明、统一线宽 —— 共边叠加也还是同一个色）────────
+  // 2026-12-05：世界档 LOD 从"省数 > 800 才压淡"改成**按省的屏幕尺寸分档**。
+  // 旧判据在 300 省的世界档完全不触发 → 每条省界满强度，屏幕上一地碎格（用户截图）。
+  // `provinceBordersVisible` 仍然保留（用例与其它调用方读它），这里只取它做"上限"。
+  const weight = provinceBorderWeightFor(terrain, view.cameraScale);
+  const faint = weight.faint > 0;
   // 🔴 2026-11-08 晚（3000 省压测）：原来逐省 `stroke(path)` —— 3000 次原生描边调用，
   //    CPU 采样里 `stroke` 占整帧 32%，其中这一层与河流是大头。第一遍是**一个颜色、一个线宽**，
   //    本来就可以合成一条路径一次描（`Path2D.addPath`）→ 3000 次 → 1 次。
@@ -312,16 +370,14 @@ export function drawProvinceBordersLayer(c, view) {
   //    浏览器没有 `addPath` 时退回逐省描边（行为与以前一字不差）。
   const canBatch = typeof Path2D === 'function'
     && typeof Path2D.prototype.addPath === 'function';
-  // 2026-12-02：世界档 LOD —— 可见省数 > 800 时**照画，但压淡压细**。
-  // 旧口径是整层不画，于是世界档只剩国界；用户拿 EU4 截图对照后指出：「省界在世界档也有的，
-  // 只是不明显」。EU4 的口径确实是“省界始终在、只是弱”，不是“消失”。
-  // 仍然保留 `provinceBordersVisible` 作为判据（用例/其它层读它），只是这里不再拿它当开关。
-  const faint = !showAll;
+  // 2026-12-02：世界档 LOD —— 旧口径是整层不画，于是世界档只剩国界；用户拿 EU4 截图对照后指出：
+  // 「省界在世界档也有的，只是不明显」。EU4 的口径确实是“省界始终在、只是弱”，不是“消失”。
+  // 现在：按 `provinceBorderWeightFor` 的档位给 alpha/线宽（省越小题越细）。
   if (true) {
   c.save();
-  if (faint) c.globalAlpha = 0.42;
+  if (faint) c.globalAlpha = weight.alpha;
   c.strokeStyle = view.PROVINCE_BORDER_COLOR;
-  c.lineWidth = view.px(view.PROVINCE_BORDER_PX * (faint ? 0.8 : 1));
+  c.lineWidth = view.px(view.PROVINCE_BORDER_PX * weight.widthScale);
   // 🔴 2026-12-03（用户：「省份边界像针扎」；`build/regen-terrain/crop-saw.png` 6× 实测）：
   //    0.9px 的细线在**尖角**上走的是 canvas 默认 `miter` 接头 —— 每个锐角都往外扎一根
   //    1~3px 的尖刺，放大 6 倍就是一圈"针"。改成 `round` 后尖刺消失、转角变圆（EU4 也是圆角）。

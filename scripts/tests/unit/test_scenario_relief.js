@@ -72,6 +72,8 @@ async function main() {
   // 2026-11-27：provinces.js 又 import 了 '../polityBorders.js'（国界接链平滑，纯函数、无依赖）。
   // 临时目录的 layers/ 上一层就是 tmp 根，搬过去正好让 '../polityBorders.js' 解析到它。
   fs.copyFileSync(path.join(SCENARIO, 'polityBorders.js'), path.join(tmp, 'polityBorders.js'));
+  // 2026-12-05：provinces.js / background.js 又 import 了 '../landUnion.js'（陆地并集，纯函数、无依赖）
+  fs.copyFileSync(path.join(SCENARIO, 'landUnion.js'), path.join(tmp, 'landUnion.js'));
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
   const B = await import(pathToFileURL(path.join(tmp, 'layers', 'background.js')).href);
   const P = await import(pathToFileURL(path.join(tmp, 'layers', 'provinces.js')).href);
