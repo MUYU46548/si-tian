@@ -256,7 +256,9 @@ EXPORT_JS = r"""(async () => {
   notes.svgTextCount = (svgText.match(/<text /g) || []).length;
   notes.svgPatternCount = (svgText.match(/<pattern /g) || []).length;
   // 2026-11-27：河身色（#4b7a96）必须在 SVG 里 —— 河名一直有，河身此前一条都没有
-  notes.svgHasRiverColor = svgText.toUpperCase().indexOf('5D97BB') >= 0;
+  // 2026-12-05 修：这一行此前还写着 WIP 线的旧色 5D97BB（79a8a3f 把河色沉到 #4b7a96 时
+  // 只改了注释和失败文案，字面量漏了）→ 河明明画了也判 0，用例一直红。
+  notes.svgHasRiverColor = svgText.toUpperCase().indexOf('4B7A96') >= 0;
   // 文本层：势力名（整图 = 适屏档，画布与导出同一档位；省名只在放大档）+ 图例/剧本名
   // 2026-12-01：旧断言要的是“省名 甲省/乙省 + 白字”，那是 11-29 档位互斥之前的图；
   // 现在整图导出按 `d7b1436` 只出势力名，颜色是 `POLITY_LABEL_STYLE` 的墨字（不是纯白）。
@@ -312,7 +314,7 @@ EXPORT_JS = r"""(async () => {
       return n;
     };
     canvasParity = {
-      route: near(0xd0, 0x63, 0x24), star: near(0xff, 0xd7, 0x00), river: near(0x5d, 0x97, 0xbb),
+      route: near(0xd0, 0x63, 0x24), star: near(0xff, 0xd7, 0x00), river: near(0x4b, 0x7a, 0x96),
       px: [cvs.width, cvs.height],
     };
   } catch (e) {
@@ -445,8 +447,10 @@ def run(cdp):
 
     # ── 河流色（2026-11-27）──
     # fixture 里有一条绝对宽度的已知河；2× 与 4K 都必须真有它的像素（不是只把河名写进 SVG）。
-    river_px = png.count_near(img_a, (0x5d, 0x97, 0xbb), TOL)
-    river_px_4k = png.count_near(img_4k, (0x5d, 0x97, 0xbb), TOL)
+    # 2026-12-05：色值取**生产常量** `RIVER_DRAW_COLOR = #4b7a96`（79a8a3f 把河色沉下去后
+    # 这两行还是旧的 5D97BB → 河画了也数成 0，用例一直红）。
+    river_px = png.count_near(img_a, (0x4b, 0x7a, 0x96), TOL)
+    river_px_4k = png.count_near(img_4k, (0x4b, 0x7a, 0x96), TOL)
     if river_px < 20:
         fails.append(f'2× 图上河流色像素 {river_px} < 20 —— 河身没画进 PNG（只有河名）')
     if river_px_4k < 80:

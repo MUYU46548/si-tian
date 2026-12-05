@@ -25,6 +25,10 @@ from lib.cdp import wait_for  # noqa: E402
 from lib.helpers import ensure_data_ready  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+# 账本模块的 Vite `/@fs/` 地址：必须**由 ROOT 算**（2026-12-05）。
+# 原来写死 `E:/CODE/CangKu/SiTian/...` —— 只在这台机器的这个目录能跑；
+# 在 worktree（或换盘/换目录）里 Vite 的 fs.allow 会拒掉越界路径，用例当场红。
+LEDGER_URL = '/@fs/' + os.path.join(ROOT, 'src', 'ledger', 'index.js').replace('\\', '/')
 STORE = "document.querySelector('#app').__vue_app__._instance.setupState.store"
 PROJ = 'src/renderer/src/store/geodataModules/scenarioEditing.js'
 MAP = 'src/renderer/src/components/ScenarioMap.vue'
@@ -128,11 +132,11 @@ VERIFY = r"""(() => {
 })()""".replace('STORE_X', STORE)
 
 LOAD_L = r"""(async () => {
-  window.__L138 = await import('/@fs/E:/CODE/CangKu/SiTian/src/ledger/index.js');
+  window.__L138 = await import('__LEDGER_URL__');
   window.__U138 = await import('/src/store/undo.js');
   return JSON.stringify({ ok: typeof window.__L138.projectOwnership === 'function',
                           stack: typeof window.__U138.getStackCounts === 'function' });
-})()"""
+})()""".replace('__LEDGER_URL__', LEDGER_URL)
 
 # 第二刀：属性面板 / 油漆桶的写口（与笔刷共用 ownershipCommand）
 PANEL = r"""(() => {
