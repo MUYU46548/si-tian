@@ -62,13 +62,17 @@ async function main() {
     return 'nums 含开关位';
   });
 
-  check('a4 强制兜底夹 16~18px（弯排保留 0.85×，避免大字被压成横排小字）', () => {
+  check('a4 强制兜底夹 13~16px（弯排保留 18，避免大字被压成横排小字）', () => {
     const flat = src.replace(/\s+/g, ' ');
-    assert(flat.includes('hasSpine ? Math.max(18, curFs) : Math.max(16, Math.min(18, curFs))'),
-      '强制兜底缺 弯排保留/其余 16~18px 口径');
-    assert(flat.includes('onePass ? (hasSpine ? Math.max(18, curFs) : Math.max(16, Math.min(18, curFs))) : Math.max(16, curFs)'),
-      '关掉开关时应保持旧口径（max(16, curFs)）');
-    return '弯排保留 0.85× / 其余 16~18 / 旧路径 max(16, cur)';
+    // 2026-12-05（用户：小省名被挤没/错位）：16~18px 的强制字互相压成一片，
+    // 收到 13~16（弯排脊线仍保 18）。判据跟着改走，不变的是"绝不许把大字号直接压上去"。
+    assert(flat.includes('hasSpine ? Math.max(18, curFs) : Math.max(13, Math.min(16, curFs))'),
+      '强制兜底缺 弯排保留/其余 13~16px 口径');
+    assert(flat.includes('onePass ? (hasSpine ? Math.max(18, curFs) : Math.max(13, Math.min(16, curFs))) : Math.max(13, Math.min(16, curFs))'),
+      '关掉开关时应保持同一口径（13~16，弯排 18）');
+    // 缩小重试的下限也必须跟着降（否则 13~16 永远轮不到）
+    assert(flat.includes('fontSize: Math.max(11, fs * 0.85)'), '缩小重试的下限没降到 11px');
+    return '弯排保留 18 / 其余 13~16 / 重试下限 11';
   });
 
   check('a5 旧 `pass < 6` 字面量已移除 + 诊断口记 retryPasses', () => {
