@@ -68,7 +68,7 @@
 
 | 命令 | 干什么 / 判据 |
 |---|---|
-| `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare <a> <b>]` | N1 像素基线：拍 / 对拍三枚指纹（整图 + 关标注 + 河层）。**改观感必须重立**并在这里写新 tag；当前 = **`v20261206a`**（`hash 5613d025` / `hashNoLabels ee79b940` / **`riverHash c966d5ac`**，2026-12-06 立：**小地图默认关**（用户 #7=A）+ 小地图视口黄框夹回小地图矩形内；这一版同时吸收 12-05 的省界按屏幕尺寸分档 / 小省名 11px 重试 / 海岸收边 —— `v20261204d` 之后又改过观感，旧 tag 已不代表现状）。旧的 `v20261204d` / `v20261204c` / `v20261204b` / `v20261204a` / `v20261203f` / `v20261203e` / `v20261203a` / `v20261129d` 作废 |
+| `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare <a> <b>]` | N1 像素基线：拍 / 对拍三枚指纹（整图 + 关标注 + 河层）。**改观感必须重立**并在这里写新 tag；当前 = **`v20261206e`**（`hash 5444dd08` / `hashNoLabels 9b2c60be` / **`riverHash 2fa2fdf0`**，2026-12-06 立：**国色实色 + 灰度浮雕 multiply**（对齐 EU4 参考的饱和国土色）+ 国名上限 30→52。之前 `v20261206a`～`d` 是同一轮中间态，作废）。旧的 `v20261206d` / `v20261206c` / `v20261206b` / `v20261206a` / `v20261204d` / `v20261204c` / `v20261204b` / `v20261204a` / `v20261203f` / `v20261203e` / `v20261203a` / `v20261129d` 作废 |
 | `python scripts/tests/tools/probe_scale_frames.py --project <f> --key <k> [--profile] [--profile-open]` | 规模帧时间（开图 / 暖帧 / 平移 / 放大），**性能账唯一入口** |
 | `node scripts/tests/tools/make_bench_project.mjs --provinces N --grid G` | 造压测项目（1 万 / 2 万省） |
 | `node scripts/tests/tools/probe_snapshot_depth.mjs` | 快照能退几步（**只读**真实项目，逐份 restore 核对内容） |

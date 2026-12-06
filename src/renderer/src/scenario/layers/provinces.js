@@ -63,10 +63,13 @@ export function isOpaqueColor(col) {
  * 直接画（小项目、放大档、过渡期）与位图烘焙都走这里 —— 两份实现必然漂移。
  * 不在里面 save/restore：调用方负责外层状态。
  */
-export function paintProvinceBodies(c, view, terrain, fills = true) {
+export function paintProvinceBodies(c, view, terrain, fills = true, opts = {}) {
   const alpha0 = c.globalAlpha;
-  // 政治水洗（2026-11-03）：默认 1（= 旧口径，不透明）；浮雕底打开时 ~0.50（2026-11-29 D 组）
-  const wash = view.politicalWash == null ? 1 : view.politicalWash;
+  // 政治水洗（2026-11-03）：默认 1（= 旧口径，不透明）；浮雕底打开时 ~0.35
+  // 2026-12-06：`countryShade` 模式（国色近不透明 + 灰度浮雕 multiply）会显式传 wash:1。
+  const wash = opts.wash != null
+    ? opts.wash
+    : (view.politicalWash == null ? 1 : view.politicalWash);
   // 线宽/虚线段都是“相机 → 像素”的函数，一帧里不变：提到循环外
   const pxDash = view.px(6), pxGap = view.px(4), pxSea = view.px(1.2);
   // 2.4px 是 WIP 在 5000 省上量出来的（RDP/Chaikin 后共边残留 1~2px 米色缝）。
@@ -144,6 +147,52 @@ export function paintProvinceBodies(c, view, terrain, fills = true) {
   }
 }
 
+/**
+ * 2026-12-06：国色近不透明 + 灰度浮雕 multiply（对齐 `refs/src/20261202-01-eu4-西欧政治图.jpg`）。
+ * 为什么不是直接提高 wash：0.35 混色公式 result = 0.35*国色 + 0.65*浮雕，数学上就到不了
+ * 参考图那种饱和国色；只有“实色打底、明暗做乘法”才能既保色相又保地形起伏。
+ * 只取浮雕的**亮度**（grayscale），避免把冷灰绿地形的色调带进每一个国家。
+ * 排障口：`window.__SITIAN_COUNTRY_SHADE__ = false` 关掉回旧口径。
+ */
+const _shadeCache = new WeakMap();
+function countryShadeOn(view) {
+  if (typeof window !== 'undefined' && window && window.__SITIAN_COUNTRY_SHADE__ === false) return false;
+  return !!(view && view.showRelief && typeof view.reliefRaster === 'function');
+}
+function shadeCanvasOf(src) {
+  const hit = _shadeCache.get(src);
+  if (hit) return hit;
+  // 半分辨率足够（明暗是低频信息）；4096 宽整幅灰度图会白吃 ~40MB
+  const w = Math.max(1, Math.min(2048, src.width));
+  const h = Math.max(1, Math.round(src.height * (w / src.width)));
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#b4b4b4';
+  g.fillRect(0, 0, w, h);
+  // brightness 补偿底色被压暗；contrast 让山脊/谷地读得出来
+  g.filter = 'grayscale(1) brightness(1.08) contrast(1.45)';
+  g.drawImage(src, 0, 0, w, h);
+  g.filter = 'none';
+  _shadeCache.set(src, cv);
+  return cv;
+}
+function drawCountryShade(c, view) {
+  let r = null;
+  try { r = view.reliefRaster(); } catch (_) { r = null; }
+  if (!r || !r.canvas) return;
+  const shade = shadeCanvasOf(r.canvas);
+  const union = landUnionFor(view);
+  c.save();
+  if (union) c.clip(union);           // 只乘陆地：海面不能跟着变暗
+  c.globalCompositeOperation = 'multiply';
+  c.globalAlpha = 0.7;
+  c.imageSmoothingEnabled = true;
+  c.imageSmoothingQuality = 'high';
+  c.drawImage(shade, r.minX, r.minY, r.w, r.h);
+  c.restore();
+}
+
 export function drawProvincesLayer(c, view, opts = {}) {
   if (!view.baseMap || !view.baseMap.terrain) return;
   const fills = opts.fills !== false;
@@ -163,13 +212,18 @@ export function drawProvincesLayer(c, view, opts = {}) {
   const bmp = (fills && typeof view.provinceFillBitmap === 'function')
     ? view.provinceFillBitmap(terrain, (bc, bv, bt) => paintProvinceBodies(bc, bv, bt, true))
     : null;
+  // 2026-12-06（用户：「颜色发灰，和参考图差得远」）：国色近不透明填 + **灰度浮雕 multiply**。
+  // 旧做法是把国色按 0.35 alpha 混到彩色浮雕上 → 结果永远是粉灰；EU4 是国色实、地形只做明暗。
+  // 只走直画路径（位图烘焙的大项目保持旧口径，避免 5000 省同时付位图+乘层）。
+  const shade = fills && !bmp && countryShadeOn(view);
   c.save();                                   // 整层一对（原来每省 2 对）
   if (bmp) {
     c.globalAlpha = 1;
     c.imageSmoothingEnabled = true;
     c.drawImage(bmp.canvas, bmp.minX, bmp.minY, bmp.w, bmp.h);
   } else {
-    paintProvinceBodies(c, view, terrain, fills);
+    paintProvinceBodies(c, view, terrain, fills, shade ? { wash: 1 } : undefined);
+    if (shade) drawCountryShade(c, view);
   }
 
   // 装饰（EU4 斜线 / 变化描边）必须逐省：它们叠在**本省**省身之上
