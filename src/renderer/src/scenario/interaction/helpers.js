@@ -5,6 +5,7 @@
 //   其余 ref / const / 函数走 `ctx`；纯函数工具直接 import。
 
 import { RASTER_SEA_LEVEL } from '../../utils/heightmapRaster';
+import { renderDpr } from '../../utils/renderDpr';
 import { SEA_DEPTH_LEVELS, buildSeaDepth, buildSeaDepthFromRings, sampleGridAt } from '../../utils/seaDepth';
 import { extractIsoLines } from '../../utils/contour';
 import { pickRiverMouthEnd, riverWidthFactors } from '../../utils/riverRender';
@@ -320,7 +321,7 @@ function fitToView() {
 
 function handleResize() {
   if (!canvas.value || !canvasWrap.value) return;
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = renderDpr();
   const w = canvasWrap.value.clientWidth;
   const h = canvasWrap.value.clientHeight;
   st.canvasDpr = dpr;

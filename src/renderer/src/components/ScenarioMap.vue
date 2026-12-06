@@ -1002,6 +1002,8 @@ import { reliefPatchPass } from '../scenario/viewBake';
 import { attachProvinceFillBitmap } from '../scenario/provinceFillBake';   // 规模刀 2：省色块整幅位图
 import { ensureStrokeBaseFrame } from '../scenario/strokeBaseFrame';
 import { drawSeaDetailLayer, drawPoliticalCoastLayer } from '../scenario/layers/coast';
+// 渲染倍率（2026-12-07 从 wip 回收）：1× 屏上 0.9px 省界 / 11px 小字没有采样余量
+import { renderDpr } from '../utils/renderDpr';
 import { drawProvincesLayer, drawProvinceBordersLayer, drawPolityBordersLayer } from '../scenario/layers/provinces';
 // N1 刀 1：文字标注层（四档统一避让排布 / 地形注记 / 浮动地名）
 import { createLabelLayers } from '../scenario/layers/labels';
@@ -5022,7 +5024,7 @@ onMounted(async () => {
   const cvs = canvas.value;
   const wrap = canvasWrap.value;
   if (cvs && wrap) {   // wrap 可能为 null（视图切换那一拍）；没有容器就连尺寸都不必算
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = renderDpr();
     const w = wrap.clientWidth;
     const h = wrap.clientHeight;
     canvasDpr = dpr;
