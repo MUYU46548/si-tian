@@ -300,13 +300,17 @@ EXPORT_JS = r"""(async () => {
   try {
     SM.showRoutes = true;
     SM.showBurgs = true;
+    // 2026-12-06：小地图默认关（用户 #7=A）。这里显式钉住，免得上一轮会话留下的偏好
+    // （localStorage=1）把 #ffd700 的小地图视口黄框算进“首都星标”里 —— 旧读数是 359，
+    // 其中绝大多数是那圈黄框，真正的星标只有个位数（假绿）。
+    SM.showMinimap = false;
     if (typeof SM.fitToView === 'function') SM.fitToView();
     if (typeof SM.renderNow === 'function') SM.renderNow();
     await tick(500);
     const cvs = document.querySelector('.scenario-canvas-wrap canvas');
     const g2 = cvs.getContext('2d');
-    const dd = g2.getImageData(0, 0, cvs.width, cvs.height).data;
     const near = (r, g, b) => {
+      const dd = g2.getImageData(0, 0, cvs.width, cvs.height).data;
       let n = 0;
       for (let i = 0; i < dd.length; i += 4) {
         if (Math.abs(dd[i] - r) <= 8 && Math.abs(dd[i + 1] - g) <= 8 && Math.abs(dd[i + 2] - b) <= 8) n++;
@@ -314,9 +318,36 @@ EXPORT_JS = r"""(async () => {
       return n;
     };
     canvasParity = {
-      route: near(0xd0, 0x63, 0x24), star: near(0xff, 0xd7, 0x00), river: near(0x4b, 0x7a, 0x96),
+      route: near(0xd0, 0x63, 0x24), river: near(0x4b, 0x7a, 0x96),
       px: [cvs.width, cvs.height],
     };
+    // 星标是**屏幕尺寸**（BURG_SIZES），放大不会把它变大 —— 不能靠“推近”凑像素。
+    // 旧读数 359 其实几乎全是小地图那圈 #ffd700 视口黄框（假绿）。这里改成：
+    //   ① 只在首都屏幕位置周围 40×40 窗口里数（小地图在右下角，离得远）；
+    //   ② 再加一条负向对照：关掉城镇层后同一窗口必须归零（证明那 8 个像素真是星标）。
+    const sx = SM.cameraX + 470 * SM.cameraScale;
+    const sy = SM.cameraY + 270 * SM.cameraScale;
+    const nearIn = (r, g, b, cx, cy, rad) => {
+      const dd = g2.getImageData(0, 0, cvs.width, cvs.height).data;
+      const k = cvs.width / Math.max(1, cvs.clientWidth);   // DPR
+      const x0 = Math.max(0, Math.round((cx - rad) * k)), x1 = Math.min(cvs.width, Math.round((cx + rad) * k));
+      const y0 = Math.max(0, Math.round((cy - rad) * k)), y1 = Math.min(cvs.height, Math.round((cy + rad) * k));
+      let n = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+        const i = (y * cvs.width + x) * 4;
+        if (Math.abs(dd[i] - r) <= 8 && Math.abs(dd[i + 1] - g) <= 8 && Math.abs(dd[i + 2] - b) <= 8) n++;
+      }
+      return n;
+    };
+    canvasParity.star = nearIn(0xff, 0xd7, 0x00, sx, sy, 20);
+    SM.showBurgs = false;
+    if (typeof SM.renderNow === 'function') SM.renderNow();
+    await tick(250);
+    canvasParity.starOff = nearIn(0xff, 0xd7, 0x00, sx, sy, 20);
+    SM.showBurgs = true;
+    if (typeof SM.renderNow === 'function') SM.renderNow();
+    await tick(250);
+    canvasParity.starWindow = [Math.round(sx), Math.round(sy)];
   } catch (e) {
     notes.canvasParityError = String((e && e.message) || e);
   }
@@ -565,10 +596,21 @@ def run(cdp):
 
     # 画布 ↔ 导出存在性对拍（同一份 fixture：导出有，画布也得有）
     parity = notes1.get('canvasParity') or {}
-    for _k, _label in (('route', '道路'), ('star', '首都星标'), ('river', '河流')):
+    # 道路/河流：整张画布数（fit 档下都很充足）。
+    for _k, _label in (('route', '道路'), ('river', '河流')):
         if parity.get(_k, 0) < 10:
             fails.append(f'画布/导出对拍：画布上{_label}色像素 {parity.get(_k, 0)} < 10'
                          f'（导出有、画布没有 = 两层不同源）；现场 {json.dumps(parity, ensure_ascii=False)}')
+    # 首都星标：屏幕尺寸约 8px，且在 fit 档只有几个像素 —— 判据改成“窗口内有 ≥4 像素”
+    # 且“关掉城镇层后同一窗口归零”。旧阈值 10 是靠小地图 #ffd700 黄框凑过去的（假绿）。
+    _star = parity.get('star', 0)
+    _star_off = parity.get('starOff', 0)
+    if _star < 4:
+        fails.append(f'画布/导出对拍：首都星标窗口内 {_star} < 4 像素'
+                     f'（导出有、画布没有 = 两层不同源）；现场 {json.dumps(parity, ensure_ascii=False)}')
+    if _star_off > max(1, _star // 2):
+        fails.append(f'首都星标窗口负向对照失败：关掉城镇层后仍有 {_star_off} 像素'
+                     f'（说明这些像素不是星标，是别的 #ffd700 东西）；现场 {json.dumps(parity, ensure_ascii=False)}')
 
     if fails:
         return False, ('PNG 导出判据失败 ' + str(len(fails)) + ' 项：' + '；'.join(fails[:8])

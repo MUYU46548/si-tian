@@ -122,6 +122,9 @@
 }
 .mode-hint { color: #94a3b8; font-size: 11px; letter-spacing: 0.5px; }
 .basemap-edit-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; font-size: 12px; }
+/* 2026-12-06（#7 A）：模式条上的“小地图”常驻开关。几何与“底图编辑”对齐；
+   选中色沿用工具栏皮肤（`button.active`），不在这里另立一套。 */
+.minimap-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; font-size: 12px; }
 /* ⚠️ 2026-11-07：皮肤的 `:deep(button.active)`（(0,3,1)）比这里原来的 `.basemap-edit-toggle.active`
    （(0,3,0)）高一级，会把这一格橙色盖成工具选中态的紫色 —— 真机读数见过的。
    所以这条要抬到 `:deep` 版（(0,4,0)）。⚠️ 只抬**颜色**，别在这里写 padding/height：

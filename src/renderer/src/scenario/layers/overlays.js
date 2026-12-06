@@ -127,13 +127,18 @@ export function createOverlayLayers() {
 
     const tl = view.screenToWorld(0, 0);
     const br = view.screenToWorld(view.w, view.h);
-    const vx1 = mx + geo.offX + (tl.x - bounds.minX) * geo.scale;
-    const vy1 = my + geo.offY + (tl.y - bounds.minY) * geo.scale;
-    const vx2 = mx + geo.offX + (br.x - bounds.minX) * geo.scale;
-    const vy2 = my + geo.offY + (br.y - bounds.minY) * geo.scale;
-    c.strokeStyle = '#ffd700';
-    c.lineWidth = 1.5;
-    c.strokeRect(vx1, vy1, vx2 - vx1, vy2 - vy1);
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    // 2026-12-06（真机截图 c-minimap-on）：视口包含地图以外的海面时，tl/br 会落到 bounds 外面，
+    // 黄框直接画出小地图框外、横在画布上（看着像“小地图又遮地图”）。夹回小地图自身矩形。
+    const vx1 = clamp(mx + geo.offX + (tl.x - bounds.minX) * geo.scale, mx, mx + mw);
+    const vy1 = clamp(my + geo.offY + (tl.y - bounds.minY) * geo.scale, my, my + mh);
+    const vx2 = clamp(mx + geo.offX + (br.x - bounds.minX) * geo.scale, mx, mx + mw);
+    const vy2 = clamp(my + geo.offY + (br.y - bounds.minY) * geo.scale, my, my + mh);
+    if (vx2 > vx1 && vy2 > vy1) {
+      c.strokeStyle = '#ffd700';
+      c.lineWidth = 1.5;
+      c.strokeRect(vx1, vy1, vx2 - vx1, vy2 - vy1);
+    }
 
     c.restore();
   }

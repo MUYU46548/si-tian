@@ -147,6 +147,7 @@
         <span class="mode-hint" data-testid="mode-hint">{{ basemapEditMode
           ? '底图 / 地理编辑中（省份与归属仍可用，但没有混在这一行）'
           : '日常剧本编辑（省份 / 归属 / 剧本）' }}</span>
+        <button class="minimap-toggle" data-testid="toolbar-minimap" :class="{ active: showMinimap }" :title="showMinimap ? '隐藏右下角小地图（挡地图时点这里）' : '显示右下角小地图（默认关）'" @click="toggleMinimap()"><Icon name="map" :size="13"/>小地图{{ showMinimap ? ' ✓' : '' }}</button>
       </div>
 
       <!-- 底图编辑模式的**地理行**（2026-10-18 第十七修）：只在模式开着时出现。
@@ -1005,6 +1006,7 @@ import { drawProvincesLayer, drawProvinceBordersLayer, drawPolityBordersLayer } 
 // N1 刀 1：文字标注层（四档统一避让排布 / 地形注记 / 浮动地名）
 import { createLabelLayers } from '../scenario/layers/labels';
 import { installCameraHook } from '../scenario/debugCamera';
+import { readMinimapPref } from '../scenario/minimapPref';
 // N1 刀 2：屏幕空间浮层（小地图 / 文化图例 / 数据分布图 / 城镇悬浮卡）
 import { createOverlayLayers } from '../scenario/layers/overlays';
 // N1 第三阶段：交互逻辑搬出组件（先搬键盘；鼠标/滚轮随后）
@@ -4176,7 +4178,7 @@ const layerAvailability = computed(() => {
 // 小地图（P11）
 // N1 刀 2：缩略图缓存 / 包围盒 / 缩略图烘焙全搬进 `scenario/layers/overlays.js`（按实例），
 // 这里只留开关；缓存失效由 `overlayLayers.invalidateMinimap()` 触发。
-const showMinimap = ref(true);
+const showMinimap = ref(readMinimapPref());   // 2026-12-06 用户裁决 #7=A：默认关（偏好读回见 minimapPref.js）
 
 // 数据图表（P2-T3 文化/宗教/势力分布）
 const showDataChart = ref(false);

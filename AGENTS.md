@@ -56,7 +56,7 @@
 ### 回归
 
 - `python scripts/tests/run_tests.py [test_47 …]` —— **185 用例**，必须用系统 Python（Hermes 自带 venv 缺
-  `websocket-client`）；它会先跑 `scripts/tests/unit/*.js`（**162 个**），失败计 1 个失败用例
+  `websocket-client`）；它会先跑 `scripts/tests/unit/*.js`（**168 个**），失败计 1 个失败用例
   - 数据源默认是仓库内合成 fixture（用户改自己的世界观数据不会让用例变红）；对真实库跑加 `--real-data`
   - **退出码 3 = 环境没起来**（`store.nodes` 恒 0 / 页面被关掉 / 基线项目打不开），整轮中止并印横幅，
     不是产品结论；`--retry-env 1` 让它自己重建浏览器重来一次
@@ -68,7 +68,7 @@
 
 | 命令 | 干什么 / 判据 |
 |---|---|
-| `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare <a> <b>]` | N1 像素基线：拍 / 对拍三枚指纹（整图 + 关标注 + 河层）。**改观感必须重立**并在这里写新 tag；当前 = **`v20261204d`**（`hash e92cd6ac` / `hashNoLabels 2c7b3379` / **`riverHash 6c308dbc`**，2026-12-03 夜立：**政治水洗 0.50 → 0.35**（地形从省色下透出来）+ 河色沉 `#4b7a96` + 格点环平滑 + 浅海带 5px/0.34 + 岸线 1.4px + 省名/国名字号收敛）。旧的 `v20261204c` / `v20261204b` / `v20261204a` / `v20261203f` / `v20261203e` / `v20261203a` / `v20261129d` 作废 |
+| `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare <a> <b>]` | N1 像素基线：拍 / 对拍三枚指纹（整图 + 关标注 + 河层）。**改观感必须重立**并在这里写新 tag；当前 = **`v20261206a`**（`hash 5613d025` / `hashNoLabels ee79b940` / **`riverHash c966d5ac`**，2026-12-06 立：**小地图默认关**（用户 #7=A）+ 小地图视口黄框夹回小地图矩形内；这一版同时吸收 12-05 的省界按屏幕尺寸分档 / 小省名 11px 重试 / 海岸收边 —— `v20261204d` 之后又改过观感，旧 tag 已不代表现状）。旧的 `v20261204d` / `v20261204c` / `v20261204b` / `v20261204a` / `v20261203f` / `v20261203e` / `v20261203a` / `v20261129d` 作废 |
 | `python scripts/tests/tools/probe_scale_frames.py --project <f> --key <k> [--profile] [--profile-open]` | 规模帧时间（开图 / 暖帧 / 平移 / 放大），**性能账唯一入口** |
 | `node scripts/tests/tools/make_bench_project.mjs --provinces N --grid G` | 造压测项目（1 万 / 2 万省） |
 | `node scripts/tests/tools/probe_snapshot_depth.mjs` | 快照能退几步（**只读**真实项目，逐份 restore 核对内容） |
@@ -312,7 +312,7 @@
 | 锚点 | 期望值 | 核对方式 |
 |---|---|---|
 | 测试用例数 | 185 | `ls scripts/tests/cases/test_*.py \| wc -l` |
-| Node 单测文件数 | 162 | `ls scripts/tests/unit/*.js \| wc -l` |
+| Node 单测文件数 | 168 | `ls scripts/tests/unit/*.js \| wc -l` |
 | store 模块数 | 9 | `ls src/renderer/src/store/geodataModules/` |
 | App.vue 异步面板 | 25 | `grep -c defineAsyncComponent src/renderer/src/App.vue` |
 | IPC handle 数 | 49 | `grep -c "ipcMain.handle" src/main/index.js` |

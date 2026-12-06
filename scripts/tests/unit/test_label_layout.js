@@ -44,7 +44,7 @@ function assertNoOverlap(placed, pad = 0) {
 async function main() {
   const mod = await import('data:text/javascript;base64,'
     + Buffer.from(fs.readFileSync(SRC, 'utf8'), 'utf8').toString('base64'));
-  const { layoutLabels, LABEL_PRIORITY, AREA_LABEL_PLACEMENTS } = mod;
+  const { layoutLabels, LABEL_PRIORITY, AREA_LABEL_PLACEMENTS, dropRiversCoveredBy } = mod;
 
   check('t1 同一坐标三个标签：高优先级占位，其余换位或丢弃，任意两个不相交', () => {
     const placed = layoutLabels([
@@ -171,6 +171,22 @@ async function main() {
     const dirty = layoutLabels([cand], { measure, reserve: [null, { x0: NaN }, { x0: 1, y0: 1, x1: 2, y1: 2 }] });
     eq(dirty.length, 1, '脏框只跳过、不影响正常排布（这个候选被小框挡住就该丢）');
     return `free=1 blocked=${blocked.length} nudged=${nudged.length}`;
+  });
+
+  check('t11 被强制省名压住的河名被剔除，其它档不受牵连（#5 优先保省名）', () => {
+    const box = (x0, y0, x1, y1) => ({ x0, y0, x1, y1 });
+    const placed = [
+      { kind: 'river', text: '压住的河', box: box(90, 90, 110, 110) },
+      { kind: 'river', text: '远处的河', box: box(300, 300, 320, 320) },
+      { kind: 'town', text: '压住的镇', box: box(90, 90, 110, 110) },
+    ];
+    const kept = dropRiversCoveredBy(placed, [box(85, 85, 115, 115)]);
+    eq(kept.length, 2, '只剔掉一条河名');
+    assert(kept.every((p) => p.kind !== 'river' || p.text === '远处的河'), '压住的那条河名该消失');
+    assert(kept.some((p) => p.kind === 'town'), '城镇名不受牵连（只对河名下手）');
+    eq(dropRiversCoveredBy(placed, []).length, 3, '没有省名框时原样返回');
+    eq(dropRiversCoveredBy(placed, null).length, 3, '传 null 也不炸');
+    return '3 → 2（只河名）';
   });
 
   for (const r of results) console.log(`${r.ok ? '✅' : '❌'} ${r.name}${r.detail ? ' — ' + r.detail : ''}`);

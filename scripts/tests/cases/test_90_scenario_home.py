@@ -214,6 +214,16 @@ PROBE_JS = """(() => {
   ok('点条目 → 剧本索引同步（2）', sc.tlEra === 2, sc.tlEra);
   ok('点条目 → 从底图编辑自动切到剧本模式', sc.viewMode === 'scenario', sc.viewMode);
 
+  // ── ③b 点条目**不许**把左栏收起来（用户 2026-12-05 裁决 #6 = D）─────────────
+  // 用户原话：“正挑着点一下就收点一下就收，还挑个锤子。” → 默认不收起，用户自己收。
+  const panelNow = document.querySelector('[data-testid="scenario-list-panel"]');
+  notes.panelAfterClick = {
+    open: sc.showScenarioList === true,
+    cls: panelNow ? panelNow.className : null,
+  };
+  ok('点条目后左栏仍保持展开（默认不收起，#6 = D）',
+     !!panelNow && sc.showScenarioList === true, notes.panelAfterClick);
+
   // ── ② 切模式必须重绘（受控对照：两轮进出，像素必须一致）────────────────
   const cv = document.querySelector('.scenario-map-container canvas');
   const ctx2 = cv.getContext('2d');

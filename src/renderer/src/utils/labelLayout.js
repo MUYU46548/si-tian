@@ -72,6 +72,21 @@ export function labelRetryPasses(onePass = true) {
 }
 
 /**
+ * 2026-12-06（用户裁决 #5：“省名压河不是太大问题，优先保省名，河名可以隐藏”）。
+ *
+ * 强制兜底的省名是在排布**之后**才塞进 plan 的，它不参与碰撞表 —— 所以可能正落在一条
+ * 已经放下的河名上。这里按最终框做最后一道：被省名压住的河名**直接不画**
+ * （不回推省名、不重排、不吃掉河名以外的任何一档）。
+ *
+ * @param {Array<{kind?:string, box?:object}>} placed 排布结论
+ * @param {Array<{x0:number,y0:number,x1:number,y1:number}>} boxes 需要优先保住的框（省名）
+ */
+export function dropRiversCoveredBy(placed, boxes) {
+  if (!Array.isArray(placed) || !Array.isArray(boxes) || !boxes.length) return placed || [];
+  return placed.filter((p) => p.kind !== 'river' || !boxes.some((b) => rectsOverlap(p.box, b, 0)));
+}
+
+/**
  * 排布标签。
  *
  * @param {Array<object>} candidates 候选：

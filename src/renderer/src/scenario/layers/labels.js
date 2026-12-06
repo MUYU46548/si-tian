@@ -23,7 +23,7 @@ import {
 } from '../../utils/polityLabels';
 import { drawStyledLabel, fontString, drawTextAlongPath } from '../../utils/labelStyles';
 import { layoutTextAlongPath, slicePathAroundPoint, pathLength } from '../../utils/textOnPath';
-import { layoutLabels, labelRetryPasses } from '../../utils/labelLayout';
+import { layoutLabels, labelRetryPasses, dropRiversCoveredBy } from '../../utils/labelLayout';
 import { detailCaps } from '../../utils/labelZoom';
 import {
   scenarioLabelTextStyle, burgLabelTextStyle, riverLabelTextStyle, terrainLabelTextStyle,
@@ -824,19 +824,36 @@ export function createLabelLayers() {
         forced: true,
       });
     }
+    // 2026-12-06（用户裁决 #5：“优先保省名，河名可以隐藏”）：强制兜底的省名不进碰撞表，
+    // 所以它可能正压着一条已经放下的河名。这里把被它压住的河名剔掉 —— 不回推省名，也不动别的档。
+    const forcedProvinceBoxes = [];
+    for (const f of forced) {
+      if (f.kind !== 'province') continue;
+      const m = measure(String(f.text || ''), f) || {};
+      const fw = Math.max(0, Number(m.w) || 0);
+      const fh = Math.max(0, Number(m.h) || 0);
+      if (!(fw > 0) || !(fh > 0)) continue;
+      const cx = view.cameraX + f.wx * scale;
+      const cy = view.cameraY + f.wy * scale;
+      forcedProvinceBoxes.push({
+        x0: cx - fw / 2, y0: cy - fh / 2, x1: cx + fw / 2, y1: cy + fh / 2,
+      });
+    }
+    const placedFinal = dropRiversCoveredBy(placed, forcedProvinceBoxes);
     // 5.2× 丢字诊断：排布阶段到底丢了多少省名（cands → placed，含强制放入的）
     if (typeof window !== 'undefined' && window.__SITIAN_LABEL_STATS__) {
       const pc = cands.filter((c) => c.kind === 'province').length;
-      const pp = placed.filter((p) => p.kind === 'province').length;
+      const pp = placedFinal.filter((p) => p.kind === 'province').length;
       window.__SITIAN_LABEL_STATS__.placed = pp + forced.length;
       window.__SITIAN_LABEL_STATS__.layoutDropped = Math.max(0, pc - pp - forced.length);
       window.__SITIAN_LABEL_STATS__.forced = forced.length;
+      window.__SITIAN_LABEL_STATS__.riversHiddenByProvince = placed.length - placedFinal.length;
       window.__SITIAN_LABEL_STATS__.onePass = onePass ? 1 : 0;
       window.__SITIAN_LABEL_STATS__.retryPasses = retryPasses;
       window.__SITIAN_LABEL_STATS__.layout0Ms = Math.round(layout0Ms * 10) / 10;
       window.__SITIAN_LABEL_STATS__.retryMs = Math.round(retryMs * 10) / 10;
     }
-    const plan = placed.map((p) => ({
+    const plan = placedFinal.map((p) => ({
       kind: p.kind,
       text: p.text,
       style: p.style,

@@ -9,6 +9,8 @@
 //   `landmassOpen` / `deriveOpen` / `resampleOpen` / `basemapEditMode` / `immersive` /
 //   `showMinimap` / `capsuleDim`）—— 模板直接读写它们，且它们不是本模块的状态机。
 
+import { writeMinimapPref } from '../minimapPref';
+
 export function createTerrainPanelActions(ctx) {
   const {
     availablePlanets,
@@ -238,7 +240,7 @@ function pokeCapsule() {
 
 function toggleMinimap() {
   showMinimap.value = !showMinimap.value;
-  try { localStorage.setItem('sitian-scenario-minimap', showMinimap.value ? '1' : '0'); } catch { /* 隐私模式 */ }
+  writeMinimapPref(showMinimap.value);
   render();
 }
 
