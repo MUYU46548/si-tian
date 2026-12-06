@@ -68,7 +68,7 @@
 
 | 命令 | 干什么 / 判据 |
 |---|---|
-| `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare <a> <b>]` | N1 像素基线：拍 / 对拍三枚指纹（整图 + 关标注 + 河层）。**改观感必须重立**并在这里写新 tag；当前 = **`v20261206e`**（`hash 5444dd08` / `hashNoLabels 9b2c60be` / **`riverHash 2fa2fdf0`**，2026-12-06 立：**国色实色 + 灰度浮雕 multiply**（对齐 EU4 参考的饱和国土色）+ 国名上限 30→52。之前 `v20261206a`～`d` 是同一轮中间态，作废）。旧的 `v20261206d` / `v20261206c` / `v20261206b` / `v20261206a` / `v20261204d` / `v20261204c` / `v20261204b` / `v20261204a` / `v20261203f` / `v20261203e` / `v20261203a` / `v20261129d` 作废 |
+| `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare <a> <b>]` | N1 像素基线：拍 / 对拍三枚指纹（整图 + 关标注 + 河层）。**改观感必须重立**并在这里写新 tag；当前 = **`v20261206f`**（`hash 5613d025` / `hashNoLabels ee79b940` / **`riverHash c966d5ac`**，2026-12-06 立：国名上限 30→52 + **默认水洗配色**（用户明确更喜欢柔和那套）；`v20261206e` 是**可选的实色+灰度浮雕 multiply** 风格（默认关，排障口 `window.__SITIAN_COUNTRY_SHADE__=true`），切换功能留大后期）。旧的 `v20261206e` / `v20261206d` / `v20261206c` / `v20261206b` / `v20261206a` / `v20261204d` / `v20261204c` / `v20261204b` / `v20261204a` / `v20261203f` / `v20261203e` / `v20261203a` / `v20261129d` 作废（仅作历史对照，不作当前基线） |
 | `python scripts/tests/tools/probe_scale_frames.py --project <f> --key <k> [--profile] [--profile-open]` | 规模帧时间（开图 / 暖帧 / 平移 / 放大），**性能账唯一入口** |
 | `node scripts/tests/tools/make_bench_project.mjs --provinces N --grid G` | 造压测项目（1 万 / 2 万省） |
 | `node scripts/tests/tools/probe_snapshot_depth.mjs` | 快照能退几步（**只读**真实项目，逐份 restore 核对内容） |

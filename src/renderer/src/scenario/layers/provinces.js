@@ -148,15 +148,17 @@ export function paintProvinceBodies(c, view, terrain, fills = true, opts = {}) {
 }
 
 /**
- * 2026-12-06：国色近不透明 + 灰度浮雕 multiply（对齐 `refs/src/20261202-01-eu4-西欧政治图.jpg`）。
- * 为什么不是直接提高 wash：0.35 混色公式 result = 0.35*国色 + 0.65*浮雕，数学上就到不了
- * 参考图那种饱和国色；只有“实色打底、明暗做乘法”才能既保色相又保地形起伏。
- * 只取浮雕的**亮度**（grayscale），避免把冷灰绿地形的色调带进每一个国家。
- * 排障口：`window.__SITIAN_COUNTRY_SHADE__ = false` 关掉回旧口径。
+ * 2026-12-06：**两套配色都保留**（用户当天裁决：「左边那种配色方案更好看，两种都保留作为不同的地图风格，
+ * 大后期做地图风格切换」）。
+ *   · 默认 = 旧的水洗口径（`wash 0.35` 混在彩色浮雕上，发灰但柔和）；
+ *   · 可选 = 国色实色 + 灰度浮雕 multiply（对齐 `refs/src/20261202-01-eu4-西欧政治图.jpg` 的饱和国土色）。
+ * 切换口先留排障开关 `window.__SITIAN_COUNTRY_SHADE__ = true`；等「地图风格」功能落地再接到 UI / 项目设置。
+ * 默认不启用的原因：这个开关每帧多一张灰度栅格 multiply，且用户明确更喜欢左边那套。
  */
 const _shadeCache = new WeakMap();
 function countryShadeOn(view) {
-  if (typeof window !== 'undefined' && window && window.__SITIAN_COUNTRY_SHADE__ === false) return false;
+  if (typeof window === 'undefined' || !window) return false;
+  if (window.__SITIAN_COUNTRY_SHADE__ !== true) return false;   // 默认关 = 水洗风（用户偏好）
   return !!(view && view.showRelief && typeof view.reliefRaster === 'function');
 }
 function shadeCanvasOf(src) {
