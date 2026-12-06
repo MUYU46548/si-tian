@@ -414,8 +414,11 @@ async function main() {
     // ① 6 个势力在整幅档全被面积门槛滤掉 → 保底 6 个（<24）
     const tiny = [];
     for (let i = 0; i < 6; i++) tiny.push(mkProv('p' + i, 'P' + i, 10, i * 20));
-    const far = collectScenarioLabels({ ...base, scale: 0.01, provinces: tiny });
+    const far = collectScenarioLabels({ ...base, scale: 0.01, provinces: tiny, polityNameFloor: true });
     eq(far.length, 6, '全被滤掉时应保底出 6 个');
+    // ①b 缩到地图只占一小块（labels.js 会传 polityNameFloor:false）→ 不保底，仍为空
+    const farOff = collectScenarioLabels({ ...base, scale: 0.01, provinces: tiny, polityNameFloor: false });
+    eq(farOff.length, 0, '不在整幅档时不许把国名挤在小地图上');
 
     // ② 正常档：4 个过门槛 + 2 个太小 → 只出 4 个（不触发保底，一个字节不变）
     const mixed = [
@@ -428,11 +431,23 @@ async function main() {
     // ③ 30 个全太小 → 保底 24 个，且必须含面积最大的那个
     const many = [];
     for (let i = 0; i < 30; i++) many.push(mkProv('m' + i, 'M' + i, 10 + i, i * 20));
-    const floor = collectScenarioLabels({ ...base, scale: 0.01, provinces: many });
+    const floor = collectScenarioLabels({ ...base, scale: 0.01, provinces: many, polityNameFloor: true });
     eq(floor.length, 24, '保底上限 24');
     assert(floor.some((l) => l.owner === 'Pm29'), '最大的那个必须在（m29）');
     assert(floor.every((l) => l.kind === 'polity'), '只影响势力名层');
     return `全滤→6 / 正常→4 / 30 个→24`;
+  });
+
+  check('t18 国名保底的启用门：只在整幅档（ratio ≤ 1.6），缩太远不补', () => {
+    const F = mod.polityNameFloorFor;
+    eq(F(1.0), true, '整幅档（1.0）应启用');
+    eq(F(1.6), true, '边界 1.6 应启用');
+    eq(F(1.61), false, '刚过边界不启用');
+    eq(F(4.0), false, '缩到 13% 那种不启用');
+    eq(F(0), false, '非法 0');
+    eq(F(NaN), false, 'NaN');
+    eq(F(undefined), false, 'undefined');
+    return '1.0/1.6→true；1.61/4/0/NaN→false';
   });
 
   // ---------- 汇总 ----------

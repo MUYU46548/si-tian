@@ -74,6 +74,9 @@ export function collectScenarioLabels({
   // C3（2026-10-29）：只显示**已命名**的省。判据（`isPlaceholderProvinceName`）本来就只有一份，
   // 之前只有导出链在用；画布这边加个开关，用户才能在 415 个“新省份 N”里看清自己起过名的那些。
   skipPlaceholderProvinces = false,
+  // 2026-12-06：国名保底只在**地图基本铺满视口**时启用（由 labels.js 按可见比例算好传入）。
+  // 缩到 13% 那种“地图只有指甲盖大”的档位，保底会把十几个国名挤在小地图上 —— 比只剩一个还糟。
+  polityNameFloor = false,
 }) {
   const out = [];
   if (!Array.isArray(provinces) || !provinces.length) return out;
@@ -117,7 +120,7 @@ export function collectScenarioLabels({
     // 保底取最大的 24 个：缩得再小，也要读得出哪几个是大国；小邦等放大再由面积门槛接管。
     // 注意只在“几乎全被滤掉”（<4 个）时启用，正常档位一个字节不变。
     let chosen = cands.filter((c) => labelFitsOnScreen(c.area, scale, minAreaPx.polity));
-    if (chosen.length < 4) {
+    if (polityNameFloor && chosen.length < 4) {
       chosen = cands.slice().sort((a, b) => b.area - a.area).slice(0, 24);
     }
     out.push(...chosen);

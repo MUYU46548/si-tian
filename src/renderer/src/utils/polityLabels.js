@@ -39,6 +39,21 @@ export const LABEL_MIN_AREA_PX = Object.freeze({
 export const LABEL_TIERS = Object.freeze(['province', 'polity', 'abbr']);
 
 /**
+ * 国名保底（2026-12-06）的启用条件：只有**地图基本铺满视口**时才补国名。
+ *
+ * ratio = 视口世界宽 / 地图世界宽（1.0 ≈ 整幅）。5000 省世界的整幅档 ratio≈1，
+ * 面积门槛会把 300 个国名全滤掉 → 这时才取最大的 24 个；缩到 ratio≈4 的档位不补，
+ * 否则十几个国名会挤在指甲盖大的地图上（比只剩色块还糟）。
+ * 阈值放在这里（`test_73` f0 要求档位判定单源），组件里不许再写裸阈值比较。
+ */
+export const POLITY_NAME_FLOOR_MAX_RATIO = 1.6;
+
+export function polityNameFloorFor(mapFillRatio) {
+  const r = Number(mapFillRatio);
+  return Number.isFinite(r) && r > 0 && r <= POLITY_NAME_FLOOR_MAX_RATIO;
+}
+
+/**
  * 2026-11-29（EU4 口径，用户拍板改档位）：EU4 的省名不是按“地图占比”切，而是
  * `PROVINCE_NAME_DRAW_DISTANCE = 500` —— 相机距离超过 500 就不画省名（国名仍在）。
  * 换算到 2D 画布，等价判据是**省的屏幕宽度**：≥40px 画省名；12~40px 势力名；<12px 简称。

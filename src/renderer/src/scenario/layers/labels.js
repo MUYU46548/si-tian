@@ -19,7 +19,7 @@
 
 import {
   PROVINCE_LABEL_STYLE, POLITY_LABEL_STYLE,
-  ringAreaCentroid, labelFitsOnScreen, LABEL_MIN_AREA_PX,
+  ringAreaCentroid, labelFitsOnScreen, LABEL_MIN_AREA_PX, polityNameFloorFor,
 } from '../../utils/polityLabels';
 import { drawStyledLabel, fontString, drawTextAlongPath } from '../../utils/labelStyles';
 import { layoutTextAlongPath, slicePathAroundPoint, pathLength } from '../../utils/textOnPath';
@@ -437,6 +437,14 @@ export function createLabelLayers() {
         });
       }
       const { ownerRefOf, polityOfEra } = view.polityLabelSources();
+      // 2026-12-06：国名保底只在“地图铺满视口”的档位启用。
+      // ratio = 视口世界宽 / 地图世界宽；1.0 ≈ 整幅。缩到 13% 那种 ratio≈4 的档位不保底，
+      // 否则十几个国名会挤在指甲盖大的地图上（正是“修好的挤字又回来”）。
+      let mapFillRatio = 1;
+      if (typeof view.mapWorldSize === 'function') {
+        const mw = Number(view.mapWorldSize().w) || 0;
+        if (mw > 0 && scale > 0) mapFillRatio = (W / scale) / mw;
+      }
       let labels = collectScenarioLabels({
         provinces,
         tier,
@@ -447,6 +455,7 @@ export function createLabelLayers() {
         rect: worldRect,
         // C3：只显示已命名省（占位名整层不画；判据与导出链同一份）
         skipPlaceholderProvinces: view.showNamedProvincesOnly,
+        polityNameFloor: polityNameFloorFor(mapFillRatio),
       });
       tLabels = (typeof performance !== 'undefined' ? performance.now() : 0);
       // 2026-11-29（P1 密度上限）：一屏最多标 N 个省名（按面积从大到小）。
