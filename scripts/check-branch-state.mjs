@@ -1,0 +1,118 @@
+#!/usr/bin/env node
+/**
+ * check-branch-state.mjs — 分支真身闸（2026-12-07）
+ *
+ * 用法：
+ *   node scripts/check-branch-state.mjs                     # 看现状：哪条是真身、有没有第二条
+ *   node scripts/check-branch-state.mjs --publish           # 发布前闸：要出门的必须是「跑过的那一份」
+ *   node scripts/check-branch-state.mjs --record-verified --suite "184/185" --pixel v20261207a
+ *                                                          # 记发布凭据（sha = 当前 HEAD）
+ *
+ * 退出码：0 = 通过；1 = 有阻塞项（会打印每一条的编号与原文）。
+ *
+ * 为什么要有命令行 + git hook（`.githooks/pre-push`）：`main` 被 `git branch -f` 硬指过 11 次，
+ * 「main 已同步」在当时只对本地成立。规矩写在文档里不会失败，**闸门会失败**。
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { assessBranchTruth } from './lib/branchTruth.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const VERIFIED = path.join(ROOT, 'build', 'release', 'verified.json');
+
+const argv = process.argv.slice(2);
+const has = (f) => argv.includes('--' + f);
+const val = (f, d = '') => {
+  const i = argv.indexOf('--' + f);
+  return i >= 0 && i + 1 < argv.length ? argv[i + 1] : d;
+};
+
+function git(args) {
+  try {
+    return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim();
+  } catch (e) {
+    return '';
+  }
+}
+
+function readVerified() {
+  try {
+    return JSON.parse(fs.readFileSync(VERIFIED, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function collect() {
+  const headSha = git(['rev-parse', 'HEAD']);
+  const branchName = git(['rev-parse', '--abbrev-ref', 'HEAD']);
+  const names = git(['for-each-ref', '--format=%(refname:short)', 'refs/heads'])
+    .split('\n').map((s) => s.trim()).filter(Boolean);
+  const branches = names.map((name) => {
+    const sha = git(['rev-parse', name]);
+    let isAncestor = false;
+    if (sha && headSha) {
+      try {
+        execFileSync('git', ['merge-base', '--is-ancestor', sha, headSha], { cwd: ROOT, stdio: 'ignore' });
+        isAncestor = true;
+      } catch { isAncestor = false; }
+    }
+    return { name, sha, isHead: sha === headSha, isAncestorOfHead: isAncestor };
+  });
+  const originMainSha = git(['rev-parse', 'origin/main']);
+  let descends = false;
+  if (originMainSha && headSha) {
+    try {
+      execFileSync('git', ['merge-base', '--is-ancestor', originMainSha, headSha], { cwd: ROOT, stdio: 'ignore' });
+      descends = true;
+    } catch { descends = false; }
+  }
+  const dirty = git(['status', '--porcelain', '--untracked-files=no']) !== '';
+  return {
+    head: { sha: headSha, branch: branchName === 'HEAD' ? null : branchName },
+    branches,
+    originMain: { sha: originMainSha, exists: !!originMainSha },
+    headDescendsFromOriginMain: descends,
+    dirty,
+    publish: has('publish'),
+    verified: readVerified(),
+  };
+}
+
+if (has('record-verified')) {
+  const sha = git(['rev-parse', 'HEAD']);
+  const rec = {
+    sha,
+    suite: val('suite', '(未填)'),
+    pixelTag: val('pixel', '(未填)'),
+    privacy: Number(val('privacy', '0')),
+    at: new Date().toISOString(),
+  };
+  fs.mkdirSync(path.dirname(VERIFIED), { recursive: true });
+  fs.writeFileSync(VERIFIED, JSON.stringify(rec, null, 2) + '\n', 'utf8');
+  console.log(`已记发布凭据 → ${path.relative(ROOT, VERIFIED)}`);
+  console.log(JSON.stringify(rec, null, 2));
+  process.exit(0);
+}
+
+const state = collect();
+const res = assessBranchTruth(state);
+
+console.log('=== 分支真身闸 ===');
+console.log(`HEAD  ${state.head.sha.slice(0, 7)}  (${state.head.branch || 'detached'})`);
+console.log(`origin/main  ${state.originMain.sha.slice(0, 7) || '(无)'}`);
+console.log('\n本地分支：');
+for (const it of res.inventory) {
+  console.log(`  ${it.name.padEnd(34)} ${it.sha.slice(0, 7)}  ${it.role}`);
+}
+for (const w of res.warnings) console.log(`  ⚠️ ${w}`);
+
+if (res.ok) {
+  console.log('\n✅ 只有一条真身（HEAD），没有第二条');
+} else {
+  console.log('\n❌ 阻塞项：');
+  for (const f of res.fails) console.log(`  [${f.code}] ${f.msg}`);
+}
+process.exit(res.ok ? 0 : 1);
