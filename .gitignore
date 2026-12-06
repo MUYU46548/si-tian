@@ -259,3 +259,7 @@ build/labels-1207/
 # 近岸浅滩带 A/B 实测图与剖面取样（2026-12-07）：本地证据，禁止提交
 # 复现：python build/coast-1207/probe_coast.py（只读取样）+ shot_real_project.py 同机位
 build/coast-1207/
+# 画布倍率 A/B 与「去浮雕」A/B 的实测图（2026-12-07）：本地证据，禁止提交
+# 复现：shot_real_project.py --js "window.__SITIAN_CANVAS_DPR__=1" / --no-relief
+build/dpr-1207/
+build/raster-1207/
