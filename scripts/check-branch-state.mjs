@@ -4,14 +4,14 @@
  *
  * 用法：
  *   node scripts/check-branch-state.mjs                     # 看现状：哪条是真身、有没有第二条
- *   node scripts/check-branch-state.mjs --publish           # 发布前闸：要出门的必须是「跑过的那一份」
+ *   node scripts/check-branch-state.mjs --publish           # 发布前闸：要出门的必须是“跑过的那一份”
  *   node scripts/check-branch-state.mjs --record-verified --suite "184/185" --pixel v20261207a
  *                                                          # 记发布凭据（sha = 当前 HEAD）
  *
  * 退出码：0 = 通过；1 = 有阻塞项（会打印每一条的编号与原文）。
  *
  * 为什么要有命令行 + git hook（`.githooks/pre-push`）：`main` 被 `git branch -f` 硬指过 11 次，
- * 「main 已同步」在当时只对本地成立。规矩写在文档里不会失败，**闸门会失败**。
+ * “main 已同步”在当时只对本地成立。规矩写在文档里不会失败，**闸门会失败**。
  */
 import fs from 'node:fs';
 import path from 'node:path';

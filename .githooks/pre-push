@@ -1,8 +1,8 @@
 #!/bin/sh
 # .githooks/pre-push — 发布闸（2026-12-07）
 #
-# 为什么要有它：`main` 被 `git branch -f` 硬指过 11 次，「main 已同步」只对本地成立；
-# 而「推上去的东西是不是跑过的那一份」当时没有任何机器判据。
+# 为什么要有它：`main` 被 `git branch -f` 硬指过 11 次，“main 已同步”只对本地成立；
+# 而“推上去的东西是不是跑过的那一份”当时没有任何机器判据。
 # 这里把判据挂在**推送这一下**：不过闸就推不出去（规矩会失效，钩子不会）。
 #
 # 装法（一次）：node scripts/install-git-hooks.mjs   # git config core.hooksPath .githooks

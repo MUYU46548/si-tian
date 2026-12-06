@@ -2,11 +2,11 @@
 /**
  * Node 单元测试：分支真身判定（scripts/lib/branchTruth.mjs）
  *
- * 背景（2026-12-07，用户原话）：「我需要再次确认，能不能保证以后不再出现乱改分支分不清情况的现象？
- * 而且发布出去的也是正确的，而不是几个月前的垃圾？」
- * 真事：`main` 被 `git branch -f` 硬指过 11 次，「main 已同步」只对本地成立；没人能说出哪条是真身。
+ * 背景（2026-12-07，用户原话）：“我需要再次确认，能不能保证以后不再出现乱改分支分不清情况的现象？
+ * 而且发布出去的也是正确的，而不是几个月前的垃圾？”
+ * 真事：`main` 被 `git branch -f` 硬指过 11 次，“main 已同步”只对本地成立；没人能说出哪条是真身。
  *
- * 这个测试守的是**判据本身**：给一堆「乱」的状态，闸门必须红；给干净状态，必须绿。
+ * 这个测试守的是**判据本身**：给一堆“乱”的状态，闸门必须红；给干净状态，必须绿。
  * 负向探针是重点——只测绿灯等于没测（记忆 I10：规矩写在报告里 ≠ 写在闸门里）。
  *
  * 用法：node scripts/tests/unit/test_branch_truth.js
@@ -72,7 +72,7 @@ async function main() {
     return '绿 + 1 条提醒';
   });
 
-  // ---------- 第二条真身：红（这是「分不清」的定义） ----------
+  // ---------- 第二条真身：红（这是“分不清”的定义） ----------
   check('t3 出现第二个真身（既非 HEAD 也非祖先）→ 红 F2', () => {
     const s = clean();
     s.branches.push({ name: 'main-old', sha: 'ccccccc3333', isHead: false, isAncestorOfHead: false });
@@ -102,7 +102,7 @@ async function main() {
     return '红得正确';
   });
 
-  check('t6 白名单旁支：绿 + 一条「仍未合」提醒（旁支不许被静默）', () => {
+  check('t6 白名单旁支：绿 + 一条“仍未合”提醒（旁支不许被静默）', () => {
     const s = clean();
     s.branches.push({ name: 'wip/grid-pipeline-20261128', sha: 'eeeeeee5555', isHead: false, isAncestorOfHead: false });
     const r = assessBranchTruth(s);
@@ -112,7 +112,7 @@ async function main() {
     return '绿 + 提醒；白名单命中';
   });
 
-  // ---------- 发布模式：要出门的必须是「跑过的那一份」 ----------
+  // ---------- 发布模式：要出门的必须是“跑过的那一份” ----------
   check('t7 发布模式：工作区脏 → 红 P1', () => {
     const s = clean();
     s.publish = true;
@@ -131,7 +131,7 @@ async function main() {
     return '红得正确';
   });
 
-  check('t9 发布模式：凭据指向另一份提交 → 红 P3（这就是「几个月前的垃圾」）', () => {
+  check('t9 发布模式：凭据指向另一份提交 → 红 P3（这就是“几个月前的垃圾”）', () => {
     const s = clean();
     s.publish = true;
     s.verified = { sha: 'fffffff6666', suite: '184/185', pixelTag: 'v20261207a', privacy: 0 };

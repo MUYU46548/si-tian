@@ -1,20 +1,20 @@
 // scripts/lib/branchTruth.mjs — 分支真身判定的**纯函数**（2026-12-07）
 //
 // 为什么要有它：司天这两天出过一次真事 —— `main` 被 `git branch -f` 硬指了 11 次，
-// 于是「main 已同步」这句话只对本地成立，没人是真身；而「哪条是真的」每次靠人回忆。
-// 记忆 I10：**规矩写在报告里 ≠ 写在闸门里；判据是「违反时会不会失败」**。
-// 所以这里把「什么算乱」写成可复算的判据，交给 `scripts/check-branch-state.mjs`（命令行）
+// 于是“main 已同步”这句话只对本地成立，没人是真身；而“哪条是真的”每次靠人回忆。
+// 记忆 I10：**规矩写在报告里 ≠ 写在闸门里；判据是“违反时会不会失败”**。
+// 所以这里把“什么算乱”写成可复算的判据，交给 `scripts/check-branch-state.mjs`（命令行）
 // 与 `unit/test_branch_truth.js`（随全量回归跑）使用。
 //
 // 口径（一条线模型）：
 //   · 只有一条内容线：`origin/main` 是它的**已出门**那一段，HEAD 是**线的末端**；
-//   · 任何本地分支要么 = HEAD、要么是 HEAD 的祖先；否则就是「第二条真身」= 乱；
+//   · 任何本地分支要么 = HEAD、要么是 HEAD 的祖先；否则就是“第二条真身”= 乱；
 //   · `main` 必须在这条线上（= HEAD 或 HEAD 的祖先）—— 它绝不许指向别的线；
 //   · 旁支（wip/*）必须**显式登记**在白名单里，并且登记理由写在白名单旁边。
 //
-// 纯函数：输入是「已经读好的状态」，不碰 git 进程，Node 侧可直接测（负向探针见单测）。
+// 纯函数：输入是“已经读好的状态”，不碰 git 进程，Node 侧可直接测（负向探针见单测）。
 
-/** 允许存在的「非祖先」旁支。新增一条必须在这里加一行 + 写明理由（卡 id 或一句话）。 */
+/** 允许存在的“非祖先”旁支。新增一条必须在这里加一行 + 写明理由（卡 id 或一句话）。 */
 export const BRANCH_WHITELIST = Object.freeze({
   'wip/grid-pipeline-20261128':
     '5000 省网格管线存档（未验证；独有 453 行，见卡 wip-分支回收审计2026-12-06）',
@@ -49,7 +49,7 @@ export function assessBranchTruth(s, opts = {}) {
     fail('F1', `HEAD(${head.sha.slice(0, 7)}) 不在 origin/main(${originMain.sha.slice(0, 7)}) 的后代里 —— 本地另起了一条线`);
   }
 
-  // F2：不允许有第二个「真身」—— 非 HEAD、非祖先、又不在白名单里的分支
+  // F2：不允许有第二个“真身”—— 非 HEAD、非祖先、又不在白名单里的分支
   const inventory = [];
   for (const b of branches) {
     let role;
@@ -60,7 +60,7 @@ export function assessBranchTruth(s, opts = {}) {
       if (whitelist[b.name]) role = '旁支（白名单）';
       else {
         role = '⚠️ 第二条真身';
-        fail('F2', `分支 ${b.name}(${b.sha.slice(0, 7)}) 既不是 HEAD 也不是它的祖先，且不在白名单 —— 这就是「分不清哪条是真的」`);
+        fail('F2', `分支 ${b.name}(${b.sha.slice(0, 7)}) 既不是 HEAD 也不是它的祖先，且不在白名单 —— 这就是“分不清哪条是真的”`);
       }
     } else {
       role = '祖先（已合，可删）';
@@ -74,10 +74,10 @@ export function assessBranchTruth(s, opts = {}) {
     fail('F3', `main(${main.sha.slice(0, 7)}) 指向了另一条线 —— main 只许 = HEAD 或 HEAD 的祖先`);
   }
 
-  // F4：main 不许被倒回到 origin/main 之前（那是「远端有、本地没有」的另一半乱）
+  // F4：main 不许被倒回到 origin/main 之前（那是“远端有、本地没有”的另一半乱）
   if (main && originMain.exists && main.sha === originMain.sha
       && state.head.sha !== originMain.sha && state.publish) {
-    fail('F4', '发布模式下 main 还停在 origin/main —— 会把「几个月前那一份」当成当前发布');
+    fail('F4', '发布模式下 main 还停在 origin/main —— 会把“几个月前那一份”当成当前发布');
   }
 
   // W1：detached HEAD 时提醒（不是错，但收工前要知道自己在哪）
@@ -90,7 +90,7 @@ export function assessBranchTruth(s, opts = {}) {
     }
   }
 
-  // ── 发布模式（--publish）：要出门的东西必须是「跑过的那一份」 ────────────────
+  // ── 发布模式（--publish）：要出门的东西必须是“跑过的那一份” ────────────────
   if (state.publish) {
     if (state.dirty) fail('P1', '工作区有未提交的 tracked 改动 —— 不许发布');
     const v = state.verified;
