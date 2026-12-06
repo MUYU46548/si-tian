@@ -95,14 +95,14 @@ export function collectScenarioLabels({
       items.push({ key: `${ref.era}|${ref.owner}`, points: ring.points });
     }
     const agg = aggregateTerritories(items, (it) => it.key);
+    const cands = [];
     for (const [key, st] of agg) {
-      if (!labelFitsOnScreen(st.area, scale, minAreaPx.polity)) continue;
       const sep = key.indexOf('|');
       const era = Number(key.slice(0, sep));
       const owner = key.slice(sep + 1);
       const text = labelTextFor(polityOfEra ? polityOfEra(era, owner) : null, polityTier);
       if (!text) continue;                          // 查不到势力 → 静默跳过（绝不画 id 上去）
-      out.push({
+      cands.push({
         kind: 'polity', text, x: st.cx, y: st.cy, owner, era,
         // 领土**世界面积**（2026-10-27）：画布按它给字号（EU4 的大国名/小国名层次）
         area: st.area,
@@ -112,6 +112,15 @@ export function collectScenarioLabels({
         highlight: !!highlightOwnerId && highlightOwnerId === owner,
       });
     }
+    // 2026-11-27（5000 省 / 300 势力，recover 2026-12-06）：整幅档每个势力只有几百 px²，
+    // 面积门槛会把**全部**国名滤掉 → 世界图只剩色块（“修好的国名又没了”）。
+    // 保底取最大的 24 个：缩得再小，也要读得出哪几个是大国；小邦等放大再由面积门槛接管。
+    // 注意只在“几乎全被滤掉”（<4 个）时启用，正常档位一个字节不变。
+    let chosen = cands.filter((c) => labelFitsOnScreen(c.area, scale, minAreaPx.polity));
+    if (chosen.length < 4) {
+      chosen = cands.slice().sort((a, b) => b.area - a.area).slice(0, 24);
+    }
+    out.push(...chosen);
   }
 
   // ── 最详档：再叠一层省名（海域不挂名字，与 `drawProvinces` 的 `rp.kind === 'sea'` 同口径）──

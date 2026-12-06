@@ -400,6 +400,41 @@ async function main() {
     return `OBB ${obb.length}×${obb.thickness} / 脊线 ${spine.length} 点（直度 ${straight.toFixed(2)}）`;
   });
 
+  check('t17 势力名保底：面积门槛把国名全滤掉时取最大的 24 个（世界图不许只剩色块）', () => {
+    const { collectScenarioLabels } = SL;
+    const mkProv = (id, owner, size, ox) => ({
+      id,
+      name: '省' + id,
+      rings: [{ kind: 'land', points: rect(ox, 0, size, size) }],
+    });
+    const ownerRefOf = (id) => ({ owner: 'P' + id, era: 0 });
+    const polityOfEra = (era, owner) => ({ id: owner, name: '势力' + owner.slice(1) });
+    const base = { tier: 'polity', ownerRefOf, polityOfEra };
+
+    // ① 6 个势力在整幅档全被面积门槛滤掉 → 保底 6 个（<24）
+    const tiny = [];
+    for (let i = 0; i < 6; i++) tiny.push(mkProv('p' + i, 'P' + i, 10, i * 20));
+    const far = collectScenarioLabels({ ...base, scale: 0.01, provinces: tiny });
+    eq(far.length, 6, '全被滤掉时应保底出 6 个');
+
+    // ② 正常档：4 个过门槛 + 2 个太小 → 只出 4 个（不触发保底，一个字节不变）
+    const mixed = [
+      ...tiny.slice(0, 2),
+      ...[0, 1, 2, 3].map((i) => mkProv('b' + i, 'B' + i, 100, 100 + i * 120)),
+    ];
+    const normal = collectScenarioLabels({ ...base, scale: 1, provinces: mixed });
+    eq(normal.length, 4, '≥4 个过门槛时不该多塞小势力');
+
+    // ③ 30 个全太小 → 保底 24 个，且必须含面积最大的那个
+    const many = [];
+    for (let i = 0; i < 30; i++) many.push(mkProv('m' + i, 'M' + i, 10 + i, i * 20));
+    const floor = collectScenarioLabels({ ...base, scale: 0.01, provinces: many });
+    eq(floor.length, 24, '保底上限 24');
+    assert(floor.some((l) => l.owner === 'Pm29'), '最大的那个必须在（m29）');
+    assert(floor.every((l) => l.kind === 'polity'), '只影响势力名层');
+    return `全滤→6 / 正常→4 / 30 个→24`;
+  });
+
   // ---------- 汇总 ----------
   const failed = results.filter((r) => !r.ok);
   for (const r of results) {

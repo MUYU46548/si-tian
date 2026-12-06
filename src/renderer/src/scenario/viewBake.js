@@ -165,8 +165,15 @@ export function drawViewPatch(c, kind, view) {
   // 分块烘焙先铺 1/10 宽粗档、精修只写内存、完成时才 putImageData —— 也就是说
   // “块已经就位” ≠ “块是清晰的”。只记 `patches` 数分不出这两种情况。
   const bake = p.canvas && p.canvas.__sitianBake;
-  if (bake && bake.done === false) state.drawnCoarse = (state.drawnCoarse || 0) + 1;
-  else state.drawnSharp = (state.drawnSharp || 0) + 1;
+  // 2026-11-28（recover 2026-12-06）：**不贴半成品**。分块烘焙先铺 1/10 粗档；把那张粗档
+  // 按视口放大就是一张 200px 级的糊图（用户报“边缘模糊”），比等精修完更难看。
+  // 精修完成前继续用整幅底图（底图已按同一坐标系铺满）；完成后再由下一帧贴上清晰块。
+  if (bake && bake.done === false) {
+    state.drawnCoarse = (state.drawnCoarse || 0) + 1;
+    state.lastDrawnDone = false;
+    return;
+  }
+  if (bake) state.drawnSharp = (state.drawnSharp || 0) + 1;
   state.lastDrawnDone = !!(bake && bake.done);
   c.drawImage(p.canvas, p.rect.minX, p.rect.minY, p.rect.w, p.rect.h);
 }
