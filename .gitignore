@@ -256,3 +256,6 @@ build/export-4k/
 # 整幅档国名排法 A/B 实测图（2026-12-07）：本地证据，禁止提交
 # 复现：python scripts/tests/tools/shot_real_project.py --project <验收-20261205.sitian> --key sample_land --zoom 1 --focus center
 build/labels-1207/
+# 近岸浅滩带 A/B 实测图与剖面取样（2026-12-07）：本地证据，禁止提交
+# 复现：python build/coast-1207/probe_coast.py（只读取样）+ shot_real_project.py 同机位
+build/coast-1207/
