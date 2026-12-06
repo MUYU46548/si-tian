@@ -113,8 +113,17 @@ def sub_source_guards(cdp):
     if 'ownership' not in seg or 'changeEvents' not in seg:
         bad.append('removeBaseProvince 没有级联清 ownership/changeEvents（孤儿键会永久随项目往返）')
 
-    if 'devicePixelRatio' not in sm or 'setTransform(canvasDpr' not in sm:
-        bad.append('剧本画布没有 DPR 缩放（高分屏下是位图放大 = 发虚）')
+    # 2026-12-07：画布尺寸/倍率收进 helpers.applyCanvasSize（ScenarioMap 有 6,120 行硬闸，不许再长）。
+    # 判据跟着代码走、但**不放宽**：① 主文件必须真的按设备像素缩放（setTransform(canvasDpr)）；
+    # ② 必须走唯一实现 applyCanvasSize()；③ 倍率本身必须仍来自 devicePixelRatio（反向查 renderDpr.js）。
+    dpr_src = _read('src/renderer/src/utils/renderDpr.js')
+    helpers_src = _read('src/renderer/src/scenario/interaction/helpers.js')
+    if 'setTransform(canvasDpr' not in sm:
+        bad.append('剧本画布没有按设备像素缩放（setTransform(canvasDpr) 不见了）')
+    if 'applyCanvasSize()' not in sm or 'applyCanvasSize' not in helpers_src:
+        bad.append('画布尺寸没走唯一实现 applyCanvasSize()（开图/resize 各写一份会漂）')
+    if 'devicePixelRatio' not in dpr_src:
+        bad.append('renderDpr 没读 devicePixelRatio（高分屏下会退化成位图放大）')
 
     if bad:
         return False, '源码守卫失败：' + '；'.join(bad)

@@ -319,8 +319,13 @@ function fitToView() {
   render();
 }
 
-function handleResize() {
-  if (!canvas.value || !canvasWrap.value) return;
+/**
+ * 画布尺寸 + 渲染倍率（**唯一实现**，2026-12-07 从 ScenarioMap.onMounted 收进来）：
+ * 开图挂载与窗口 resize 走同一条，不再各写一份 devicePixelRatio 计算。
+ * 倍率见 `utils/renderDpr.js`（默认原生，1× 屏可 `__SITIAN_CANVAS_DPR__` 打开 1.5× 超采样）。
+ */
+function applyCanvasSize() {
+  if (!canvas.value || !canvasWrap.value) return null;
   const dpr = renderDpr();
   const w = canvasWrap.value.clientWidth;
   const h = canvasWrap.value.clientHeight;
@@ -329,6 +334,13 @@ function handleResize() {
   canvas.value.height = Math.round(h * dpr);
   canvas.value.style.width = w + 'px';
   canvas.value.style.height = h + 'px';
+  return { w, h, dpr };
+}
+
+function handleResize() {
+  const size = applyCanvasSize();
+  if (!size) return;
+  const { w, h } = size;
   // T10（S0 实测画布被面板压到 541×200）：小于 700×400 时给一次可读提示，
   // 不自动改布局（自动收面板会打断正在填的表单）；用户看到提示后自己收面板。
   if ((w < 700 || h < 400) && !st.smallCanvasWarned) {
@@ -350,5 +362,5 @@ function handleResize() {
   else render();
 }
 
-  return { getSeaDetail, mapWorldSize, riverWidthSeries, applyReimportDialog, setReimportConflictChoice, autoSeedBatch, onWheel, fitToView, handleResize };
+  return { getSeaDetail, mapWorldSize, riverWidthSeries, applyReimportDialog, setReimportConflictChoice, autoSeedBatch, onWheel, fitToView, handleResize, applyCanvasSize };
 }

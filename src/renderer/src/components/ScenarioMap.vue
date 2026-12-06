@@ -1002,8 +1002,6 @@ import { reliefPatchPass } from '../scenario/viewBake';
 import { attachProvinceFillBitmap } from '../scenario/provinceFillBake';   // 规模刀 2：省色块整幅位图
 import { ensureStrokeBaseFrame } from '../scenario/strokeBaseFrame';
 import { drawSeaDetailLayer, drawPoliticalCoastLayer } from '../scenario/layers/coast';
-// 渲染倍率（2026-12-07 从 wip 回收）：1× 屏上 0.9px 省界 / 11px 小字没有采样余量
-import { renderDpr } from '../utils/renderDpr';
 import { drawProvincesLayer, drawProvinceBordersLayer, drawPolityBordersLayer } from '../scenario/layers/provinces';
 // N1 刀 1：文字标注层（四档统一避让排布 / 地形注记 / 浮动地名）
 import { createLabelLayers } from '../scenario/layers/labels';
@@ -5024,14 +5022,8 @@ onMounted(async () => {
   const cvs = canvas.value;
   const wrap = canvasWrap.value;
   if (cvs && wrap) {   // wrap 可能为 null（视图切换那一拍）；没有容器就连尺寸都不必算
-    const dpr = renderDpr();
-    const w = wrap.clientWidth;
-    const h = wrap.clientHeight;
-    canvasDpr = dpr;
-    cvs.width = Math.round(w * dpr);
-    cvs.height = Math.round(h * dpr);
-    cvs.style.width = w + 'px';
-    cvs.style.height = h + 'px';
+    // 尺寸/倍率只有一处实现（helpers.applyCanvasSize）；本文件行数有 6,120 硬闸，不许再长
+    applyCanvasSize();
   }
   if (!cvs) return;
   ctx.value = cvs.getContext('2d');
@@ -5496,7 +5488,7 @@ const { riverNodesFromDraft, riverPreviewNodes, draftWorldLength, riverFlowGate,
   store,
 });
 // 河流动作工厂要在指针三件**之前**：它们的 ctx 直接引用 finishRiverDraft 等 const
-const { getSeaDetail, mapWorldSize, riverWidthSeries, applyReimportDialog, setReimportConflictChoice, autoSeedBatch, onWheel, fitToView, handleResize } = createHelperActions({
+const { getSeaDetail, mapWorldSize, riverWidthSeries, applyReimportDialog, setReimportConflictChoice, autoSeedBatch, onWheel, fitToView, handleResize, applyCanvasSize } = createHelperActions({
   st: pointerState,
   baseMap,
   baseMapKey,
