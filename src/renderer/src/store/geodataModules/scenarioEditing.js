@@ -3,7 +3,7 @@
 // 所有 mutation 走 execute（redo 内写入，防双写铁律）
 
 
-import { ref, toRaw } from 'vue';
+import { ref, toRaw, markRaw } from 'vue';
 // 内存编辑闸门：本模块有 2 个“不走 execute()”的直接写（剧本导入 / .map 图层同步），只读态必须同样拦
 import { normalizeNotePath } from '../../utils/noteBinding';
 import { guardWrite } from '../writeGate';
@@ -123,6 +123,37 @@ import {
 // 记录与高度图写在**同一条 undo**（见 `synthesizeTerrainInto` 的 undo/redo）——
 // 一次 Ctrl+Z 数据与账一起退回。摘要只收格数/格距，绝不把高度图塞进账（`summaryOf` 会抛）。
 import { makeGenRecord, appendGenRecord, terrainSummary, isValidBBox } from '../../utils/genProvenance';
+
+/**
+ * 高度图 → 标 raw（2026-12-07 从 `wip/grid-pipeline-20261128` 回收；原型 2026-11-16）。
+ *
+ * 实测（1 万省 `bench-p10000-g768`，`probe_scale_frames.py --profile --profile-open`）：开图段 7.4s 里
+ * **Vue 响应式占 1.48s**（`get` 844ms / `isRef` 214ms / `createReactiveObject` 419ms）—— 34.8 万个格点
+ * 每个都被包了一层 Proxy，而画布每帧读它是“读数据”，不是“读响应式”。
+ *
+ * 为什么可以标 raw：本仓高度图**一律整体替换**（`commitHeightmap` 每次都是新对象
+ * `{ ...bm, heightmap: next }`），层级追踪只需要“引用变了”这个信号。
+ * ⚠️ 反过来说：**就地改**（`hm.h[i] = …`）标 raw 之后会**静默不重绘** —— 那本来是本仓禁区；
+ *    行星视图的高度笔刷是就地改 + 自己 `requestRender()`，不走这条链路。
+ * ⚠️ `terrain`（省界多边形）暂不标 raw：wip 2026-11-28 二分时 p4 演练出现“新建省份未落盘”，
+ *    先只保留高度图这一半（烘焙受益最大），确认无关再放开。
+ */
+function rawHeightmap(hm) {
+  if (!hm || typeof hm !== 'object') return hm;
+  // 必须先 toRaw：装载口拿到的可能是已被代理过的高度图；对 Proxy 调 markRaw 只会把 __v_skip
+  // 定义到 target 上、返回的仍是那个 Proxy。
+  return markRaw(toRaw(hm));
+}
+
+/** 底图表里每张底图**自持**的高度图标 raw（绑定行星的底图没有 heightmap 字段，不影响） */
+function rawBaseMaps(map) {
+  if (!map || typeof map !== 'object') return map;
+  for (const bm of Object.values(map)) {
+    if (bm && typeof bm === 'object' && bm.heightmap) rawHeightmap(bm.heightmap);
+  }
+  return map;
+}
+
 
 export function createScenarioEditingModule(ctx) {
   const {
@@ -3334,7 +3365,7 @@ export function createScenarioEditingModule(ctx) {
 
     if (data.baseMaps) {
       if (fresh) {
-        baseMaps.value = data.baseMaps;
+        baseMaps.value = rawBaseMaps(data.baseMaps);
         // 🔴 浮雕底图**在装载这一秒就开始解码**（2026-12-03 实测）：放到画布第一帧再解码，
       //    回调一定排在"画省界/标签"那 1.5s 之后（39KB 的图也要 1568ms 才回来）——
       //    不是解码慢，是主线程没空。这里比第一帧早 1 秒以上，解码才来得及。
@@ -3346,10 +3377,13 @@ export function createScenarioEditingModule(ctx) {
       } else if (fillMissingOnly) {
         const missing = Object.keys(data.baseMaps).filter((k) => !(k in (baseMaps.value || {})));
         if (missing.length) {
-          baseMaps.value = { ...baseMaps.value, ...Object.fromEntries(missing.map((k) => [k, data.baseMaps[k]])) };
+          baseMaps.value = {
+            ...baseMaps.value,
+            ...rawBaseMaps(Object.fromEntries(missing.map((k) => [k, data.baseMaps[k]]))),
+          };
         }
       } else {
-        baseMaps.value = { ...baseMaps.value, ...data.baseMaps };
+        baseMaps.value = { ...baseMaps.value, ...rawBaseMaps(data.baseMaps) };
       }
     }
     if (data.scenarios) {
