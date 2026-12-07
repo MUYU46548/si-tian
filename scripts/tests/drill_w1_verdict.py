@@ -156,8 +156,9 @@ ENTER_JS = r"""(async () => {
 # ── 页面侧：浮雕开/关（写开关 → 重绘 → **读回实际值**，不假设设了就生效）──────
 RELIEF_JS = r"""((on) => {
   const SM = document.querySelector('.scenario-map-container').__vueParentComponent.setupState;
-  if (on) delete window.__SITIAN_SCENARIO_RELIEF__;
-  else window.__SITIAN_SCENARIO_RELIEF__ = false;
+  // 2026-12-07（P1 政治档平涂化）：产品默认 = 不叠浮雕，排障口只负责**强制**。
+  // 所以「开」= 显式 true（以前是 delete 靠默认开），「关」= false。
+  window.__SITIAN_SCENARIO_RELIEF__ = on ? true : false;
   if (typeof SM.render === 'function') SM.render();
   const actual = (typeof SM.reliefOn === 'function') ? SM.reliefOn() : null;
   return JSON.stringify({

@@ -11,7 +11,10 @@
   ② 量化的判据：浮雕开着时，陆地像素的**亮度标准差**与**颜色数**必须明显高于关掉时
      （平涂色块的 std 接近 0；有地形纹理就上去了）。
 
-开关：`window.__SITIAN_SCENARIO_RELIEF__ = false`（产品代码里的排障口，默认开）。
+开关：`window.__SITIAN_SCENARIO_RELIEF__`（排障口，**只负责强制**）。
+⚠️ 2026-12-07（P1 政治档平涂化）起产品默认 = **不叠浮雕**，「开」这张图必须显式
+`= true` —— 以前是 `delete` 回到默认（那时默认是开），照抄旧写法会让 on/off 两张一模一样，
+判据当场假红。
 
 用法：python scripts/tests/drill_scenario_relief.py
 退出码：0 = 判据过；1 = 没过（打印实测值）。
@@ -261,6 +264,14 @@ def main():
             return 1
         time.sleep(0.8)
 
+        # 2026-12-07（P1）：产品默认 = 平涂 → 「开」必须**显式强制**（`= true`），不能靠默认。
+        eval_json(cdp, """(() => {
+          window.__SITIAN_SCENARIO_RELIEF__ = true;
+          const sm = document.querySelector('.scenario-map-container').__vueParentComponent.setupState;
+          if (typeof sm.render === 'function') sm.render();
+          return JSON.stringify({ ok: true });
+        })()""", required=('ok',), desc='开浮雕（强制）')
+        time.sleep(0.8)
         on, on_png = shot(cdp, 'on', '浮雕开')
         bad += 0 if ck('浮雕开·已取样', bool(on)) else 1
 

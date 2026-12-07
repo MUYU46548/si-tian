@@ -489,6 +489,7 @@
         v-model:show-rivers="showRivers"
         v-model:show-routes="showRoutes"
         v-model:terrain-shade="terrainShade"
+        v-model:terrain-relief="terrainRelief"
         v-model:color-mode="colorMode"
         :layer-panel-open="showLayerPanel"
         @toggle-layer-panel="showLayerPanel = !showLayerPanel"
@@ -1211,6 +1212,8 @@ import {
   PROVINCE_PALETTE, nextProvinceColor, SEA_FILL, SEA_EDGE, BORDER_COLOR, politicalWashNow,
   unownedProvinceColor as unownedProvinceColorFor,
 } from '../utils/scenarioPalette';
+// 政治档要不要叠地形浮雕栅格的**唯一判据**（2026-12-07 平涂化：默认关，见 `scenario/reliefMode.js`）
+import { reliefEnabled } from '../scenario/reliefMode';
 // 群系 → 颜色：唯一实现在 `utils/biomeColors.js`（与 PlanetMap 同源，2026-11-05 收口）
 import { BIOME_COLORS } from '../utils/biomeColors';
 // 聚落规模表：画布 / SVG 导出 / 编辑面板共用一份（2026-12-02 抽出）
@@ -3929,24 +3932,19 @@ function drawRasterLayer(c, kind, alpha) {
 }
 
 // ══════════════════════════════════════════════════════════════════
-// 地形浮雕底（2026-11-03，EU4 构图比例）
-//
-// 用户对照《欧陆风云4》的原话：EU4 一屏约 65% 地形纹理 + 25% 政治水洗 + 10% 线字；
-// 我们 90% 是平涂色块 —— 参数怎么调都不像，因为缺的是那 65% 的“地形”。
-// 做法：底图本来就有高度图 → 复用 `heightmapRaster` 的“地形色 + 山体阴影”档，
-// 铺在政治色**下面**；省份填色按 `view.politicalWash`（0.50）水洗上去。
-//
-// 只跑政治档（landsea / none）：height/temp/prec 这些栅格档自己就是地形图，再叠一层会糊。
-// 开关（排障/对照用）：`__SITIAN_SCENARIO_RELIEF__ = false` 关整层；掩膜/水洗两个
-// 对照口见 `reliefRasterSlot.js` / `scenarioPalette.js`（默认 undefined = 产品口径）。
+// 地形浮雕底（2026-11-03 引入；2026-12-07 起**政治档默认平涂**）
+// 判据唯一实现 = `scenario/reliefMode.js#reliefEnabled`（默认关、排障口只负责强制开/关）。
+// 用户 2026-12-06：“所有涉及栅格的东西全让地图变丑……扔掉栅格才极大改善”。
+// 省份填色按 `view.politicalWash`：有浮雕时 <1（让地形透出来），平涂时 =1（国色饱和）。
 // ══════════════════════════════════════════════════════════════════
+/** 图层里的“地形浮雕”勾选（产品默认**关**：政治档平涂） */
+const terrainRelief = ref(false);
 
 function reliefOn() {
-  if (typeof window !== 'undefined' && window.__SITIAN_SCENARIO_RELIEF__ === false) return false;
-  const kind = rasterLayer.value;
-  if (kind !== 'landsea' && kind !== 'none') return false;
   const hm = baseMapKey.value ? store.getHeightmapFor(baseMapKey.value) : null;
-  return !!(hm && hm.grid && Array.isArray(hm.grid.points) && hm.grid.points.length);
+  const has = !!(hm && hm.grid && Array.isArray(hm.grid.points) && hm.grid.points.length);
+  const override = (typeof window !== 'undefined' && window) ? window.__SITIAN_SCENARIO_RELIEF__ : undefined;
+  return reliefEnabled(rasterLayer.value, has, terrainRelief.value, override);
 }
 
 /** 浮雕栅格（槽 + 色带/掩膜口径见 `scenario/reliefRasterSlot.js`；缓存键 = 高度图对象引用） */
@@ -5167,8 +5165,9 @@ onUnmounted(() => {
 // ⚠️ `riverSource`（河流来源）必须在这里 —— 漏了就是"下拉改了画布没反应"
 //    （本项目在高度图着色档位上踩过同一条：test_69 抓到过 `diffPixels: 0`）。
 // ⚠️ `riverSource`（河流来源）必须在这里 —— 漏了就是"下拉改了画布没反应"
-// ⚠️ `terrainShade` / `terrainShadeStrength` 同理（2026-10-17 第七修）：漏了就是"勾了立体没反应"
-watch([rasterLayer, showRivers, riverSource, showRoutes, colorMode, showBiomes, showBorders, showLabels, showPlaceNames, showPolityLabels, showProvinceNames, showTerrainNames, terrainShade, terrainShadeStrength], () => render());
+// ⚠️ `terrainShade` / `terrainShadeStrength` 同理（2026-10-17 第七修）：漏了就是"勾了立体没反应"。
+// ⚠️ `terrainRelief` 同理（2026-12-07 平涂化）：漏了就是“勾了地形浮雕，画布不变”。
+watch([rasterLayer, showRivers, riverSource, showRoutes, colorMode, showBiomes, showBorders, showLabels, showPlaceNames, showPolityLabels, showProvinceNames, showTerrainNames, terrainShade, terrainShadeStrength, terrainRelief], () => render());
 // 🔴 手势期基帧的**安全阀**（2026-10-18 第十八修·二）：只要底图几何/河网换了引用
 //    （撤销、别的入口写入、导入…），立刻解甲 —— 底图变了还贴旧图就是"改了数据画面不动"。
 //    启用基帧的前提本来就是"这一笔不改数据"，这条 watch 是**把前提落实成机制**，

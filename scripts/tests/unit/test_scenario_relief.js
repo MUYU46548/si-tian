@@ -184,6 +184,57 @@ async function main() {
     return `PROVINCE_BORDER_PX=${m[1]}`;
   });
 
+  // ── c8~c11（2026-12-07 P1 平涂化）：判据本体从组件里搬进 `scenario/reliefMode.js` ──────
+  // 为什么搬：原实现在 `ScenarioMap.vue` 里，而那是 6,113 行的 SFC（闸门 ≤6,120），
+  // 而且“靠排障口当默认”这件事在源码里读不出来（`undefined` 会被当成开）。
+  // 现在默认 = 平涂、排障口只负责强制，四条都能用纯函数钉死。
+  const M = await import(pathToFileURL(path.join(SCENARIO, 'reliefMode.js')).href);
+
+  check('c8 平涂（默认）：政治档 + 有高度图 + 没勾“地形浮雕” → 不叠浮雕', () => {
+    for (const layer of ['landsea', 'none']) {
+      assert(M.reliefEnabled(layer, true, false, undefined) === false,
+        `${layer} 档默认必须平涂（产品默认关），实测为真`);
+      assert(M.reliefEnabled(layer, true, undefined, undefined) === false,
+        `${layer} 档 userWants=undefined 也必须平涂（不许把 undefined 当开）`);
+    }
+    return 'landsea / none 默认 false';
+  });
+
+  check('c9 勾了才叠：同档 + 同高度图 + 勾上“地形浮雕” → 叠', () => {
+    for (const layer of ['landsea', 'none']) {
+      assert(M.reliefEnabled(layer, true, true, undefined) === true,
+        `${layer} 档勾选后必须叠，实测为假`);
+    }
+    return 'landsea / none 勾选 true';
+  });
+
+  check('c10 档位/数据门槛：地形档与没高度图一律不叠（哪怕勾了、哪怕排障口强制开）', () => {
+    for (const layer of ['height', 'temp', 'prec', 'satellite', 'terrain']) {
+      assert(M.reliefEnabled(layer, true, true, true) === false,
+        `${layer} 档是地形/专题图，叠浮雕只会糊，实测被放行`);
+    }
+    assert(M.reliefEnabled('landsea', false, true, true) === false, '没有高度图时必须不叠');
+    return '5 个地形档 + 无高度图 → false';
+  });
+
+  check('c11 排障口只负责强制：false 压过一切，true 压过“没勾”（但仍受档位与高度图约束）', () => {
+    assert(M.reliefEnabled('landsea', true, true, false) === false, '排障口 false 必须压过勾选');
+    assert(M.reliefEnabled('landsea', true, false, true) === true, '排障口 true 必须能强制开（drill 读回口）');
+    assert(M.reliefEnabled('height', true, true, false) === false, '排障口 false 在其它档也是 false');
+    return 'override 优先级 = false > 档位/高度图 > true > 用户勾选';
+  });
+
+  check('c12 接线守卫：组件的 terrainRelief 必须默认 false，并进重绘 watch（勾了不变 = 静默失灵）', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'ScenarioMap.vue'), 'utf8');
+    assert(/const terrainRelief = ref\(false\)/.test(src),
+      'ScenarioMap.vue 里 terrainRelief 必须默认 false（政治档平涂）');
+    assert(/reliefEnabled\(rasterLayer\.value, has, terrainRelief\.value, override\)/.test(src),
+      'reliefOn() 必须走 reliefMode.js#reliefEnabled（判据不许有第二份实现）');
+    const w = /watch\(\[([^\]]*terrainRelief[^\]]*)\]/.exec(src);
+    assert(w, 'terrainRelief 没进重绘 watch —— 勾了画布不会变');
+    return 'ref(false) + reliefEnabled() + watch';
+  });
+
   const failed = results.filter(r => !r.ok);
   for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.name}${r.detail ? '  —— ' + r.detail : ''}`);
   console.log(`\n=== 浮雕/水洗 ${results.length - failed.length}/${results.length} 通过 ===`);

@@ -46,6 +46,13 @@
         data-testid="terrain-shade"
         title="山体阴影 —— 按相邻格高差算明暗，让地形“立起来”（制图惯例：光从左上来）。默认关；只对“陆海底色 / 地形高度”生效。⚠️ 我们的高度图可能是粗网格（例如 133×75），阴影会跟着粗 —— 这是数据本身的粒度，不是渲染问题。"
       ><input type="checkbox" :checked="terrainShade" data-testid="terrain-shade-box" @change="$emit('update:terrainShade', $event.target.checked)" /> 立体</label>
+      <!-- 🔴 地形浮雕（2026-12-07 P1 平涂化）：政治档**默认平涂**，因为浮雕栅格当内容是变丑来源
+           （用户：“所有涉及栅格的东西全让地图变丑……扔掉栅格才极大改善”）。要地形起伏时勾这里。 -->
+      <label
+        class="check-label terrain-relief-label"
+        data-testid="terrain-relief"
+        title="地形浮雕 —— 把高度图的山体明暗铺在国色下面（会让国色变灰、省界糊进纹理）。默认关：政治档平涂，国色饱和、块面干净。只对“陆海底色 / 无”两档生效，要看地形起伏请切到“地形高度”或“地形色”。"
+      ><input type="checkbox" :checked="terrainRelief" data-testid="terrain-relief-box" @change="$emit('update:terrainRelief', $event.target.checked)" /> 地形浮雕</label>
     </div>
     <div class="tool-group">
       <label>着色：</label>
@@ -79,6 +86,8 @@ defineProps({
   showRoutes: { type: Boolean, default: true },
   /** 山体阴影（只对陆海底色 / 地形高度生效） */
   terrainShade: { type: Boolean, default: false },
+  /** 地形浮雕（2026-12-07 P1）：政治档默认平涂，勾了才把浮雕栅格铺在国色下面 */
+  terrainRelief: { type: Boolean, default: false },
   /** 着色模式：default / culture / religion */
   colorMode: { type: String, default: 'default' },
 });
@@ -87,7 +96,7 @@ const emit = defineEmits([
   'update:showPlaceNames', 'update:showTerrainNames', 'update:showPolityLabels',
   'update:showProvinceNames', 'update:showNamedProvincesOnly',
   'update:rasterLayer', 'update:showRivers', 'update:showRoutes',
-  'update:terrainShade', 'update:colorMode',
+  'update:terrainShade', 'update:terrainRelief', 'update:colorMode',
   'toggleLayerPanel', 'terrainNamesChanged',
 ]);
 /** “地形名”这一格除了改值，父组件还要顺带做一次联动（原来写在 @change 上） */
