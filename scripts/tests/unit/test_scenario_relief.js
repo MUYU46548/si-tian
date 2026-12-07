@@ -235,6 +235,28 @@ async function main() {
     return 'ref(false) + reliefEnabled() + watch';
   });
 
+  // ── c13（2026-12-07）：海岸"白边"回归守卫 ────────────────────────────────────
+  // 用户原话：“A 的北面海岸线总是发白”。真因不是浅滩带、也不是省界，而是
+  // `heightmapRaster.js` 的 `landAsSea` 分支把**陆地格**也刷成了 `SEA_BASE_COLOR`
+  // = rgb(201,214,228)（近白）—— 注释写的意图是“统一海色”，但真正的海色是 `FLAT_SEA_RGB`
+  // = rgb(36,69,95)。省填色是平滑后的路径（凸角内缩 1~2px），那条缝就露出近白底。
+  // 关掉浅滩带反而更白（浅滩带在把它压暗），这条判据防的就是“以为该改浅滩带”。
+  check('c13 海岸白边守卫：landAsSea 档的陆地格必须是平海色，不许是近白的 SEA_BASE_COLOR', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'heightmapRaster.js'), 'utf8')
+      .replace(/\r\n/g, '\n');
+    // 截出 landAsSea 那个分支体
+    const m = /if \(ctx && ctx\.landAsSea\) \{([\s\S]*?)\n    \}/.exec(src);
+    assert(m, '找不到 `if (ctx && ctx.landAsSea)` 分支');
+    const body = m[1];
+    assert(/return FLAT_SEA_RGB;/.test(body), 'landAsSea 分支里没有 `return FLAT_SEA_RGB`（平海色丢了）');
+    assert(!/return SEA_BASE_COLOR;/.test(body),
+      'landAsSea 分支里又出现了 `return SEA_BASE_COLOR` —— 那是 rgb(201,214,228) 近白，会从省填色的缝里露出白边');
+    // 平海色必须真的等于画布底色（两处同值，否则又会露出"框"）
+    const flat = /export const FLAT_SEA_RGB = \[(\d+), (\d+), (\d+)\]/.exec(src);
+    assert(flat, '找不到 FLAT_SEA_RGB');
+    return `FLAT_SEA_RGB = rgb(${flat[1]},${flat[2]},${flat[3]})；landAsSea 只用它`;
+  });
+
   const failed = results.filter(r => !r.ok);
   for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.name}${r.detail ? '  —— ' + r.detail : ''}`);
   console.log(`\n=== 浮雕/水洗 ${results.length - failed.length}/${results.length} 通过 ===`);

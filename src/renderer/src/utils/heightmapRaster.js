@@ -274,8 +274,16 @@ export function cellColor(kind, i, hm, palette, ctx) {
       // 阶段 0：海面也吃 SP-1025 的深度色带（近岸青绿→深蓝），陆地交给省份盖住。
       // 2026-12-02：政治档改**平涂**（与画布底色同值）—— 深度噪声只该出现在地形档，
       // 政治图上是“一张图套好几种渲染”的来源之一。
-      if (hm.h[i] < RASTER_SEA_LEVEL) return FLAT_SEA_RGB;
-      return SEA_BASE_COLOR;
+      //
+      // 🔴 2026-12-07 修（用户：“A 的北面海岸线总是发白”）：这里两档都必须是**平海色**。
+      //   陆地格原来返回 `SEA_BASE_COLOR` = rgb(201,214,228) —— 那是**近白**，不是海色。
+      //   注释写的意图是“漏出的部分看起来就是海”，但填错了常量：真正的海色是 `FLAT_SEA_RGB`
+      //   = rgb(36,69,95)。省填色多边形是**平滑后**的路径（`ringPointsForRender` 的 Chaikin 会在
+      //   凸角内缩 1~2px），海岸原始环与平滑环之间那条缝就露出了这层近白底 ——
+      //   实测白边像素 rgb(174,194,211)（= 近白底再叠一层浅滩带后的值，差 3 个色阶）。
+      //   叠浮雕/半透明水洗时它被压暗所以看不出来；**P1 平涂（省色不透明）把它暴露了**。
+      //   改成平海色之后：缝里露出的就是海，视觉上等于"海岸线更干净"。
+      return FLAT_SEA_RGB;
     }
     return hm.h[i] >= RASTER_SEA_LEVEL ? LAND_BASE_COLOR : SEA_BASE_COLOR;
   }
