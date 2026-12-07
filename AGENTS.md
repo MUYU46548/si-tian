@@ -76,7 +76,7 @@
 
 | 命令 | 什么时候用 |
 |---|---|
-| `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare a b]` | 像素基线对拍。**只在验收/发版点重立**（见下「基线政策」）；日常用 `shot_real_project.py` 出 A/B 图 |
+| `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare a b]` | 像素基线对拍。**只在验收/发版点重立**（见下「基线政策」）。**当前基线 = `v20261207d`**（`hash 9dfd81f5` / `hashNoLabels 74e5d52d` / `riverHash d3ce2a38`；2026-12-07 立：海岸白边修复 + 政治档不再白烘纯色，河层未变）。作废：`v20261207c` / `v20261207a` / `v20261206f` 及更早。 |
 | `python scripts/tests/tools/shot_real_project.py --zoom N --focus center` | 真实项目截图（只读）。**日常观感验收的主力**：同机位拍改前/改后两串，自己 `read_image` 看 |
 | `python scripts/tests/tools/probe_scale_frames.py --project <f> --key <k>` | 规模帧时间（开图 / 暖帧 / 平移 / 放大），性能账唯一入口 |
 | `python scripts/tests/tools/probe_toolbar_row_styles.py [--compare]` | 动工具栏 CSS 前留底、改完对拍（84 个按钮 computedStyle） |
@@ -131,7 +131,7 @@
 - **按钮必须有名字、文案说人话**：纯图标按钮 = 0；可见文字里没有工程术语（`test_toolbar_ux*.js` 守）。
 - **`ScenarioMap.vue` ≤6,120 行**；新东西进 `scenario/panels/` 或 `scenario/{layers,interaction}`；行组件样式必须 `:deep()`（`test_scenario_map_split.js` m1/m8 守）。
 - **改观感就得让人看得见**：收工回复里嵌「改前/改后」对照图 + 一句该看什么；只报 hash / 只列路径 = 没给证据。
-- **栅格只当缓存，不当内容**：决定「你看见什么颜色」的别用栅格（浮雕底 / 海深云状 / 湖面 / 立体阴影都要先问是否必要）；只许加速的（视口块 / 省色块位图 / 底图烘焙）保留。政治档已有 c13/c14 守门，其余档未立（见归档 §〇）。
+- **栅格只当缓存，不当内容**：决定“你看见什么颜色”的别用栅格（浮雕底 / 海深云状 / 湖面 / 立体阴影都要先问是否必要）；只许加速的（视口块 / 省色块位图 / 底图烘焙）保留。政治档已有 c13/c14 守门，其余档未立（见归档 §〇）。
 - **派生字段只许单向**：画布算出来的（占地 / 坐标）以画布为准，不许从项目实体写回（见归档 §四）。
 - **分支只有一条真身**：`origin/main` = 已发布段，HEAD = 线末端；禁止 `git branch -f main <开发线>`（`check-branch-state.mjs` / `test_branch_truth.js` 守）。
 - **同一能力只许一份实现**：两份实现不会报错，只会“改一处另两处不变”。
