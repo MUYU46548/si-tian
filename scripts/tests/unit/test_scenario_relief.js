@@ -257,6 +257,34 @@ async function main() {
     return `FLAT_SEA_RGB = rgb(${flat[1]},${flat[2]},${flat[3]})；landAsSea 只用它`;
   });
 
+  // ── c14（2026-12-07）：「栅格只当缓存，不当内容」——政治档不许白烘纯色 ──────────
+  // P1 平涂之后，`landAsSea` 的海格与陆地格返回**同一个颜色**（FLAT_SEA_RGB = rgb(36,69,95)），
+  // 而画布底色 `SEA_FLAT_CSS = '#24455f'` 是同一个色值（background.js 的 fillRect 已铺满）。
+  // 于是「没湖 + 没勾立体」时这一层输出是纯色，与底色完全重复，却仍要烘整幅
+  // （实测 1152×722 ≈ 27ms，放大档 4096 宽 ≈ 341ms）—— 这就是"栅格当内容"的典型浪费。
+  check('c14 早退：landAsSea 且没湖没立体 → 不烘（纯色那块由画布底色兜住）', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'heightmapRaster.js'), 'utf8')
+      .replace(/\r\n/g, '\n');
+    // ① 早退分支必须在：判据 = landsea + landAsSea + !shade + !lakes → return null
+    const guard = /if \(kind === 'landsea' && opts && opts\.landAsSea\) \{([\s\S]*?)\n  \}/.exec(src);
+    assert(guard, '找不到 landAsSea 的早退分支（纯色层又在白烘了）');
+    const g = guard[1];
+    assert(/opts\.shade > 0/.test(g), '早退判据里没有 `opts.shade > 0`（勾了立体就必须照画）');
+    assert(/hm\.lakes/.test(g), '早退判据里没有 `hm.lakes`（有湖就必须照画）');
+    assert(/return null;/.test(g), '早退分支没有 `return null`');
+    // ② 底色与栅格平海色必须同值 —— 否则「不烘」会露出与底色不同的块，又成了"框"
+    const flat = /export const FLAT_SEA_RGB = \[(\d+), (\d+), (\d+)\]/.exec(src);
+    assert(flat, '找不到 FLAT_SEA_RGB');
+    const hex = '#' + [flat[1], flat[2], flat[3]]
+      .map((v) => Number(v).toString(16).padStart(2, '0')).join('');
+    const bg = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'layers', 'background.js'), 'utf8');
+    const css = /export const SEA_FLAT_CSS = '(#[0-9a-fA-F]{6})'/.exec(bg);
+    assert(css, '找不到 background.js 的 SEA_FLAT_CSS');
+    assert(css[1].toLowerCase() === hex.toLowerCase(),
+      `画布底色 ${css[1]} 与栅格平海色 ${hex} 不同值 —— 早退后会露出两块不同的海`);
+    return `早退在；底色 ${css[1]} = 平海色 ${hex}`;
+  });
+
   const failed = results.filter(r => !r.ok);
   for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.name}${r.detail ? '  —— ' + r.detail : ''}`);
   console.log(`\n=== 浮雕/水洗 ${results.length - failed.length}/${results.length} 通过 ===`);

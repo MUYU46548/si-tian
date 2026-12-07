@@ -546,6 +546,27 @@ export function buildHeightmapRaster(hm, kind, opts) {
   if (!values || !values.length) return null;
 
   const spacing = hm.grid.spacing || 14.4;
+  // ── 2026-12-07：`landAsSea`（政治档）在这一档已经**只出两样东西**，都不需要时就别烘 ──────
+  //
+  // 背景：P1 平涂化之后，`landAsSea` 分支的海格与陆地格**返回同一个颜色**（`FLAT_SEA_RGB`
+  // = rgb(36,69,95)），而画布底色 `SEA_FLAT_CSS = '#24455f'` 是**同一个色值**
+  // （`scenario/layers/background.js` 已用 `fillRect` 铺满整个视口）。
+  // 于是这一层在没有"湖"、也没勾"立体"时，输出就是一块纯色 —— 与底色完全重复。
+  //
+  // 代价（实测，`build/relief-1207` 的 `__SITIAN_BAKE_LOG__`）：
+  //   23912 格 / 1152×722 输出 ≈ 27ms；`bakeWidthFor` 在放大档到 4096 宽 ≈ 341ms。
+  //   这段是**每次开图 / 每次改缩放**都要付的。
+  //
+  // 判据：只在**这一档真的会画出东西**时才烘 —— 有湖（`buildLakeCellMap` 非空）
+  // 或开了立体阴影（`opts.shade > 0`）。两者都没有 → 返回 null，由底色兜住。
+  // 出参形状不变（调用方本来就要处理 null），所以不是新语义、只是不再白烧。
+  if (kind === 'landsea' && opts && opts.landAsSea) {
+    const hasShade = !!(opts.shade > 0);
+    // 湖：`buildLakeCellMap(hm)` 的产物非空才算（它读 `hm.lakes`；没有这个字段 = 没湖）
+    const hasLakes = !!(Array.isArray(hm.lakes) && hm.lakes.length);
+    if (!hasShade && !hasLakes) return null;
+  }
+
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (let i = 0; i < pts.length; i++) {
     const x = pts[i][0], y = pts[i][1];
