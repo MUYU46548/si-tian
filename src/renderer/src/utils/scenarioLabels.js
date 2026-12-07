@@ -109,6 +109,10 @@ export function collectScenarioLabels({
         kind: 'polity', text, x: st.cx, y: st.cy, owner, era,
         // 领土**世界面积**（2026-10-27）：画布按它给字号（EU4 的大国名/小国名层次）
         area: st.area,
+        // 2026-12-07（用户批注「文字越界」）：国名可用宽度要用**真实包围盒**，不能用 sqrt(面积) 估 ——
+        // 方形国土（金原）会被估小 → 两个字被误判要折行 → 折完更高、反而越界。
+        bboxW: st.bboxW,
+        bboxH: st.bboxH,
         // C2（2026-10-29）：领土主轴与细长比 —— 超大国名要沿走向排 / 超宽要折行
         axis: st.axis,
         elongation: st.elongation,

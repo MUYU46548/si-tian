@@ -191,9 +191,26 @@ export function aggregateTerritories(items, keyOf = (it) => it && it.owner) {
     const { area, cx, cy } = ringAreaCentroid(it.points);
     const cur = acc.get(key) || {
       count: 0, area: 0, sx: 0, sy: 0, wsum: 0, mxx: 0, myy: 0, mxy: 0,
+      // 2026-12-07（用户批注「文字越界 / 金原反而写不下」）：累计**真实包围盒**。
+      // 国名可用宽度原来拿 sqrt(面积) 估，对方形国土偏小 —— 「金原」两个字被误判要折行，
+      // 折完两行高度翻倍，反而越出国土。包围盒宽度才是"这块地有多宽"的正确答案。
+      minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity,
     };
     cur.count += 1;
     cur.area += area;
+    // 逐省外环顶点喂包围盒（省份数量级几十~几百，代价可忽略）
+    const rings = Array.isArray(it.points) ? [it.points] : [];
+    for (const ring of rings) {
+      for (const p of ring || []) {
+        const x = Array.isArray(p) ? p[0] : p.x;
+        const y = Array.isArray(p) ? p[1] : p.y;
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        if (x < cur.minX) cur.minX = x;
+        if (y < cur.minY) cur.minY = y;
+        if (x > cur.maxX) cur.maxX = x;
+        if (y > cur.maxY) cur.maxY = y;
+      }
+    }
     // 面积为 0（退化环）时用权 1，保证它至少能贡献一个位置，而不是把质心拉向 (0,0)
     const w = area > 0 ? area : 1;
     cur.sx += cx * w;
@@ -220,6 +237,9 @@ export function aggregateTerritories(items, keyOf = (it) => it && it.owner) {
       cy: my,
       axis: angle,
       elongation,
+      // 真实包围盒（世界单位）；没有有效顶点时留 0，调用方按 0 处理（回退 sqrt(area)）
+      bboxW: Number.isFinite(a.maxX) ? Math.max(0, a.maxX - a.minX) : 0,
+      bboxH: Number.isFinite(a.maxY) ? Math.max(0, a.maxY - a.minY) : 0,
     });
   }
   return out;
@@ -293,9 +313,17 @@ export const POLITY_LABEL_STYLE = Object.freeze({
   // 2026-11-29：思源宋 VF 只有 400/700 两档（500 会落 400、600 落 700）；参考图是粗宋 → 700
   weight: 'bold',
   color: 'rgba(28, 22, 15, 0.88)',
-  // 2026-11-29（参考图 refs/src/20261129-03-eu4-远档国名.png）：EU4 的国名是**纯墨字**，
-  // 没有光晕/描边；此前 0.75/2px 的白边会在深色国土上读成一圈白框。
-  stroke: { enabled: false, color: 'rgba(250, 246, 235, 0.75)', width: 2 },
+  // 🔴 2026-12-07 更正（用户批注：「势力名的文字描边全部离奇消失，又是一次退化」）：
+  //    11-29 我照 `refs/src/20261129-03-eu4-远档国名.png` 判定"EU4 国名是纯墨字、没有描边"，
+  //    并把 stroke 关掉了（提交 3ef92ac）。**这个判断是错的。**
+  //    重新看那张参考图：不列颠、法兰西、挪威、瑞典、波兰、立陶宛的国名**都有一圈浅色描边** ——
+  //    字压在深色地形（山脉/森林）上仍然读得清，靠的正是这圈边。
+  //    我当初把"没有白色粗光晕"误读成"没有描边"，把婴儿和洗澡水一起倒了。
+  //
+  //    现在按参考图实测重定：**浅米色、1.6px、不透明度 0.55** ——
+  //    比旧口径（0.75/2px，会在深色国土上读成一圈白框）更细更淡，
+  //    目的是"在任何底图上都能读"，不是"套个白框"。
+  stroke: { enabled: true, color: 'rgba(246, 240, 226, 0.55)', width: 1.6 },
   shadow: { enabled: false, color: 'rgba(0,0,0,0.55)', blur: 6 },
   background: { enabled: false, color: '#000000', opacity: 0.32, padding: 4 },
   letterSpacingEm: 0.16,

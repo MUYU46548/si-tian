@@ -1,4 +1,4 @@
-﻿// scenario/layers/labels.js 鈥?鍓ф湰瑙嗗浘鈥滄枃瀛楁爣娉ㄢ€濆眰锛圢1 鍒€ 1锛?026-10-30锛?
+// scenario/layers/labels.js 鈥?鍓ф湰瑙嗗浘鈥滄枃瀛楁爣娉ㄢ€濆眰锛圢1 鍒€ 1锛?026-10-30锛?
 //
 // 浠?`ScenarioMap.vue` 鎼嚭鏉ワ細**鍥涙。鏍囩鐨勭粺涓€閬胯鎺掑竷**锛堝娍鍔涘悕 / 鐪佸悕 / 鍩庨晣鍚?/ 娌冲悕锛?
 // + **鍦板舰娉ㄨ**锛堝北绯绘部鑴婄嚎銆佹捣鍩熺枏鎺掋€佸钩鍘熻惤鐐癸級+ **鍓ф湰娴姩鍦板悕**銆?
@@ -555,10 +555,17 @@ export function createLabelLayers() {
         let provPlacements;
         let anchorX = sp.x, anchorY = sp.y;
         if (lb.kind === 'polity' && Number.isFinite(lb.area) && lb.area > 0) {
+          // 2026-12-07（用户批注「文字越界 / 金原反而写不下」）：
+          // 可用宽度原来一律用 `sqrt(面积) * 0.92` —— 那是"把国土当正方形"的估法，
+          // 对方形国土恰好偏小（sqrt 是内切口径），两个字的国名被误判要折行；
+          // 折成两行后**高度翻倍**，于是越出国土 —— 屏幕上就是"本该写下的字反而写不下"。
+          // 现在有真实包围盒就用它（留 8% 内边距），没有才回退到旧的 sqrt 估法。
+          const bw = Number(lb.bboxW) > 0 ? Number(lb.bboxW) * scale : 0;
+          const maxW = bw > 0 ? bw * 0.92 : Math.sqrt(lb.area) * scale * 0.92;
           shape = planPolityShape({
             text: lb.text,
             fontSize: style.fontSize,
-            maxWidthPx: Math.sqrt(lb.area) * scale * 0.92,
+            maxWidthPx: maxW,
             axis: lb.axis,
             elongation: lb.elongation,
           });
@@ -785,7 +792,15 @@ export function createLabelLayers() {
     // 5000 鐪佸疄娴?6 杞嚑涔庝笉鏀规斁涓嬬巼锛屽彧鏄妸 plan CPU 鎽婂埌澶氬抚锛沗__SITIAN_LABEL_ONE_PASS__=false`
     // 鎭㈠鏃?6 杞紝渚涘悓鍥?A/B銆?
     const tLayout0 = (typeof performance !== 'undefined' ? performance.now() : 0);
-    const placed0 = layoutLabels(cands, { measure, bounds, pad: 1, reserve });
+    // 2026-12-07（用户批注：「文字贴过紧」×2 处，指省名）：① 原来 `pad: 1` —— 两框之间只留 1px，
+    // 屏幕上两个省名几乎挨在一起，读起来是一坨。改成 `pad: 4`（每边约 4px 净空）。
+    // 代价必须说清：留缝变大 → 能放下的省名会变少（部分转 forced，而 forced 现在有重叠检查，
+    // 撞了就丢弃）。这与 2026-12-03 定的"装不下就不标"一致，但**确实会让可见省名减少** ——
+    // 若用户觉得少太多，`__SITIAN_LABEL_PAD__` 可以临时退回。
+    const labelPad = (typeof window !== 'undefined' && Number.isFinite(window.__SITIAN_LABEL_PAD__))
+      ? Math.max(0, Number(window.__SITIAN_LABEL_PAD__))
+      : 4;
+    const placed0 = layoutLabels(cands, { measure, bounds, pad: labelPad, reserve });
     const layout0Ms = (typeof performance !== 'undefined' ? performance.now() : 0) - tLayout0;
     let placedAll = placed0;
     let remaining = cands.filter((c) => c.kind === 'province' && !placed0.some((p) => p.id === c.id));

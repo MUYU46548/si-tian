@@ -450,6 +450,41 @@ async function main() {
     return '1.0/1.6→true；1.61/4/0/NaN→false';
   });
 
+  // ---------- 8. 国名可用宽度（2026-12-07） ----------
+  check('t19 国名可用宽度用真实包围盒，不用 sqrt(面积) 估（方形国土被估小 → 两字被迫折行 → 更越界）', () => {
+    // 方形国土 100×100：面积 10000，sqrt=100（恰好等于真实宽）。
+    const square = aggregateTerritories([{ key: 'S', points: rect(0, 0, 100, 100) }], (it) => it.key).get('S');
+    near(square.bboxW, 100, 1e-6, '方形 100×100 的 bboxW');
+    near(square.bboxH, 100, 1e-6, '方形 100×100 的 bboxH');
+    // 🔴 反向（这才是 bug 的形状）：宽 300、高 10 的长条。
+    //    面积 3000 → sqrt≈54.8，比真实宽 300 小 5.5 倍；拿它当可用宽度，
+    //    「金沙江原」这种 4 字国名会被判放不下 → 折成两行 → 高翻倍，反而越出 10 高的国土。
+    const bar = aggregateTerritories([{ key: 'B', points: rect(0, 0, 300, 10) }], (it) => it.key).get('B');
+    near(bar.bboxW, 300, 1e-6, '长条 300×10 的 bboxW 必须是真实宽 300');
+    near(bar.bboxH, 10, 1e-6, '长条 300×10 的 bboxH');
+    const bySqrt = Math.sqrt(bar.area);
+    assert(bar.bboxW > bySqrt * 2,
+      `判据没咬住：bboxW=${bar.bboxW} 与 sqrt(面积)=${bySqrt.toFixed(1)} 差不多，等于又退回估法`);
+    // 多省拼成的国土：包围盒取并集（不是单个省的框，也不是质心框）
+    const union = aggregateTerritories([
+      { key: 'U', points: rect(0, 0, 20, 20) },
+      { key: 'U', points: rect(180, 40, 20, 20) },
+    ], (it) => it.key).get('U');
+    near(union.bboxW, 200, 1e-6, '两省并集 bboxW（0→200）');
+    near(union.bboxH, 60, 1e-6, '两省并集 bboxH（0→60）');
+    // 非法/退化输入不许给 NaN（NaN 会让 maxWidthPx 变 NaN → fillText 静默不画）
+    for (const bad of [{ key: 'E', points: [] }, { key: 'E', points: null }, { key: 'E' }]) {
+      const e = aggregateTerritories([bad], (it) => it.key).get('E');
+      eq(e.bboxW, 0, '没有有效顶点 → bboxW 必须是 0（调用方据此回退），不许 NaN');
+      eq(e.bboxH, 0, '没有有效顶点 → bboxH 必须是 0');
+    }
+    // 顶点写成数组形式也要认（数据来自 JSON，历史上两种都出现过）
+    const arr = aggregateTerritories([{ key: 'P', points: [[0, 0], [50, 0], [50, 30], [0, 30]] }], (it) => it.key).get('P');
+    near(arr.bboxW, 50, 1e-6, '数组顶点 [x,y] 的 bboxW');
+    near(arr.bboxH, 30, 1e-6, '数组顶点 [x,y] 的 bboxH');
+    return `方形 100/长条 300>2×${bySqrt.toFixed(0)}/并集 200×60/退化 0/数组顶点 50×30`;
+  });
+
   // ---------- 汇总 ----------
   const failed = results.filter((r) => !r.ok);
   for (const r of results) {
