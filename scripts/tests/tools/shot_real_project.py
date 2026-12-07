@@ -624,6 +624,14 @@ def main():
           return JSON.stringify(out);
         })()""")
         log('河流绘制自检：%s' % dbg)
+        # `--eval "<js 表达式>"`：拍完之后在页内求值并打印结果（取证口）。
+        # 为什么加：很多"画面为什么这样"的问题只能靠读页面里的真实状态回答
+        # （例如 2026-12-07 查左栏遮挡：标签排版拿到的 uiOccluders 是不是空的）。
+        # 之前只能改脚本或靠截图猜，很慢。表达式要返回字符串。
+        eval_opt = arg('eval', '')
+        if eval_opt:
+            ev, _ = ask(cdp, eval_opt)
+            log('eval 结果：%s' % ev)
         errs, _ = ask(cdp, "JSON.stringify((window.__errs || []).slice(0, 12))")
         log('页面错误：%s' % errs)
         hb, _ = ask(cdp, "JSON.stringify(window.__hb)")

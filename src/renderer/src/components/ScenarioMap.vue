@@ -1214,6 +1214,8 @@ import {
 } from '../utils/scenarioPalette';
 // 政治档要不要叠地形浮雕栅格的**唯一判据**（2026-12-07 平涂化：默认关，见 `scenario/reliefMode.js`）
 import { reliefEnabled } from '../scenario/reliefMode';
+// 浮在画布上的 UI 面板矩形（标签排版要绕开，见 `scenario/uiOccluders.js`）
+import { uiOccluderBoxes } from '../scenario/uiOccluders';
 // 群系 → 颜色：唯一实现在 `utils/biomeColors.js`（与 PlanetMap 同源，2026-11-05 收口）
 import { BIOME_COLORS } from '../utils/biomeColors';
 // 聚落规模表：画布 / SVG 导出 / 编辑面板共用一份（2026-12-02 抽出）
@@ -4547,6 +4549,10 @@ function buildLayerView(opts) {
     mapWorldSize,
     labelDetail: labelDetailNow,
     labelScale: labelScaleNow,
+    // 2026-12-07（用户：「左栏挡住了一大片，根本读不清」）：浮在画布上的 UI 面板矩形。
+    // 标签层拿不到 DOM，所以由这里量好注进去（屏幕坐标，与 lay 的空间一致）。
+    // 只算「历史剧本」左栏 —— 它是唯一常驻、面积大到会吃掉整片省名的面板。
+    uiOccluders: uiOccluderBoxes(canvas.value),
     // 屏幕空间浮层（小地图 / 图例 / 分布图 / 悬浮卡）
     baseMapKey: baseMapKey.value,
     colorMode: colorMode.value,

@@ -1,21 +1,21 @@
-// scenario/layers/labels.js — 剧本视图“文字标注”层（N1 刀 1，2026-10-30）
+﻿// scenario/layers/labels.js 鈥?鍓ф湰瑙嗗浘鈥滄枃瀛楁爣娉ㄢ€濆眰锛圢1 鍒€ 1锛?026-10-30锛?
 //
-// 从 `ScenarioMap.vue` 搬出来：**四档标签的统一避让排布**（势力名 / 省名 / 城镇名 / 河名）
-// + **地形注记**（山系沿脊线、海域疏排、平原落点）+ **剧本浮动地名**。
+// 浠?`ScenarioMap.vue` 鎼嚭鏉ワ細**鍥涙。鏍囩鐨勭粺涓€閬胯鎺掑竷**锛堝娍鍔涘悕 / 鐪佸悕 / 鍩庨晣鍚?/ 娌冲悕锛?
+// + **鍦板舰娉ㄨ**锛堝北绯绘部鑴婄嚎銆佹捣鍩熺枏鎺掋€佸钩鍘熻惤鐐癸級+ **鍓ф湰娴姩鍦板悕**銆?
 //
-// 这一层的三条老账（都写在原处注释里，搬过来一字未改）：
-//   ① 四档各画各的 → 字压字；现在合成**一次排布**（`utils/labelLayout.js`），放不下就不标；
-//   ② 沿路径排字在急弯/回环会折成一团 → 先量平直度与最大转角，不够直退回水平字；
-//   ③ 势力名字号按**领土屏幕面积**给（EU4 参考图：大国名压得住图，小国名不喧宾夺主）。
+// 杩欎竴灞傜殑涓夋潯鑰佽处锛堥兘鍐欏湪鍘熷娉ㄩ噴閲岋紝鎼繃鏉ヤ竴瀛楁湭鏀癸級锛?
+//   鈶?鍥涙。鍚勭敾鍚勭殑 鈫?瀛楀帇瀛楋紱鐜板湪鍚堟垚**涓€娆℃帓甯?*锛坄utils/labelLayout.js`锛夛紝鏀句笉涓嬪氨涓嶆爣锛?
+//   鈶?娌胯矾寰勬帓瀛楀湪鎬ュ集/鍥炵幆浼氭姌鎴愪竴鍥?鈫?鍏堥噺骞崇洿搴︿笌鏈€澶ц浆瑙掞紝涓嶅鐩撮€€鍥炴按骞冲瓧锛?
+//   鈶?鍔垮姏鍚嶅瓧鍙锋寜**棰嗗湡灞忓箷闈㈢Н**缁欙紙EU4 鍙傝€冨浘锛氬ぇ鍥藉悕鍘嬪緱浣忓浘锛屽皬鍥藉悕涓嶅枾瀹惧ず涓伙級銆?
 //
-// `view` 字段（由 `ScenarioMap.makeLayerView()` 提供；纯数据 + 几个组件内判据）：
+// `view` 瀛楁锛堢敱 `ScenarioMap.makeLayerView()` 鎻愪緵锛涚函鏁版嵁 + 鍑犱釜缁勪欢鍐呭垽鎹級锛?
 //   w, h, px, screenToWorld(x,y), cameraX/Y/Scale
-//   baseMap, terrain(原始省表), mode, selectedScenario, selectedPolity, timeline, eraIndex, date
+//   baseMap, terrain(鍘熷鐪佽〃), mode, selectedScenario, selectedPolity, timeline, eraIndex, date
 //   showLabels/showPlaceNames/showPolityLabels/showProvinceNames/showBurgs/showNamedProvincesOnly/
 //   showTerrainNames/showRiverBase
 //   polityLabelSources(), polityLabelTier, mapWorldSize(), labelDetail(), labelScale()
 //
-// ⚠️ 缓存（排布结论）必须**按实例**：它是"相机 + 数据引用"的函数，跨实例共享会拿到别人的图。
+// 鈿狅笍 缂撳瓨锛堟帓甯冪粨璁猴級蹇呴』**鎸夊疄渚?*锛氬畠鏄?鐩告満 + 鏁版嵁寮曠敤"鐨勫嚱鏁帮紝璺ㄥ疄渚嬪叡浜細鎷垮埌鍒汉鐨勫浘銆?
 
 import {
   PROVINCE_LABEL_STYLE, POLITY_LABEL_STYLE,
@@ -23,7 +23,7 @@ import {
 } from '../../utils/polityLabels';
 import { drawStyledLabel, fontString, drawTextAlongPath } from '../../utils/labelStyles';
 import { layoutTextAlongPath, slicePathAroundPoint, pathLength } from '../../utils/textOnPath';
-import { layoutLabels, labelRetryPasses, dropRiversCoveredBy } from '../../utils/labelLayout';
+import { layoutLabels, labelRetryPasses, dropRiversCoveredBy, rectsOverlap } from '../../utils/labelLayout';
 import { detailCaps } from '../../utils/labelZoom';
 import {
   scenarioLabelTextStyle, burgLabelTextStyle, riverLabelTextStyle, terrainLabelTextStyle,
@@ -36,39 +36,39 @@ import {
 } from '../../utils/labelOrient';
 import { provinceRings, ringPointsForRender } from '../../utils/provinceShape';
 
-// 河名抬离河道中线的屏幕像素数：字压在水线上，河本身就看不清了
+// 娌冲悕鎶娌抽亾涓嚎鐨勫睆骞曞儚绱犳暟锛氬瓧鍘嬪湪姘寸嚎涓婏紝娌虫湰韬氨鐪嬩笉娓呬簡
 const RIVER_NAME_NORMAL_OFFSET = 7;
 
-// 文本盒的 9 个采样点（单位坐标，boxMargin 里只乘 hw/hh）。
-// 2026-12-01（fit 提速）：旧实现每次 `boxMargin` 都 new 9 个 [dx,dy] 小数组 ——
-// 一次 fit 里 boxMargin 会被调十万级，光分配就是可观的 GC 压力。
+// 鏂囨湰鐩掔殑 9 涓噰鏍风偣锛堝崟浣嶅潗鏍囷紝boxMargin 閲屽彧涔?hw/hh锛夈€?
+// 2026-12-01锛坒it 鎻愰€燂級锛氭棫瀹炵幇姣忔 `boxMargin` 閮?new 9 涓?[dx,dy] 灏忔暟缁?鈥斺€?
+// 涓€娆?fit 閲?boxMargin 浼氳璋冨崄涓囩骇锛屽厜鍒嗛厤灏辨槸鍙鐨?GC 鍘嬪姏銆?
 const BOX_UNIT_PTS = Object.freeze([
   [-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [0, 0],
 ]);
 
-/** 给标签样式套字号系数（样式常量是 freeze 的，只能返回新对象） */
+/** 缁欐爣绛炬牱寮忓瀛楀彿绯绘暟锛堟牱寮忓父閲忔槸 freeze 鐨勶紝鍙兘杩斿洖鏂板璞★級 */
 function scaleStyle(style, k) {
   if (!style || !(k > 0) || Math.abs(k - 1) < 1e-6) return style;
   return { ...style, fontSize: (Number(style.fontSize) || 12) * k };
 }
 
 /**
- * 2026-11-30（EU4 式一次尝试）：省名碰撞失败后**默认只再试 1 轮**，仍放不下的直接走
- * 16~18px 强制兜底。旧 6 轮重试留开关做 A/B：`window.__SITIAN_LABEL_ONE_PASS__ = false`。
- * 排布结论是“相机 + 数据引用”的函数，这个开关也进缓存键（否则 A/B 会读到旧 plan）。
+ * 2026-11-30锛圗U4 寮忎竴娆″皾璇曪級锛氱渷鍚嶇鎾炲け璐ュ悗**榛樿鍙啀璇?1 杞?*锛屼粛鏀句笉涓嬬殑鐩存帴璧?
+ * 16~18px 寮哄埗鍏滃簳銆傛棫 6 杞噸璇曠暀寮€鍏冲仛 A/B锛歚window.__SITIAN_LABEL_ONE_PASS__ = false`銆?
+ * 鎺掑竷缁撹鏄€滅浉鏈?+ 鏁版嵁寮曠敤鈥濈殑鍑芥暟锛岃繖涓紑鍏充篃杩涚紦瀛橀敭锛堝惁鍒?A/B 浼氳鍒版棫 plan锛夈€?
  */
 function labelOnePassMode() {
   return !(typeof window !== 'undefined' && window.__SITIAN_LABEL_ONE_PASS__ === false);
 }
 
-/** 屏幕折线长度（省名脊线用；`textOnPath` 的 pathLength 在模块外） */
+/** 灞忓箷鎶樼嚎闀垮害锛堢渷鍚嶈剨绾跨敤锛沗textOnPath` 鐨?pathLength 鍦ㄦā鍧楀锛?*/
 function screenPolylineLength(pts) {
   let total = 0;
   for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
   return total;
 }
 
-/** 省名直排的旋转：细长才转、夹 ±45°（与 `planProvinceShape` 同口径） */
+/** 鐪佸悕鐩存帓鐨勬棆杞細缁嗛暱鎵嶈浆銆佸す 卤45掳锛堜笌 `planProvinceShape` 鍚屽彛寰勶級 */
 function provinceRotate(axis, elongation) {
   if (Number.isFinite(axis) && Number.isFinite(elongation)
     && elongation >= 1.5 && Math.abs(axis) <= Math.PI / 3) {
@@ -78,18 +78,18 @@ function provinceRotate(axis, elongation) {
 }
 
 /**
- * 文本盒（宽 w × 高 h、绕中心转 angle）是否整个落在环内。
- * 2026-11-29（用户「文字出界，没呆在自己的色块里」）：挪位之前先验盒，不许挪到邻省色块上。
+ * 鏂囨湰鐩掞紙瀹?w 脳 楂?h銆佺粫涓績杞?angle锛夋槸鍚︽暣涓惤鍦ㄧ幆鍐呫€?
+ * 2026-11-29锛堢敤鎴枫€屾枃瀛楀嚭鐣岋紝娌″憜鍦ㄨ嚜宸辩殑鑹插潡閲屻€嶏級锛氭尓浣嶄箣鍓嶅厛楠岀洅锛屼笉璁告尓鍒伴偦鐪佽壊鍧椾笂銆?
  */
-/** 文本盒（9 点）到环的**最小有符号边距**：正=盒在省内，负=越界。
- *  `flatIn`：环的扁平数组（`ringFlat` 结果）。一次 fit 里同一环会被调几千次，
- *  调用方（`bestBoxAnchor`）已在外面算好 —— 不传时退回旧的自解码（与旧行为逐位一致）。 */
+/** 鏂囨湰鐩掞紙9 鐐癸級鍒扮幆鐨?*鏈€灏忔湁绗﹀彿杈硅窛**锛氭=鐩掑湪鐪佸唴锛岃礋=瓒婄晫銆?
+ *  `flatIn`锛氱幆鐨勬墎骞虫暟缁勶紙`ringFlat` 缁撴灉锛夈€備竴娆?fit 閲屽悓涓€鐜細琚皟鍑犲崈娆★紝
+ *  璋冪敤鏂癸紙`bestBoxAnchor`锛夊凡鍦ㄥ闈㈢畻濂?鈥斺€?涓嶄紶鏃堕€€鍥炴棫鐨勮嚜瑙ｇ爜锛堜笌鏃ц涓洪€愪綅涓€鑷达級銆?*/
 function boxMargin(cx, cy, w, h, angle, ring, flatIn = null) {
   if (!ring || ring.length < 3) return -Infinity;
   const ca = Math.cos(angle || 0), sa = Math.sin(angle || 0);
   const hw = w / 2, hh = h / 2;
-  // 2026-11-29（提速）：环只解码一次；9 个点各扫一遍，不再每次 map/filter 分配新数组。
-  // `__SITIAN_LABEL_LEGACY_BOX__` 保留旧路径（A/B 同图对比用，生产不设）。
+  // 2026-11-29锛堟彁閫燂級锛氱幆鍙В鐮佷竴娆★紱9 涓偣鍚勬壂涓€閬嶏紝涓嶅啀姣忔 map/filter 鍒嗛厤鏂版暟缁勩€?
+  // `__SITIAN_LABEL_LEGACY_BOX__` 淇濈暀鏃ц矾寰勶紙A/B 鍚屽浘瀵规瘮鐢紝鐢熶骇涓嶈锛夈€?
   const legacy = typeof window !== 'undefined' && !!window.__SITIAN_LABEL_LEGACY_BOX__;
   const flat = legacy ? null : (flatIn || ringFlat(ring));
   let min = Infinity;
@@ -110,9 +110,9 @@ function boxMargin(cx, cy, w, h, angle, ring, flatIn = null) {
 }
 
 /**
- * 给文本盒找**最靠内**的落点（省名专用，2026-11-29）：
- * 在环 bbox 里 7×7 采样 + 给定的锚点，取“9 点最小边距”最大的位置。
- * 边距 < -1.5px 视为放不下（不硬塞）。
+ * 缁欐枃鏈洅鎵?*鏈€闈犲唴**鐨勮惤鐐癸紙鐪佸悕涓撶敤锛?026-11-29锛夛細
+ * 鍦ㄧ幆 bbox 閲?7脳7 閲囨牱 + 缁欏畾鐨勯敋鐐癸紝鍙栤€? 鐐规渶灏忚竟璺濃€濇渶澶х殑浣嶇疆銆?
+ * 杈硅窛 < -1.5px 瑙嗕负鏀句笉涓嬶紙涓嶇‖濉烇級銆?
  */
 function bestBoxAnchor(ring, w, h, angle, fallback, grid = 5, flatIn = null) {
   if (!ring || ring.length < 3) return null;
@@ -123,14 +123,14 @@ function bestBoxAnchor(ring, w, h, angle, fallback, grid = 5, flatIn = null) {
     if (p.y < minY) minY = p.y;
     if (p.y > maxY) maxY = p.y;
   }
-  // 2026-12-01（fit 提速）：本函数一次要采样 26 个点，旧实现对每个点都重新解码环
-  // （`pointInRing` 一次、`boxMargin` 里 9 次）→ 62 候选 fitMs 29ms 的主项。
-  // 现在环只解码一次，采样点复用同一份 flat；`pointInRingFlat` 与旧判据逐位同口径。
+  // 2026-12-01锛坒it 鎻愰€燂級锛氭湰鍑芥暟涓€娆¤閲囨牱 26 涓偣锛屾棫瀹炵幇瀵规瘡涓偣閮介噸鏂拌В鐮佺幆
+  // 锛坄pointInRing` 涓€娆°€乣boxMargin` 閲?9 娆★級鈫?62 鍊欓€?fitMs 29ms 鐨勪富椤广€?
+  // 鐜板湪鐜彧瑙ｇ爜涓€娆★紝閲囨牱鐐瑰鐢ㄥ悓涓€浠?flat锛沗pointInRingFlat` 涓庢棫鍒ゆ嵁閫愪綅鍚屽彛寰勩€?
   const legacy = typeof window !== 'undefined' && !!window.__SITIAN_LABEL_LEGACY_BOX__;
   const flat = legacy ? null : (flatIn || ringFlat(ring));
-  // 2026-12-01（fit 提速）：轴对齐盒都放不进包围盒时，旋转盒更放不进 ——
-  // 直接跳过整轮 26 点采样（5000 省在省名档有 67 个“怎么缩都放不下”的省，
-  // 旧实现每种排列都把 26×9 个点扫一遍才返回 null）。判据含 -1.5px 余量，结果与旧实现逐位一致。
+  // 2026-12-01锛坒it 鎻愰€燂級锛氳酱瀵归綈鐩掗兘鏀句笉杩涘寘鍥寸洅鏃讹紝鏃嬭浆鐩掓洿鏀句笉杩?鈥斺€?
+  // 鐩存帴璺宠繃鏁磋疆 26 鐐归噰鏍凤紙5000 鐪佸湪鐪佸悕妗ｆ湁 67 涓€滄€庝箞缂╅兘鏀句笉涓嬧€濈殑鐪侊紝
+  // 鏃у疄鐜版瘡绉嶆帓鍒楅兘鎶?26脳9 涓偣鎵竴閬嶆墠杩斿洖 null锛夈€傚垽鎹惈 -1.5px 浣欓噺锛岀粨鏋滀笌鏃у疄鐜伴€愪綅涓€鑷淬€?
   if (w > (maxX - minX) + 3 || h > (maxY - minY) + 3) return null;
   const n = Math.max(3, Math.min(11, grid));
   let bestFit = null;
@@ -141,8 +141,8 @@ function bestBoxAnchor(ring, w, h, angle, fallback, grid = 5, flatIn = null) {
     if (legacy ? !pointInRing(x, y, ring) : !pointInRingFlat(x, y, flat)) return;
     const m = boxMargin(x, y, w, h, angle, ring, flat);
     if (!bestFit || m > bestFit.m) bestFit = { x, y, m };
-    // 2026-11-29（用户「随机丢字/错位」）：放得下时**优先靠近省的视觉中心**（内切锚点），
-    // 别为了多 1px 边距把字甩到省角上；放不下时才退到"边距最大"的位置。
+    // 2026-11-29锛堢敤鎴枫€岄殢鏈轰涪瀛?閿欎綅銆嶏級锛氭斁寰椾笅鏃?*浼樺厛闈犺繎鐪佺殑瑙嗚涓績**锛堝唴鍒囬敋鐐癸級锛?
+    // 鍒负浜嗗 1px 杈硅窛鎶婂瓧鐢╁埌鐪佽涓婏紱鏀句笉涓嬫椂鎵嶉€€鍒?杈硅窛鏈€澶?鐨勪綅缃€?
     if (m >= 0) {
       const d = (x - center.x) * (x - center.x) + (y - center.y) * (y - center.y);
       if (!bestCenter || d < bestCenter.d) bestCenter = { x, y, m, d };
@@ -163,10 +163,10 @@ function bestBoxAnchor(ring, w, h, angle, fallback, grid = 5, flatIn = null) {
 }
 
 /**
- * 沿路径排出来的字在**屏幕上**是否互相压住（2026-10-27）。
+ * 娌胯矾寰勬帓鍑烘潵鐨勫瓧鍦?*灞忓箷涓?*鏄惁浜掔浉鍘嬩綇锛?026-10-27锛夈€?
  *
- * 沿路径推进不重叠 ≠ 屏幕上不重叠：急弯/回环处两个不同弧长的字会落到同一块像素上，
- * 这正是“河名/山名诡异折叠”的形态。判据只看**非相邻**字对（相邻字本来就该挨着）。
+ * 娌胯矾寰勬帹杩涗笉閲嶅彔 鈮?灞忓箷涓婁笉閲嶅彔锛氭€ュ集/鍥炵幆澶勪袱涓笉鍚屽姬闀跨殑瀛椾細钀藉埌鍚屼竴鍧楀儚绱犱笂锛?
+ * 杩欐鏄€滄渤鍚?灞卞悕璇″紓鎶樺彔鈥濈殑褰㈡€併€傚垽鎹彧鐪?*闈炵浉閭?*瀛楀锛堢浉閭诲瓧鏈潵灏辫鎸ㄧ潃锛夈€?
  */
 function placedCharsOverlap(placed, fontSize) {
   const list = Array.isArray(placed) ? placed : [];
@@ -181,12 +181,12 @@ function placedCharsOverlap(placed, fontSize) {
 }
 
 /**
- * 把标签落点夹回画布内（2026-11-27，HRE 参考图：贴边地名被裁半截）。
+ * 鎶婃爣绛捐惤鐐瑰す鍥炵敾甯冨唴锛?026-11-27锛孒RE 鍙傝€冨浘锛氳创杈瑰湴鍚嶈瑁佸崐鎴級銆?
  *
- * 排布阶段只按世界坐标算，没算屏幕边缘；这里在**画之前**把落点夹进视口，
- * 并给贴边的旋转字一个回正（斜排最容易只露半截）。宁可轻微重叠，也别让名字缺一半。
+ * 鎺掑竷闃舵鍙寜涓栫晫鍧愭爣绠楋紝娌＄畻灞忓箷杈圭紭锛涜繖閲屽湪**鐢讳箣鍓?*鎶婅惤鐐瑰す杩涜鍙ｏ紝
+ * 骞剁粰璐磋竟鐨勬棆杞瓧涓€涓洖姝ｏ紙鏂滄帓鏈€瀹规槗鍙湶鍗婃埅锛夈€傚畞鍙交寰噸鍙狅紝涔熷埆璁╁悕瀛楃己涓€鍗娿€?
  *
- * @returns {{x:number, y:number, rotate:number}} 世界坐标 + 实际旋转角
+ * @returns {{x:number, y:number, rotate:number}} 涓栫晫鍧愭爣 + 瀹為檯鏃嬭浆瑙?
  */
 function clampLabelToCanvas(view, lb, scale) {
   const s = Number(scale) || 1;
@@ -201,10 +201,10 @@ function clampLabelToCanvas(view, lb, scale) {
   const halfH = (tw / 2) * si + (fh / 2) * co;
   const px = (Number(view.cameraX) || 0) + (Number(lb.wx) || 0) * s;
   const py = (Number(view.cameraY) || 0) + (Number(lb.wy) || 0) * s;
-  // 实际字形比 `fontSize` 还高一截（行高 1.12 + 字距/描边）：留 0.9 字号的安全边。
+  // 瀹為檯瀛楀舰姣?`fontSize` 杩橀珮涓€鎴紙琛岄珮 1.12 + 瀛楄窛/鎻忚竟锛夛細鐣?0.9 瀛楀彿鐨勫畨鍏ㄨ竟銆?
   const pad = Math.max(6, fs * 0.9);
-  // 🔴 只处理「被画布裁掉一截」的标签：整块都在画布外的（省在视口外）**不许**夹进来 ——
-  //    那会把视口外的省名拖到边缘的海面上，地名落到没有这块地的地方（2026-12-05 真机抓到）。
+  // 馃敶 鍙鐞嗐€岃鐢诲竷瑁佹帀涓€鎴€嶇殑鏍囩锛氭暣鍧楅兘鍦ㄧ敾甯冨鐨勶紙鐪佸湪瑙嗗彛澶栵級**涓嶈**澶硅繘鏉?鈥斺€?
+  //    閭ｄ細鎶婅鍙ｅ鐨勭渷鍚嶆嫋鍒拌竟缂樼殑娴烽潰涓婏紝鍦板悕钀藉埌娌℃湁杩欏潡鍦扮殑鍦版柟锛?026-12-05 鐪熸満鎶撳埌锛夈€?
   const left = px - halfW - pad, right = px + halfW + pad;
   const top = py - halfH - pad, bottom = py + halfH + pad;
   const intersects = right > 0 && left < view.w && bottom > 0 && top < view.h;
@@ -221,14 +221,14 @@ function clampLabelToCanvas(view, lb, scale) {
 }
 
 /**
- * 创建这一层的四个入口。**缓存按实例**（见文件头 ⚠️）。
+ * 鍒涘缓杩欎竴灞傜殑鍥涗釜鍏ュ彛銆?*缂撳瓨鎸夊疄渚?*锛堣鏂囦欢澶?鈿狅笍锛夈€?
  */
 export function createLabelLayers() {
   let planCanvas = null;
   let planCache = { refs: null, nums: null, plan: [] };
 
-  // 2026-11-29（提速）：量字结果按 (字体串, 字距, 文本) 缓存 —— CJK 24MB 字体的 measureText
-  // 一次 ~0.5ms，95 个省名 × 横/竖/两行几档 × 6 轮重试能攒出几百次。
+  // 2026-11-29锛堟彁閫燂級锛氶噺瀛楃粨鏋滄寜 (瀛椾綋涓? 瀛楄窛, 鏂囨湰) 缂撳瓨 鈥斺€?CJK 24MB 瀛椾綋鐨?measureText
+  // 涓€娆?~0.5ms锛?5 涓渷鍚?脳 妯?绔?涓よ鍑犳。 脳 6 杞噸璇曡兘鏀掑嚭鍑犵櫨娆°€?
   const measureCache = new Map();
 
   function measureTextWithStyle(text, style) {
@@ -239,19 +239,19 @@ export function createLabelLayers() {
     const hit = measureCache.get(key);
     if (hit) return hit;
     const mc = planCanvas.getContext('2d');
-    mc.font = fontString(style, 1);          // 所有地图标签都是 lockScreenSize:true → 屏幕字号
-    // 与 `drawStyledLabel` 同一口径：有字距就把字距算进宽度（否则排布会少留位置、字压字）
+    mc.font = fontString(style, 1);          // 鎵€鏈夊湴鍥炬爣绛鹃兘鏄?lockScreenSize:true 鈫?灞忓箷瀛楀彿
+    // 涓?`drawStyledLabel` 鍚屼竴鍙ｅ緞锛氭湁瀛楄窛灏辨妸瀛楄窛绠楄繘瀹藉害锛堝惁鍒欐帓甯冧細灏戠暀浣嶇疆銆佸瓧鍘嬪瓧锛?
     if ('letterSpacing' in mc) {
-      try { mc.letterSpacing = em > 0 ? `${Math.round(size * em * 100) / 100}px` : '0px'; } catch (e) { /* 忽略 */ }
+      try { mc.letterSpacing = em > 0 ? `${Math.round(size * em * 100) / 100}px` : '0px'; } catch (e) { /* 蹇界暐 */ }
     }
-    // +6 / +2 是**留缝**：纯字宽会把两个标签贴成一行，看起来像一个词
+    // +6 / +2 鏄?*鐣欑紳**锛氱函瀛楀浼氭妸涓や釜鏍囩璐存垚涓€琛岋紝鐪嬭捣鏉ュ儚涓€涓瘝
     const out = { w: mc.measureText(String(text)).width + 6, h: size * 1.3 + 2 };
     if (measureCache.size > 6000) measureCache.clear();
     measureCache.set(key, out);
     return out;
   }
 
-  /** C2：多行标签的排布盒子（最宽一行 × 行数；行高与 `drawStyledLabel` 同一系数 1.12） */
+  /** C2锛氬琛屾爣绛剧殑鎺掑竷鐩掑瓙锛堟渶瀹戒竴琛?脳 琛屾暟锛涜楂樹笌 `drawStyledLabel` 鍚屼竴绯绘暟 1.12锛?*/
   function measureTextBlockWithStyle(lines, style) {
     const list = Array.isArray(lines) && lines.length ? lines : [''];
     const size = Number(style && style.fontSize) || 12;
@@ -261,16 +261,16 @@ export function createLabelLayers() {
   }
 
   /**
-   * 地形注记的**保留走廊**（2026-10-27，用户 gap #6）：山系/海域名沿脊线排，占的是一条线；
-   * 别的标签压上去就白排了。这里把“名字实际会占的那一段”算成框交给 `layoutLabels` 当障碍物。
+   * 鍦板舰娉ㄨ鐨?*淇濈暀璧板粖**锛?026-10-27锛岀敤鎴?gap #6锛夛細灞辩郴/娴峰煙鍚嶆部鑴婄嚎鎺掞紝鍗犵殑鏄竴鏉＄嚎锛?
+   * 鍒殑鏍囩鍘嬩笂鍘诲氨鐧芥帓浜嗐€傝繖閲屾妸鈥滃悕瀛楀疄闄呬細鍗犵殑閭ｄ竴娈碘€濈畻鎴愭浜ょ粰 `layoutLabels` 褰撻殰纰嶇墿銆?
    */
   /**
-   * 河身避让盒（2026-12-05，用户：省名压河）。
+   * 娌宠韩閬胯鐩掞紙2026-12-05锛岀敤鎴凤細鐪佸悕鍘嬫渤锛夈€?
    *
-   * 只给**省名**用：把当前视口内的河按 ~28px 一段采样成薄盒子（半宽 5px，比河身宽一点），
-   * 省名排布时会绕开这些盒子落点。河名/城镇名不挂它 —— 河名本来就该贴着河。
+   * 鍙粰**鐪佸悕**鐢細鎶婂綋鍓嶈鍙ｅ唴鐨勬渤鎸?~28px 涓€娈甸噰鏍锋垚钖勭洅瀛愶紙鍗婂 5px锛屾瘮娌宠韩瀹戒竴鐐癸級锛?
+   * 鐪佸悕鎺掑竷鏃朵細缁曞紑杩欎簺鐩掑瓙钀界偣銆傛渤鍚?鍩庨晣鍚嶄笉鎸傚畠 鈥斺€?娌冲悕鏈潵灏辫璐寸潃娌炽€?
    *
-   * 代价：盒子数封顶（`CAP`），692 条河的全量线段不会全进格子。视口外按屏幕包围盒粗筛。
+   * 浠ｄ环锛氱洅瀛愭暟灏侀《锛坄CAP`锛夛紝692 鏉℃渤鐨勫叏閲忕嚎娈典笉浼氬叏杩涙牸瀛愩€傝鍙ｅ鎸夊睆骞曞寘鍥寸洅绮楃瓫銆?
    */
   function riverReserveBoxes(view, toScreen) {
     const out = [];
@@ -344,7 +344,7 @@ export function createLabelLayers() {
     return out;
   }
 
-  /** 四档标签的候选与排布结论（世界坐标）。缓存键 = 相机数值 + 数据引用 */
+  /** 鍥涙。鏍囩鐨勫€欓€変笌鎺掑竷缁撹锛堜笘鐣屽潗鏍囷級銆傜紦瀛橀敭 = 鐩告満鏁板€?+ 鏁版嵁寮曠敤 */
   function buildPlanState(view) {
     if (view.mode !== 'scenario') return { cached: true, plan: [] };
     const planT0 = (typeof performance !== 'undefined' ? performance.now() : 0);
@@ -354,13 +354,13 @@ export function createLabelLayers() {
     const burgsRef = baseMapRef?.burgs || null;
     const riversRef = baseMapRef?.rivers || null;
     const ownRef = view.selectedScenario?.ownership || null;
-    // ⚠️ `timeline` 必须进缓存键：势力**改名**不改 ownership/terrain 的引用，
-    //    漏了它就会出现“撤销后画布上还是旧名字”（test_73 f3 实测）。
-    // ⚠️ `terrainLabels` 同理（2026-10-27）：它们现在是**排布的保留区**（会挪动别的字）。
+    // 鈿狅笍 `timeline` 蹇呴』杩涚紦瀛橀敭锛氬娍鍔?*鏀瑰悕**涓嶆敼 ownership/terrain 鐨勫紩鐢紝
+    //    婕忎簡瀹冨氨浼氬嚭鐜扳€滄挙閿€鍚庣敾甯冧笂杩樻槸鏃у悕瀛椻€濓紙test_73 f3 瀹炴祴锛夈€?
+    // 鈿狅笍 `terrainLabels` 鍚岀悊锛?026-10-27锛夛細瀹冧滑鐜板湪鏄?*鎺掑竷鐨勪繚鐣欏尯**锛堜細鎸姩鍒殑瀛楋級銆?
     const terrainLabelsRef = baseMapRef?.terrainLabels || null;
-    // 2026-11-30（排障口）：档位钉住 —— 回归/ drill 要测“某档位 → 该出哪几层”，
-    // 而新档位按“省的平均屏幕宽度”判，旧夹具的巨型省在所有比例下都是 province。
-    // 生产不设此口；档位选择本身由 `provinceLabelTierFor` + 真实 drill 守。
+    // 2026-11-30锛堟帓闅滃彛锛夛細妗ｄ綅閽変綇 鈥斺€?鍥炲綊/ drill 瑕佹祴鈥滄煇妗ｄ綅 鈫?璇ュ嚭鍝嚑灞傗€濓紝
+    // 鑰屾柊妗ｄ綅鎸夆€滅渷鐨勫钩鍧囧睆骞曞搴︹€濆垽锛屾棫澶瑰叿鐨勫法鍨嬬渷鍦ㄦ墍鏈夋瘮渚嬩笅閮芥槸 province銆?
+    // 鐢熶骇涓嶈姝ゅ彛锛涙。浣嶉€夋嫨鏈韩鐢?`provinceLabelTierFor` + 鐪熷疄 drill 瀹堛€?
     const tierOverride = (typeof window !== 'undefined'
       && ['province', 'polity', 'abbr'].includes(window.__SITIAN_LABEL_TIER_OVERRIDE__))
       ? window.__SITIAN_LABEL_TIER_OVERRIDE__ : null;
@@ -371,16 +371,22 @@ export function createLabelLayers() {
       view.cameraX, view.cameraY, view.cameraScale, view.w, view.h,
       view.showLabels ? 1 : 0, view.showPlaceNames ? 1 : 0,
       view.showPolityLabels ? 1 : 0, view.showProvinceNames ? 1 : 0, view.showBurgs ? 1 : 0,
-      // C3（2026-10-29）：只显示已命名省 —— 换个开关就换了一批候选，必须进缓存键
+      // C3锛?026-10-29锛夛細鍙樉绀哄凡鍛藉悕鐪?鈥斺€?鎹釜寮€鍏冲氨鎹簡涓€鎵瑰€欓€夛紝蹇呴』杩涚紦瀛橀敭
       view.showNamedProvincesOnly ? 1 : 0,
       view.eraIndex, view.date, view.diffMode,
-      // 档位与字号必须进缓存键：滚轮跨档时“候选集/字号”都变，漏了就会画面不动（假"没反应"）
+      // 妗ｄ綅涓庡瓧鍙峰繀椤昏繘缂撳瓨閿細婊氳疆璺ㄦ。鏃垛€滃€欓€夐泦/瀛楀彿鈥濋兘鍙橈紝婕忎簡灏变細鐢婚潰涓嶅姩锛堝亣"娌″弽搴?锛?
       view.labelDetail(), view.labelScale().toFixed(3), tier,
       (typeof window !== 'undefined' && window.__SITIAN_LABEL_LEGACY_BOX__) ? 1 : 0,
-      // 2026-11-30：一次尝试开关也改变排布结论，必须进缓存键（A/B 切换后要真的重排）
+      // 2026-11-30锛氫竴娆″皾璇曞紑鍏充篃鏀瑰彉鎺掑竷缁撹锛屽繀椤昏繘缂撳瓨閿紙A/B 鍒囨崲鍚庤鐪熺殑閲嶆帓锛?
       labelOnePassMode() ? 1 : 0,
-      // 地形注记的保留区（显示开关 + 档位）也改变排布结论
+      // 鍦板舰娉ㄨ鐨勪繚鐣欏尯锛堟樉绀哄紑鍏?+ 妗ｄ綅锛変篃鏀瑰彉鎺掑竷缁撹
       view.showTerrainNames ? 1 : 0,
+      // 2026-12-07锛歎I 閬尅鐭╁舰鐨?*鍥涜竟鍙栨暣**涔熻杩涚紦瀛橀敭 鈥斺€?
+      // 宸︽爮灞曞紑/鏀惰捣銆佺獥鍙ｇ缉鏀鹃兘浼氭敼杩欎釜鐭╁舰锛屾帓甯冪粨璁洪殢涔嬩笉鍚屻€?
+      // 婕忎簡瀹冨氨浼?宸︽爮閮芥敹璧蜂簡锛屽瓧杩橀伩寮€涓€鍧楃┖姘?鎴栬€?宸︽爮灞曞紑浜嗭紝瀛楄繕鎺掑湪搴曚笅"锛堟敼浜嗘病鍙嶅簲锛夈€?
+      ...(Array.isArray(view.uiOccluders) && view.uiOccluders.length
+        ? view.uiOccluders.map((b) => [b.x0, b.y0, b.x1, b.y1].map((v) => Math.round(v)).join(','))
+        : ['no-ui']),
     ];
     const sameRefs = planCache.refs && planCache.refs.length === refs.length
       && refs.every((r, i) => r === planCache.refs[i]);
@@ -403,16 +409,16 @@ export function createLabelLayers() {
     };
     const cands = [];
 
-    // ① 省名 / 势力名
-    //    🔴 2026-10-27：旧代码在这里**跳过占位名**（真实 415 省全叫“新省份 N”）→ 放大到省名档时
-    //    一个省名都画不出来；而约定是“画布 → 保留，导出 → 过滤”。现在画布照约定保留。
-    // 状态：collect 结果留给 generator 逐帧 fit（2026-11-29 增量 plan）
+    // 鈶?鐪佸悕 / 鍔垮姏鍚?
+    //    馃敶 2026-10-27锛氭棫浠ｇ爜鍦ㄨ繖閲?*璺宠繃鍗犱綅鍚?*锛堢湡瀹?415 鐪佸叏鍙€滄柊鐪佷唤 N鈥濓級鈫?鏀惧ぇ鍒扮渷鍚嶆。鏃?
+    //    涓€涓渷鍚嶉兘鐢讳笉鍑烘潵锛涜€岀害瀹氭槸鈥滅敾甯?鈫?淇濈暀锛屽鍑?鈫?杩囨护鈥濄€傜幇鍦ㄧ敾甯冪収绾﹀畾淇濈暀銆?
+    // 鐘舵€侊細collect 缁撴灉鐣欑粰 generator 閫愬抚 fit锛?026-11-29 澧為噺 plan锛?
     let collectedLabels = null;
     if ((view.showPolityLabels || view.showProvinceNames) && terrainRef && terrainRef.length) {
       const provinces = [];
-      // 2026-11-29（5000 提速）：省名档先按**渲染环**的包围盒/面积预筛视口，只把可见省交给
-      // collectScenarioLabels。必须用 ringPointsForRender（collect 里也是它），否则边缘省会因
-      // 原始环与平滑环的差异被漏掉（之前丢过 3 个）。势力/简称档不做，国名要全图领土聚合。
+      // 2026-11-29锛?000 鎻愰€燂級锛氱渷鍚嶆。鍏堟寜**娓叉煋鐜?*鐨勫寘鍥寸洅/闈㈢Н棰勭瓫瑙嗗彛锛屽彧鎶婂彲瑙佺渷浜ょ粰
+      // collectScenarioLabels銆傚繀椤荤敤 ringPointsForRender锛坈ollect 閲屼篃鏄畠锛夛紝鍚﹀垯杈圭紭鐪佷細鍥?
+      // 鍘熷鐜笌骞虫粦鐜殑宸紓琚紡鎺夛紙涔嬪墠涓㈣繃 3 涓級銆傚娍鍔?绠€绉版。涓嶅仛锛屽浗鍚嶈鍏ㄥ浘棰嗗湡鑱氬悎銆?
       const provinceOnly = tier === 'province';
       for (const prov of terrainRef) {
         if (!prov) continue;
@@ -424,9 +430,9 @@ export function createLabelLayers() {
           const info = ringWorldInfo(pts);
           if (worldRect && (info.box.maxX < worldRect.minX || info.box.minX > worldRect.maxX
             || info.box.maxY < worldRect.minY || info.box.minY > worldRect.maxY)) continue;
-          // 🔴 2026-12-03（用户："文字互相遮挡"）：概览档（视野 < 100%）把省名的面积门槛抬到 2.4 倍。
-          // 原来 900px² 放行的一批小省，名字（如"新省份 53"）根本装不进省界，最后全走 forced
-          // 压在一起。概览档应当是**地图概括**：只标大的，小的等放大再出现。
+          // 馃敶 2026-12-03锛堢敤鎴凤細"鏂囧瓧浜掔浉閬尅"锛夛細姒傝妗ｏ紙瑙嗛噹 < 100%锛夋妸鐪佸悕鐨勯潰绉棬妲涙姮鍒?2.4 鍊嶃€?
+          // 鍘熸潵 900px虏 鏀捐鐨勪竴鎵瑰皬鐪侊紝鍚嶅瓧锛堝"鏂扮渷浠?53"锛夋牴鏈涓嶈繘鐪佺晫锛屾渶鍚庡叏璧?forced
+          // 鍘嬪湪涓€璧枫€傛瑙堟。搴斿綋鏄?*鍦板浘姒傛嫭**锛氬彧鏍囧ぇ鐨勶紝灏忕殑绛夋斁澶у啀鍑虹幇銆?
           const provMinAreaPx = LABEL_MIN_AREA_PX.province * (scale < 1 ? 2.4 : 1);
           if (!labelFitsOnScreen(info.area, scale, provMinAreaPx)) continue;
         }
@@ -437,9 +443,9 @@ export function createLabelLayers() {
         });
       }
       const { ownerRefOf, polityOfEra } = view.polityLabelSources();
-      // 2026-12-06：国名保底只在“地图铺满视口”的档位启用。
-      // ratio = 视口世界宽 / 地图世界宽；1.0 ≈ 整幅。缩到 13% 那种 ratio≈4 的档位不保底，
-      // 否则十几个国名会挤在指甲盖大的地图上（正是“修好的挤字又回来”）。
+      // 2026-12-06锛氬浗鍚嶄繚搴曞彧鍦ㄢ€滃湴鍥鹃摵婊¤鍙ｂ€濈殑妗ｄ綅鍚敤銆?
+      // ratio = 瑙嗗彛涓栫晫瀹?/ 鍦板浘涓栫晫瀹斤紱1.0 鈮?鏁村箙銆傜缉鍒?13% 閭ｇ ratio鈮? 鐨勬。浣嶄笉淇濆簳锛?
+      // 鍚﹀垯鍗佸嚑涓浗鍚嶄細鎸ゅ湪鎸囩敳鐩栧ぇ鐨勫湴鍥句笂锛堟鏄€滀慨濂界殑鎸ゅ瓧鍙堝洖鏉モ€濓級銆?
       let mapFillRatio = 1;
       if (typeof view.mapWorldSize === 'function') {
         const mw = Number(view.mapWorldSize().w) || 0;
@@ -453,14 +459,14 @@ export function createLabelLayers() {
         polityOfEra,
         highlightOwnerId: view.selectedPolity?.id || null,
         rect: worldRect,
-        // C3：只显示已命名省（占位名整层不画；判据与导出链同一份）
+        // C3锛氬彧鏄剧ず宸插懡鍚嶇渷锛堝崰浣嶅悕鏁村眰涓嶇敾锛涘垽鎹笌瀵煎嚭閾惧悓涓€浠斤級
         skipPlaceholderProvinces: view.showNamedProvincesOnly,
         polityNameFloor: polityNameFloorFor(mapFillRatio),
       });
       tLabels = (typeof performance !== 'undefined' ? performance.now() : 0);
-      // 2026-11-29（P1 密度上限）：一屏最多标 N 个省名（按面积从大到小）。
-      // 5000 省一屏几千个候选、每个都“装得下”时，排布会密密麻麻糊成一片；
-      // 宁可按面积留 N 个大的，其余丢弃（用户：糊成一片比不显示更糟）。
+      // 2026-11-29锛圥1 瀵嗗害涓婇檺锛夛細涓€灞忔渶澶氭爣 N 涓渷鍚嶏紙鎸夐潰绉粠澶у埌灏忥級銆?
+      // 5000 鐪佷竴灞忓嚑鍗冧釜鍊欓€夈€佹瘡涓兘鈥滆寰椾笅鈥濇椂锛屾帓甯冧細瀵嗗瘑楹婚夯绯婃垚涓€鐗囷紱
+      // 瀹佸彲鎸夐潰绉暀 N 涓ぇ鐨勶紝鍏朵綑涓㈠純锛堢敤鎴凤細绯婃垚涓€鐗囨瘮涓嶆樉绀烘洿绯燂級銆?
       const provCands = labels.filter((l) => l.kind === 'province');
       const cap = Math.max(60, Math.min(400, Math.round((W * H) / 9000)));
       if (provCands.length > cap) {
@@ -478,9 +484,9 @@ export function createLabelLayers() {
   }
 
   /**
-   * 排布主体（generator）：省名/势力名逐条 fit，每 8 条让出一帧；
-   * 城镇名/河名、一次尝试（默认）/6 轮收缩（A/B 开关）、强制兜底都在同一段里，
-   * 保证与旧 getPlan 完全同序。
+   * 鎺掑竷涓讳綋锛坓enerator锛夛細鐪佸悕/鍔垮姏鍚嶉€愭潯 fit锛屾瘡 8 鏉¤鍑轰竴甯э紱
+   * 鍩庨晣鍚?娌冲悕銆佷竴娆″皾璇曪紙榛樿锛?6 杞敹缂╋紙A/B 寮€鍏筹級銆佸己鍒跺厹搴曢兘鍦ㄥ悓涓€娈甸噷锛?
+   * 淇濊瘉涓庢棫 getPlan 瀹屽叏鍚屽簭銆?
    */
   function* planWork(st) {
     const {
@@ -497,53 +503,53 @@ export function createLabelLayers() {
         if (lb.kind === 'province') provSeen += 1;
         const baseStyle = lb.kind === 'province' ? PROVINCE_LABEL_STYLE : POLITY_LABEL_STYLE;
         let style = scaleStyle(baseStyle, fontScale);
-        // 2026-11-29（P1，用户 12:42）：字号 = 省的**屏幕厚度**（OBB 法向）× 0.6，硬界 16/38。
-        // 细长/凹陷的省不再被 `sqrt(面积)` 高估，碎省也不再被硬顶压成 12px；放不下就丢弃（见下）。
+        // 2026-11-29锛圥1锛岀敤鎴?12:42锛夛細瀛楀彿 = 鐪佺殑**灞忓箷鍘氬害**锛圤BB 娉曞悜锛壝?0.6锛岀‖鐣?16/38銆?
+        // 缁嗛暱/鍑归櫡鐨勭渷涓嶅啀琚?`sqrt(闈㈢Н)` 楂樹及锛岀鐪佷篃涓嶅啀琚‖椤跺帇鎴?12px锛涙斁涓嶄笅灏变涪寮冿紙瑙佷笅锛夈€?
         let provFs = 12, provL = 0, provT = 0;
         if (lb.kind === 'province') {
           const wPx = (Number(lb.bboxW) || 0) * scale;
           const hPx = (Number(lb.bboxH) || 0) * scale;
           provL = (Number(lb.obbLength) || 0) * scale || Math.max(wPx, hPx);
-          // 2026-11-29：有效厚度用 min(OBB 厚度, 2×内切半径) —— 凹形省不再被 OBB 高估成大字
+          // 2026-11-29锛氭湁鏁堝帤搴︾敤 min(OBB 鍘氬害, 2脳鍐呭垏鍗婂緞) 鈥斺€?鍑瑰舰鐪佷笉鍐嶈 OBB 楂樹及鎴愬ぇ瀛?
           provT = (Number(lb.effThickness) || Number(lb.obbThickness) || 0) * scale || Math.min(wPx, hPx);
-          // 2026-11-29（用户「该大的不大，该小的不小」+ 新参考图 4/5）：字号只由省的屏幕厚度决定，
-          // 上限 56（参考图最大档省名约占屏宽 4~5%，大省该有 50+），下限 16（用户：没字的省不能接受）。
-          // 2026-12-03（用户：「先把地图做到能看」；`look-20261203-zoom.png` 实测）：
-          //   原来「省名字号 = 屏幕厚度 × 0.62，上限 56」—— 158% 档下大省名是 **50px 大字**，
-          //   横跨半块陆地、压住河与邻省名，整张图像水印。EU4 的**省名**是 13~18px 的小字；
-          //   随领土变大的只有**国名**（见上面 polity 那段）。两处一起收：
-          //   系数 0.62 → 0.45、上限 56 → 30、下限 16 → 13（仍是「字号随省」，只是不再失控）。
+          // 2026-11-29锛堢敤鎴枫€岃澶х殑涓嶅ぇ锛岃灏忕殑涓嶅皬銆? 鏂板弬鑰冨浘 4/5锛夛細瀛楀彿鍙敱鐪佺殑灞忓箷鍘氬害鍐冲畾锛?
+          // 涓婇檺 56锛堝弬鑰冨浘鏈€澶ф。鐪佸悕绾﹀崰灞忓 4~5%锛屽ぇ鐪佽鏈?50+锛夛紝涓嬮檺 16锛堢敤鎴凤細娌″瓧鐨勭渷涓嶈兘鎺ュ彈锛夈€?
+          // 2026-12-03锛堢敤鎴凤細銆屽厛鎶婂湴鍥惧仛鍒拌兘鐪嬨€嶏紱`look-20261203-zoom.png` 瀹炴祴锛夛細
+          //   鍘熸潵銆岀渷鍚嶅瓧鍙?= 灞忓箷鍘氬害 脳 0.62锛屼笂闄?56銆嶁€斺€?158% 妗ｄ笅澶х渷鍚嶆槸 **50px 澶у瓧**锛?
+          //   妯法鍗婂潡闄嗗湴銆佸帇浣忔渤涓庨偦鐪佸悕锛屾暣寮犲浘鍍忔按鍗般€侲U4 鐨?*鐪佸悕**鏄?13~18px 鐨勫皬瀛楋紱
+          //   闅忛鍦熷彉澶х殑鍙湁**鍥藉悕**锛堣涓婇潰 polity 閭ｆ锛夈€備袱澶勪竴璧锋敹锛?
+          //   绯绘暟 0.62 鈫?0.45銆佷笂闄?56 鈫?30銆佷笅闄?16 鈫?13锛堜粛鏄€屽瓧鍙烽殢鐪併€嶏紝鍙槸涓嶅啀澶辨帶锛夈€?
           provFs = Math.max(13, Math.min(30, provT * 0.45));
           style = { ...PROVINCE_LABEL_STYLE, fontSize: provFs };
         }
-        // 势力名字号按**领土屏幕面积**给；sqrt 让面积翻 4 倍字号才翻倍，避免碎国名糊成一片
+        // 鍔垮姏鍚嶅瓧鍙锋寜**棰嗗湡灞忓箷闈㈢Н**缁欙紱sqrt 璁╅潰绉炕 4 鍊嶅瓧鍙锋墠缈诲€嶏紝閬垮厤纰庡浗鍚嶇硦鎴愪竴鐗?
         if (lb.kind === 'polity' && Number.isFinite(lb.area) && lb.area > 0) {
           const areaPx = lb.area * scale * scale;
-          // 🔴 2026-11-13（415 省实测截图）：原上限取**地图屏幕宽**的 6% 再叠 96px 硬顶 ——
-          //   415 省在整幅档（scale 0.56）与放大档（1.4）算出来直接吃满 96px，
-          //   四个字的势力名竖排占掉半屏高，把省界和省名全压住（用户："地名挤在一起看不清"）。
-          //   EU4 那个"大国名约占图宽 6%"量的是**全图铺满视口**的档位；我们常看的是
-          //   "整幅缩在视口里"，地图宽 ≫ 视口宽，按地图宽算 → 字号随地图规模失控。
-          // 2026-12-03（用户：「先把地图做到能看」+ `look-20261203-zoom.png` 实测）：
-          //   48px 硬顶在 158% 档把国名画成**满屏水印**（四个字横跨两块陆地、还压住省名），
-          //   而 EU4 成图上大国名约占图宽 **2.8%**（1080 → 30px）。两处一起收：
-          //   硬顶 48 → 30、面积系数 0.38 → 0.30、下限 20 → 16（碎国名仍要能读）。
-          // 2026-12-06（用户：「只有中间那张勉强能看，而且差得远；参考图已经很多了」）：
-          //   按 `refs/src/20261129-03-eu4-远档国名.png`（1259 宽）实测，大国名约占图宽
-          //   **5~6%**（卡斯蒂利亚/匈牙利 60~75px），不是 12-03 记的 2.8%。30px 相当于
-          //   参考图的一半，所以整幅档的国名读起来像注释、不像国土名。
-          //   上限抬到 52（=1080 的 4.8%），仍受 `byArea`（领土厚度）与 `byFit`（宽 ≤ 领土 90%）约束。
+          // 馃敶 2026-11-13锛?15 鐪佸疄娴嬫埅鍥撅級锛氬師涓婇檺鍙?*鍦板浘灞忓箷瀹?*鐨?6% 鍐嶅彔 96px 纭《 鈥斺€?
+          //   415 鐪佸湪鏁村箙妗ｏ紙scale 0.56锛変笌鏀惧ぇ妗ｏ紙1.4锛夌畻鍑烘潵鐩存帴鍚冩弧 96px锛?
+          //   鍥涗釜瀛楃殑鍔垮姏鍚嶇珫鎺掑崰鎺夊崐灞忛珮锛屾妸鐪佺晫鍜岀渷鍚嶅叏鍘嬩綇锛堢敤鎴凤細"鍦板悕鎸ゅ湪涓€璧风湅涓嶆竻"锛夈€?
+          //   EU4 閭ｄ釜"澶у浗鍚嶇害鍗犲浘瀹?6%"閲忕殑鏄?*鍏ㄥ浘閾烘弧瑙嗗彛**鐨勬。浣嶏紱鎴戜滑甯哥湅鐨勬槸
+          //   "鏁村箙缂╁湪瑙嗗彛閲?锛屽湴鍥惧 鈮?瑙嗗彛瀹斤紝鎸夊湴鍥惧绠?鈫?瀛楀彿闅忓湴鍥捐妯″け鎺с€?
+          // 2026-12-03锛堢敤鎴凤細銆屽厛鎶婂湴鍥惧仛鍒拌兘鐪嬨€? `look-20261203-zoom.png` 瀹炴祴锛夛細
+          //   48px 纭《鍦?158% 妗ｆ妸鍥藉悕鐢绘垚**婊″睆姘村嵃**锛堝洓涓瓧妯法涓ゅ潡闄嗗湴銆佽繕鍘嬩綇鐪佸悕锛夛紝
+          //   鑰?EU4 鎴愬浘涓婂ぇ鍥藉悕绾﹀崰鍥惧 **2.8%**锛?080 鈫?30px锛夈€備袱澶勪竴璧锋敹锛?
+          //   纭《 48 鈫?30銆侀潰绉郴鏁?0.38 鈫?0.30銆佷笅闄?20 鈫?16锛堢鍥藉悕浠嶈鑳借锛夈€?
+          // 2026-12-06锛堢敤鎴凤細銆屽彧鏈変腑闂撮偅寮犲媺寮鸿兘鐪嬶紝鑰屼笖宸緱杩滐紱鍙傝€冨浘宸茬粡寰堝浜嗐€嶏級锛?
+          //   鎸?`refs/src/20261129-03-eu4-杩滄。鍥藉悕.png`锛?259 瀹斤級瀹炴祴锛屽ぇ鍥藉悕绾﹀崰鍥惧
+          //   **5~6%**锛堝崱鏂拏鍒╀簹/鍖堢墮鍒?60~75px锛夛紝涓嶆槸 12-03 璁扮殑 2.8%銆?0px 鐩稿綋浜?
+          //   鍙傝€冨浘鐨勪竴鍗婏紝鎵€浠ユ暣骞呮。鐨勫浗鍚嶈璧锋潵鍍忔敞閲娿€佷笉鍍忓浗鍦熷悕銆?
+          //   涓婇檺鎶埌 52锛?1080 鐨?4.8%锛夛紝浠嶅彈 `byArea`锛堥鍦熷帤搴︼級涓?`byFit`锛堝 鈮?棰嗗湡 90%锛夌害鏉熴€?
           const cap = Math.max(18, Math.min(52, W * 0.048));
           const byArea = Math.max(16, Math.min(cap, Math.sqrt(Math.max(1, areaPx)) * 0.30));
-          // 🔴 2026-11-28：还要**放得下** —— 字宽 ≤ 领土屏幕直径的 90%；
-          //    否则面积给的大字号会撑出省界、压住邻国名（5000 省实测截图）
+          // 馃敶 2026-11-28锛氳繕瑕?*鏀惧緱涓?* 鈥斺€?瀛楀 鈮?棰嗗湡灞忓箷鐩村緞鐨?90%锛?
+          //    鍚﹀垯闈㈢Н缁欑殑澶у瓧鍙蜂細鎾戝嚭鐪佺晫銆佸帇浣忛偦鍥藉悕锛?000 鐪佸疄娴嬫埅鍥撅級
           const chars = Array.from(String(lb.text || '')).length;
           const byFit = Math.sqrt(Math.max(1, lb.area)) * scale * 0.9 / Math.max(1, chars);
           style = { ...style, fontSize: Math.min(60, Math.max(12, Math.min(byArea, byFit)) * fontScale) };
         }
-        // C2：超大国名沿领土主轴排、超宽折两行
-        // 2026-11-29（P1/P2）：省名先试**沿脊线弯排**（明显弯才用），再直排/竖排/两行；
-        // 都装不下就 **丢弃** —— 用户拍板：宁可少标，不要糊成一片。
+        // C2锛氳秴澶у浗鍚嶆部棰嗗湡涓昏酱鎺掋€佽秴瀹芥姌涓よ
+        // 2026-11-29锛圥1/P2锛夛細鐪佸悕鍏堣瘯**娌胯剨绾垮集鎺?*锛堟槑鏄惧集鎵嶇敤锛夛紝鍐嶇洿鎺?绔栨帓/涓よ锛?
+        // 閮借涓嶄笅灏?**涓㈠純** 鈥斺€?鐢ㄦ埛鎷嶆澘锛氬畞鍙皯鏍囷紝涓嶈绯婃垚涓€鐗囥€?
         let shape = null;
         let curved = false;
         let provPlacements;
@@ -561,11 +567,11 @@ export function createLabelLayers() {
           const textW = estimateTextWidth(lb.text, provFs);
           const ringScreen = Array.isArray(lb.ringPoints) && lb.ringPoints.length >= 3
             ? lb.ringPoints.map((p) => toScreen(p.x, p.y)) : null;
-          // 2026-12-01（fit 提速）：屏幕环只解码一次，交给 bestBoxAnchor / boxMargin 复用
+          // 2026-12-01锛坒it 鎻愰€燂級锛氬睆骞曠幆鍙В鐮佷竴娆★紝浜ょ粰 bestBoxAnchor / boxMargin 澶嶇敤
           const ringScreenFlat = ringScreen ? ringFlat(ringScreen) : null;
           const spineScreen = Array.isArray(lb.spine) && lb.spine.length >= 3
             ? lb.spine.map((p) => toScreen(p.x, p.y)) : null;
-          // ① 弯排：脊线明显不直、够长、逐字都落在省内
+          // 鈶?寮帓锛氳剨绾挎槑鏄句笉鐩淬€佸闀裤€侀€愬瓧閮借惤鍦ㄧ渷鍐?
           if (ringScreen && spineScreen && spineStraightness(spineScreen) < 0.96) {
             const spineLen = screenPolylineLength(spineScreen);
             if (spineLen >= textW * 1.08) {
@@ -589,9 +595,9 @@ export function createLabelLayers() {
             }
           }
           if (!shape) {
-            // 2026-11-29（用户「该大的不大，该小的不小」「玉丘小一点再竖排」「文字出界」）：
-            // 字号按省给；每种排列都找**文本盒最靠内**的落点（bestBoxAnchor），放不下就换下一种：
-            // 直排 → 竖排（缩到省宽能放下，≥18px）→ 两行（同样缩）→ 丢弃。
+            // 2026-11-29锛堢敤鎴枫€岃澶х殑涓嶅ぇ锛岃灏忕殑涓嶅皬銆嶃€岀帀涓樺皬涓€鐐瑰啀绔栨帓銆嶃€屾枃瀛楀嚭鐣屻€嶏級锛?
+            // 瀛楀彿鎸夌渷缁欙紱姣忕鎺掑垪閮芥壘**鏂囨湰鐩掓渶闈犲唴**鐨勮惤鐐癸紙bestBoxAnchor锛夛紝鏀句笉涓嬪氨鎹笅涓€绉嶏細
+            // 鐩存帓 鈫?绔栨帓锛堢缉鍒扮渷瀹借兘鏀句笅锛屸墺18px锛夆啋 涓よ锛堝悓鏍风缉锛夆啋 涓㈠純銆?
             const place = (cand, fs) => {
               const lines = Array.isArray(cand.lines) && cand.lines.length ? cand.lines : [lb.text];
               const boxW = Math.max(...lines.map((l) => estimateTextWidth(l, fs)));
@@ -600,8 +606,8 @@ export function createLabelLayers() {
                 { x: anchorX, y: anchorY }, 5, ringScreenFlat);
             };
             let at = null;
-            // ② 直排：从省给的字号往下试，**先保横排**（参考图里绝大多数省名是横/斜的），
-            //    缩到 0.68× 或 24px 还放不下才转竖排。
+            // 鈶?鐩存帓锛氫粠鐪佺粰鐨勫瓧鍙峰線涓嬭瘯锛?*鍏堜繚妯帓**锛堝弬鑰冨浘閲岀粷澶у鏁扮渷鍚嶆槸妯?鏂滅殑锛夛紝
+            //    缂╁埌 0.68脳 鎴?24px 杩樻斁涓嶄笅鎵嶈浆绔栨帓銆?
             if (!shape) {
               let fsH = provFs;
               const fsMin = Math.max(16, provFs * 0.68);
@@ -620,7 +626,7 @@ export function createLabelLayers() {
                 if (!shape) fsH *= 0.85;
               }
             }
-            // ③ 竖排（窄省：缩小 + 竖排；按实际盒形**逐档缩到能放**，不是只试最大字号）
+            // 鈶?绔栨帓锛堢獎鐪侊細缂╁皬 + 绔栨帓锛涙寜瀹為檯鐩掑舰**閫愭。缂╁埌鑳芥斁**锛屼笉鏄彧璇曟渶澶у瓧鍙凤級
             if (!shape) {
               let fsV = Math.min(provFs, provT * 0.9, provL / (chars.length * 1.12));
               while (fsV >= 16 && !shape) {
@@ -636,7 +642,7 @@ export function createLabelLayers() {
                 }
               }
             }
-            // ④ 两行（同样逐档缩）
+            // 鈶?涓よ锛堝悓鏍烽€愭。缂╋級
             if (!shape) {
               let fsL = Math.min(provFs, provT);
               while (fsL >= 16 && !shape) {
@@ -655,16 +661,16 @@ export function createLabelLayers() {
               }
             }
             if (!shape) {
-              // 2026-11-29（用户：没字的省不能接受；测试/杂图不出空省）：16px 也装不下的，
-              // 按 16px 强行给一个落点（可能压出省界）；布局撞了由 getPlan 的 forced 兜底。
+              // 2026-11-29锛堢敤鎴凤細娌″瓧鐨勭渷涓嶈兘鎺ュ彈锛涙祴璇?鏉傚浘涓嶅嚭绌虹渷锛夛細16px 涔熻涓嶄笅鐨勶紝
+              // 鎸?16px 寮鸿缁欎竴涓惤鐐癸紙鍙兘鍘嬪嚭鐪佺晫锛夛紱甯冨眬鎾炰簡鐢?getPlan 鐨?forced 鍏滃簳銆?
               provFs = 16;
               style = { ...style, fontSize: 16 };
               shape = { lines: null, rotate: 0 };
               fitForced += 1;
             }
           }
-          // 2026-11-29（用户「随机丢字」）：在最佳落点周围给几个**验过在省内**的小步挪位，
-          // 让 layoutLabels 在撞到别的标签时能微调，而不是整条丢掉。
+          // 2026-11-29锛堢敤鎴枫€岄殢鏈轰涪瀛椼€嶏級锛氬湪鏈€浣宠惤鐐瑰懆鍥寸粰鍑犱釜**楠岃繃鍦ㄧ渷鍐?*鐨勫皬姝ユ尓浣嶏紝
+          // 璁?layoutLabels 鍦ㄦ挒鍒板埆鐨勬爣绛炬椂鑳藉井璋冿紝鑰屼笉鏄暣鏉′涪鎺夈€?
           if (!curved && shape && ringScreen) {
             const lines = Array.isArray(shape.lines) && shape.lines.length ? shape.lines : [lb.text];
             const boxW = Math.max(...lines.map((l) => estimateTextWidth(l, provFs)));
@@ -692,14 +698,14 @@ export function createLabelLayers() {
           lines: shape ? shape.lines : null,
           rotate: shape && shape.rotate ? shape.rotate : 0,
           spine: curved ? lb.spine : null,
-          // 势力名/省名是**面状大字**：城市圆点不该把它挡掉（EU4 里国名直接压在城市上）
+          // 鍔垮姏鍚?鐪佸悕鏄?*闈㈢姸澶у瓧**锛氬煄甯傚渾鐐逛笉璇ユ妸瀹冩尅鎺夛紙EU4 閲屽浗鍚嶇洿鎺ュ帇鍦ㄥ煄甯備笂锛?
           ignoreSoftObstacles: true,
-          // 2026-11-29：落点由 bestBoxAnchor 选；另给几个验过在省内的小步挪位（防撞丢）
+          // 2026-11-29锛氳惤鐐圭敱 bestBoxAnchor 閫夛紱鍙︾粰鍑犱釜楠岃繃鍦ㄧ渷鍐呯殑灏忔鎸綅锛堥槻鎾炰涪锛?
           placements: provPlacements,
         });
         if ((++yieldTick & 7) === 0) yield;
       }
-      // 排障口（只记摘要）：这一档看到几个省名、几个走弯排、几个被丢弃
+      // 鎺掗殰鍙ｏ紙鍙鎽樿锛夛細杩欎竴妗ｇ湅鍒板嚑涓渷鍚嶃€佸嚑涓蛋寮帓銆佸嚑涓涓㈠純
       if (typeof window !== 'undefined') {
         window.__SITIAN_LABEL_STATS__ = {
           tier: view.polityLabelTier, provinces: provSeen, curved: provCurved,
@@ -708,11 +714,11 @@ export function createLabelLayers() {
         };
       }
     }
-    // ② 城镇名（圆点右侧优先，放不下换左/上/下；圆点本身是障碍物）
+    // 鈶?鍩庨晣鍚嶏紙鍦嗙偣鍙充晶浼樺厛锛屾斁涓嶄笅鎹㈠乏/涓?涓嬶紱鍦嗙偣鏈韩鏄殰纰嶇墿锛?
     if (caps.burgs >= 0 && view.showPlaceNames && view.showBurgs && burgsRef && burgsRef.length) {
       for (const lb of collectBurgLabels(burgsRef, { tier: caps.burgs, rect: worldRect })) {
         const sp = toScreen(lb.x, lb.y);
-        const r = (lb.capital ? 5.5 : 2.5) * 1.4;   // 屏幕像素：圆点/星标半径 + 余量
+        const r = (lb.capital ? 5.5 : 2.5) * 1.4;   // 灞忓箷鍍忕礌锛氬渾鐐?鏄熸爣鍗婂緞 + 浣欓噺
         cands.push({
           id: 'burg:' + lb.id,
           kind: lb.capital ? 'capital' : 'town',
@@ -729,7 +735,7 @@ export function createLabelLayers() {
       }
     }
 
-    // ③ 河名（贴河上方，其次下方 —— 河名压河是最难读的一种）
+    // 鈶?娌冲悕锛堣创娌充笂鏂癸紝鍏舵涓嬫柟 鈥斺€?娌冲悕鍘嬫渤鏄渶闅捐鐨勪竴绉嶏級
     if (caps.rivers >= 0 && view.showPlaceNames && view.showRiverBase && riversRef && riversRef.length) {
       for (const lb of collectRiverLabels(riversRef, { tier: caps.rivers, rect: worldRect })) {
         const sp = toScreen(lb.x, lb.y);
@@ -740,25 +746,32 @@ export function createLabelLayers() {
           x: sp.x, y: sp.y,
           style: scaleStyle(riverLabelTextStyle(), fontScale),
           placements: [{ mode: 'above', gap: 5 }, { mode: 'below', gap: 5 }, { mode: 'right', gap: 7 }],
-          // 河名沿河：排布只决定“放在哪一段河道附近”，实际落字沿折线排（drawRiverNameAlongPath）
+          // 娌冲悕娌挎渤锛氭帓甯冨彧鍐冲畾鈥滄斁鍦ㄥ摢涓€娈垫渤閬撻檮杩戔€濓紝瀹為檯钀藉瓧娌挎姌绾挎帓锛坉rawRiverNameAlongPath锛?
           path: lb.path || null,
         });
       }
     }
 
-    // C2：多行标签按**块**量（最宽一行 × 行数），否则排布会少留一行的高度、两行字互相压
+    // C2锛氬琛屾爣绛炬寜**鍧?*閲忥紙鏈€瀹戒竴琛?脳 琛屾暟锛夛紝鍚﹀垯鎺掑竷浼氬皯鐣欎竴琛岀殑楂樺害銆佷袱琛屽瓧浜掔浉鍘?
     const measure = (text, cand) => (cand && Array.isArray(cand.lines) && cand.lines.length > 1
       ? measureTextBlockWithStyle(cand.lines, cand.style)
       : measureTextWithStyle(text, cand.style));
     const tFit = (typeof performance !== 'undefined' ? performance.now() : 0);
-    // 2026-11-29（5.2× 丢字）：边缘省只露一半时标签中心可能落在 6px 内边距外 →
-    // 旧 bounds 会把它整条丢；放宽 80px，允许画到屏幕外（canvas 自己裁）。
+    // 2026-11-29锛?.2脳 涓㈠瓧锛夛細杈圭紭鐪佸彧闇蹭竴鍗婃椂鏍囩涓績鍙兘钀藉湪 6px 鍐呰竟璺濆 鈫?
+    // 鏃?bounds 浼氭妸瀹冩暣鏉′涪锛涙斁瀹?80px锛屽厑璁哥敾鍒板睆骞曞锛坈anvas 鑷繁瑁侊級銆?
     const bounds = { minX: -80, minY: -80, maxX: W + 80, maxY: H + 80 };
     const reserve = (view.showTerrainNames && caps.terrainNames)
       ? terrainReserveBoxes(view, scaleStyle(terrainLabelTextStyle(), fontScale), toScreen)
       : [];
-    // 2026-12-05（用户：省名压河）：把可见河身采样成薄盒子，挂到**省名候选**的 obstacles 上 ——
-    // 只让省名绕开河，河名/城镇名/国名不受影响（河名本来就该贴着河）。
+    // 馃敶 2026-12-07锛堢敤鎴凤細銆屽乏鏍忔尅浣忎簡涓€澶х墖锛屾牴鏈涓嶆竻銆嶏級锛?
+    // 娴湪鐢诲竷涓婄殑 UI 闈㈡澘锛堛€屽巻鍙插墽鏈€嶅乏鏍忥級浼?*鐩栦綇**搴曚笅鐨勭渷鍚?鈥斺€?鎺掑竷鏃朵笉鐭ラ亾瀹冨湪閭ｅ効锛?
+    // 浜庢槸鎶婂瓧鎺掕繘鍘伙紝灞忓箷涓婂氨鏄?鍗婇€忔槑闈㈡澘涓嬮潰鍘嬬潃涓€鍫嗚涓嶅嚭鐨勫瓧"銆?
+    // 缁勪欢鐨?`buildLayerView` 鎶婅繖涓煩褰㈡敞杩涙潵锛堝眰涓嶆懜 DOM锛屽彧鍚?view 瀛楁锛夈€?
+    // 娉細杩欐槸**杞伩璁?*鈥斺€旈潰鏉垮悗闈㈡湰鏉ュ氨娌℃湁鍙鐨勫湴鏂癸紝鎺掑埌閭ｅ効绛変簬鐧芥帓銆?
+    const uiBoxes = Array.isArray(view.uiOccluders) ? view.uiOccluders : [];
+    if (uiBoxes.length) reserve.push(...uiBoxes);
+    // 2026-12-05锛堢敤鎴凤細鐪佸悕鍘嬫渤锛夛細鎶婂彲瑙佹渤韬噰鏍锋垚钖勭洅瀛愶紝鎸傚埌**鐪佸悕鍊欓€?*鐨?obstacles 涓?鈥斺€?
+    // 鍙鐪佸悕缁曞紑娌筹紝娌冲悕/鍩庨晣鍚?鍥藉悕涓嶅彈褰卞搷锛堟渤鍚嶆湰鏉ュ氨璇ヨ创鐫€娌筹級銆?
     const riverBoxes = riverReserveBoxes(view, toScreen);
     if (riverBoxes.length) {
       for (const c of cands) {
@@ -766,11 +779,11 @@ export function createLabelLayers() {
         c.obstacles = c.obstacles ? c.obstacles.concat(riverBoxes) : riverBoxes;
       }
     }
-    // 第一遍：按省给的字号排。装不下的省名（= 用户看到的“随机丢字”）进**缩小重试**：
-    // 只缩被丢的那批、已放下的大字不动。
-    // 2026-11-30（EU4 式一次尝试）：默认**只重试 1 轮**，仍放不下的直接走下面的强制兜底。
-    // 5000 省实测 6 轮几乎不改放下率，只是把 plan CPU 摊到多帧；`__SITIAN_LABEL_ONE_PASS__=false`
-    // 恢复旧 6 轮，供同图 A/B。
+    // 绗竴閬嶏細鎸夌渷缁欑殑瀛楀彿鎺掋€傝涓嶄笅鐨勭渷鍚嶏紙= 鐢ㄦ埛鐪嬪埌鐨勨€滈殢鏈轰涪瀛椻€濓級杩?*缂╁皬閲嶈瘯**锛?
+    // 鍙缉琚涪鐨勯偅鎵广€佸凡鏀句笅鐨勫ぇ瀛椾笉鍔ㄣ€?
+    // 2026-11-30锛圗U4 寮忎竴娆″皾璇曪級锛氶粯璁?*鍙噸璇?1 杞?*锛屼粛鏀句笉涓嬬殑鐩存帴璧颁笅闈㈢殑寮哄埗鍏滃簳銆?
+    // 5000 鐪佸疄娴?6 杞嚑涔庝笉鏀规斁涓嬬巼锛屽彧鏄妸 plan CPU 鎽婂埌澶氬抚锛沗__SITIAN_LABEL_ONE_PASS__=false`
+    // 鎭㈠鏃?6 杞紝渚涘悓鍥?A/B銆?
     const tLayout0 = (typeof performance !== 'undefined' ? performance.now() : 0);
     const placed0 = layoutLabels(cands, { measure, bounds, pad: 1, reserve });
     const layout0Ms = (typeof performance !== 'undefined' ? performance.now() : 0) - tLayout0;
@@ -784,17 +797,17 @@ export function createLabelLayers() {
       retryPasses += 1;
       for (const c of remaining) {
         const fs = Number(c.style && c.style.fontSize) || 20;
-        // 2026-12-05（用户：小省名被挤没 / 错位）：原来缩到 18px 就停，放不下只能"强行压在落点"
-        // → 一堆 16~18px 的字互相压着，读起来既像丢了字又像标错了省。现在缩到 **11px** 再停：
-        // 小省宁可字小，也要各自站稳（EU4 的小邦也是小字，不是一坨）。
+        // 2026-12-05锛堢敤鎴凤細灏忕渷鍚嶈鎸ゆ病 / 閿欎綅锛夛細鍘熸潵缂╁埌 18px 灏卞仠锛屾斁涓嶄笅鍙兘"寮鸿鍘嬪湪钀界偣"
+        // 鈫?涓€鍫?16~18px 鐨勫瓧浜掔浉鍘嬬潃锛岃璧锋潵鏃㈠儚涓簡瀛楀張鍍忔爣閿欎簡鐪併€傜幇鍦ㄧ缉鍒?**11px** 鍐嶅仠锛?
+        // 灏忕渷瀹佸彲瀛楀皬锛屼篃瑕佸悇鑷珯绋筹紙EU4 鐨勫皬閭︿篃鏄皬瀛楋紝涓嶆槸涓€鍧級銆?
         c.style = { ...c.style, fontSize: Math.max(11, fs * 0.85) };
       }
-      // 已放下的框是硬保留区；给缩小后的省名留 2px 重叠余量（框内缩 2px 再当障碍）
+      // 宸叉斁涓嬬殑妗嗘槸纭繚鐣欏尯锛涚粰缂╁皬鍚庣殑鐪佸悕鐣?2px 閲嶅彔浣欓噺锛堟鍐呯缉 2px 鍐嶅綋闅滅锛?
       const obstacles = placedAll.map((p) => p.box).filter(Boolean)
         .map((b) => ({ x0: b.x0 + 2, y0: b.y0 + 2, x1: b.x1 - 2, y1: b.y1 - 2 }))
         .filter((b) => b.x1 > b.x0 && b.y1 > b.y0);
       const extra = layoutLabels(remaining, {
-        // 5.2× 丢字：缩小后仍撞的，允许 2px 重叠（参考图同尺度也是紧贴排；比整条消失好）
+        // 5.2脳 涓㈠瓧锛氱缉灏忓悗浠嶆挒鐨勶紝鍏佽 2px 閲嶅彔锛堝弬鑰冨浘鍚屽昂搴︿篃鏄揣璐存帓锛涙瘮鏁存潯娑堝け濂斤級
         measure, bounds, pad: -2, reserve: reserve.concat(obstacles),
       });
       if (!extra.length) break;
@@ -804,26 +817,74 @@ export function createLabelLayers() {
     }
     const retryMs = (typeof performance !== 'undefined' ? performance.now() : 0) - tRetry0;
     const placed = placedAll;
-    // 2026-11-29（用户：没字的省不能接受）：缩到 18px 仍撞的省名**强制放在落点**（允许压字），
-    // 不再整条丢。放在 plan 里、不进 layout 的碰撞表 —— 只影响这几条，不传染已排好的。
-    // 2026-11-30（一次尝试）：只缩过 1 轮时字号还可能是 30~48px，直接强制会压住一片，
-    // 统一压到 16~18px（旧 6 轮路径本来也会缩到这个区间）；关掉开关时保持旧口径。
+    // 2026-11-29锛堢敤鎴凤細娌″瓧鐨勭渷涓嶈兘鎺ュ彈锛夛細缂╁埌 18px 浠嶆挒鐨勭渷鍚?*寮哄埗鏀惧湪钀界偣**锛堝厑璁稿帇瀛楋級锛?
+    // 涓嶅啀鏁存潯涓€傛斁鍦?plan 閲屻€佷笉杩?layout 鐨勭鎾炶〃 鈥斺€?鍙奖鍝嶈繖鍑犳潯锛屼笉浼犳煋宸叉帓濂界殑銆?
+    // 2026-11-30锛堜竴娆″皾璇曪級锛氬彧缂╄繃 1 杞椂瀛楀彿杩樺彲鑳芥槸 30~48px锛岀洿鎺ュ己鍒朵細鍘嬩綇涓€鐗囷紝
+    // 缁熶竴鍘嬪埌 16~18px锛堟棫 6 杞矾寰勬湰鏉ヤ篃浼氱缉鍒拌繖涓尯闂达級锛涘叧鎺夊紑鍏虫椂淇濇寔鏃у彛寰勩€?
     const forced = [];
-    // 🔴 2026-12-03（用户："文字互相遮挡"）：概览档**不再**把装不下的省名强制塞回落点。
-    // 原来 remaining 里的省名一律 forced 到 16~18px（"没字的省不能接受"，2026-11-29 定的），
-    // 72 个省在 fit 档根本不可能都装下 → 屏幕上是一坨重叠字。现在是地图概括：
-    // 概览档装不下就不标（放大到 100% 以上再按老口径强制，那时的密度是合理的）。
+    // 馃敶 2026-12-03锛堢敤鎴凤細"鏂囧瓧浜掔浉閬尅"锛夛細姒傝妗?*涓嶅啀**鎶婅涓嶄笅鐨勭渷鍚嶅己鍒跺鍥炶惤鐐广€?
+    // 鍘熸潵 remaining 閲岀殑鐪佸悕涓€寰?forced 鍒?16~18px锛?娌″瓧鐨勭渷涓嶈兘鎺ュ彈"锛?026-11-29 瀹氱殑锛夛紝
+    // 72 涓渷鍦?fit 妗ｆ牴鏈笉鍙兘閮借涓?鈫?灞忓箷涓婃槸涓€鍧ㄩ噸鍙犲瓧銆傜幇鍦ㄦ槸鍦板浘姒傛嫭锛?
+    // 姒傝妗ｈ涓嶄笅灏变笉鏍囷紙鏀惧ぇ鍒?100% 浠ヤ笂鍐嶆寜鑰佸彛寰勫己鍒讹紝閭ｆ椂鐨勫瘑搴︽槸鍚堢悊鐨勶級銆?
     const overviewDrop = scale < 1;
+    // 2026-12-07锛堢敤鎴凤細銆屽乏鏍忔尅浣忎簡涓€澶х墖锛屾牴鏈涓嶆竻銆嶏級锛歚forced` 鍏滃簳**涓嶇湅 reserve**
+    // 锛堝畠鏈潵灏变笉杩涚鎾炶〃锛夛紝鎵€浠ュ乏鏍忓簳涓嬬殑鐪佸悕鐓ф牱琚杩涘幓 鈥斺€?灞忓箷涓婃槸涓€鍫嗚涓嶅嚭鐨勫瓧銆?
+    // 鍒ゆ嵁锛氳惤鐐逛腑蹇冭惤鍦?UI 閬尅鍖洪噷 鈫?涓嶅己濉炪€傜悊鐢卞緢鐩存帴锛?*闈㈡澘鐩栦綇鐨勫湴鏂癸紝
+    // 鎺掍簡涔熻涓嶅嚭鏉?*锛屽杩涘幓鍙槸鐧藉崰涓€涓悕棰濄€佽繕鎸＄潃鐪熸鑳界湅瑙佺殑鍚嶉銆?
+    // 鍙 UI 閬尅鐢熸晥锛堝湴褰㈡敞璁?娌崇殑 reserve 涓嶅姩锛岄偅浜涙槸"鍐呭"灞傞潰鐨勮浣嶏紝瑙勮寖涓嶅悓锛夈€?
+    //
+    // 鈿狅笍 鍧愭爣绯伙細`c.x / c.y` **宸茬粡鏄睆骞曞潗鏍?*锛堝€欓€夊湪 691/722/742 琛屽氨鏄敤 toScreen 寤虹殑锛夛紝
+    // 鎵€浠ヨ繖閲岀洿鎺ユ瘮锛屼笉瑕佸啀鍑?cameraX 鈥斺€?鎴戠涓€娆″氨鍐欓敊浜嗭紝澶氬噺浜嗕竴娆★紝
+    // 杩囨护鏉′欢姘歌繙涓嶆垚绔嬨€佽〃鐜版垚"鏀逛簡瀹屽叏娌″弽搴?銆?
+    const inUiBox = (sx, sy) => uiBoxes.some((b) => sx >= b.x0 && sx <= b.x1 && sy >= b.y0 && sy <= b.y1);
     for (const c of remaining) {
       if (overviewDrop && c.kind === 'province') continue;
+      if (uiBoxes.length && inUiBox(c.x, c.y)) continue;
       const curFs = Number(c.style && c.style.fontSize) || 18;
-      // 2026-11-30 A/B 实测：弯排省名（spine）被压到 18px 后，脊线排不下会退回水平小字
-      // （「川营」从沿脊线的大字变成 16px 横排）。弯排的几何本身已验证在省内，保留 0.85× 字号
-      // 沿脊线画；只有直排/竖排/两行的失败者才压到 16~18px。
+      // 2026-11-30 A/B 瀹炴祴锛氬集鎺掔渷鍚嶏紙spine锛夎鍘嬪埌 18px 鍚庯紝鑴婄嚎鎺掍笉涓嬩細閫€鍥炴按骞冲皬瀛?
+      // 锛堛€屽窛钀ャ€嶄粠娌胯剨绾跨殑澶у瓧鍙樻垚 16px 妯帓锛夈€傚集鎺掔殑鍑犱綍鏈韩宸查獙璇佸湪鐪佸唴锛屼繚鐣?0.85脳 瀛楀彿
+      // 娌胯剨绾跨敾锛涘彧鏈夌洿鎺?绔栨帓/涓よ鐨勫け璐ヨ€呮墠鍘嬪埌 16~18px銆?
       const hasSpine = Array.isArray(c.spine) && c.spine.length >= 3;
       const forcedFs = onePass
         ? (hasSpine ? Math.max(18, curFs) : Math.max(13, Math.min(16, curFs)))
         : Math.max(13, Math.min(16, curFs));
+      // 馃敶 2026-12-07锛堢敤鎴风湅鍥撅細銆屾矙娓?/ 娌欐触 / 娉藉潯 涓変釜瀛楀彔鐫€銆嶏級锛?
+      // forced 鍏滃簳**涓嶈繘纰版挒琛?*锛屾墍浠ュ畠浠箣闂淬€佷互鍙婁笌宸叉斁涓嬬殑鏍囩涔嬮棿浼氫簰鐩稿帇銆?
+      // 浠ュ墠鍙湁"姒傝妗ｄ涪瀛?杩欎竴閬撻椄锛坰cale < 1锛夛紝鏀惧ぇ妗ｅ叏璧?forced 鈫?涓€鍧ㄩ噸鍙犲瓧銆?
+      // 鐜板湪鐨勫彛寰勶細**鍏堣涓€姝ワ紝鍐嶅喅瀹氳涓嶈纭** 鈥斺€?
+      //   鈶?涓庡凡鏀句笅鐨勬閲嶅彔 鈫?鍏堢缉涓€绾у瓧鍙凤紙脳0.8锛夊啀閲忎竴娆★紱
+      //   鈶?杩樻挒 鈫?鏀惧純杩欎竴鏉★紙瀹佸彲涓嶆爣锛屼篃涓嶅彔鐫€鐢伙級銆?
+      // 杩欎笌 2026-11-29銆屾病瀛楃殑鐪佷笉鑳芥帴鍙椼€嶅啿绐侊紝浣嗛偅鏉＄殑鍚庢灉姝ｆ槸鐢ㄦ埛鐜板湪鐪嬪埌鐨勫彔瀛楋紱
+      // 2026-12-03 宸茬粡鍦ㄦ瑙堟。鏀硅繃锛?瑁呬笉涓嬪氨涓嶆爣"锛夛紝杩欓噷鎶婂畠鎺ㄥ箍鍒版墍鏈夋。浣嶃€?
+      const mkBox = (fs) => {
+        const st = { ...c.style, fontSize: fs };
+        const m2 = measure(String(c.text || ''), { ...c, style: st }) || {};
+        const w2 = Math.max(0, Number(m2.w) || 0);
+        const h2 = Math.max(0, Number(m2.h) || 0);
+        if (!(w2 > 0) || !(h2 > 0)) return null;
+        return { x0: c.x - w2 / 2, y0: c.y - h2 / 2, x1: c.x + w2 / 2, y1: c.y + h2 / 2 };
+      };
+      const hits = (box) => box && placedAll.some((p) => p.box && rectsOverlap(box, p.box, 0));
+      const box0 = mkBox(forcedFs);
+      if (hits(box0)) {
+        const shrunk = Math.max(11, Math.round(forcedFs * 0.8));
+        const box1 = shrunk < forcedFs ? mkBox(shrunk) : null;
+        if (!box1 || hits(box1)) continue;             // 鈶?璁╀笉鍔ㄤ簡锛氳繖涓€鏉′笉鐢?
+        forced.push({
+          kind: c.kind,
+          text: c.text,
+          style: { ...c.style, fontSize: shrunk },
+          highlight: !!c.highlight,
+          wx: (c.x - view.cameraX) / scale,
+          wy: (c.y - view.cameraY) / scale,
+          lines: c.lines || null,
+          rotate: c.rotate || 0,
+          spine: c.spine || null,
+          path: null,
+          forced: true,
+        });
+        continue;
+      }
       forced.push({
         kind: c.kind,
         text: c.text,
@@ -838,8 +899,8 @@ export function createLabelLayers() {
         forced: true,
       });
     }
-    // 2026-12-06（用户裁决 #5：“优先保省名，河名可以隐藏”）：强制兜底的省名不进碰撞表，
-    // 所以它可能正压着一条已经放下的河名。这里把被它压住的河名剔掉 —— 不回推省名，也不动别的档。
+    // 2026-12-06锛堢敤鎴疯鍐?#5锛氣€滀紭鍏堜繚鐪佸悕锛屾渤鍚嶅彲浠ラ殣钘忊€濓級锛氬己鍒跺厹搴曠殑鐪佸悕涓嶈繘纰版挒琛紝
+    // 鎵€浠ュ畠鍙兘姝ｅ帇鐫€涓€鏉″凡缁忔斁涓嬬殑娌冲悕銆傝繖閲屾妸琚畠鍘嬩綇鐨勬渤鍚嶅墧鎺?鈥斺€?涓嶅洖鎺ㄧ渷鍚嶏紝涔熶笉鍔ㄥ埆鐨勬。銆?
     const forcedProvinceBoxes = [];
     for (const f of forced) {
       if (f.kind !== 'province') continue;
@@ -854,7 +915,7 @@ export function createLabelLayers() {
       });
     }
     const placedFinal = dropRiversCoveredBy(placed, forcedProvinceBoxes);
-    // 5.2× 丢字诊断：排布阶段到底丢了多少省名（cands → placed，含强制放入的）
+    // 5.2脳 涓㈠瓧璇婃柇锛氭帓甯冮樁娈靛埌搴曚涪浜嗗灏戠渷鍚嶏紙cands 鈫?placed锛屽惈寮哄埗鏀惧叆鐨勶級
     if (typeof window !== 'undefined' && window.__SITIAN_LABEL_STATS__) {
       const pc = cands.filter((c) => c.kind === 'province').length;
       const pp = placedFinal.filter((p) => p.kind === 'province').length;
@@ -881,6 +942,18 @@ export function createLabelLayers() {
     }));
     plan.push(...forced);
     planCache = { refs, nums, plan };
+    // 鍙璇婃柇鍙ｏ紙2026-12-07锛夛細鎶?鏈€缁堢湡鐨勪細鐢诲嚭鏉ョ殑 plan"闇插嚭鏉ワ紝渚涙帓闅滆剼鏈煡
+    // "鏌愬嚑涓瓧鍒板簳鏄皝鎺掔殑銆佹槸涓嶆槸 forced銆佽惤鐐瑰湪涓嶅湪宸︽爮搴曚笅"銆?
+    // 涔嬪墠鍙兘闈犳埅鍥剧寽锛岀粫浜嗗緢澶氬集璺?鈥斺€?杩欎釜鍙ｄ笉鍙備笌娓叉煋锛屽紓甯镐篃涓嶅奖鍝嶆湰甯с€?
+    if (typeof window !== 'undefined' && window.__SITIAN_LABEL_PLAN_DUMP__) {
+      try {
+        window.__SITIAN_LABEL_PLAN_DUMP__ = plan.map((p) => ({
+          kind: p.kind, text: String(p.text || '').slice(0, 12), forced: !!p.forced,
+          fs: p.style && p.style.fontSize, wx: p.wx, wy: p.wy,
+          sx: p.wx * scale + view.cameraX, sy: p.wy * scale + view.cameraY,
+        }));
+      } catch (_) { /* 璇婃柇涓嶅奖鍝嶆覆鏌?*/ }
+    }
     if (typeof window !== 'undefined' && window.__SITIAN_LABEL_STATS__
       && typeof performance !== 'undefined') {
       const tEnd = performance.now();
@@ -930,11 +1003,11 @@ export function createLabelLayers() {
     while (nowMs() - t0 < PLAN_CHUNK_MS) {
       if (p.gen.next().done) { done = true; break; }
     }
-    // 排障读数（2026-12-03，开图 1.4 秒的判决书）：这些切片**跑在 render() 之外**，
-    // 渲染计时里看不到它们。实测要回答的是“一刀 7ms 真的只砍 7ms 吗” ——
-    // 某个 gen.next() 自己就能吃掉几百毫秒（一次 fit 里要量很多字宽）。
-    // 累计口径（不参与渲染语义，页面加载起算）；单独一个键，避免被 planWork 里的
-    // `__SITIAN_LABEL_STATS__ = {…}` 整对象覆盖掉。
+    // 鎺掗殰璇绘暟锛?026-12-03锛屽紑鍥?1.4 绉掔殑鍒ゅ喅涔︼級锛氳繖浜涘垏鐗?*璺戝湪 render() 涔嬪**锛?
+    // 娓叉煋璁℃椂閲岀湅涓嶅埌瀹冧滑銆傚疄娴嬭鍥炵瓟鐨勬槸鈥滀竴鍒€ 7ms 鐪熺殑鍙爫 7ms 鍚椻€?鈥斺€?
+    // 鏌愪釜 gen.next() 鑷繁灏辫兘鍚冩帀鍑犵櫨姣锛堜竴娆?fit 閲岃閲忓緢澶氬瓧瀹斤級銆?
+    // 绱鍙ｅ緞锛堜笉鍙備笌娓叉煋璇箟锛岄〉闈㈠姞杞借捣绠楋級锛涘崟鐙竴涓敭锛岄伩鍏嶈 planWork 閲岀殑
+    // `__SITIAN_LABEL_STATS__ = {鈥` 鏁村璞¤鐩栨帀銆?
     if (typeof window !== 'undefined' && typeof performance !== 'undefined') {
       const elapsed = nowMs() - t0;
       const c = window.__SITIAN_LABEL_CHUNKS__
@@ -943,7 +1016,7 @@ export function createLabelLayers() {
       c.totalMs = Math.round((c.totalMs + elapsed) * 10) / 10;
       c.lastMs = Math.round(elapsed * 10) / 10;
       if (elapsed > c.maxMs) c.maxMs = Math.round(elapsed * 10) / 10;
-      // 4× 预算 = 明显超时（7ms 的切片砍出 28ms+ 就是在拖帧）
+      // 4脳 棰勭畻 = 鏄庢樉瓒呮椂锛?ms 鐨勫垏鐗囩爫鍑?28ms+ 灏辨槸鍦ㄦ嫋甯э級
       if (elapsed >= PLAN_CHUNK_MS * 4) c.overruns += 1;
     }
     if (!done) { schedulePlanChunk(); return; }
@@ -963,8 +1036,8 @@ export function createLabelLayers() {
   }
 
   /**
-   * 停稳后的增量 plan：先把**上一份完整 plan** 交给画布，fit 按 7ms 切片跑在后续帧，
-   * 算完触发一帧重绘。相机/数据键一变就取消旧切片（不把半成品塞进画布）。
+   * 鍋滅ǔ鍚庣殑澧為噺 plan锛氬厛鎶?*涓婁竴浠藉畬鏁?plan** 浜ょ粰鐢诲竷锛宖it 鎸?7ms 鍒囩墖璺戝湪鍚庣画甯э紝
+   * 绠楀畬瑙﹀彂涓€甯ч噸缁樸€傜浉鏈?鏁版嵁閿竴鍙樺氨鍙栨秷鏃у垏鐗囷紙涓嶆妸鍗婃垚鍝佸杩涚敾甯冿級銆?
    */
   function getPlanIncremental(view) {
     if (view.mode !== 'scenario') return [];
@@ -983,8 +1056,8 @@ export function createLabelLayers() {
   }
 
   /**
-   * 省名沿脊线逐字排（P2，2026-11-29）：与河名共用 `layoutTextAlongPath` / `drawTextAlongPath`。
-   * 排布阶段已经验证过“脊线够长、逐字都在省内”，这里只负责画；画不出来返回 false，退回直排。
+   * 鐪佸悕娌胯剨绾块€愬瓧鎺掞紙P2锛?026-11-29锛夛細涓庢渤鍚嶅叡鐢?`layoutTextAlongPath` / `drawTextAlongPath`銆?
+   * 鎺掑竷闃舵宸茬粡楠岃瘉杩団€滆剨绾垮闀裤€侀€愬瓧閮藉湪鐪佸唴鈥濓紝杩欓噷鍙礋璐ｇ敾锛涚敾涓嶅嚭鏉ヨ繑鍥?false锛岄€€鍥炵洿鎺掋€?
    */
   function drawProvinceNameAlongSpine(c, view, lb, scale) {
     const pts = lb.spine;
@@ -1012,11 +1085,11 @@ export function createLabelLayers() {
   }
 
   /**
-   * 河名沿河排字。
+   * 娌冲悕娌挎渤鎺掑瓧銆?
    *
-   * 为什么不把整条河喂给 `layoutTextAlongPath`：避让排布已经判定“这个名字放在此处放得下”，
-   * 按整条河的中点排字会让字跑离判定过的位置（那个位置可能正压着省名）。所以先把落点**投到河道上**，
-   * 只取它两侧一段，再喂给沿路径排字 —— 判定与落字看的是同一处。
+   * 涓轰粈涔堜笉鎶婃暣鏉℃渤鍠傜粰 `layoutTextAlongPath`锛氶伩璁╂帓甯冨凡缁忓垽瀹氣€滆繖涓悕瀛楁斁鍦ㄦ澶勬斁寰椾笅鈥濓紝
+   * 鎸夋暣鏉℃渤鐨勪腑鐐规帓瀛椾細璁╁瓧璺戠鍒ゅ畾杩囩殑浣嶇疆锛堥偅涓綅缃彲鑳芥鍘嬬潃鐪佸悕锛夈€傛墍浠ュ厛鎶婅惤鐐?*鎶曞埌娌抽亾涓?*锛?
+   * 鍙彇瀹冧袱渚т竴娈碉紝鍐嶅杺缁欐部璺緞鎺掑瓧 鈥斺€?鍒ゅ畾涓庤惤瀛楃湅鐨勬槸鍚屼竴澶勩€?
    */
   function drawRiverNameAlongPath(c, view, lb, scale) {
     const pts = lb && lb.path;
@@ -1034,8 +1107,8 @@ export function createLabelLayers() {
     const anchor = { x: view.cameraX + lb.wx * scale, y: view.cameraY + lb.wy * scale };
     const window = slicePathAroundPoint(scr, anchor, textWidth * 1.6);
     if (!Array.isArray(window) || window.length < 2) return false;
-    // 🔴 2026-10-27：只把一小段折线喂给沿路径排字、**不判这段有多弯** → S 弯会让同一串字折回来。
-    //    这里先量平直度（净位移/弧长）与最大转角：不够直就退回水平字。
+    // 馃敶 2026-10-27锛氬彧鎶婁竴灏忔鎶樼嚎鍠傜粰娌胯矾寰勬帓瀛椼€?*涓嶅垽杩欐鏈夊寮?* 鈫?S 寮細璁╁悓涓€涓插瓧鎶樺洖鏉ャ€?
+    //    杩欓噷鍏堥噺骞崇洿搴︼紙鍑€浣嶇Щ/寮ч暱锛変笌鏈€澶ц浆瑙掞細涓嶅鐩村氨閫€鍥炴按骞冲瓧銆?
     const winLen = pathLength(window);
     if (!(winLen > 1)) return false;
     const net = Math.hypot(window[window.length - 1].x - window[0].x,
@@ -1052,11 +1125,11 @@ export function createLabelLayers() {
       }
       prevAngle = a;
     }
-    if (straightness < 0.72 || maxTurn > 1.05) return false;   // 1.05rad ≈ 60°
+    if (straightness < 0.72 || maxTurn > 1.05) return false;   // 1.05rad 鈮?60掳
     const layout = layoutTextAlongPath(lb.text, window, {
       fontSize: style.fontSize,
       letterSpacing,
-      // 50°：45° 的斜河必须还能沿河排（test_156 的判据就是这个角度）
+      // 50掳锛?5掳 鐨勬枩娌冲繀椤昏繕鑳芥部娌虫帓锛坱est_156 鐨勫垽鎹氨鏄繖涓搴︼級
       maxTiltDeg: 50,
       measure,
     });
@@ -1072,7 +1145,7 @@ export function createLabelLayers() {
     return true;
   }
 
-  /** 画出排布结论里的指定档位（世界坐标 → drawStyledLabel） */
+  /** 鐢诲嚭鎺掑竷缁撹閲岀殑鎸囧畾妗ｄ綅锛堜笘鐣屽潗鏍?鈫?drawStyledLabel锛?*/
   function drawPlanned(c, view, kinds, cachedPlan = null, incremental = false) {
     const plan = Array.isArray(cachedPlan) && cachedPlan.length ? cachedPlan
       : (incremental ? getPlanIncremental(view) : getPlan(view));
@@ -1080,14 +1153,14 @@ export function createLabelLayers() {
     const scale = view.cameraScale;
     for (const lb of plan) {
       if (kinds.indexOf(lb.kind) < 0) continue;
-      // 河名沿河：能沿折线排就沿，排不下才退回水平字（宁可横着，也别丢名字）
+      // 娌冲悕娌挎渤锛氳兘娌挎姌绾挎帓灏辨部锛屾帓涓嶄笅鎵嶉€€鍥炴按骞冲瓧锛堝畞鍙í鐫€锛屼篃鍒涪鍚嶅瓧锛?
       if (lb.kind === 'river' && drawRiverNameAlongPath(c, view, lb, scale)) continue;
-      // 省名沿脊线（P2）：排布阶段已验过“逐字在省内”，这里只负责画；失败退回直排
+      // 鐪佸悕娌胯剨绾匡紙P2锛夛細鎺掑竷闃舵宸查獙杩団€滈€愬瓧鍦ㄧ渷鍐呪€濓紝杩欓噷鍙礋璐ｇ敾锛涘け璐ラ€€鍥炵洿鎺?
       if (lb.kind === 'province' && Array.isArray(lb.spine) && lb.spine.length >= 3) {
         if (drawProvinceNameAlongSpine(c, view, lb, scale)) continue;
       }
-      // 2026-11-27（HRE 参考图）：贴边地名被画布裁半截。排布阶段没算屏幕边缘；
-      // 这里不丢标签，只把落点**夹回画布内**（夹完可能与邻标重叠，但至少读得全）。
+      // 2026-11-27锛圚RE 鍙傝€冨浘锛夛細璐磋竟鍦板悕琚敾甯冭鍗婃埅銆傛帓甯冮樁娈垫病绠楀睆骞曡竟缂橈紱
+      // 杩欓噷涓嶄涪鏍囩锛屽彧鎶婅惤鐐?*澶瑰洖鐢诲竷鍐?*锛堝す瀹屽彲鑳戒笌閭绘爣閲嶅彔锛屼絾鑷冲皯璇诲緱鍏級銆?
       const placed = clampLabelToCanvas(view, lb, scale);
       drawStyledLabel(c, lb.text, placed.x, placed.y, lb.style, {
         align: 'center',
@@ -1100,26 +1173,26 @@ export function createLabelLayers() {
     }
   }
 
-  /** 省名 + 势力名（门控在层里：两个开关各自生效） */
+  /** 鐪佸悕 + 鍔垮姏鍚嶏紙闂ㄦ帶鍦ㄥ眰閲岋細涓や釜寮€鍏冲悇鑷敓鏁堬級 */
   function drawPolity(c, view, useCachedPlan = false) {
     if (!view.showPolityLabels && !view.showProvinceNames) {
-      // 旧实现只判 showPolityLabels；两个开关都在时也得“单开省名”能出字
+      // 鏃у疄鐜板彧鍒?showPolityLabels锛涗袱涓紑鍏抽兘鍦ㄦ椂涔熷緱鈥滃崟寮€鐪佸悕鈥濊兘鍑哄瓧
       if (!view.showProvinceNames) return;
     }
     if (view.mode !== 'scenario') return;
-    // 2026-11-29（高频平移/缩放）：相机移动期不重排，直接画**上一次完整 plan** ——
-    // 世界坐标没变，跟着相机平移/缩放；省名不再整层消失。停稳后 140ms 的 settles 再重排。
+    // 2026-11-29锛堥珮棰戝钩绉?缂╂斁锛夛細鐩告満绉诲姩鏈熶笉閲嶆帓锛岀洿鎺ョ敾**涓婁竴娆″畬鏁?plan** 鈥斺€?
+    // 涓栫晫鍧愭爣娌″彉锛岃窡鐫€鐩告満骞崇Щ/缂╂斁锛涚渷鍚嶄笉鍐嶆暣灞傛秷澶便€傚仠绋冲悗 140ms 鐨?settles 鍐嶉噸鎺掋€?
     const cached = useCachedPlan && planCache.plan && planCache.plan.length ? planCache.plan : null;
     drawPlanned(c, view, ['province', 'polity'], cached, !useCachedPlan);
   }
 
   /**
-   * 地形注记（山系沿脊线 / 海域疏排 / 平原落点）。
-   * 路径不够长/太陡时**退化为水平字** —— 宁可横着，也别让名字凭空消失。
+   * 鍦板舰娉ㄨ锛堝北绯绘部鑴婄嚎 / 娴峰煙鐤忔帓 / 骞冲師钀界偣锛夈€?
+   * 璺緞涓嶅闀?澶櫋鏃?*閫€鍖栦负姘村钩瀛?* 鈥斺€?瀹佸彲妯潃锛屼篃鍒鍚嶅瓧鍑┖娑堝け銆?
    */
   function drawTerrain(c, view) {
     if (!view.showTerrainNames) return;
-    // 档位闸门：最粗的 far 档不画地形注记（与城镇/河名同一条“缩小只剩势力名”的纪律）
+    // 妗ｄ綅闂搁棬锛氭渶绮楃殑 far 妗ｄ笉鐢诲湴褰㈡敞璁帮紙涓庡煄闀?娌冲悕鍚屼竴鏉♀€滅缉灏忓彧鍓╁娍鍔涘悕鈥濈殑绾緥锛?
     if (!detailCaps(view.labelDetail()).terrainNames) return;
     const labels = (view.baseMap && view.baseMap.terrainLabels) || [];
     if (!labels.length) return;
@@ -1135,9 +1208,9 @@ export function createLabelLayers() {
       const kind = lb && lb.kind === 'sea' ? 'sea' : (lb && lb.kind === 'plain' ? 'plain' : 'range');
       const pts = (lb && lb.points) || [];
       if (!name || pts.length < (kind === 'plain' ? 1 : 2)) continue;
-      // 🔴 2026-12-03（用户："海洋标注根本看不清，白边过浓"）：海名不能沿用陆地的"深字 + 浅描边"。
-      //    深棕字压在深蓝海面上对比只有 ~1.5:1，读出来的其实是那圈奶白描边 —— 远看就是一团白边。
-      //    海名改成**浅青字 + 深色细描边**（与陆地注记相反），描边只补一点轮廓。
+      // 馃敶 2026-12-03锛堢敤鎴凤細"娴锋磱鏍囨敞鏍规湰鐪嬩笉娓咃紝鐧借竟杩囨祿"锛夛細娴峰悕涓嶈兘娌跨敤闄嗗湴鐨?娣卞瓧 + 娴呮弿杈?銆?
+      //    娣辨瀛楀帇鍦ㄦ繁钃濇捣闈笂瀵规瘮鍙湁 ~1.5:1锛岃鍑烘潵鐨勫叾瀹炴槸閭ｅ湀濂剁櫧鎻忚竟 鈥斺€?杩滅湅灏辨槸涓€鍥㈢櫧杈广€?
+      //    娴峰悕鏀规垚**娴呴潚瀛?+ 娣辫壊缁嗘弿杈?*锛堜笌闄嗗湴娉ㄨ鐩稿弽锛夛紝鎻忚竟鍙ˉ涓€鐐硅疆寤撱€?
       const st = kind === 'sea'
         ? {
             ...style,
@@ -1146,7 +1219,7 @@ export function createLabelLayers() {
           }
         : style;
 
-      // 平原：点注记 —— 不参与沿路径排字，落在取的点上（视口外跳过）
+      // 骞冲師锛氱偣娉ㄨ 鈥斺€?涓嶅弬涓庢部璺緞鎺掑瓧锛岃惤鍦ㄥ彇鐨勭偣涓婏紙瑙嗗彛澶栬烦杩囷級
       if (kind === 'plain') {
         const sp = toScreen(pts[0]);
         if (sp.x < -60 || sp.x > W + 60 || sp.y < -30 || sp.y > H + 30) continue;
@@ -1156,7 +1229,7 @@ export function createLabelLayers() {
         continue;
       }
 
-      // 视口裁剪（整条线都在屏外就跳过）
+      // 瑙嗗彛瑁佸壀锛堟暣鏉＄嚎閮藉湪灞忓灏辫烦杩囷級
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       for (const p of pts) {
         const sp = toScreen(p);
@@ -1174,7 +1247,7 @@ export function createLabelLayers() {
         maxTiltDeg: 55,
         measure: (ch) => Math.max(2, measureTextWithStyle(ch, st).w - 6),
       });
-      // 折叠退让：急弯处字叠字 → 退回水平字
+      // 鎶樺彔閫€璁╋細鎬ュ集澶勫瓧鍙犲瓧 鈫?閫€鍥炴按骞冲瓧
       if (layout.ok && !placedCharsOverlap(layout.placed, st.fontSize)) {
         const placedWorld = layout.placed.map((p) => ({
           ch: p.ch,
@@ -1192,11 +1265,11 @@ export function createLabelLayers() {
     }
   }
 
-  /** 剧本浮动地名（`selectedScenario.labels`）—— 与 SVG 导出共用 `scenarioLabelTextStyle` */
+  /** 鍓ф湰娴姩鍦板悕锛坄selectedScenario.labels`锛夆€斺€?涓?SVG 瀵煎嚭鍏辩敤 `scenarioLabelTextStyle` */
   function drawScenarioLabels(c, view) {
     if (view.mode !== 'scenario' || !view.selectedScenario || !view.selectedScenario.labels) return;
     view.selectedScenario.labels.forEach(label => {
-      // `align/baseline` 保持旧画布的“左上角锚点”，避免地名整体位移
+      // `align/baseline` 淇濇寔鏃х敾甯冪殑鈥滃乏涓婅閿氱偣鈥濓紝閬垮厤鍦板悕鏁翠綋浣嶇Щ
       drawStyledLabel(c, label.text || '', label.x, label.y, scenarioLabelTextStyle(label), {
         align: 'left', baseline: 'alphabetic',
       });
