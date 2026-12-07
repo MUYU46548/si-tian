@@ -154,6 +154,31 @@ async function main() {
     return '通过';
   });
 
+  check('t10c 发布模式：凭据可以只写相关闸门（2026-12-07 起全量不再是日常闸）', () => {
+    // 用户 2026-12-07 拍板：全量 185 只在验收/发版点跑；日常凭据写「相关闸门清单」也算数。
+    // 判据是「有没有真跑过东西」，不是「跑的是不是全量」。
+    const s = clean();
+    s.publish = true;
+    s.branches = [{ name: 'main', sha: s.head.sha, isHead: true, isAncestorOfHead: true }];
+    s.verified = { sha: s.head.sha, suite: 'unit:11/11 + drill_relief 通过', pixelTag: 'v20261207c', privacy: 0 };
+    const r = assessBranchTruth(s);
+    assert(r.ok, `相关闸门清单应被接受：${JSON.stringify(r.fails)}`);
+    return '通过（非全量读数也认）';
+  });
+
+  check('t10d 负向探针：凭据里 suite 留空 / "(未填)" 必须红 P4（不许假绿）', () => {
+    for (const bad of ['', '   ', '(未填)']) {
+      const s = clean();
+      s.publish = true;
+      s.branches = [{ name: 'main', sha: s.head.sha, isHead: true, isAncestorOfHead: true }];
+      s.verified = { sha: s.head.sha, suite: bad, pixelTag: 'v20261207c', privacy: 0 };
+      const r = assessBranchTruth(s);
+      assert(!r.ok, `suite=${JSON.stringify(bad)} 居然判过（假绿）`);
+      assert(r.fails.some((f) => f.code === 'P4'), `应报 P4，实际：${JSON.stringify(r.fails.map((f) => f.code))}`);
+    }
+    return '空 / 空白 / (未填) 三档都红';
+  });
+
   check('t10b 发布模式：main 还停在 origin/main（要发的是另一份）→ 红 F4', () => {
     const s = clean();
     s.publish = true;

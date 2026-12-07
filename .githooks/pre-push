@@ -12,7 +12,7 @@ cd "$(git rev-parse --show-toplevel 2>/dev/null || echo .)"
 node scripts/check-branch-state.mjs --publish || {
   echo ""
   echo "❌ 推送被拦：分支真身闸没过（上面每条都有编号）。"
-  echo "   推之前请先跑全量回归，再记一次凭据："
-  echo "   node scripts/check-branch-state.mjs --record-verified --suite \"184/185\" --pixel <像素基线 tag>"
+  echo "   推之前请先跑**与本次改动相关**的闸门（全量 185 只在验收/发版点才要求），再记一次凭据："
+  echo "   node scripts/check-branch-state.mjs --record-verified --suite \"unit:11/11 + drill_relief\" --pixel <像素基线 tag>"
   exit 1
 }

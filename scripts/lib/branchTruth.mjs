@@ -91,18 +91,26 @@ export function assessBranchTruth(s, opts = {}) {
   }
 
   // ── 发布模式（--publish）：要出门的东西必须是“跑过的那一份” ────────────────
+  // 2026-12-07 用户拍板（问卷 sitian-规矩瘦身-20261207 S2=A）：**全量回归不再当日常闸**。
+  //   原口径「不跑全量 → 没有 verified.json → 推不出去」把发布闸变成了每轮都要过的日常闸，
+  //   12-06 一天跑了 7 次全量（用户原话：“全量回归浪费的大量时间和钱甚至能占总消耗的 30% 以上”）。
+  //   新口径：凭据要求的是**证据**，不是「必须全量」—— `suite` 可以是全量读数，
+  //   也可以是本次改动相关的闸门清单（例：`"unit:11/11 + drill_relief"`）。
+  //   全量 185 只在**验收 / 发版点**跑（见 AGENTS.md「基线政策」那一节）。
   if (state.publish) {
     if (state.dirty) fail('P1', '工作区有未提交的 tracked 改动 —— 不许发布');
     const v = state.verified;
     if (!v || !v.sha) {
-      fail('P2', '没有发布凭据 build/release/verified.json —— 先跑全量回归并 `--record-verified` 记一笔');
+      fail('P2', '没有发布凭据 build/release/verified.json —— 先跑**与本次改动相关**的闸门，再 `--record-verified` 记一笔（全量 185 只在验收/发版点才要求）');
     } else if (v.sha !== head.sha) {
-      fail('P3', `发布凭据指向 ${String(v.sha).slice(0, 7)}，HEAD 是 ${head.sha.slice(0, 7)} —— 这份提交没跑过回归，不许出门`);
+      fail('P3', `发布凭据指向 ${String(v.sha).slice(0, 7)}，HEAD 是 ${head.sha.slice(0, 7)} —— 这份提交没跑过闸门，不许出门`);
     } else {
-      if (!/^(\d+)\/(\d+)/.test(String(v.suite || ''))) {
-        fail('P4', `发布凭据里的回归读数无法解析：${String(v.suite)}`);
+      // P4：凭据里必须有**可读的验证读数**（全量 `185/185` 或相关闸门清单都算）。
+      //     判的是「有没有真跑过东西」，不是「跑的是不是全量」。
+      if (!String(v.suite || '').trim() || String(v.suite || '').trim() === '(未填)') {
+        fail('P4', `发布凭据里没有验证读数（suite = ${JSON.stringify(v.suite)}）—— 至少写上跑了哪几个闸门`);
       }
-      if (!v.pixelTag) fail('P5', '发布凭据里没有像素基线 tag —— 观感改过就必须重立基线再出门');
+      if (!v.pixelTag) fail('P5', '发布凭据里没有像素基线 tag —— 观感改过就必须在验收点重立基线再出门');
       if (Number(v.privacy) !== 0) fail('P6', `隐私扫描不是 0 命中（${String(v.privacy)}）—— 发布门槛③ 没过`);
     }
   }
