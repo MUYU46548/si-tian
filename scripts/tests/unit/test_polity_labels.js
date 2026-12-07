@@ -485,6 +485,34 @@ async function main() {
     return `方形 100/长条 300>2×${bySqrt.toFixed(0)}/并集 200×60/退化 0/数组顶点 50×30`;
   });
 
+  // ---------- 9. 国名描边（2026-12-07 用户裁决） ----------
+  check('t20 国名必须有描边，且限制在"细而淡"的区间（不许关掉、不许变成粗白框）', () => {
+    const S = mod.POLITY_LABEL_STYLE;
+    assert(S && S.stroke, 'POLITY_LABEL_STYLE.stroke 必须存在（缺了这个键 = 样式漂移）');
+    // 🔴 主判据：描边必须是开的。2026-11-29 我照参考图判"EU4 国名是纯墨字无描边"把它关掉了（3ef92ac），
+    //    一个月后才被用户发现「势力名的文字描边全部离奇消失，又是一次退化」。
+    //    2026-12-07 用户明确：「国名本来就应该有描边啊？」—— 这条从此钉死。
+    eq(S.stroke.enabled, true, '国名描边必须是开的 —— 用户 2026-12-07 裁决，关掉就是退化');
+
+    // 反向：不许超出"细而淡"——宽了会读成一圈白框（这正是当年关掉它的错误理由，但正确做法是调细，不是关掉）
+    assert(Number.isFinite(S.stroke.width), 'stroke.width 必须是有限数');
+    assert(S.stroke.width > 0, `stroke.width 必须 > 0，实际 ${S.stroke.width}`);
+    assert(S.stroke.width <= 2.5, `stroke.width=${S.stroke.width} 太粗（>2.5 会读成白框），应调细而不是关掉`);
+    assert(S.stroke.width >= 0.8, `stroke.width=${S.stroke.width} 太细（<0.8 在深色国土上等于没有）`);
+
+    // 颜色必须带 alpha 且不是纯白：参考图口径是"浅米色、半透明"，纯白 0.9+ 就是白框
+    const c = String(S.stroke.color || '');
+    const m = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)/.exec(c);
+    assert(m, `stroke.color 必须是 rgb()/rgba()，实际 ${JSON.stringify(c)}`);
+    const [r, g, b] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    const alpha = m[4] === undefined ? 1 : Number(m[4]);
+    const isNearWhite = r >= 240 && g >= 240 && b >= 240;
+    assert(!(isNearWhite && alpha >= 0.8),
+      `stroke.color=${c} 是"纯白 + 高不透明"= 白框，与"浅米细边"口径相反`);
+
+    return `enabled=${S.stroke.enabled} / ${S.stroke.width}px / ${c}`;
+  });
+
   // ---------- 汇总 ----------
   const failed = results.filter((r) => !r.ok);
   for (const r of results) {
