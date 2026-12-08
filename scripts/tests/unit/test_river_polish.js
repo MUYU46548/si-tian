@@ -196,6 +196,58 @@ const totalTurn = (list) => {
     return 'w0.2 留 / w0.1 裁 / 2.9× 全画 / 无参照不裁';
   });
 
+  // ── 2026-12-08（卡 066a58db）：概览档的“3~4 格短棍”────────────────────────
+  // 背景实测：自建 193×144 图 1,264 条河里 608 条（48%）只有 3–4 格；
+  // 12-03 的宽度分级在适屏档留 91 条，其中仍有 19 条 ≤4 格 —— 宽度挡不完长度。
+  // 长度闸门必须用**屏幕像素**（与格距解耦），理由见 `riverLongEnough` 的注释。
+  const { riverLongEnough, polylineWorldLength, RIVER_MINLEN_DEFAULTS } = await import(
+    pathToFileURL(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'riverPolish.js')).href
+  );
+
+  check('a12 polylineWorldLength：按世界单位算折线总长（3-4-5 三角形 = 12）', () => {
+    const L = polylineWorldLength([{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 4 }]);
+    assert(Math.abs(L - 7) < 1e-9, `应为 3+4=7，实际 ${L}`);
+    assert(polylineWorldLength([]) === 0 && polylineWorldLength(null) === 0, '空/非法输入应返回 0');
+    return '7 世界单位';
+  });
+
+  check('a13 riverLongEnough：屏幕长度是判据，且随缩放连续（不是跳变）', () => {
+    // 30 世界单位的河：适屏档 0.45× = 13.5px（短棍级）→ 砍；3× = 90px → 画
+    assert(riverLongEnough(30, 0.45) === false, '30 世界单位在 0.45× 只有 13.5px，应被裁（默认阈值 28px）');
+    assert(riverLongEnough(30, 3.0) === true, '同一条河放大到 3× 必须回来（90px）');
+    // 350 世界单位的主干在任何档都不该被裁
+    assert(riverLongEnough(350, 0.45) === true, '主干在适屏档被裁了（157px）');
+    // 阈值处连续：阈值下沿砍、上沿留（用默认阈值算，不写死数字）
+    const px = RIVER_MINLEN_DEFAULTS.minScreenPx;
+    assert(riverLongEnough((px - 0.1) / 0.45, 0.45) === false, '阈值下沿应为砍');
+    assert(riverLongEnough((px + 0.1) / 0.45, 0.45) === true, '阈值上沿应为留');
+    return `默认 ${px}px：13.5→砍 / 90→留 / 157→留`;
+  });
+
+  check('a14 反向探针：关掉长度闸门（minScreenPx=0）→ 上述被砍的必须回来', () => {
+    assert(riverLongEnough(30, 0.45, { minScreenPx: 0 }) === true, '关掉之后短棍仍被砍 —— 判据是常量，不是变量');
+    assert(riverLongEnough(1, 0.45, { minScreenPx: 0 }) === true, '关掉之后 1 单位也不该被砍');
+    // 几何缺失不许静默吞掉（否则"河不见了"会被误当成裁对了）
+    assert(riverLongEnough(0, 0.45) === true, 'worldLen=0 应放行，不是裁掉');
+    return 'minScreenPx=0 全放行；worldLen=0 也放行（不静默吞）';
+  });
+
+  // 🔴 接线闸门：口径写对了但**没人用**等于没做（本项目反复踩"两份实现/接了没接线"）
+  check('a15 接线：features.js 的河流层真的同时过了“宽度”与“长度”两道分级', () => {
+    const fs = require('fs');
+    const src = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'layers', 'features.js'), 'utf8')
+      .replace(/\r\n/g, '\n');
+    assert(/riverPassesLod\(/.test(src), 'features.js 没调 riverPassesLod（宽度分级断了）');
+    assert(/riverLongEnough\(/.test(src), 'features.js 没调 riverLongEnough —— 长度闸门写了但没接线');
+    assert(/polylineWorldLength\(/.test(src), 'features.js 没算世界长度（riverLongEnough 拿不到输入）');
+    // 两者必须在**同一个** lodKeep 表达式里（否则"选中/工具态豁免"只对其中一道生效）
+    const m = src.match(/const lodKeep =[\s\S]{0,400}?;/);
+    assert(m, '找不到 lodKeep 表达式');
+    assert(/riverPassesLod\(/.test(m[0]) && /riverLongEnough\(/.test(m[0]),
+      '两道分级不在同一个 lodKeep 里 —— 选中豁免会只覆盖其中一道');
+    return '同一表达式里两道分级';
+  });
+
   const ok = results.filter((r) => r.ok).length;
   for (const r of results) console.log(`${r.ok ? '✅' : '❌'} ${r.name}  — ${r.detail}`);
   console.log(`\n${ok}/${results.length} 通过`);

@@ -140,3 +140,68 @@ export function riverPassesLod(width, maxWidth, scale, opts = {}) {
   if (frac <= 0) return true;
   return Math.max(0, num(width, 0)) >= maxW * frac;
 }
+
+// ── 最短屏幕长度：概览档的「3~4 格短棍」（2026-12-08，卡 `066a58db`）──────────────
+//
+// 为什么单靠宽度分级不够（实测，不是推测）：
+//   自建 193×144 图 1,264 条河里 **608 条（48%）只有 3–4 格** —— 观感上的"梳齿/毛线团"
+//   就是这批。12-03 立的宽度分级（上面那个 `riverPassesLod`）在适屏档只留 91 条，
+//   但**留下的里面仍有 19 条是 ≤4 格**（占 21%）—— 宽度与长度相关但不等价。
+//
+// 为什么必须用**屏幕**长度而不是格数：
+//   `minCells` 一类按格数的闸门换了格距就漂（格距 10 时 4 格 = 41 世界单位，
+//   格距 36 时 = 144）—— 同一句"至少 4 格"在两张图上说的是两件事（与卡 `352e9684` 同一个病）。
+//   屏幕像素才是"用户这一档到底看不看得见"的度量，也是 `RIVER_MIN_SCREEN_PX` 已经用的口径。
+//
+// 阈值怎么定（实测标定，见 `tests/tools/_audit_river_minlen.mjs`）：
+//   适屏档（实际 scale ≈ 0.523）两张数据集的屏幕长度分位：
+//     自建 193×144 → p05 9.8 / p10 13.8 / p25 23.7 px
+//     真实 692 条   → p05 7.0 / p10 8.4 / p25 11.0 px
+//   取 28px 才让自建图的短棍**归零**（19 → 0 条）—— 这是卡 `066a58db` 的原始要求；
+//   代价是真实项目在适屏档 92 → 75 条（−18%，其中最短的一批正是"梳齿"）。
+//   20px 只到 19 → 1 条，达不到卡的判据，所以默认取 28。
+//   ⚠️ 真阈值仍要以真机同机位 A/B 为准；`window.__SITIAN_RIVER_MINLEN_PX__` 是覆盖口
+//      （与上面两个覆盖口同族，置 0 = 关掉整道闸门）。
+export const RIVER_MINLEN_DEFAULTS = Object.freeze({
+  minScreenPx: 28,
+});
+
+function minlenOverridePx() {
+  try {
+    if (typeof window !== 'undefined') {
+      const v = Number(window.__SITIAN_RIVER_MINLEN_PX__);
+      if (Number.isFinite(v) && v >= 0) return v;
+    }
+  } catch (e) { /* 非浏览器环境忽略 */ }
+  return null;
+}
+
+/** 折线总长（世界单位）—— 河在屏幕上的长度 = 这个 × scale */
+export function polylineWorldLength(pts) {
+  const list = Array.isArray(pts) ? pts : [];
+  let L = 0;
+  for (let i = 0; i + 1 < list.length; i++) {
+    const a = list[i], b = list[i + 1];
+    L += Math.hypot((b.x || 0) - (a.x || 0), (b.y || 0) - (a.y || 0));
+  }
+  return L;
+}
+
+/**
+ * 这条河在本缩放下"够不够长到值得画"。
+ *
+ * @param {number} worldLen     世界单位长度（`polylineWorldLength` 的结果）
+ * @param {number} scale        当前 cameraScale
+ * @param {{minScreenPx?:number}} [opts]
+ * @returns {boolean} true = 画
+ */
+export function riverLongEnough(worldLen, scale, opts = {}) {
+  const over = minlenOverridePx();
+  const minPx = over == null
+    ? Math.max(0, num(opts.minScreenPx, RIVER_MINLEN_DEFAULTS.minScreenPx))
+    : over;
+  if (minPx <= 0) return true;                 // 覆盖口置 0 = 关掉（对照/排障）
+  const L = Math.max(0, num(worldLen, 0));
+  if (!(L > 0)) return true;                   // 没有几何（不该发生）→ 不裁，别静默吞掉
+  return L * Math.max(1e-9, num(scale, 1)) >= minPx;
+}

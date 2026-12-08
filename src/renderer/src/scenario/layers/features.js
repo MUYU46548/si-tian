@@ -26,7 +26,7 @@ import {
 } from '../../utils/riverRender';
 import { weldRiverJunctions, snapRiverTails } from '../../utils/fmg/rivers';
 import { clipPolylineToCoast, MOUTH_OVERSHOOT, MOUTH_PULLBACK } from '../../utils/coastline';
-import { smoothControlPoints, riverPassesLod } from '../../utils/riverPolish';
+import { smoothControlPoints, riverPassesLod, riverLongEnough, polylineWorldLength } from '../../utils/riverPolish';
 
 /** 本图河曲线缓存（键 = 底图 rivers 数组引用；焊接/接尾巴与相机无关） */
 // `ver` = 曲线重建次数（排障用：`window.__RIVER_DRAW__.ver` 能证明“这一帧描的到底是哪一版几何”）
@@ -268,20 +268,35 @@ export function drawRiverPathsLayer(c, view) {
   c.lineJoin = 'round';
   // 河网分级（2026-12-03）：远档只画主河，拉近才长出支流（口径见 `utils/riverPolish.js#riverLodMinFrac`）。
   // 选中的河 / 正在用河流工具时不裁 —— 否则"点不中刚画的那条河"会被当成 bug。
+  //
+  // 长度分级（2026-12-08，卡 `066a58db`）：宽度分级之后再按**屏幕长度**过一道。
+  // 实测宽度分级留下的 91 条里还有 19 条 ≤4 格（适屏档占 21%）—— 那就是"梳齿"。
+  // 口径与理由见 `utils/riverPolish.js#riverLongEnough`（屏幕像素，与格距解耦）。
   const lodSel = new Set(typeof view.riverSelIds === 'function' ? view.riverSelIds() : []);
   if (view.selectedRiverId) lodSel.add(view.selectedRiverId);
   const lodTool = view.tool === 'river';
+  // 排障读数（2026-12-08，卡 `066a58db`）：分级到底裁掉了几条。
+  // 为什么必须有：只看两张图的像素差会得出"闸门没生效"的假结论 ——
+  // 也可能"被裁的都在视口外"。计数口能分开这两件事（见卡里的复核记录）。
+  let lodCulled = 0;
   for (const it of items) {
     if (!it.curve || it.curve.length < 2) continue;
     if (!view.polylineInView(it.curve, minX, minY, maxX, maxY)) continue;
     const lodKeep = lodTool || lodSel.has(it.r && it.r.id)
-      || riverPassesLod(Number(it.r && it.r.width), widthMax, view.cameraScale);
-    if (!lodKeep) continue;
+      || (riverPassesLod(Number(it.r && it.r.width), widthMax, view.cameraScale)
+        && riverLongEnough(polylineWorldLength(it.curve), view.cameraScale));
+    if (!lodKeep) { lodCulled++; continue; }
     // `curve: false` —— 曲线已经在上面算好并焊过，这里不许再平滑一遍（会重新过冲）
     // `taperTail` —— 尾巴焊在主干上的河，河口端要收窄（否则两条支流从两侧汇入会读成 X）
     view.drawOneHandRiver(c, it.curve, it.r, { curve: false, taperTail: it.atJunction === true, widthMax });
   }
   c.restore();
+  if (typeof window !== 'undefined') {
+    window.__RIVER_LOD__ = {
+      total: items.length, culled: lodCulled, drawn: items.length - lodCulled,
+      scale: view.cameraScale, widthMax, at: Date.now(),
+    };
+  }
 }
 
 /** 浮雕图标（山/火山等；矢量名走 Path2D，历史 emoji 由 drawIconOrEmoji 内部 fillText 兜住） */
