@@ -141,12 +141,18 @@ function skeletonForTerrain(terrain) {
   return built;
 }
 
+/** 这次拖动实际搬哪些顶点：拖动的那一个若在选中集里 → 整组；否则只有它自己 */
 function effectiveVertexSelection(vertexIdx) {
   const sel = vertexSelection.value || [];
   return sel.indexOf(vertexIdx) >= 0 ? sel.slice() : [vertexIdx];
 }
 
 let vertexIndexCache = null;   // { terrain, built }
+/**
+ * 共边索引的**按需缓存**：键是 `terrain` 数组本身。
+ * 每次 store 写入都会换数组引用（`setTerrain` / `updateProvincesBatch` 都是新数组），
+ * 所以引用相等 = 几何没变 → 复用；引用变了自然失效，不需要额外的手工失效点。
+ */
 function coincidentIndexFor(terrain) {
   if (vertexIndexCache && vertexIndexCache.terrain === terrain) return vertexIndexCache.built;
   const built = buildCoincidentIndex(terrain);

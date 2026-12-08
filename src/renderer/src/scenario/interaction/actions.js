@@ -191,6 +191,12 @@ function saveEditScenario() {
   }
 }
 
+/**
+ * 单省易主日期（面板的“年-月-日”三格或“自动”按钮）—— 月日精度后是**整列表替换**。
+ * `date = null` → 清除该省全部显式日期（回到自动推算）。
+ * @param {{scenarioId:string, provinceId:string, date:object|null, done?:Function}} p
+ *   `done` 由面板传入：无论成败都回调，让面板把输入框草稿清掉（成败都要显示库里真值）。
+ */
 function onSetChangeDate({ scenarioId, provinceId, date, done }) {
   try {
     if (store.isReadOnly) {
@@ -229,6 +235,7 @@ function onSetChangeDate({ scenarioId, provinceId, date, done }) {
   }
 }
 
+// ⚠️ `tlPlayT` 在模块顶部声明（时间轴区域）—— 播放环与 watch 都要用，别在这里再 let 一次（重复声明会静默遮蔽）
 function tlFrame(t) {
   const dt = Math.min(64, t - st.tlLastT);
   st.tlLastT = t;
@@ -354,6 +361,7 @@ function saveBurgEditor() {
   render();
 }
 
+/** 抬手：整笔一次落库（一条 undo）+ 一句点名回执 */
 function commitOwnerStroke() {
   const ids = [...st.ownerStrokeIds];
   st.ownerStrokeActive = false;
@@ -391,6 +399,10 @@ function commitOwnerStroke() {
   return res;
 }
 
+/**
+ * 抬手：把这一抹翻译成**一次原子写**（改/加/删），并给回执。
+ * 数学在纯函数层（`utils/riverErase.js`，Node 单测钉着），这里只负责问 store、说人话。
+ */
 function commitRiverErase() {
   const stroke = (riverEraseStroke.value || []).map((p) => ({ x: p.x, y: p.y }));
   riverEraseStroke.value = [];

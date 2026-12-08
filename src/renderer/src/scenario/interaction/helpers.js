@@ -137,6 +137,7 @@ function mapWorldSize() {
   return st._mapSizeCache;
 }
 
+/** 逐点宽度（与 `river.width` 同量纲：0.02~0.26） */
 function riverWidthSeries(river, pts) {
   const base = Number(river && river.width) > 0 ? Number(river.width) : 0.02;
   if (!pts || pts.length < 2) return [base];

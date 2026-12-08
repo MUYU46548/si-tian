@@ -70,6 +70,10 @@ function riverNodesFromDraft(draft) {
 }
 
 
+/**
+ * 拖动期间的预览节点（= 抬手会落库的那一条）。按 **60ms 节流** —— 几何链里有抽稀与按弧长
+ * 重采样，逐帧算没必要（河笔迹最多 `RIVER_MAX_DRAFT_POINTS` 个采样点，但预览只要跟上手感）。
+ */
 function riverPreviewNodes() {
   const draft = riverDraft.value || [];
   if (draft.length < 2) return [];
@@ -80,6 +84,7 @@ function riverPreviewNodes() {
   return pts;
 }
 
+/** 折线总长（世界单位）—— 用来算"该给多少个控制点" */
 function draftWorldLength(pts) {
   let sum = 0;
   for (let i = 0; i + 1 < (pts || []).length; i++) {
@@ -129,15 +134,31 @@ function riverMinWidthForNet() {
   return RIVER_NET_MIN_PX_BASE + (RIVER_NET_MIN_PX_MAX - RIVER_NET_MIN_PX_BASE) * (1 - t);
 }
 
+// ══════════════════════════════════════════════════════════════════════════
+// 剧本底图的**河流节点编辑**（2026-10-17）
+//
+// 为什么必须补：底图侧的河此前只有 add / remove —— “画完之后想微调”在数据层
+// 与交互层**两个地方都没有出口**（行星图早就有的“拖节点 / 加拐点 / 删整条”）。
+// 用户原话是"保底也要做，强化地图编辑器本身，让用户可以随心所欲画河流"。
+//
+// 🔴 底图河的坐标是**底图自身坐标系**，与行星图的高度图不是一回事 ——
+//    所以这里**不做流向约束**（`clampRiverNode`）：底图河边上的"高度"只是当底图
+//    恰好绑了行星/带了高度图时才存在，硬套会把节点弹到用户没点的地方。
+//    真实约束由用户的眼睛承担，撤销由 Ctrl+Z 承担（一次编辑 = 一条 undo）。
+// ══════════════════════════════════════════════════════════════════════════
+
+/** 手画的河（id 前缀 iver_）—— 与 drawRiverPaths 同一口径，导入河不参与节点编辑 */
 function handDrawnRivers() {
   return (baseMap.value?.rivers || []).filter((r) => r && String(r.id || '').indexOf('river_') === 0);
 }
 
+/** 命中哪一条手画河（河身容差随相机缩放换算） */
 function hitBaseMapRiver(wx, wy) {
   const tol = px(RIVER_HIT_PX);
   return hitTestRiver(handDrawnRivers(), wx, wy, tol);
 }
 
+/** 河身上离给定世界点最近的那一点（返回 dist 供调用方判闸门） */
 function snapToPolyline(w, points) {
   const pts = Array.isArray(points) ? points : [];
   if (!w || pts.length === 0) return null;
@@ -155,6 +176,7 @@ function snapToPolyline(w, points) {
   return best;
 }
 
+/** 起笔是否有"母河"可接（返回 { river, point, dist } 或 null）—— 只看手画河（导入河不参与编辑） */
 function hitHandRiverBranchAnchor(wx, wy) {
   const tol = px(RIVER_BRANCH_SNAP_PX);
   let best = null;
@@ -192,6 +214,8 @@ function segmentHits(p1, p2, p3, p4) {
   return segmentsProperlyIntersect(p1, p2, p3, p4);
 }
 
+/** 两条线段是否相交（**含端点接触与共线重叠**）。见下方同名实现的注释。 */
+/** 折线与折线的交点数（用于"穿回母河"与"自交"两条判定） */
 function countPolylineCrossings(a, b) {
   const A = Array.isArray(a) ? a : [];
   const B = Array.isArray(b) ? b : [];
@@ -204,6 +228,7 @@ function countPolylineCrossings(a, b) {
   return n;
 }
 
+/** 自交段数（相邻段共享端点，天然不算相交） */
 function countSelfCrossings(pts) {
   const P = Array.isArray(pts) ? pts : [];
   let n = 0;
@@ -230,6 +255,7 @@ function riverSideRef(points) {
   return best;
 }
 
+/** 点在直线 a→b 的哪一侧（>0 左 | <0 右 | 0 线上；只看符号，不看距离） */
 function sideOfLine(a, b, p) {
   const v = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
   return v > 1e-9 ? 1 : (v < -1e-9 ? -1 : 0);
@@ -270,6 +296,7 @@ function countCrossingsWithExisting(draft, minPerRiver = 2) {
   return { total, worst };
 }
 
+/** 命中**选中那条河**的第几个节点（-1 = 没中） */
 function hitRiverNodeIndex(wx, wy) {
   const r = selectedRiver.value;
   if (!r) return -1;
@@ -300,6 +327,7 @@ function moveRiverNodeTo(world) {
   renderCoalesced();
 }
 
+/** 拖动期间**画的是草稿**（含正在拖的那个点）；没在拖就画 store 里的真值 */
 function riverNodesForRender(r) {
   const drag = riverDrag.value;
   if (drag && r && drag.riverId === r.id && drag.points) return drag.points;

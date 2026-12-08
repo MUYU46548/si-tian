@@ -108,10 +108,16 @@ function main() {
   const parsed = parse(SRC, { filename: 'ScenarioMap.vue' });
   const ast = parsed.descriptor.template && parsed.descriptor.template.ast;
 
-  check('m1 SFC 行数 ≤6,120（判据 ≤8,500；… → 6,400 → 6,310 → 6,120）', () => {
+  // 🔻 2026-12-08 棘轮下调：6,119 → 5,762（−357）。瘦身做了什么：
+  //    ① 34 块函数文档（185 行）跟着函数搬回了 `scenario/interaction/*.js` ——
+  //       这是 2026-10-31 那批搬家留下的断层（函数走了、JSDoc 留在原地）；
+  //    ② 29 个河流调参常量（含文档 122 行）抽成 `scenario/riverTuning.js` 单源。
+  //    两条新闸门钉在 `unit/test_scenario_map_slim.js`（s1/s1b/s2 + 三个负向探针）。
+  check('m1 SFC 行数 ≤5,762（判据 ≤8,500；… → 6,400 → 6,310 → 6,120 → 5,762）', () => {
     const n = SRC.split('\n').length;
-    assert(n <= 6120, `ScenarioMap.vue 实测 ${n} 行，超过 6,120 —— 又往这个文件里堆东西了？`
-      + '新东西请进 scenario/panels/（含 toolbar/）的子组件或 scenario/ 下的模块，别塞回这里。');
+    assert(n <= 5762, `ScenarioMap.vue 实测 ${n} 行，超过 5,762 —— 又往这个文件里堆东西了？`
+      + '新东西请进 scenario/panels/（含 toolbar/）的子组件或 scenario/ 下的模块，别塞回这里。'
+      + '（判据是**棘轮**：只许降。真要加东西就先在别处腾出等量空间。）');
     return `${n} 行`;
   });
 

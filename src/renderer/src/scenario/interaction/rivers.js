@@ -102,6 +102,11 @@ export function createRiverActions(ctx) {
     store,
   } = rest;
 
+/**
+ * 落库一条手画河（抬笔收口；一条河 = 一条 undo）。
+ * @param {boolean} [fromBrush] 是否来自"拖笔"（决定回执措辞与短笔迹的处理）
+ * @returns {object|null} 成功时返回新河（供 onCanvasClick 立刻选中）
+ */
 function finishRiverDraft(fromBrush = false) {
   const draft = riverDraft.value || [];
   const parentId = riverDraftParentId.value;
@@ -214,6 +219,23 @@ function finishRiverDraft(fromBrush = false) {
   return newRiverId ? (baseMap.value?.rivers || []).find((x) => x && x.id === newRiverId) || null : null;
 }
 
+/**
+ * 一条手画河的**逐点宽度序列**（源头细 → 河口粗）—— 见 `drawCurvedRiver`/`taperWidths`。
+ *
+ * 🔴 用户原话“不会有粗细变化吗？你没看过真实的地图吗？”：
+ *    手画河此前是**一个线宽画到底**，所以形状再对也像一根管子。
+ *    这里按 `width` 字段（"河口宽度"）反推源头宽度，中间用三次方根过渡 ——
+ *    **同一份数据在两个视图里给同一条河同样的粗细比**。
+ *
+ * 🔴 2026-10-17 第六修的量纲教训（第三次强调）：`width` 是**世界单位**，
+ *    而世界单位宽不宽**取决于是谁在看** —— 底图可以缩到 14%（用户实测截图就是 14%），
+ *    那时 `width=1.6` 只有 **0.22 屏幕像素** → 一条几乎看不见的细线。
+ *    "在 100% 下多粗"完全没有意义，**判据只能是屏幕像素**。
+ *    所以这里做两件事：
+ *      ① 世界单位量级先抬到与自动河同一量程（自动河河口实测 3.3 世界单位）；
+ *      ② 给一个**屏幕像素下限**（`RIVER_MIN_SCREEN_PX`）——缩多远都还看得见，
+ *         这也是真实地图的做法（河流线宽相对屏幕，不相对比例尺）。
+ */
 function riverWidthsFor(river, count, opts = {}) {
   // 🔴 2026-10-17 第七修：`width` 是**显示宽度**（世界单位），量纲 = 河宽字段自己的
   //    `RIVER_WIDTH_MIN..MAX`（1..12）。以前落库压在 0.4~1.6，于是
@@ -278,6 +300,18 @@ function riverWidthsFor(river, count, opts = {}) {
   return tapered;
 }
 
+/**
+ * 河流的**陆地判定** —— 自动河流裁剪专用，**单一实现**。
+ *
+ * 🔴 口径 = **省份掩膜独占**（2026-10-16 第五修）。上一轮这里是“掩膜 ∪ 高度场”，
+ *    并据"实测 9/2785 越界"认为已修好 —— 实际上并集**让越界变多了**，理由与实测见函数体内注释。
+ *    一句话：**掩膜在时高度场不许插话**；掩膜不在（还没画省份的空底图）才用高度场兜底。
+ *
+ * ⚠️ 与"源头必须离海 ≥2 格"那道闸门**现在同口径了**（`scenarioEditing.landMaskFor` →
+ *   `traceRivers({ isLand })` 也是纯掩膜）—— 源头与几何用同一份陆地定义，
+ *   不会再有"源头在海上、河道在陆上"这种自相矛盾。
+ * ⚠️ 高度按**规则栅格**定位（O(1)），不是逐点扫网格（那会退化成 O(格数) × 段数）。
+ */
 function makeRiverLandCheck(mask) {
   const hm = baseMapKey.value ? store.getHeightmapFor(baseMapKey.value) : null;
   const grid = hm && hm.grid;
@@ -325,6 +359,23 @@ function makeRiverLandCheck(mask) {
   return heightIsLand;
 }
 
+/**
+ * 把**河链**画成曲线（自动河的唯一画法，2026-10-17 第八修）。
+ *
+ * 与逐段画法的本质区别（用户“支气管模拟器”的根因）：
+ *   · 逐段：N 根一格长小棍，每根独立 `beginPath/stroke` → 分叉处像"劈开的三根棍"，
+ *     而且每根都是直线、段与段之间**没有共享几何** → 结构上不可能连成一条河；
+ *   · 按链：一条链是"源头 → 汇流点/河口"的**完整折线**，压到 8~14 个控制点后
+ *     交给 Catmull-Rom → 一条**大尺度弯曲**的连续曲线；分叉是"链与链的端点相接"。
+ *
+ * 宽度：每条链取自己的 `flow`，按**本幅图流量上界**映射到屏幕像素（干流粗、支流细），
+ * 链内部再按"源头细 → 下游粗"过渡（指数 1.6，与 `taperWidths` 同一口径）——
+ * 真实河流的第一特征。
+ *
+ * @param {CanvasRenderingContext2D} c
+ * @param {Array<Array<{x:number,y:number,flow:number}>>} paths 每条链的控制点（已 thin）
+ * @param {{toPx:(w:number)=>number, maxFlow:number, color:string, minPx:number, subdiv:number}} opts
+ */
 function strokeRiverNetworkAsPaths(c, paths, opts) {
   const subdiv = Number.isFinite(opts.subdiv) ? opts.subdiv : 6;
   const flowMax = Number.isFinite(opts.maxFlow) && opts.maxFlow > 1 ? opts.maxFlow : 1;
@@ -535,6 +586,17 @@ function autoRiverPartsFor(net, terrain, segMax) {
   return out;
 }
 
+/**
+ * 把选中的河**裁到海岸线**（用户点名要过的按钮；2026-10-17 第五轮）。
+ *
+ * 为什么是按钮不是自动：有人**就是要**画进海里做三角洲/河口（他明确说过）。
+ * 所以只在他按下时裁，且一条撤销可撤回。
+ *
+ * 口径与"自动河/导入河裁海岸线"**完全同一份**：
+ *   · 陆地判定 = `makeRiverLandCheck(landMaskFor(terrain))`（省份掩膜独占，第五修的结论）
+ *   · 裁剪算法 = `clipPolylineToCoast`（与导入河同一条）
+ * 这里**不另写**一套 —— 本项目反复踩"同一个能力两份实现，改一处另一处不变"。
+ */
 function clipSelectedRiversToCoast() {
   const ids = riverSelIds();
   if (!ids.length) { statusMsg('裁海岸线：先选中要裁的河流（点它的河身，或 Shift+拖动框选）'); return false; }

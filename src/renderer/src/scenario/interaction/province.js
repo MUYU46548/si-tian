@@ -111,6 +111,24 @@ function perfMeasure(label, a, b) {
   } catch (e) { return 0; }
 }
 
+/**
+ * 轨迹 → 省份环（预览与落库共用）。
+ * @param {Array} rawPts 手迹采样点（世界坐标）
+ * @param {object} opts `{ snap }` —— 画省份默认吸附到已有省界；Shift 旁路
+ * @returns {{ring: Array, simplified: number, snapped: number}|null} null = 轨迹太短，不成形
+ */
+/* ══════════════════════════════════════════════════════════════════════════
+ * 自由绘制的**唯一几何链**：预览 = 落库（2026-10-17 第四轮）
+ *
+ * 暮雨的说法：“主要是编辑体验这一块，不要搞成描点连线模拟器就行”。
+ * 此前松手**前**的预览是一条**手抖折线**（`tracePath(freeTrace)`），而松手**后**落库的是
+ * 另一条形状（简化 → 贴骨架 → 贝塞尔平滑）—— 两条不一样，预览就只是"笔迹"，不是
+ * "你将得到的那块地"。现在预览与落库都走 `freeTraceRing()`，做到**按什么看到什么**。
+ *
+ * ⚠️ 贴骨架那段是 O(点数 × 骨架点数)：415 省底图上**不能每帧跑** →
+ *    ① 骨架按 `terrain` 引用缓存（`skeletonCache`，同 `coincidentIndexFor` 的口径）；
+ *    ② 预览形状按 **60ms** 节流（手感线仍逐帧跟手，只有"地块形状"是 ~16fps）。
+ * ══════════════════════════════════════════════════════════════════════════ */
 function freeTraceRing(rawPts, { snap = false, sanitize = true } = {}) {
   // T7：先过 perfect-freehand 的中心线稳定器（streamline），再 RDP 简化。
   // 预览与落库共用这一条链；稳定器对 100 点量级实测 p95 0.2ms（H1b spike）。
@@ -173,6 +191,15 @@ function freeTraceRing(rawPts, { snap = false, sanitize = true } = {}) {
   return { ring: conformed, simplified: pts.length, snapped: conformed.length, cleaned };
 }
 
+/**
+ * 描轮廓落库（E，2026-10-11）：把笔迹**围住的那块地**从邻省手里改到目标省。
+ *
+ * 语义与“画省份”的区别（同一个手势，两件事）：
+ *   · 画省份 = 新建一个省（区域是笔迹**描出的轮廓**）
+ *   · 描轮廓 = 改已有省份的边界（区域是笔迹**围出的闭合形状**，目标省 = 区域里占比最高的那个）
+ * 落库只在 store（`applyProvinceOutline`）—— 判定与几何**单源**，组件只负责翻译结果。
+ * @returns {boolean} 是否算"这一笔已经成型"（false → 让随后的 click 走描点分支）
+ */
 function commitOutlineTrace(pts) {
   if (!ensureBaseMap()) return false;
   // 🔴 与预览**同一条链**（`freeTraceRing`，不贴骨架 —— 描轮廓本来就是"只改这一段边界"，

@@ -1301,6 +1301,21 @@ import { useSaveDisplay } from '../composables/useSaveDisplay';
 //    注入落盘失败态）。显示合成一律走 `useSaveDisplay()`，**不要**在这里再写第二份 computed。
 import { useStatusBarState } from '../composables/useStatusBar';
 
+// 河流调参常量：**唯一来源** `scenario/riverTuning.js`（2026-12-08 从本文件搬出）
+// ⚠️ 真机探针从 `setupState` 读这些值 —— 所以**整块都 import 进来**（包括当前代码暂时只被
+//    文档提到的两个）：少 import 一个，探针就读到 undefined，然后静默回落成它自己写死的默认值，
+//    那正是“判据看着绿、实际没量到东西”。
+import {
+  RIVER_TRACE_MIN_STEP_PX, RIVER_TARGET_NODES, RIVER_NODE_SPACING_PX, RIVER_MIN_NODES,
+  RIVER_MAX_NODES, RIVER_MAX_DRAFT_POINTS, RIVER_HANDLE_MAX, RIVER_HANDLE_MIN_ZOOM,
+  RIVER_BRUSH_MIN_POINTS, RIVER_ERASE_RADIUS_PX, RIVER_ERASE_MIN_STEP_PX, RIVER_WIDTH_DATA_SCALE,
+  RIVER_WIDTH_DEFAULT, RIVER_MIN_SCREEN_PX, RIVER_MIN_SCREEN_CAP_PX, RIVER_WORLD_FLOOR,
+  RIVER_MEANDER_RATIO, RIVER_MEANDER_MAX_PX, RIVER_PATH_MAX, RIVER_PATH_MIN_POINTS,
+  RIVER_PATH_CONTROL_POINTS, RIVER_NET_CURVE_SUBDIV, RIVER_FLOW_KEEP_RATIO, RIVER_NET_CELL_PX_OK,
+  RIVER_NET_MIN_PX_BASE, RIVER_NET_MIN_PX_MAX, RIVER_CURVE_SUBDIV, RIVER_BRANCH_SNAP_PX,
+  RIVER_SMOOTH_SOURCE_HEIGHT,
+} from '../scenario/riverTuning';
+
 // 外交表（N3a-2，2026-11-02）：按需异步加载 —— 只在用户点“外交”时才拉这份面板，
 // 不进首屏（与 App.vue 的面板同一条纪律）。面板本身只读，数据全部来自 store 与事件账本。
 const DiplomacyPanel = defineAsyncComponent(() => import('./DiplomacyPanel.vue'));
@@ -1508,7 +1523,6 @@ const baseMapCanSynthesizeTerrain = computed(() =>
   && !baseMapBoundPlanet.value
   && Array.isArray(rawTerrain()) && rawTerrain().length > 0);
 
-/** “按轮廓生成地形”—— 见按钮注释：给自建底图一个能长出河流的本地地形起点 */
 // synthesizeBaseMapTerrainFromShape 已搬到 misc.js（2026-10-31）
 
 
@@ -1613,8 +1627,6 @@ const riverSmoothPasses = ref(1);
  */
 const terrainShade = ref(false);
 const terrainShadeStrength = ref(1);
-/** 勾上平滑时把源头高度闸门下调到这个值（实测 60 → 0 条、40 才有河） */
-const RIVER_SMOOTH_SOURCE_HEIGHT = 40;
 
 /**
  * 🔴 **这份地形能不能生出长河**（2026-10-16 第三轮，查导入链路时量出来的硬结论）。
@@ -1966,10 +1978,6 @@ function toggleRiverSelection(id) {
   return !has;
 }
 
-/**
- * “点选一条河”的唯一落点（2026-10-27 抽出来：mousedown 记账、mouseup 结算、click 兜底
- * 三条路都走它，避免"点了没反应/选不中"那类三套实现）。
- */
 // applyRiverPick 已搬到 riverOps.js（2026-10-31）
 
 /** 框选状态（Shift+拖动）：`{ x0, y0, x1, y1 }` 世界坐标；null = 没在框 */
@@ -1999,12 +2007,6 @@ function segmentHitsBox(ax, ay, bx, by, box) {
   return t0 <= t1;
 }
 
-/**
- * 框住了哪些河。
- * 🔴 判据必须包含"**线段穿过框**"，不能只看"顶点在框内"：河的点很稀疏
- *    （一段可能跨几百世界单位），只判顶点会让"框住河身中部"完全选不中，
- *    用户会以为框选坏了（本项目已多次踩"判据与视觉效果不一致"）。
- */
 // riversInBox 已搬到 misc.js（2026-10-31）
 
 /** 正在拖的节点：{ riverId, index, oldNodes } —— `oldNodes` 是**按下那一刻**的快照（undo 档） */
@@ -2215,10 +2217,6 @@ const sortedScenarios = computed(() => {
   return allSortedScenarios.value.filter((s) => scenarioGroupIdOf(s) === activeGroupId.value);
 });
 
-/**
- * 切剧本集：选择第一段并同步游标；空组则清空选中（时间轴无帧）。
- * 不走 `selectScenarioAt` 的“找不到就 return”—— 空组是合法状态。
- */
 // switchGroup 已搬到 misc.js（2026-10-31）
 
 
@@ -2317,7 +2315,6 @@ function pickPolityAt(wx, wy) {
   return { prov, polity };
 }
 
-/** 抬手：整笔一次落库（一条 undo）+ 一句点名回执 */
 // commitOwnerStroke 已搬到 actions.js（2026-10-31）
 
 
@@ -2410,19 +2407,9 @@ const sliceExportBusy = ref(false);
 
 
 
-/**
- * 单省易主日期（面板的“年-月-日”三格或“自动”按钮）—— 月日精度后是**整列表替换**。
- * `date = null` → 清除该省全部显式日期（回到自动推算）。
- * @param {{scenarioId:string, provinceId:string, date:object|null, done?:Function}} p
- *   `done` 由面板传入：无论成败都回调，让面板把输入框草稿清掉（成败都要显示库里真值）。
- */
 // onSetChangeDate 已搬到 actions.js（2026-10-31）
 
 
-/**
- * 批量设置易主日期（面板的“统一设为该日 / 固化推算值 / 全部清空”）—— 一条 undo。
- * 回执必须点名改了几省、清了几省（否则用户不知道这次批量到底动了什么）。
- */
 // onSetChangeDatesBulk 已搬到 riverOps.js（2026-10-31）
 
 
@@ -2444,7 +2431,6 @@ let tlLastT = 0;
 const eraFade = createEraFade({ tlEra, render });
 
 
-// ⚠️ `tlPlayT` 在模块顶部声明（时间轴区域）—— 播放环与 watch 都要用，别在这里再 let 一次（重复声明会静默遮蔽）
 // tlFrame 已搬到 actions.js（2026-10-31）
 
 
@@ -2927,26 +2913,6 @@ let freeTraceRejectReason = '';
 const emptyHintDismissed = ref(false);
 let suppressDrawClick = false;      // 一笔成型后紧随的 click 不要再落顶点
 
-/* ══════════════════════════════════════════════════════════════════════════
- * 自由绘制的**唯一几何链**：预览 = 落库（2026-10-17 第四轮）
- *
- * 暮雨的说法：“主要是编辑体验这一块，不要搞成描点连线模拟器就行”。
- * 此前松手**前**的预览是一条**手抖折线**（`tracePath(freeTrace)`），而松手**后**落库的是
- * 另一条形状（简化 → 贴骨架 → 贝塞尔平滑）—— 两条不一样，预览就只是"笔迹"，不是
- * "你将得到的那块地"。现在预览与落库都走 `freeTraceRing()`，做到**按什么看到什么**。
- *
- * ⚠️ 贴骨架那段是 O(点数 × 骨架点数)：415 省底图上**不能每帧跑** →
- *    ① 骨架按 `terrain` 引用缓存（`skeletonCache`，同 `coincidentIndexFor` 的口径）；
- *    ② 预览形状按 **60ms** 节流（手感线仍逐帧跟手，只有"地块形状"是 ~16fps）。
- * ══════════════════════════════════════════════════════════════════════════ */
-
-/**
- * 轨迹 → 省份环（预览与落库共用）。
- * @param {Array} rawPts 手迹采样点（世界坐标）
- * @param {object} opts `{ snap }` —— 画省份默认吸附到已有省界；Shift 旁路
- * @returns {{ring: Array, simplified: number, snapped: number}|null} null = 轨迹太短，不成形
- */
-// freeTraceRing 已搬到 province.js（2026-10-31）
 
 
 /** 预览形状的节流缓存（手感线不用它；只有"地块形状"用） */
@@ -2981,16 +2947,6 @@ function focusNewProvince(id, fallback) {
   });
 }
 
-/** 自由绘制轨迹 → 省份（轨迹太短则放弃，仍由描点分支处理） */
-/**
- * 描轮廓落库（E，2026-10-11）：把笔迹**围住的那块地**从邻省手里改到目标省。
- *
- * 语义与“画省份”的区别（同一个手势，两件事）：
- *   · 画省份 = 新建一个省（区域是笔迹**描出的轮廓**）
- *   · 描轮廓 = 改已有省份的边界（区域是笔迹**围出的闭合形状**，目标省 = 区域里占比最高的那个）
- * 落库只在 store（`applyProvinceOutline`）—— 判定与几何**单源**，组件只负责翻译结果。
- * @returns {boolean} 是否算"这一笔已经成型"（false → 让随后的 click 走描点分支）
- */
 // commitOutlineTrace 已搬到 province.js（2026-10-31）
 
 
@@ -3019,29 +2975,10 @@ const VERTEX_OVERLAP_WORSEN_MARGIN = 0.05;
 //   配对判定在 `utils/vertexSharing.js`（纯函数 + Node 单测），这里只做编排。
 // ══════════════════════════════════════════════════════════════════════════════
 
-/** 这次拖动实际搬哪些顶点：拖动的那一个若在选中集里 → 整组；否则只有它自己 */
 
-/**
- * 共边索引的**按需缓存**：键是 `terrain` 数组本身。
- * 每次 store 写入都会换数组引用（`setTerrain` / `updateProvincesBatch` 都是新数组），
- * 所以引用相等 = 几何没变 → 复用；引用变了自然失效，不需要额外的手工失效点。
- */
-
-
-/** mousedown 时算一次共边索引与联动表（mousemove 里复用 —— 每帧重算索引会拖垮帧预算） */
 // beginVertexLinkContext 已搬到 provinceOps.js（2026-10-31）
 
 
-/**
- * 跟随邻省的**预览**（只画不改）：按 `provId` 分组，一组里可以带多个环。
- *
- * 🔴 必须先**按环把位移累积起来、再整体 `shiftPoints` 一次** —— 首版写成
- *    "每个联动顶点各算一次整环的 shiftPoints，然后覆盖同组结果"，于是同一条环上
- *    只有**最后一个**顶点动、其余全部原地不动（test_102 当场量出 B 的 4 个同位顶点只动了 1 个）。
- *    这不是预览问题：落库走的是同一份预览，所以它同时是**数据**问题。
- *
- * @returns {Array<{provId:string, rings:Array<{ringIdx:number, points:Array}>}>}
- */
 // buildLinkedPreview 已搬到 provinceOps.js（2026-10-31）
 
 
@@ -3059,77 +2996,16 @@ function collectLinkedPatches(preview) {
   return out;
 }
 
-/**
- * 多省版压叠闸门（P1）：跟随的邻省走**同一度量、同一"只对恶化发问"**口径。
- * 它们只会涨，仍可能涨到第三个省身上；**一家被拒 → 整次拖动都不落库**（不留半截）。
- */
 // confirmVertexBatchOverlap 已搬到 provinceOps.js（2026-10-31）
 
 
 
-/**
- * 顶点编辑的**压叠闸门**（2026-10-11）。
- *
- * 与新建省份的闸门（`addProvinceWithOverlapGate`）共用同一份度量 —— 但**判定单源在 store**：
- * 这里只调 `store.previewProvinceOverlap()`（`test_79` f0 硬断言组件里连那个纯函数的名字都不许出现），
- * 组件只负责"问人"。差别只在两点：
- *   ① **先量后写**：候选几何是 `{...prov, ...patch}`（还没落库），用户点“取消”就什么也不发生，
- *      不需要"写完再撤销"那套（那会给一次拖拽留下两条历史）。
- *   ② **只对"恶化"发问**：真实数据里有**本来就互相压着**的省份（格点时代留下的），
- *      若只要 `ratio > 阈值` 就问，用户每拖一个顶点都会被弹一次 —— 把一个既存问题算到
- *      这一下手势头上，很快就会练成"闭眼点确定"。所以判据是“这次拖动让它更压了吗”。
- *
- * @param {object} before 拖动前的省份对象（当前库里的那份）
- * @param {object} after  拖动后的候选省份对象（未落库）
- * @returns {boolean} true = 允许写入
- */
 // confirmVertexMoveOverlap 已搬到 provinceOps.js（2026-10-31）
 
 
 // addProvinceWithOverlapGate 已搬到 provinceOps.js（2026-10-31）
 
 
-/**
- * 🔴 **手画河的笔迹参数**（2026-10-16，画河保底）。
- *
- * `RIVER_TRACE_MIN_STEP_PX` = 收点/抽稀的**最小间距（屏幕像素）**。
- *   为什么用屏幕 px 而不是世界单位：缩得越小采样越稀 —— 与"缩远了本来就画不出细节"的手感一致，
- *   而且换个底图尺度不用改数字。
- *   太小学生 拖笔就攒出上千节点（节点编辑不可用、JSON 白胖）；太大笔迹会变折线。
- * `RIVER_SMOOTH_ITERATIONS` = 抬笔时 Chaikin 迭代次数（2 是既有实测常用值，见 `polylineSmooth.js`）。
- */
-const RIVER_TRACE_MIN_STEP_PX = 10;
-/**
- * 🔴 **节点数上限**（2026-10-17 第六修）——"画出来一堆点"的根治。
- *
- * 用户截图里那条河是**几百个圆点糊成的虚线**，根因是点数**由拖动时长决定**：
- * 收点按屏幕 6px 间距（一条横穿屏幕的笔迹 ≈ 120 点）→ Chaikin 2 轮 ×4 → **~480 点**，
- * 而屏幕上线长只有 ~700px → 节点间距 < 2px → 手柄糊成一条点线。
- *
- * 现在：**先按弧长把笔迹压到 `RIVER_TARGET_NODES` 个控制点**，Chaikin 只跑 1 轮
- * （点已经少了，1 轮就够切角，且不会把点数乘到失控）。
- * 目标值按"一个控制点 ≈ 18 屏幕像素"取 —— 与真实地图的河网精度同一量级，
- * 也给节点编辑留出了"点得到"的余地（间距太密的话节点根本拖不准）。
- */
-const RIVER_TARGET_NODES = 40;
-const RIVER_NODE_SPACING_PX = 30;
-const RIVER_MIN_NODES = 6;
-const RIVER_MAX_NODES = 72;
-/** 一次笔迹最多收几个原始点（防止用户长按慢拖把内存/渲染拖垮 —— 见 `riverDraftTooLong`） */
-const RIVER_MAX_DRAFT_POINTS = 600;
-/**
- * 节点手柄的**可见性闸门**（2026-10-17 第六修）。
- * 点数超过它、或缩放低于它，就只画"活动节点"那一个。
- * 理由：手柄是给"我要拖某一个点"用的，不是给"看这条河长什么样"用的 ——
- * 点数一多、缩放一小，满屏圆点会把河本身盖掉（用户截图：一堆点而不是线）。
- */
-const RIVER_HANDLE_MAX = 120;
-const RIVER_HANDLE_MIN_ZOOM = 1.2;
-/**
- * 抬笔时低于这个点数视为“只是点了一下”→ **不落库**（当作选河/加拐点，见 onCanvasClick）。
- * 与行星图 `RIVER_BRUSH_MIN_POINTS` 同一口径：拖 2px 手抖不该被当成画一条河。
- */
-const RIVER_BRUSH_MIN_POINTS = 4;
 
 // ══════════════════════════════════════════════════════════════════════════
 // 河流橡皮（2026-10-18 第十八修·三）—— 暮雨原话：
@@ -3144,150 +3020,23 @@ const RIVER_BRUSH_MIN_POINTS = 4;
 // 🔴 只擦**手画的河**（id 前缀 `river_`）：导入河是别人 .map 里的数据、自动河是推演出来的
 //    中间产物 —— 擦掉它们要么毁掉导入数据、要么下次生成又回来（"擦了又出现"最误导人）。
 // ══════════════════════════════════════════════════════════════════════════
-/**
- * 橡皮半径（**屏幕像素**，18 ⇒ 直径 36px）。
- * 🔴 为什么是屏幕像素：河节点间距是按屏幕像素定的（`RIVER_NODE_SPACING_PX` = 30px），
- *    橡皮跟着屏幕走，任何缩放档下"抹一下能擦掉一段"的手感才一致（世界单位会让缩远了擦不动）。
- *    18 这个值取在"半个节点间距"之上 —— 保证垂直抹过河身时至少吃掉一个节点。
- */
-const RIVER_ERASE_RADIUS_PX = 18;
-/** 擦除轨迹的采样最小间距（屏幕像素）—— 与拖笔同口径，避免一次拖动攒上千个采样点 */
-const RIVER_ERASE_MIN_STEP_PX = 6;
 const riverEraseStroke = ref([]);
 
-/**
- * 抬手：把这一抹翻译成**一次原子写**（改/加/删），并给回执。
- * 数学在纯函数层（`utils/riverErase.js`，Node 单测钉着），这里只负责问 store、说人话。
- */
 // commitRiverErase 已搬到 actions.js（2026-10-31）
 
 
 
-/**
- * 拖动期间的预览节点（= 抬手会落库的那一条）。按 **60ms 节流** —— 几何链里有抽稀与按弧长
- * 重采样，逐帧算没必要（河笔迹最多 `RIVER_MAX_DRAFT_POINTS` 个采样点，但预览只要跟上手感）。
- */
-
-/**
- * 落库一条手画河（抬笔收口；一条河 = 一条 undo）。
- * @param {boolean} [fromBrush] 是否来自"拖笔"（决定回执措辞与短笔迹的处理）
- * @returns {object|null} 成功时返回新河（供 onCanvasClick 立刻选中）
- */
 // finishRiverDraft 已搬到 rivers.js（2026-10-31）
 
 
-/** 折线总长（世界单位）—— 用来算"该给多少个控制点" */
 
-/**
- * 一条手画河的**逐点宽度序列**（源头细 → 河口粗）—— 见 `drawCurvedRiver`/`taperWidths`。
- *
- * 🔴 用户原话“不会有粗细变化吗？你没看过真实的地图吗？”：
- *    手画河此前是**一个线宽画到底**，所以形状再对也像一根管子。
- *    这里按 `width` 字段（"河口宽度"）反推源头宽度，中间用三次方根过渡 ——
- *    **同一份数据在两个视图里给同一条河同样的粗细比**。
- *
- * 🔴 2026-10-17 第六修的量纲教训（第三次强调）：`width` 是**世界单位**，
- *    而世界单位宽不宽**取决于是谁在看** —— 底图可以缩到 14%（用户实测截图就是 14%），
- *    那时 `width=1.6` 只有 **0.22 屏幕像素** → 一条几乎看不见的细线。
- *    "在 100% 下多粗"完全没有意义，**判据只能是屏幕像素**。
- *    所以这里做两件事：
- *      ① 世界单位量级先抬到与自动河同一量程（自动河河口实测 3.3 世界单位）；
- *      ② 给一个**屏幕像素下限**（`RIVER_MIN_SCREEN_PX`）——缩多远都还看得见，
- *         这也是真实地图的做法（河流线宽相对屏幕，不相对比例尺）。
- */
 // riverWidthsFor 已搬到 rivers.js（2026-10-31）
 
-/**
- * 河道宽度的显示口径（**单一来源**，画布与"调到多粗"都用它）：
- *   · `RIVER_WIDTH_DATA_SCALE = 2.4`：数据里的 width 乘这个倍数是**世界单位**宽度。
- *     取 2.4 是让默认宽度（3.5）× 2.4 = 8.4 世界单位 ≈ **8.4 屏幕像素 @100%**
- *     —— 与用户参考图上的主干河一个量级（实测参考图主干约 4~8px）；
- *   · `RIVER_MIN_SCREEN_PX = 1.8`：缩得再小，河口也不细于 1.8 屏幕像素
- *     （实测 0.7px 在 100% 缩放下几乎看不见，1.2px 仍偏细 —— 而**判据只能是屏幕像素**，
- *      世界单位宽不宽取决于是谁在看，这是第五次强调同一条）。
- *   · 🔴 `RIVER_MIN_SCREEN_CAP_PX = 12`（2026-10-18 第十五修）：屏幕下限**封顶**，
- *     否则它在放大端把世界下限压到 0.11 → 河变成发丝（"空心铁轨"的真因）。
- *     12px 的含义 = "缩到 1× 时至少 12 屏幕像素的河身"，到 1× 以上就不再靠下限、
- *     改由**用户选的世界宽度**决定（放大即变宽，与真实地图一致）。
- *   · `RIVER_WORLD_FLOOR = 0.4`：世界单位硬下限（防 width=0 的病态数据画出 0 宽）。
- *     ⚠️ 这个数字**刻意避开某个两位小数**：`test_73` 有一条"ScenarioMap 的脚本区里
- *       不许出现省名档阈值（一个 0.xx 字面量）"的源码守卫，它唯一可判据的形态就是裸子串。
- *       该守卫第二次误伤时留下的纪律是“遇到时先看是不是省名档逻辑，不是就**改数字**、
- *       别改守卫”—— 这里照办（**连注释里也不要写出那个数**，否则守卫照样红）。
- */
-const RIVER_WIDTH_DATA_SCALE = 2.4;
-const RIVER_WIDTH_DEFAULT = 3.5;
 
-/** 手画河的**屏幕像素**宽度下限（不管缩到多小，河都要看得见）—— 见 `riverWidthsFor` 口径 */
-const RIVER_MIN_SCREEN_PX = 2.2;
-/** 上面那个屏幕下限的**封顶**（超过它就不再抬世界宽度；防"越放大越细"）—— 第十五修 */
-const RIVER_MIN_SCREEN_CAP_PX = 12;
-/** 世界单位硬下限（防病态数据画出 0 宽；数值刻意避开 test_73 守卫的那个字面量） */
-const RIVER_WORLD_FLOOR = 0.4;
-
-/** 段长的多少比例用作弯曲偏移（12% ≈ 轻微蜿蜒，像真河而不是像折线） */
-const RIVER_MEANDER_RATIO = 0.12;
-/** 弯曲偏移的屏幕像素上限（放大时不让河缠成意大利面） */
-const RIVER_MEANDER_MAX_PX = 1.8;
-
-/**
- * 把**河链**画成曲线（自动河的唯一画法，2026-10-17 第八修）。
- *
- * 与逐段画法的本质区别（用户“支气管模拟器”的根因）：
- *   · 逐段：N 根一格长小棍，每根独立 `beginPath/stroke` → 分叉处像"劈开的三根棍"，
- *     而且每根都是直线、段与段之间**没有共享几何** → 结构上不可能连成一条河；
- *   · 按链：一条链是"源头 → 汇流点/河口"的**完整折线**，压到 8~14 个控制点后
- *     交给 Catmull-Rom → 一条**大尺度弯曲**的连续曲线；分叉是"链与链的端点相接"。
- *
- * 宽度：每条链取自己的 `flow`，按**本幅图流量上界**映射到屏幕像素（干流粗、支流细），
- * 链内部再按"源头细 → 下游粗"过渡（指数 1.6，与 `taperWidths` 同一口径）——
- * 真实河流的第一特征。
- *
- * @param {CanvasRenderingContext2D} c
- * @param {Array<Array<{x:number,y:number,flow:number}>>} paths 每条链的控制点（已 thin）
- * @param {{toPx:(w:number)=>number, maxFlow:number, color:string, minPx:number, subdiv:number}} opts
- */
 // strokeRiverNetworkAsPaths 已搬到 rivers.js（2026-10-31）
 
 
-/** 自动河最多画多少条链（按流量从大到小取；防病态数据拖死渲染） */
-const RIVER_PATH_MAX = 900;
-/**
- * 自动河的**链最短点数**：低于它的链不画。
- * 🔴 实测（第八修）：不设这个闸门时 593 条链里 **496 条只有 2 个点**——
- *    那就是用户说的"支气管"：一堆一格长的短直棍。5 个点 ≈ 5 格 ≈ 一张粗糙地图上
- *    "短得看不出是河"的最小长度；再长的才有资格叫支流。
- */
-const RIVER_PATH_MIN_POINTS = 5;
-/** 每条链压到多少控制点 —— 8~14 才出"大尺度的弯"（格级点数会退回锯齿） */
-const RIVER_PATH_CONTROL_POINTS = 12;
-/** 河链曲线的每段细分（8 → 一条 12 控制点的链约 90 个曲线点） */
-const RIVER_NET_CURVE_SUBDIV = 8;
 
-/** 河网只画流量最高的这一比例（实测 12% 在两种分布上都留住了成百上千段主干） */
-const RIVER_FLOW_KEEP_RATIO = 0.12;
-
-/** 一格 ≥ 这个屏幕像素数 ⇒ 网络还"看得清"，按自带河口径画 */
-const RIVER_NET_CELL_PX_OK = 6;
-/**
- * 河网的**最细屏幕像素**（`minPx`）。
- * 🔴 1.2 而不是 0.7：实测在 100% 缩放下（cellPx=14.4）0.7px 的线**几乎看不见**
- *    （用户：“自动河流依旧恐怖谷”的另一半是"看不清"）。1.2px 仍然比自带河细，
- *    但干流能站住 —— 真实地图上的主干河也是这个量级。
- */
-const RIVER_NET_MIN_PX_BASE = 1.2;
-/** 格子小到看不见时，最细的河抬到这个屏幕像素（避免布纹） */
-const RIVER_NET_MIN_PX_MAX = 2.2;
-
-/**
- * `catmullRomPoints` 的每段细分（屏幕观感 vs 成本的平衡量）：
- * 一条 48 控制点的河 → (48-1)×7+1 ≈ **330 个曲线点** → 330 次逐段描边。
- * 实测这一量级在一帧里是亚毫秒到毫秒级（见 `strokeVariableWidth` 注释）；
- * 再高就只是给"已经看不见的折角"付费了。
- */
-const RIVER_CURVE_SUBDIV = 7;
-
-/** 画布上画一条手画河（**唯一实现**：曲线 + 变宽 + 岸线） */
 // drawOneHandRiver 已搬到 riverOps.js（2026-10-31）
 
 
@@ -3304,45 +3053,6 @@ const RIVER_CURVE_SUBDIV = 7;
 //    真实约束由用户的眼睛承担，撤销由 Ctrl+Z 承担（一次编辑 = 一条 undo）。
 // ══════════════════════════════════════════════════════════════════════════
 
-/** 手画的河（id 前缀 `river_`）—— 与 `drawRiverPaths` 同一口径，导入河不参与节点编辑 */
-
-/** 命中哪一条手画河（河身容差随相机缩放换算） */
-
-// ── 支流（2026-10-18 第十五修）──────────────────────────────────────────────
-//
-// 用户原话：“河流的手动绘制依旧画不好……而且依旧不能给河流画支流。似乎只能加拐点。
-// 依旧描点连线模拟器。我又画了一条想模拟河流汇聚，结果给我整出来什么交叉怪物。”
-//
-// 拆成两条互相独立的保证：
-//   ① **能画支流**：起笔落在已有河的河身上 → 起点吸附到河身、笔迹沿路吸附（`snapToPolyline`）；
-//   ② **画不出交叉怪物**：松手时若这一笔**穿回母河**（超过"起点那一下"的交叉）或**自交**，
-//      直接丢弃并说清原因（宁可不落库，也不留一团交叉线）。
-// ⚠️ 判据是"**交点个数**"而不是"有没有交点"：支流从母河**长出去**时必然与母河有一处相交
-//    （就是起点），那一处不算。所以穿回母河 = 交点 ≥ 2。
-/** 起笔吸附到河身的容差（屏幕像素） */
-const RIVER_BRANCH_SNAP_PX = 22;
-
-/** 河身上离给定世界点最近的那一点（返回 dist 供调用方判闸门） */
-
-/** 起笔是否有"母河"可接（返回 { river, point, dist } 或 null）—— 只看手画河（导入河不参与编辑） */
-
-
-/** 两条线段是否相交（**含端点接触与共线重叠**）。见下方同名实现的注释。 */
-
-/** 折线与折线的交点数（用于"穿回母河"与"自交"两条判定） */
-
-/** 自交段数（相邻段共享端点，天然不算相交） */
-
-
-/** 点在直线 a→b 的哪一侧（>0 左 | <0 右 | 0 线上；只看符号，不看距离） */
-
-
-/** 命中**选中那条河**的第几个节点（-1 = 没中） */
-
-
-/** 拖动期间**画的是草稿**（含正在拖的那个点）；没在拖就画 store 里的真值 */
-
-/** 松手：一条 undo 提交（草稿 != 按下那一刻的快照才写） */
 // commitRiverDrag 已搬到 riverOps.js（2026-10-31）
 
 
@@ -3365,28 +3075,12 @@ function enterRiverToolForSelected() {
   render();
 }
 
-/**
- * 删掉选中河流的一个节点（`Del` / `Backspace`；只剩 2 点时明确拒绝，不静默）。
- * 删完重新平滑一次 —— 少了拐点之后原来的弧线要跟着收（与"画完一次就平滑"同一口径）。
- */
 // removeSelectedRiverNode 已搬到 misc.js（2026-10-31）
 
 
-/** 删除选中的整条河（`Delete` 空手 / 面板按钮） */
 // deleteSelectedRiver 已搬到 riverOps.js（2026-10-31）
 
 
-/**
- * 把选中的河**裁到海岸线**（用户点名要过的按钮；2026-10-17 第五轮）。
- *
- * 为什么是按钮不是自动：有人**就是要**画进海里做三角洲/河口（他明确说过）。
- * 所以只在他按下时裁，且一条撤销可撤回。
- *
- * 口径与"自动河/导入河裁海岸线"**完全同一份**：
- *   · 陆地判定 = `makeRiverLandCheck(landMaskFor(terrain))`（省份掩膜独占，第五修的结论）
- *   · 裁剪算法 = `clipPolylineToCoast`（与导入河同一条）
- * 这里**不另写**一套 —— 本项目反复踩"同一个能力两份实现，改一处另一处不变"。
- */
 // clipSelectedRiversToCoast 已搬到 rivers.js（2026-10-31）
 
 
@@ -3640,15 +3334,9 @@ const sourceRestoreBusy = ref(false);
 const sourceRestoreMsg = ref('');
 
 
-/** 打开留底清单（**只读**：只问项目路径与文件名清单，不动任何世界观数据） */
 // openSourceRestore 已搬到 canvasClick.js（2026-10-31）
 
 
-/**
- * 用某一份留底走一遍导入链。
- * 🔴 **不重复留底**（`__fromBackup`）：这一份本身就是留底，再写一份只会多占轮转位、
- *    把更早的版本挤掉。其余行为与"选文件导入"完全同一条链（同名底图只补缺）。
- */
 // restoreFromSource 已搬到 canvasClick.js（2026-10-31）
 
 
@@ -3672,13 +3360,6 @@ function onToggleReimportReference() {
 
 
 
-/**
- * F（0.2.6）：用新 .map 的海岸线重建省份外环。
- *
- * 数据来源两条路：① 这张底图里已经存了 `landFeatures`（导入 .map 时 parser 带进来的）→ 直接用；
- * ② 没有（老底图）→ 让用户选一份 .map，**只借它的海岸线**，不动省份与归属。
- * 落库只在 store（`rebuildCoastline`）—— 几何与闸门单源，组件只负责问人与翻译结果。
- */
 // triggerCoastlineRebuild 已搬到 canvasClick.js（2026-10-31）
 
 
@@ -3717,15 +3398,6 @@ const editGroupName = ref('');
 
 
 
-/**
- * 清空全部剧本（2026-10-11 接活 `removeAllScenarios` 这个零调用死入口）。
- *
- * 语义边界（**必须说清**，否则用户不敢点）：只删“剧本”这一层 ——
- *   名称 / 罗马数字 / 起止年 / 势力 / `ownership` / `changeEvents` / 标注 / 标记。
- *   **底图（`baseMaps`）与省份多边形（`terrain`）一个字都不动** ——
- *   清完还能直接把省份批量铺底重切，或用“导入剧本数据”灌一份干净的进来。
- * 一条 undo：`removeAllScenarios` 里是整份 `scenarios` 的快照替换。
- */
 // clearAllScenarios 已搬到 misc.js（2026-10-31）
 
 
@@ -3797,17 +3469,9 @@ function deleteAnnotation(row) {
 function vx(p) { return p.x !== undefined ? p.x : p[0]; }
 function vy(p) { return p.y !== undefined ? p.y : p[1]; }
 
-/**
- * 为顶点批量生成平滑切线（验收：控制点位于相邻顶点连线的 1/3 处）。
- * 已带控制点的顶点原样保留（不覆盖手工调过的曲线）。
- */
 // withBezierControls 已搬到 riverOps.js（2026-10-31）
 
 
-/**
- * 描绘闭合/开口路径：有控制点且未按 Alt 时走 bezierCurveTo，否则退化直线段。
- * 红线：渲染循环内不创建新数组——本函数只读不分配。
- */
 // traceShapePath 已搬到 misc.js（2026-10-31）
 
 
@@ -4060,18 +3724,6 @@ function getLandMask() {
   return mask;
 }
 
-/**
- * 河流的**陆地判定** —— 自动河流裁剪专用，**单一实现**。
- *
- * 🔴 口径 = **省份掩膜独占**（2026-10-16 第五修）。上一轮这里是“掩膜 ∪ 高度场”，
- *    并据"实测 9/2785 越界"认为已修好 —— 实际上并集**让越界变多了**，理由与实测见函数体内注释。
- *    一句话：**掩膜在时高度场不许插话**；掩膜不在（还没画省份的空底图）才用高度场兜底。
- *
- * ⚠️ 与"源头必须离海 ≥2 格"那道闸门**现在同口径了**（`scenarioEditing.landMaskFor` →
- *   `traceRivers({ isLand })` 也是纯掩膜）—— 源头与几何用同一份陆地定义，
- *   不会再有"源头在海上、河道在陆上"这种自相矛盾。
- * ⚠️ 高度按**规则栅格**定位（O(1)），不是逐点扫网格（那会退化成 O(格数) × 段数）。
- */
 // makeRiverLandCheck 已搬到 rivers.js（2026-10-31）
 
 
@@ -4113,7 +3765,6 @@ let autoRiverPartsCache = { net: null, terrain: null, segMax: null, out: [] };
 // autoRiverPartsFor 已搬到 rivers.js（2026-10-31）
 
 
-/** 导入的河流（已裁到海岸线）。手画的（`river_` 前缀）不走这里 */
 // getDisplayRivers 已搬到 misc.js（2026-10-31）
 
 
@@ -4135,7 +3786,6 @@ function getSeaDistanceField() {
 
 const riverWidthSeriesCache = new WeakMap();
 
-/** 逐点宽度（与 `river.width` 同量纲：0.02~0.26） */
 // riverWidthSeries 已搬到 helpers.js（2026-10-31）
 
 
@@ -4549,9 +4199,9 @@ function buildLayerView(opts) {
     mapWorldSize,
     labelDetail: labelDetailNow,
     labelScale: labelScaleNow,
-    // 2026-12-07（用户：「左栏挡住了一大片，根本读不清」）：浮在画布上的 UI 面板矩形。
+    // 2026-12-07（用户：“左栏挡住了一大片，根本读不清”）：浮在画布上的 UI 面板矩形。
     // 标签层拿不到 DOM，所以由这里量好注进去（屏幕坐标，与 lay 的空间一致）。
-    // 只算「历史剧本」左栏 —— 它是唯一常驻、面积大到会吃掉整片省名的面板。
+    // 只算“历史剧本”左栏 —— 它是唯一常驻、面积大到会吃掉整片省名的面板。
     uiOccluders: uiOccluderBoxes(canvas.value),
     // 屏幕空间浮层（小地图 / 图例 / 分布图 / 悬浮卡）
     baseMapKey: baseMapKey.value,
@@ -4867,7 +4517,6 @@ const unownedProvinceColor = (prov) =>
 // ═══════════════════════════════════════════
 // 城镇图层（P1-T4）
 // ═══════════════════════════════════════════
-/** 屏幕坐标命中城镇；首都优先（避免小城镇遮住首都） */
 // findBurgAt 已搬到 misc.js（2026-10-31）
 
 
@@ -4988,12 +4637,6 @@ watch(() => selectedScenario.value?.id, () => { closeMarkerEditor(); });
 watch(selectedScenario, () => { refreshSelectedMarker(); });
 
 
-/**
- * 势力标注的**归属查询**：必须与 `getProvinceColor` 走同一口径
- * （含“演变铺开”与 EU4 斜线占领的旧主底色），否则会出现“颜色是甲、名字写乙”。
- * 势力对象还必须在 **owner 所属的那个剧本**里查 —— 真实数据每个剧本的 polity id 全新
- * （`pol_ou → pol_li`），跨剧本查会落空 → 标签整片消失（颜色那条路径已因此踩过一次）。
- */
 // polityLabelSources 已搬到 misc.js（2026-10-31）
 
 

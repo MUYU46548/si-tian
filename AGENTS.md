@@ -129,7 +129,7 @@
 - **不接入任何云端 AI**（硬承诺 2026-11-07）：`utils/disclaimer.js` 的 `LOCAL_ONLY_SUMMARY` 是唯一口径；条款变更须升 `DISCLAIMER_VERSION`（`test_disclaimer_copy.js` 守）。
 - **结构不许变成填表门槛**：字段全可选、留空能用；推断不出进「待人工」，不许弹窗逼填。
 - **按钮必须有名字、文案说人话**：纯图标按钮 = 0；可见文字里没有工程术语（`test_toolbar_ux*.js` 守）。
-- **`ScenarioMap.vue` ≤6,120 行**；新东西进 `scenario/panels/` 或 `scenario/{layers,interaction}`；行组件样式必须 `:deep()`（`test_scenario_map_split.js` m1/m8 守）。
+- **`ScenarioMap.vue` ≤5,762 行**（2026-12-08 瘦身后棘轮下调：6,120 → 5,762）；新东西进 `scenario/panels/` 或 `scenario/{layers,interaction}`；行组件样式必须 `:deep()`（`test_scenario_map_split.js` m1/m8、`test_scenario_map_slim.js` s1/s2 守）。
 - **改观感就得让人看得见**：收工回复里嵌「改前/改后」对照图 + 一句该看什么；只报 hash / 只列路径 = 没给证据。
 - **栅格只当缓存，不当内容**：决定“你看见什么颜色”的别用栅格（浮雕底 / 海深云状 / 湖面 / 立体阴影都要先问是否必要）；只许加速的（视口块 / 省色块位图 / 底图烘焙）保留。政治档已有 c13/c14 守门，其余档未立（见归档 §〇）。
 - **派生字段只许单向**：画布算出来的（占地 / 坐标）以画布为准，不许从项目实体写回（见归档 §四）。

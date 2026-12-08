@@ -616,6 +616,13 @@ async function triggerMapImport(opts = {}) {
   input.click();
 }
 
+/**
+ * F（0.2.6）：用新 .map 的海岸线重建省份外环。
+ *
+ * 数据来源两条路：① 这张底图里已经存了 `landFeatures`（导入 .map 时 parser 带进来的）→ 直接用；
+ * ② 没有（老底图）→ 让用户选一份 .map，**只借它的海岸线**，不动省份与归属。
+ * 落库只在 store（`rebuildCoastline`）—— 几何与闸门单源，组件只负责问人与翻译结果。
+ */
 async function triggerCoastlineRebuild() {
   if (store.isReadOnly) { statusMsg(`重建海岸线已停用：${store.readOnlyReason}`); return; }
   if (!(baseMap.value?.terrain || []).length) { statusMsg('重建海岸线：这张底图还没有省份'); return; }
@@ -742,6 +749,7 @@ async function runBatchSubdivide() {
   }
 }
 
+/** 打开留底清单（**只读**：只问项目路径与文件名清单，不动任何世界观数据） */
 async function openSourceRestore() {
   sourceRestoreOpen.value = true;
   sourceRestoreMsg.value = '';
@@ -775,6 +783,11 @@ async function openSourceRestore() {
   }
 }
 
+/**
+ * 用某一份留底走一遍导入链。
+ * 🔴 **不重复留底**（`__fromBackup`）：这一份本身就是留底，再写一份只会多占轮转位、
+ *    把更早的版本挤掉。其余行为与"选文件导入"完全同一条链（同名底图只补缺）。
+ */
 async function restoreFromSource(f) {
   if (sourceRestoreBusy.value) return;
   if (store.isReadOnly) {

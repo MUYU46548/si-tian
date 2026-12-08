@@ -34,6 +34,10 @@ export function createRiverOps(ctx) {
     vy,
   } = rest;
 
+/**
+ * “点选一条河”的唯一落点（2026-10-27 抽出来：mousedown 记账、mouseup 结算、click 兜底
+ * 三条路都走它，避免"点了没反应/选不中"那类三套实现）。
+ */
 function applyRiverPick(id, shift = false) {
   const r = ((baseMap.value?.rivers) || []).find((x) => x && x.id === id);
   if (!r) return false;
@@ -56,6 +60,7 @@ function applyRiverPick(id, shift = false) {
   return true;
 }
 
+/** 删除选中的整条河（`Delete` 空手 / 面板按钮） */
 function deleteSelectedRiver() {
   const ids = riverSelIds();
   if (!ids.length) { statusMsg('没有选中的河流：先用鼠标点一下要删的那条河（或 Shift+拖动框选一批）'); return false; }
@@ -80,6 +85,7 @@ function deleteSelectedRiver() {
   return !!(res && res.ok);
 }
 
+/** 松手：一条 undo 提交（草稿 != 按下那一刻的快照才写） */
 function commitRiverDrag() {
   const drag = riverDrag.value;
   riverDrag.value = null;
@@ -102,6 +108,7 @@ function commitRiverDrag() {
   return false;
 }
 
+/** 画布上画一条手画河（**唯一实现**：曲线 + 变宽 + 岸线） */
 function drawOneHandRiver(c, nodes, river, opts = {}) {
   if (!nodes || nodes.length < 2) return 0;
   const widths = riverWidthsFor(river, nodes.length, { widthMax: opts.widthMax });
@@ -139,6 +146,10 @@ function drawOneHandRiver(c, nodes, river, opts = {}) {
   return res.drawn;
 }
 
+/**
+ * 为顶点批量生成平滑切线（验收：控制点位于相邻顶点连线的 1/3 处）。
+ * 已带控制点的顶点原样保留（不覆盖手工调过的曲线）。
+ */
 function withBezierControls(points) {
   const n = points.length;
   const out = new Array(n);
@@ -209,6 +220,10 @@ function updateCursor() {
   else canvas.value.style.cursor = 'default';
 }
 
+/**
+ * 批量设置易主日期（面板的“统一设为该日 / 固化推算值 / 全部清空”）—— 一条 undo。
+ * 回执必须点名改了几省、清了几省（否则用户不知道这次批量到底动了什么）。
+ */
 function onSetChangeDatesBulk({ scenarioId, patch, what = '批量设置易主日期' }) {
   if (store.isReadOnly) {
     statusMsg(`只读：${store.readOnlyReason || '未打开项目'} —— ${what}未写入`);

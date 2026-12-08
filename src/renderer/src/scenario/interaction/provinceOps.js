@@ -145,6 +145,10 @@ function buildProvincePath(prov, straight) {
   return any ? path : null;
 }
 
+/**
+ * 多省版压叠闸门（P1）：跟随的邻省走**同一度量、同一"只对恶化发问"**口径。
+ * 它们只会涨，仍可能涨到第三个省身上；**一家被拒 → 整次拖动都不落库**（不留半截）。
+ */
 function confirmVertexBatchOverlap(entries) {
   const worsened = [];
   for (const e of (entries || [])) {
@@ -171,6 +175,12 @@ function confirmVertexBatchOverlap(entries) {
   return false;
 }
 
+/**
+ * 共边索引的**按需缓存**：键是 `terrain` 数组本身。
+ * 每次 store 写入都会换数组引用（`setTerrain` / `updateProvincesBatch` 都是新数组），
+ * 所以引用相等 = 几何没变 → 复用；引用变了自然失效，不需要额外的手工失效点。
+ */
+/** mousedown 时算一次共边索引与联动表（mousemove 里复用 —— 每帧重算索引会拖垮帧预算） */
 function beginVertexLinkContext(prov, vertexIdx) {
   const terrain = baseMap.value?.terrain || [];
   const provIdx = provIdxOf(prov);
@@ -195,6 +205,22 @@ function beginVertexLinkContext(prov, vertexIdx) {
   };
 }
 
+/**
+ * 顶点编辑的**压叠闸门**（2026-10-11）。
+ *
+ * 与新建省份的闸门（`addProvinceWithOverlapGate`）共用同一份度量 —— 但**判定单源在 store**：
+ * 这里只调 `store.previewProvinceOverlap()`（`test_79` f0 硬断言组件里连那个纯函数的名字都不许出现），
+ * 组件只负责"问人"。差别只在两点：
+ *   ① **先量后写**：候选几何是 `{...prov, ...patch}`（还没落库），用户点“取消”就什么也不发生，
+ *      不需要"写完再撤销"那套（那会给一次拖拽留下两条历史）。
+ *   ② **只对"恶化"发问**：真实数据里有**本来就互相压着**的省份（格点时代留下的），
+ *      若只要 `ratio > 阈值` 就问，用户每拖一个顶点都会被弹一次 —— 把一个既存问题算到
+ *      这一下手势头上，很快就会练成"闭眼点确定"。所以判据是“这次拖动让它更压了吗”。
+ *
+ * @param {object} before 拖动前的省份对象（当前库里的那份）
+ * @param {object} after  拖动后的候选省份对象（未落库）
+ * @returns {boolean} true = 允许写入
+ */
 function confirmVertexMoveOverlap(before, after) {
   const res = store.previewProvinceOverlap(baseMapKey.value, after, { skipId: before.id });
   if (!res || !res.blocked) return true;
@@ -219,6 +245,16 @@ function confirmVertexMoveOverlap(before, after) {
   return false;
 }
 
+/**
+ * 跟随邻省的**预览**（只画不改）：按 `provId` 分组，一组里可以带多个环。
+ *
+ * 🔴 必须先**按环把位移累积起来、再整体 `shiftPoints` 一次** —— 首版写成
+ *    "每个联动顶点各算一次整环的 shiftPoints，然后覆盖同组结果"，于是同一条环上
+ *    只有**最后一个**顶点动、其余全部原地不动（test_102 当场量出 B 的 4 个同位顶点只动了 1 个）。
+ *    这不是预览问题：落库走的是同一份预览，所以它同时是**数据**问题。
+ *
+ * @returns {Array<{provId:string, rings:Array<{ringIdx:number, points:Array}>}>}
+ */
 function buildLinkedPreview(prov, delta) {
   const ctxRef = st.vertexLinkCtx;
   if (!ctxRef || !ctxRef.links.length || ctxRef.provId !== prov.id) return [];

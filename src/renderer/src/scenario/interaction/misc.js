@@ -83,6 +83,15 @@ function ctxDeleteProvince() {
   contextMenu.value.show = false;
 }
 
+/**
+ * 清空全部剧本（2026-10-11 接活 `removeAllScenarios` 这个零调用死入口）。
+ *
+ * 语义边界（**必须说清**，否则用户不敢点）：只删“剧本”这一层 ——
+ *   名称 / 罗马数字 / 起止年 / 势力 / `ownership` / `changeEvents` / 标注 / 标记。
+ *   **底图（`baseMaps`）与省份多边形（`terrain`）一个字都不动** ——
+ *   清完还能直接把省份批量铺底重切，或用“导入剧本数据”灌一份干净的进来。
+ * 一条 undo：`removeAllScenarios` 里是整份 `scenarios` 的快照替换。
+ */
 function clearAllScenarios() {
   if (store.isReadOnly) {
     statusMsg(`清空剧本已停用：${store.readOnlyReason || '只读：未打开项目'}`);
@@ -127,6 +136,7 @@ function getAutoRiverNetwork() {
   return out;
 }
 
+/** 导入的河流（已裁到海岸线）。手画的（`river_` 前缀）不走这里 */
 function getDisplayRivers() {
   const rivers = baseMap.value?.rivers || [];
   const terrain = baseMap.value?.terrain || null;
@@ -172,6 +182,10 @@ function finishDraw() {
   render();
 }
 
+/**
+ * 删掉选中河流的一个节点（`Del` / `Backspace`；只剩 2 点时明确拒绝，不静默）。
+ * 删完重新平滑一次 —— 少了拐点之后原来的弧线要跟着收（与"画完一次就平滑"同一口径）。
+ */
 function removeSelectedRiverNode(index = -1) {
   const r = selectedRiver.value;
   if (!r) return false;
@@ -193,6 +207,12 @@ function removeSelectedRiverNode(index = -1) {
   return false;
 }
 
+/**
+ * 框住了哪些河。
+ * 🔴 判据必须包含"**线段穿过框**"，不能只看"顶点在框内"：河的点很稀疏
+ *    （一段可能跨几百世界单位），只判顶点会让"框住河身中部"完全选不中，
+ *    用户会以为框选坏了（本项目已多次踩"判据与视觉效果不一致"）。
+ */
 function riversInBox(box) {
   const out = [];
   for (const r of (baseMap.value?.rivers) || []) {
@@ -213,6 +233,10 @@ function riversInBox(box) {
   return out;
 }
 
+/**
+ * 描绘闭合/开口路径：有控制点且未按 Alt 时走 bezierCurveTo，否则退化直线段。
+ * 红线：渲染循环内不创建新数组——本函数只读不分配。
+ */
 function traceShapePath(c, points, close = true) {
   const n = points.length;
   if (n < 2) return;
@@ -231,6 +255,7 @@ function traceShapePath(c, points, close = true) {
   }
 }
 
+/** 屏幕坐标命中城镇；首都优先（避免小城镇遮住首都） */
 function findBurgAt(sx, sy) {
   const list = burgs.value;
   if (!list.length) return null;
@@ -250,6 +275,12 @@ function findBurgAt(sx, sy) {
   return null;
 }
 
+/**
+ * 势力标注的**归属查询**：必须与 `getProvinceColor` 走同一口径
+ * （含“演变铺开”与 EU4 斜线占领的旧主底色），否则会出现“颜色是甲、名字写乙”。
+ * 势力对象还必须在 **owner 所属的那个剧本**里查 —— 真实数据每个剧本的 polity id 全新
+ * （`pol_ou → pol_li`），跨剧本查会落空 → 标签整片消失（颜色那条路径已因此踩过一次）。
+ */
 function polityLabelSources() {
   const tl = timeline.value;
   const k = tlEra.value;
@@ -270,6 +301,10 @@ function polityLabelSources() {
   };
 }
 
+/**
+ * 切剧本集：选择第一段并同步游标；空组则清空选中（时间轴无帧）。
+ * 不走 `selectScenarioAt` 的“找不到就 return”—— 空组是合法状态。
+ */
 function switchGroup(gid) {
   const id = String(gid || DEFAULT_SCENARIO_GROUP);
   if (id === activeGroupId.value) return;
@@ -323,6 +358,7 @@ function applyLandmassResult(r) {
   render();
 }
 
+/** “按轮廓生成地形”—— 见按钮注释：给自建底图一个能长出河流的本地地形起点 */
 function synthesizeBaseMapTerrainFromShape() {
   const had = !!baseMapHasHeightmap.value;
   if (had && !confirm(
