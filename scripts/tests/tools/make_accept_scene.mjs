@@ -278,10 +278,29 @@ function smoothChainShared(chain) {
   const key = useFwd ? fwd : rev;
   let sm = chainSmoothCache.get(key);
   if (!sm) {
-    // 2026-12-10：RDP 容差 0.6 → 1.0 格、Chaikin 2 → 4 轮。0.6 只能去掉半格以内的抖动，
-    // 一格一格的直角台阶还在，Chaikin 只会把台阶磨圆（用户：“台阶感”）；1.0 格先把小台阶
-    // 并成长直段，4 轮把长直段也微微弯出弧度。链只平滑一次、两侧共用，不会因此出缝。
-    sm = chaikinOpen(rdpSymmetric(seq, CELL * 1.0), 4);
+    // 2026-12-10：网格描出来的边界是直角台阶；只做 RDP+Chaikin，台阶会并成长直段，
+    // 放大像“钻石”。这里在**共用链**上加一层低频、连续、确定性的位移（两端权重为 0，
+    // 交点钉死），把长直段弯成有机曲线；两侧仍是同一份点，不会出缝。
+    const simp = rdpSymmetric(seq, CELL * 0.9);
+    const dense = [];
+    for (let i = 0; i < simp.length - 1; i++) {
+      dense.push(simp[i]);
+      dense.push({ x: (simp[i].x + simp[i + 1].x) / 2, y: (simp[i].y + simp[i + 1].y) / 2 });
+    }
+    dense.push(simp[simp.length - 1]);
+    const m = dense.length;
+    const disp = dense.map((p, i) => {
+      const t = m > 1 ? i / (m - 1) : 0;
+      const w = Math.sin(Math.PI * t);          // 两端为 0：交点不动
+      const a1 = CELL * 0.55, a2 = CELL * 0.22;
+      const wx1 = CELL * 9, wy1 = CELL * 11, wx2 = CELL * 3.2, wy2 = CELL * 3.8;
+      const dx = a1 * Math.sin((p.y / wy1) * 2 * Math.PI + 1.3) * Math.cos((p.x / wx1) * 2 * Math.PI + 0.7)
+        + a2 * Math.sin((p.y / wy2) * 2 * Math.PI + 2.6) * Math.cos((p.x / wx2) * 2 * Math.PI + 1.1);
+      const dy = a1 * Math.cos((p.x / wx1) * 2 * Math.PI + 2.1) * Math.sin((p.y / wy1) * 2 * Math.PI + 0.4)
+        + a2 * Math.cos((p.x / wx2) * 2 * Math.PI + 0.3) * Math.sin((p.y / wy2) * 2 * Math.PI + 1.9);
+      return { x: p.x + dx * w, y: p.y + dy * w };
+    });
+    sm = chaikinOpen(disp, 3);
     chainSmoothCache.set(key, sm);
   }
   return useFwd ? sm : sm.slice().reverse();
