@@ -57,14 +57,16 @@ export function provinceRings(prov) {
   // `fromGrid`：该环是否由“归属格轮廓”派生 —— 渲染端只有它需要平滑（消格点台阶），
   // 手绘 / 描点 / 贝塞尔环一律原样（顶点是用户刻意摆的）。主环的标记落在**省份级**字段
   // （`points` 是裸数组，挂不上环级标记），额外环各带各的。
-  if (isValidRing(prov.points)) out.push({ points: prov.points, kind: baseKind, fromGrid: !!prov.fromGrid });
+  // `preSmoothed`（2026-12-10）：生成期**已经**平滑过的环（RDP + Chaikin(2)，两侧共用同一串点）。
+  // 渲染端必须原样使用 —— 否则会被 `looksGridDerived`（点数 ≥64）当成原始格点环再平滑一轮。
+  if (isValidRing(prov.points)) out.push({ points: prov.points, kind: baseKind, fromGrid: !!prov.fromGrid, preSmoothed: !!prov.preSmoothed });
   const extra = prov.extraRings;
   if (Array.isArray(extra)) {
     for (const r of extra) {
       if (!r) continue;
       const pts = Array.isArray(r) ? r : r.points;
       if (!isValidRing(pts)) continue;
-      out.push({ points: pts, kind: normKind(r.kind || baseKind), fromGrid: !!(r && r.fromGrid) });
+      out.push({ points: pts, kind: normKind(r.kind || baseKind), fromGrid: !!(r && r.fromGrid), preSmoothed: !!(r && r.preSmoothed) });
     }
   }
   return out;
@@ -532,6 +534,11 @@ function looksGridDerived(points) {
 
 export function ringPointsForRender(ring, pins) {
   if (!ring || !Array.isArray(ring.points)) return null;
+  // 2026-12-10：生成期**已经**平滑过的环（RDP + Chaikin(2)，两侧共用同一串点）原样返回。
+  // 生成器写 `fromGrid:false` 并注明「渲染期不再二次平滑」，但下面的 `looksGridDerived`
+  // （点数 ≥64）会把它当成原始格点环**再平滑 3 轮** —— 窄水道两侧各向内切，被捏成 1~2px
+  // 裂缝（验收场景 1,910/2,715 命中）。显式标记优先于启发式。
+  if (ring.preSmoothed) return ring.points;
   // 2026-12-03：旧项目里格点环没有 `fromGrid` 标记（见 `looksGridDerived` 注释）——
   // 认识它，才不会把格边原样画成锯齿。
   if (!ring.fromGrid && !looksGridDerived(ring.points)) return ring.points;

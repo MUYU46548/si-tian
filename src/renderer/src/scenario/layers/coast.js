@@ -114,6 +114,10 @@ export function drawPoliticalCoastLayer(c, view) {
   c.save();
   c.lineCap = 'round';
   c.lineJoin = 'round';
+  // 2026-12-10：**不要**把淡带裁到“海侧” —— 试过 `rect + 陆地并集` 的 evenodd 补集裁切，
+  // 实测把海侧那半条也裁掉了（band 像素计数归零），整圈浅滩消失。淡带就得居中描：
+  // 陆侧由省份填色盖住，只留海侧。要治“窄水道里整条带发亮”，只能在**数据**上别生成
+  // 比带宽还窄的水道（见 `preSmoothed`：二次平滑会把水道捏细）。
   // 浅海带（2026-12-07 按参考图实测重定口径）。
   // 🔴 2026-12-07 实测（`build/coast-1207/probe_coast.py`，只读取样）：
   //   · 参考图 `refs/src/20261202-01-eu4-西欧政治图.jpg`（2256 宽）的海岸剖面

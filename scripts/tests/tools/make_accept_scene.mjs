@@ -9,8 +9,9 @@
  * 口径：
  *   · 陆地省来自原型的生长结果；**海省也补**（粗一档），这样 `provinceCoastEdgesFor`
  *     能在同一张栅格上认出陆/海共边，海岸线才和填色同源（不再退回栅格海岸）。
- *   · 省份存 `fromGrid:true` + 原始格轮廓（不做 Chaikin）—— 平滑仍由渲染期
- *     `ringPointsForRender` 统一做（与产品同一份规则）。
+ *   · 省份存 `fromGrid:false` + `preSmoothed:true`：生成期已对每条共边做 RDP + Chaikin(2)，
+ *     两侧共用同一串点；渲染期 `ringPointsForRender` 见到 `preSmoothed` 原样使用，
+ *     **不再二次平滑**（否则 `looksGridDerived`（点数 ≥64）会把窄水道再捏细一轮）。
  *   · 势力 / 颜色 / 归属全部来自原型，不在这里另做一套着色。
  *
  * 用法：
@@ -374,10 +375,13 @@ for (const p of terrain) {
   p.points = smoothRingShared(p.points, label);
   if (p.extraRings) {
     p.extraRings = p.extraRings.map((r) => ({
-      ...r, points: smoothRingShared(r.points, label), fromGrid: false,
+      ...r, points: smoothRingShared(r.points, label), fromGrid: false, preSmoothed: true,
     }));
   }
   p.fromGrid = false;
+  // 2026-12-10：标记“生成期已平滑”。渲染端 `ringPointsForRender` 见到它必须原样返回，
+  // 不能被 `looksGridDerived`（点数 ≥64）当成原始格点环再平滑一轮 —— 那会把窄水道捏细。
+  p.preSmoothed = true;
 }
 totalPoints = 0;
 for (const p of terrain) {
