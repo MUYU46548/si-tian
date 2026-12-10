@@ -387,6 +387,7 @@ def main():
     tag = time.strftime('%Y%m%d-%H%M%S')
     project = None
     cells = None
+    look = None
     for i, a in enumerate(sys.argv):
         if a == '--tag' and i + 1 < len(sys.argv):
             tag = sys.argv[i + 1]
@@ -395,6 +396,10 @@ def main():
         if a == '--cells' and i + 1 < len(sys.argv):
             parts = sys.argv[i + 1].split(',')
             cells = (int(parts[0]), int(parts[1]) if len(parts) > 1 else 300)
+        if a == '--look' and i + 1 < len(sys.argv):
+            look = [float(x) for x in sys.argv[i + 1].split(',')]
+    labels_on = '--labels-on' in sys.argv
+    rivers_on = '--rivers-on' in sys.argv
     out_dir = os.path.join(OUT_ROOT, tag)
     os.makedirs(out_dir, exist_ok=True)
     print('=== 国界夹心结构演练 · tag=%s · 模式=%s ===' % (tag, '真实项目' if project else '合成四国图'), flush=True)
@@ -504,7 +509,50 @@ def main():
                json.dumps(c, ensure_ascii=False)[:260])
             if not (c_ok and c.get('ok')):
                 return 1
+            if rivers_on:
+                eval_json(cdp, """(() => {
+                  const SM = document.querySelector('.scenario-map-container').__vueParentComponent.setupState;
+                  SM.showRivers = true; SM.showRiverBase = true; SM.showRiverAuto = true;
+                  if (typeof SM.render === 'function') SM.render();
+                  return JSON.stringify({ ok: true });
+                })()""", required=('ok',), desc='开河流')
+                time.sleep(1.0)
+            if labels_on:
+                eval_json(cdp, """(() => {
+                  const SM = document.querySelector('.scenario-map-container').__vueParentComponent.setupState;
+                  // 只开“政治档默认会开的那几类”：地名/地形注记开着会是演练自己造出来的假象
+                  SM.showLabels = true; SM.showPolityLabels = true; SM.showProvinceNames = true;
+                  SM.showPlaceNames = false; SM.showTerrainNames = false;
+                  if (typeof SM.render === 'function') SM.render();
+                  return JSON.stringify({ ok: true });
+                })()""", required=('ok',), desc='开文字')
+                time.sleep(1.0)
             time.sleep(2.5)
+            if look:
+                def _diag(tag_scale):
+                    d_ok, d = eval_json(cdp, """(() => {
+                      const s = document.querySelector('#app').__vue_app__._instance.setupState.store;
+                      const SM = document.querySelector('.scenario-map-container').__vueParentComponent.setupState;
+                      const bm = s.baseMaps[SM.baseMapKey] || {};
+                      return JSON.stringify({
+                        rivers: (bm.rivers || []).length,
+                        riverWidthMax: (bm.rivers || []).reduce((m, r) => Math.max(m, Number(r && r.width) || 0), 0),
+                        riverDraw: (typeof window !== 'undefined' ? window.__RIVER_DRAW__ : null) || null,
+                        riverLod: (typeof window !== 'undefined' ? window.__RIVER_LOD__ : null) || null,
+                        cameraScale: SM.cameraScale,
+                      });
+                    })()""", required=('rivers',), desc='观感诊断')
+                    print('  诊断 @%s: %s' % (tag_scale, json.dumps(d, ensure_ascii=False) if isinstance(d, dict) else d), flush=True)
+                for sc in look:
+                    vm_ok, vm = eval_json(cdp, CAM_CENTER_JS + "(17500, 12000, %s)" % sc,
+                                          required=('ok',), desc='观感相机')
+                    ck('观感截图机位 @%s' % sc, bool(vm_ok) and bool(vm.get('ok')), json.dumps(vm, ensure_ascii=False))
+                    time.sleep(1.8)
+                    dump_png(cdp, os.path.join(out_dir, 'look-%s.png' % str(sc).replace('.', '_')))
+                    _diag(sc)
+                print('  → %s' % out_dir, flush=True)
+                print('\n=== %s：观感截图完成 ===' % tag, flush=True)
+                return 0
             e_ok, e = eval_json(cdp, PICK_EDGE_JS, required=('ok',), desc='挑一条混合边')
             ck('找到一条两侧冷暖分明的国界边', bool(e_ok) and bool(e.get('ok')),
                json.dumps(e, ensure_ascii=False)[:200] if isinstance(e, dict) else e)
