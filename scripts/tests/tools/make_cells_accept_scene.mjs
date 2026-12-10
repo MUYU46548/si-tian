@@ -46,6 +46,27 @@ const UNOWNED_SHARE = Math.max(0, Number(arg('unowned-share', 0.08)) || 0); // 0
 const TMP = path.join(ROOT, 'build', '_unit-tmp', `cells-scene-${process.pid}-${Date.now()}`);
 fs.cpSync(path.join(SRC, 'provinceGen'), path.join(TMP, 'provinceGen'), { recursive: true });
 fs.cpSync(path.join(SRC, 'fmg'), path.join(TMP, 'fmg'), { recursive: true });
+// 2026-12-10：climate/culture 上线后 provinceGen 还 import 了 utils 根下的 heightMath / lakes /
+// culture* —— 旧版只拷两个子目录，生成器一跑就 ERR_MODULE_NOT_FOUND（12-09 之后一直坏着）。
+// 把 utils 根下的 *.js 一并拷到 TMP 根（provinceGen 的 `../xxx` 正好指到这里）。
+for (const f of fs.readdirSync(SRC)) {
+  if (f.endsWith('.js')) fs.copyFileSync(path.join(SRC, f), path.join(TMP, f));
+}
+// Node ESM 要求相对 import 带扩展名；产品源码是打包器解析的，不带 `.js`。
+// 旧版只 import 了自身目录、恰好都带扩展名；climate/culture 上线后出现了 `../heightMath`
+// 这种无扩展名引用 → ERR_MODULE_NOT_FOUND。这里把 TMP 下所有相对 import 补上 `.js`。
+{
+  const fixExt = (s) => s.replace(/from '(\.\.?\/[A-Za-z0-9_\-/]+)'/g, (m, p) => (p.endsWith('.js') ? m : `from '${p}.js'`));
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith('.js')) fs.writeFileSync(p, fixExt(fs.readFileSync(p, 'utf8')));
+    }
+  };
+  walk(TMP);
+}
+console.error('[tmp]', TMP, 'heightMath=', fs.existsSync(path.join(TMP, 'heightMath.js')), 'files=', fs.readdirSync(TMP).length);
 fs.writeFileSync(path.join(TMP, 'package.json'), JSON.stringify({ type: 'module' }));
 
 const imp = (rel) => import(pathToFileURL(path.join(TMP, rel)).href);
