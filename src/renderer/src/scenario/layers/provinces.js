@@ -15,8 +15,9 @@
 //   timeline, eraIndex, date, diffMode, mode, isStriped(tl, k, id, at), polityColor(sc, owner),
 //   provinceBBox(rp), selectedProvince, multiSelect, mergeProvId
 
-import { buildPolityBorderPolylines } from '../polityBorders.js';
+import { buildPolityBandSegments } from '../polityBorders.js';
 import { landUnionFor } from '../landUnion.js';
+import { ringAreaCentroid } from '../../utils/polityLabels.js';
 
 /** 颜色是否不透明（半透明色描边会变成可见的深色轮廓线） */
 export function isOpaqueColor(col) {
@@ -287,76 +288,77 @@ export function drawProvincesLayer(c, view, opts = {}) {
  * 边端点已经由 `buildPolityBorderEdges` 取**渲染环**顶点（`renderEdgeIndexFor`），
  * 所以接出来的链与省份填色/省界是同一条曲线 —— 不再有“国界和色块差半格”。
  */
-let _polityLineCache = { edges: null, lines: [] };
+// 省形心缓存：键是 terrain 数组引用（与 `renderEdgeIndexFor` 同一纪律：写口一律换数组）。
+// 国界定侧要用“这个省在哪一边”，每帧对上千条边现算形心会白烧 CPU。
+let _centroidCache = { terrain: null, map: null };
 
-/** 国界色：取国土色的加深版（EU4 是“加粗的深色彩色线”，不是统一的粗黑线）。 */
-function darkenBorderColor(col) {
-  const m = /^#([0-9a-f]{6})$/i.exec(String(col || ''));
-  if (m) {
-    const n = parseInt(m[1], 16);
-    const r = Math.round(((n >> 16) & 255) * 0.95);
-    const g = Math.round(((n >> 8) & 255) * 0.95);
-    const b = Math.round((n & 255) * 0.95);
-    return `rgb(${r},${g},${b})`;
+/** 省下标 → 主环形心（世界坐标）；取不到返回 null（退化环，调用方按“补另一侧”兜底） */
+function provinceCentroidOf(terrain, idx) {
+  if (!Array.isArray(terrain)) return null;
+  if (_centroidCache.terrain !== terrain) _centroidCache = { terrain, map: new Map() };
+  const map = _centroidCache.map;
+  const hit = map.get(idx);
+  if (hit !== undefined) return hit;
+  const p = terrain[idx];
+  let out = null;
+  if (p && Array.isArray(p.points) && p.points.length >= 3) {
+    const ca = ringAreaCentroid(p.points);   // 内部按顶点数组引用缓存，重复调用不重算
+    if (ca && Number.isFinite(ca.cx) && Number.isFinite(ca.cy)) out = { x: ca.cx, y: ca.cy };
   }
-  const mr = /^rgba?\(([^)]+)\)/i.exec(String(col || ''));
-  if (mr) {
-    const parts = mr[1].split(',').map((s) => parseFloat(s));
-    if (parts.length >= 3) {
-      return `rgb(${Math.round(parts[0] * 0.95)},${Math.round(parts[1] * 0.95)},${Math.round(parts[2] * 0.95)})`;
-    }
-  }
-  return 'rgba(46, 34, 26, 0.92)';
+  map.set(idx, out);
+  return out;
 }
+
+/**
+ * 国界“深色填充带”的压暗系数（multiply 灰）。
+ *
+ * 🔴 2026-12-10：旧写法把**国土色本身** ×0.95 当边界色描上去，看似“更深”，实际等于没变 ——
+ *   省身是 35% alpha 的水洗（`wash`），国色满不透明地画上去只比水洗深一点点，
+ *   浅色国土（黄/白/青）上肉眼看不出；用户的原话是“两种选一个还断断续续”“连结构都不会”。
+ *   现在改成 **multiply 压暗**：不动色相、只把“当前那一侧的填色”压下去，
+ *   与 EU4「国土色向国界变深」同构，任何底色/任何缩放都读得出，且两侧各自的颜色都在。
+ * 190/255 ≈ ×0.745：参考 `refs/src/20261210-02-eu4-近档省名-围城.jpg` 量的带/填亮度比
+ * （黄国 178/207 ≈ 0.86、红国 154/182 ≈ 0.85；我们的填色更亮，所以再压一档）。
+ * 2026-12-10 第二轮：190 → **198（×0.776）**、缝宽 1.2 → 1.6px —— 第一版 8× 看带子偏“糊”，
+ * 而参考的缝是**crisp** 的 1~1.5px；压暗略放松 + 缝加粗后，三线读起来才分得开。
+ */
+const POLITY_BAND_MULTIPLY = 'rgb(198, 198, 198)';
 
 export function drawPolityBordersLayer(c, view) {
   if (!view.baseMap || !view.baseMap.terrain) return;
   if (typeof view.polityBorderEdges !== 'function') return;
   const edges = view.polityBorderEdges();
   if (!edges || !edges.length) return;
-  const terrain = view.baseMap.terrain;
-  // 2026-12-10（用户：“贴边的时候应该能同时看到绿色和红色的国界线，永远贴在一起并排走，
-  // 不是两种选一个还断断续续”）：每条共边画**两条并排的彩色线**，各在自己一侧、
-  // 各用自己国土色的加深版；圆头+略延长让相邻边首尾相接，不出现断口。
-  const groups = new Map();
-  const half = view.px(1.8);
+  // 必须与 `polityBorderEdges()` 建边时**同一个数组**：`e.provs` 是它的下标
+  const terrain = typeof view.rawTerrain === 'function' ? view.rawTerrain() : view.baseMap.terrain;
+  // 2026-12-10 第二版（用户：“连结构都不会……参考图都喂到家门口的”）：
+  // 结构 = **两侧各自的深色填充带 + 中间一条深线**（red-deep | dark | blue-deep）。
+  //   ① 定侧不再看 a→b（见 `buildPolityBandSegments` 的注释：那是任意顺序，一半会跑到对方一侧）；
+  //   ② 深色带用 multiply 压暗**当前那一侧的填色**，而不是把国土色 ×0.95 盖上去
+  //      （水洗填色本来就浅，×0.95 肉眼不可见 —— 这才是“带子不见了”的真正原因）；
+  //   ③ 中线用 POLITY_BORDER_COLOR，1.6px。
+  const half = view.px(1.5);
   const ext = view.px(0.9);
-  for (const e of edges) {
-    const dx = e.b.x - e.a.x;
-    const dy = e.b.y - e.a.y;
-    const len = Math.hypot(dx, dy) || 1;
-    const nx = -dy / len;
-    const ny = dx / len;
-    const ux = dx / len;
-    const uy = dy / len;
-    const provs = e.provs || [];
-    for (let k = 0; k < 2; k++) {
-      const p = terrain[provs[k]];
-      if (!p) continue;
-      const col = darkenBorderColor(view.getProvinceColor(p));
-      const off = (k === 0 ? half : -half);
-      const ax = e.a.x + nx * off - ux * ext;
-      const ay = e.a.y + ny * off - uy * ext;
-      const bx = e.b.x + nx * off + ux * ext;
-      const by = e.b.y + ny * off + uy * ext;
-      let path = groups.get(col);
-      if (!path) { path = new Path2D(); groups.set(col, path); }
-      path.moveTo(ax, ay);
-      path.lineTo(bx, by);
-    }
-  }
+  const segs = buildPolityBandSegments(edges, (i) => provinceCentroidOf(terrain, i), { offset: half, ext });
   c.save();
   c.lineCap = 'round';
   c.lineJoin = 'round';
-  // 第一遍：两侧各自的国土色加深线（各偏 1.6px）
-  c.lineWidth = view.px(3.0);
-  for (const [col, path] of groups) {
-    c.strokeStyle = col;
-    c.stroke(path);
+  // 第一遍：两侧各一条深色填充带（**一条 Path2D 收全体**，一次 stroke —— 上千条边逐条描会掉帧）
+  if (segs.length) {
+    const band = new Path2D();
+    for (const s of segs) {
+      band.moveTo(s.a.x, s.a.y);
+      band.lineTo(s.b.x, s.b.y);
+    }
+    c.globalCompositeOperation = 'multiply';
+    c.strokeStyle = POLITY_BAND_MULTIPLY;
+    c.lineWidth = view.px(2.6);
+    c.stroke(band);
+    c.globalCompositeOperation = 'source-over';
   }
-  // 第二遍：中间压一条深色线（参考图：红—黑—蓝 三线夹心）
+  // 第二遍：中间压一条深色线（夹心的那根黑线）
   c.strokeStyle = view.POLITY_BORDER_COLOR || 'rgba(20, 16, 12, 0.9)';
-  c.lineWidth = view.px(1.2);
+  c.lineWidth = view.px(1.6);
   c.beginPath();
   for (const e of edges) {
     c.moveTo(e.a.x, e.a.y);
