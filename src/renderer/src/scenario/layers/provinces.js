@@ -315,36 +315,40 @@ export function drawPolityBordersLayer(c, view) {
   const edges = view.polityBorderEdges();
   if (!edges || !edges.length) return;
   const terrain = view.baseMap.terrain;
-  // 2026-12-10（用户：“国界是三条线组成的（两条边和一条填充）”，参考手绘示意图）：
-  // 国界 = **深色宽带（两条边）+ 国土亮色窄带（填充）**。
-  // 画法：先描 5px 深色，再在中间描 3px 国土亮色 → 两侧各留 1px 深色边。
+  // 2026-12-10（用户：“贴边的时候应该能同时看到绿色和红色的国界线，永远贴在一起并排走，
+  // 不是两种选一个还断断续续”）：每条共边画**两条并排的彩色线**，各在自己一侧、
+  // 各用自己国土色的加深版；圆头+略延长让相邻边首尾相接，不出现断口。
+  const groups = new Map();
+  const half = view.px(1.0);
+  const ext = view.px(0.9);
+  for (const e of edges) {
+    const dx = e.b.x - e.a.x;
+    const dy = e.b.y - e.a.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    const ux = dx / len;
+    const uy = dy / len;
+    const provs = e.provs || [];
+    for (let k = 0; k < 2; k++) {
+      const p = terrain[provs[k]];
+      if (!p) continue;
+      const col = darkenBorderColor(view.getProvinceColor(p));
+      const off = (k === 0 ? half : -half);
+      const ax = e.a.x + nx * off - ux * ext;
+      const ay = e.a.y + ny * off - uy * ext;
+      const bx = e.b.x + nx * off + ux * ext;
+      const by = e.b.y + ny * off + uy * ext;
+      let path = groups.get(col);
+      if (!path) { path = new Path2D(); groups.set(col, path); }
+      path.moveTo(ax, ay);
+      path.lineTo(bx, by);
+    }
+  }
   c.save();
   c.lineCap = 'round';
   c.lineJoin = 'round';
-  c.strokeStyle = view.POLITY_BORDER_COLOR || 'rgba(30, 24, 18, 0.9)';
-  c.lineWidth = view.px(5);
-  c.beginPath();
-  for (const e of edges) {
-    c.moveTo(e.a.x, e.a.y);
-    c.lineTo(e.b.x, e.b.y);
-  }
-  c.stroke();
-  // 第二遍：按国土色分组，窄带压在深色带上 → 深色—亮色—深色 三条线。
-  const groups = new Map();
-  for (const e of edges) {
-    let col = '';
-    const provs = e.provs || [];
-    for (const pi of provs) {
-      const p = terrain[pi];
-      if (p) { col = view.getProvinceColor(p); if (col) break; }
-    }
-    if (!col) continue;
-    let path = groups.get(col);
-    if (!path) { path = new Path2D(); groups.set(col, path); }
-    path.moveTo(e.a.x, e.a.y);
-    path.lineTo(e.b.x, e.b.y);
-  }
-  c.lineWidth = view.px(3);
+  c.lineWidth = view.px(1.6);
   for (const [col, path] of groups) {
     c.strokeStyle = col;
     c.stroke(path);
