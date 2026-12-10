@@ -11,6 +11,7 @@ import { extractIsoLines } from '../../utils/contour';
 import { pickRiverMouthEnd, riverWidthFactors } from '../../utils/riverRender';
 import { provinceRings } from '../../utils/provinceShape';
 import { smoothPolyline } from '../../utils/riverTrace';
+import { hasSeaProvinces, buildLandSeaCoastLines } from '../coastFromProvinces';
 // B3（2026-11-05）：并省冲突的裁决判据与 store 共用同一个纯函数（不各写一套）
 import { unresolvedConflicts } from '../../utils/basemapIdentity';
 import { toRaw } from 'vue';
@@ -51,7 +52,10 @@ function getSeaDetail() {
   const hm = baseMapKey.value ? store.getHeightmapFor(baseMapKey.value) : null;
   if (!hm || !hm.grid || !hm.h || !hm.h.length) return null;
   const land = baseMap.value?.landFeatures || null;
-  if (st.seaDetailCache.hm === hm && st.seaDetailCache.land === land) return st.seaDetailCache;
+  // 2026-12-10（P2）：海岸要跟省份几何同源 —— 缓存键必须带上 terrain 引用，
+  // 否则改海岸省的顶点后 `hm` 没变，海岸仍返回旧几何（真机就是“改了不动”）。
+  const terrain = toRaw(baseMap.value?.terrain || []) || [];
+  if (st.seaDetailCache.hm === hm && st.seaDetailCache.land === land && st.seaDetailCache.terrain === terrain) return st.seaDetailCache;
 
   const cols = hm.grid.cellsX | 0;
   const rows = hm.grid.cellsY | 0;
@@ -96,18 +100,26 @@ function getSeaDetail() {
       }
     }
   }
-  // 海岸线：① 存着的陆地轮廓（导入 .map 的高精度环，与省份几何同源）；② 没有 → 高度场等值线
+  // 海岸线（2026-12-10，P2）：① 存着的陆地轮廓（导入 .map 的高精度环）；
+  // ② 有海省的生成图 → **陆地省 / 海省的共边**（与省界同一份渲染环，改几何就跟着动）；
+  // ③ 都没有 → 高度场等值线（旧兜底，保留给没有海省的生成图）。
   const coasts = [];
-  const feats = Array.isArray(land) ? land : [];
+  let coastsFromProvinces = false;
   if (ringRings.length) {
     for (const ring of ringRings) coasts.push(ring);
-  } else if (gridOk) {
+  } else if (hasSeaProvinces(terrain)) {
+    for (const ln of buildLandSeaCoastLines(terrain)) coasts.push(ln);
+    coastsFromProvinces = coasts.length > 0;
+  }
+  if (!coasts.length && gridOk) {
     for (const ln of extractIsoLines(hm.h, cols, rows, pts, RASTER_SEA_LEVEL)) {
       const smooth = smoothPolyline(ln.points, 2);
       if (smooth.length >= 2) coasts.push(smooth);
     }
   }
-  st.seaDetailCache = { hm, land, isobaths, coasts };
+  // 省共边接出来的链**已经带闭合点**（闭合环首尾同点）；绘制方不要再 closePath，
+  // 否则地图边缘的开口链会被强行连成一条横穿海湾的弦。
+  st.seaDetailCache = { hm, land, terrain, isobaths, coasts, coastsClosed: !coastsFromProvinces };
   return st.seaDetailCache;
 }
 

@@ -85,11 +85,14 @@ export function drawSeaDetailLayer(c, view) {
   // 海岸线压在省界**下面**，只露一圈蓝边（省界会盖住中心 0.9px）——“蓝海岸 + 灰省界”的层叠
   // 2026-11-03（用户实测第 2 刀）：1.7px/0.45 在这张图上就是"地图糊成一团、线却无比清晰"里的那条线。
   // 地形档的陆地/海色差本身已经分了界，描边只该补一点点定义，不该抢戏 → 1.1px / 0.30。
+  // 2026-12-10（P2）：省共边接出来的链已带闭合点，`coastsClosed === false` 时不要 closePath，
+  // 否则地图边缘的开口链会被连成一条横穿海湾的弦。
+  const coastClose = d.coastsClosed !== false;
   c.lineWidth = view.px(1.1);
   c.strokeStyle = 'rgba(44, 92, 122, 0.30)';
   for (const ln of d.coasts) {
     if (!view.polylineInView(ln, minX, minY, maxX, maxY)) continue;
-    view.strokeWorldPolyline(c, ln, true);
+    view.strokeWorldPolyline(c, ln, coastClose);
   }
   c.restore();
 }
@@ -103,7 +106,9 @@ export function drawPoliticalCoastLayer(c, view) {
   if (openFastSkipHeavy()) return;
   const d = view.getSeaDetail();
   if (!d || !d.coasts || !d.coasts.length) return;
-  const paths = pathsForLines(d, 'coasts', true, view);
+  // 2026-12-10（P2）：省共边接出来的链已带闭合点 —— 不再 closePath（否则开口链会连成弦）
+  const coastClose = d.coastsClosed !== false;
+  const paths = pathsForLines(d, 'coasts', coastClose, view);
   if (!paths.length) return;
 
   c.save();
@@ -123,13 +128,13 @@ export function drawPoliticalCoastLayer(c, view) {
   // 仍然是「不许发亮、不许成环」：alpha 0.30、颜色是灰青不是白，且没有 shadow。
   c.lineWidth = view.px(6);
   c.strokeStyle = 'rgba(122, 158, 182, 0.30)';
-  strokePaths(c, paths, d.coasts, true, view);
+  strokePaths(c, paths, d.coasts, coastClose, view);
   // 2026-11-03 三级线宽：海岸 1.6 > 国界 1.2 > 省界 0.7 —— 海岸最重，因为它是"地形/海"的界，
   // 也是 EU4 里最粗的一级（原先 1.1 与省界 0.9 几乎一样粗，读不出层级）。
   // 2026-12-07：亮带负责“浅水”，这条细线只负责**定义海陆边**（参考图岸线上也有一条更深的细边），
   // 所以收细到 1.2px 并压深一点，避免和亮带一起糊成塑料边。
   c.lineWidth = view.px(1.2);
   c.strokeStyle = 'rgba(24, 52, 72, 0.55)';
-  strokePaths(c, paths, d.coasts, true, view);
+  strokePaths(c, paths, d.coasts, coastClose, view);
   c.restore();
 }
