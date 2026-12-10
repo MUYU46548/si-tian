@@ -314,19 +314,41 @@ export function drawPolityBordersLayer(c, view) {
   if (typeof view.polityBorderEdges !== 'function') return;
   const edges = view.polityBorderEdges();
   if (!edges || !edges.length) return;
-  // 2026-12-10（用户画示意图：“深色线两边夹着亮色填充”）：国界是**深色细线**，
-  // 亮色是国土填色本身；此前把国界染成国土色（深彩线）是反的。恢复深色细线。
+  const terrain = view.baseMap.terrain;
+  // 2026-12-10（用户：“国界是三条线组成的（两条边和一条填充）”，参考手绘示意图）：
+  // 国界 = **深色宽带（两条边）+ 国土亮色窄带（填充）**。
+  // 画法：先描 5px 深色，再在中间描 3px 国土亮色 → 两侧各留 1px 深色边。
   c.save();
-  c.strokeStyle = view.POLITY_BORDER_COLOR || 'rgba(30, 24, 18, 0.85)';
-  c.lineWidth = view.px(view.POLITY_BORDER_PX == null ? 1.2 : view.POLITY_BORDER_PX);
   c.lineCap = 'round';
   c.lineJoin = 'round';
+  c.strokeStyle = view.POLITY_BORDER_COLOR || 'rgba(30, 24, 18, 0.9)';
+  c.lineWidth = view.px(5);
   c.beginPath();
   for (const e of edges) {
     c.moveTo(e.a.x, e.a.y);
     c.lineTo(e.b.x, e.b.y);
   }
   c.stroke();
+  // 第二遍：按国土色分组，窄带压在深色带上 → 深色—亮色—深色 三条线。
+  const groups = new Map();
+  for (const e of edges) {
+    let col = '';
+    const provs = e.provs || [];
+    for (const pi of provs) {
+      const p = terrain[pi];
+      if (p) { col = view.getProvinceColor(p); if (col) break; }
+    }
+    if (!col) continue;
+    let path = groups.get(col);
+    if (!path) { path = new Path2D(); groups.set(col, path); }
+    path.moveTo(e.a.x, e.a.y);
+    path.lineTo(e.b.x, e.b.y);
+  }
+  c.lineWidth = view.px(3);
+  for (const [col, path] of groups) {
+    c.strokeStyle = col;
+    c.stroke(path);
+  }
   c.restore();
 }
 
