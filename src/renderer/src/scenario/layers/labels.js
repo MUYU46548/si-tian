@@ -550,7 +550,7 @@ export function createLabelLayers() {
           // 实测 1920 宽下大国名“德里”约 120px = 6.25% 屏宽，“孟加拉”约 80px = 4.2%，
           // “梅瓦尔”约 60px = 3.1% —— 字号随国土屏上尺寸变化，大国就是大字。
           // 旧上限 52（1080 的 4.8%）把大国的字压成小字；上限提到 68（6.3%），保留 byArea/byFit 约束。
-          const cap = Math.max(18, Math.min(68, W * 0.063));
+          const cap = Math.max(18, Math.min(86, W * 0.08));
           const byArea = Math.max(16, Math.min(cap, Math.sqrt(Math.max(1, areaPx)) * 0.30));
           // 馃敶 2026-11-28锛氳繕瑕?*鏀惧緱涓?* 鈥斺€?瀛楀 鈮?棰嗗湡灞忓箷鐩村緞鐨?90%锛?
           //    鍚﹀垯闈㈢Н缁欑殑澶у瓧鍙蜂細鎾戝嚭鐪佺晫銆佸帇浣忛偦鍥藉悕锛?000 鐪佸疄娴嬫埅鍥撅級

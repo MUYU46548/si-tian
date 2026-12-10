@@ -334,7 +334,7 @@ export function drawPolityBordersLayer(c, view) {
   c.save();
   c.lineCap = 'round';
   c.lineJoin = 'round';
-  c.lineWidth = view.px(view.POLITY_BORDER_PX == null ? 2.0 : view.POLITY_BORDER_PX);
+  c.lineWidth = view.px(view.POLITY_BORDER_PX == null ? 1.4 : view.POLITY_BORDER_PX);
   for (const [col, path] of groups) {
     c.strokeStyle = darkenBorderColor(col);
     c.stroke(path);
