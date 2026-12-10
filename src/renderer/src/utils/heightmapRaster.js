@@ -103,8 +103,158 @@ export const HYPSO_LAND_BANDS = Object.freeze([0, 0.45, 0.63, 0.76, 0.86, 0.93, 
 export const TEMP_RAMP = ['#313695', '#4575b4', '#74add1', '#abd9e9', '#e0f3f8', '#fee090', '#fdae61', '#f46d43', '#d73027'];
 export const PREC_RAMP = ['#fff7bc', '#fee391', '#fec44f', '#c7e9b4', '#7fcdbb', '#41b6c4', '#1d91c0', '#225ea8'];
 
+/**
+ * 气温专题图的**取值域**（2026-12-09，用户：“第三张红红的是什么鬼图？掉岩浆了？”）。
+ *
+ * 病根不是配色，是**归一化区间写错了**：旧口径 `(T + 40) / 60` 把 -40…+20 °C 铺满整条色带，
+ * 而实测数据是 -26.5…**+29.6 °C**（`验收-202605` 生成世界 / 真实 415 省项目 desite 两份都对得上）——
+ * 于是 20 °C 以上全被夹到最红的 `#d73027`，0 °C 就已经落在 0.67（橙红），
+ * 温带陆地整片读成“岩浆”（实测中位 3~13 °C → 橙/红）。
+ *
+ * 现在按**真实物理区间** -30…+30 °C 铺色带：0 °C 落在正中间（淡青白），
+ * 温带（0~15 °C）是黄绿→黄，只有 >25 °C 才进橙红。同类产品（Azgaar/FMG 的气温图）也是这个口径：
+ * 颜色对应**绝对温度**，跨世界可比，而不是按每张图自己拉伸。
+ */
+export const TEMP_MIN = -30;
+export const TEMP_MAX = 30;
+
+/**
+ * 气温色带（**按绝对温度给色**，不是等分色带）——2026-12-09 第二版。
+ *
+ * 第一版把色带等分到 -30…+30：温带 10~15 °C 落在 0.67~0.75，取到的是**琥珀/橙**
+ * （`#fdae61`），用户看到的仍然是“一片岩浆”。等分色带错在：真实气候图的色相边界**不在等距温度上**，
+ * 雪线/冰点/温带/热带的转折都挤在暖端的一小段温度里。
+ * 所以这里按实测数据（生成世界陆地 p50 = 13 °C、p98 = 25 °C；真实 415 省项目 p50 = 3 °C、p98 = 26 °C）
+ * 把“温带黄绿”铺到 5~16 °C，橙只留给 20 °C 以上的热区，红只给 26 °C 以上。
+ */
+export const TEMP_STOPS = Object.freeze([
+  [-30, '#2c3e8f'],   // 极寒：深靛
+  [-20, '#3f6fb0'],
+  [-10, '#6fa8d6'],
+  [-4, '#a9cbe4'],
+  [0, '#d7e6ef'],     // 冰点：近白（气候图的“零点”是白的）
+  [6, '#e8eec4'],     // 凉爽：淡黄绿
+  [12, '#f2e08a'],    // 温带：淡黄
+  [18, '#f0c078'],    // 暖：琥珀
+  [23, '#e0864a'],    // 热：橙
+  [27, '#cf5236'],    // 很热：橙红
+  [30, '#a8241a'],    // 酷热：深红
+]);
+
+/** 把「绝对温度色标」转成 `sampleStops` 要的 `[t, r, g, b]`（t 由 `tempT` 归一） */
+const TEMP_STOP_RGB = TEMP_STOPS.map(([c, hex]) => {
+  const n = parseInt(String(hex).replace('#', ''), 16);
+  return [tempT(c), (n >> 16) & 255, (n >> 8) & 255, n & 255];
+});
+
+/** 气温 → 色带位置（0 = 最冷，1 = 最热；超出区间夹住） */
+export function tempT(celsius) {
+  const t = Number(celsius);
+  if (!Number.isFinite(t)) return 0.5;
+  return clamp01((t - TEMP_MIN) / (TEMP_MAX - TEMP_MIN));
+}
+
+/**
+ * 专题图（气温 / 降水）的**图例信息**：色带原样 + 首尾/中间的含义。
+ *
+ * 为什么图例要跟取色同源：没有刻度的一条色带，用户只能猜“红=热还是红=错”。
+ * 同类产品（Azgaar 的气温/降水图、EU4 的宗教/文化图）都带刻度。
+ * 这里返回的 `stops` 就是 `cellColor` 用的那条色带，**改配色时图例自动跟着变**。
+ *
+ * @param {'temp'|'prec'} kind
+ * @param {object} hm 高度图（降水要读本幅图的分位区间）
+ * @param {string} [hexOf] 可选：把 [r,g,b] 转成 css 的函数（默认内置）
+ * @returns {{kind:string, title:string, unit:string, stops:string[],
+ *            ticks:Array<{t:number,label:string}>}|null}
+ */
+export function layerLegendInfo(kind, hm) {
+  if (kind === 'temp') {
+    // 色带直接用整条 `TEMP_STOPS` 的色序（图例与取色同源：改色标图例自动跟）
+    return {
+      kind, title: '气温', unit: '°C',
+      stops: TEMP_STOPS.map(([, hex]) => hex),
+      ticks: [
+        { t: 0, label: `${TEMP_MIN}°` },
+        { t: 0.25, label: '-15°' },
+        { t: 0.5, label: '0°' },
+        { t: 0.75, label: '15°' },
+        { t: 1, label: `+${TEMP_MAX}°` },
+      ],
+    };
+  }
+  if (kind === 'prec') {
+    const span = valueSpan(hm && hm.prec, 0.02, 0.98);
+    const lo = span.lo, hi = span.hi, mid = (lo + hi) / 2;
+    const r = (v) => Math.round(v);
+    return {
+      kind, title: '降水', unit: '', stops: PREC_RAMP.slice(),
+      ticks: [
+        { t: 0, label: r(lo) },
+        { t: 0.5, label: r(mid) },
+        { t: 1, label: r(hi) },
+      ],
+    };
+  }
+  return null;
+}
+
 /** 海平面阈值（与 heightMath.SEA_LEVEL 同口径；此处用字面量以保持抽取时的一致性） */
 export const RASTER_SEA_LEVEL = 20;
+
+/**
+ * 地形图层海面**向平海收敛**的两道闸（2026-12-09）。
+ *
+ * 为什么需要：地形档的栅格只铺到高度图包围盒，海面按“离岸多远”取色 —— 框内近岸是近白浅海，
+ * 框外是画布底色平海 `#24455f`。两条不同的海在包围盒边缘直接对撞，画布上就是一个**矩形海色框**
+ * （实测同一条扫描线：框内 (140,196,223) → 框外 (36,69,95)）。用户说的“一张图套好几种渲染”同源。
+ *
+ * 口径：`t`（0 靠岸 → 1 最深）在 `NEAR` 之前保持原样（浅滩留着 —— 那是用户说“看起来不错”的一样），
+ * 到 `FAR` 处完全等于平海色，之后整片远海与框外同色，框自然消失。
+ * 数值依据（`验收-20261205` 实测）：贴岸海格 t 中位 0.064、远海 0.853、高度图**边框**海格
+ * t 最小 0.420 —— 所以 FAR 取 0.78 时，边框上即使是“最近的角”也已经落在收敛段里，
+ * 不会在包围盒边界留一条可见的色差。
+ */
+export const SEA_CONVERGE_NEAR = 0.02;
+export const SEA_CONVERGE_FAR = 0.5;
+
+/**
+ * 地形图层的海面色带（2026-12-09，**收敛之后的唯一出口**）。
+ *
+ * 为什么不复用旧的两条：`HYPSO_WATER` 的近端是**近白**（#e4f1f9），`OCEAN_DEPTH_STOPS` 的近端是青绿 ——
+ * 两条都不是“离岸浅水应有的蓝”。收敛之后近岸只剩窄窄一圈，若还取近白，屏幕上就是
+ * 岛屿外面套一圈**白晕**（第一版截图就是这样，比原来的矩形框好不了多少）。
+ * 所以这里给地形图层一条自己的实测口径：近岸是**浅青蓝**，一路压到画布底色 `#24455f`，
+ * 中间不出现白色、也不出现第三种蓝。
+ *
+ * 形态依据：用户说“海岸浅滩看起来不错”（浅滩要留着），而“起伏明暗/山脊线”是丑的（与海无关）。
+ */
+export const TERRAIN_SEA_STOPS = Object.freeze([
+  [0.00, 132, 186, 214],   // 贴岸浅水（浅青蓝，不是白）
+  [0.10, 112, 170, 202],
+  [0.25, 88, 146, 180],
+  [0.45, 62, 112, 146],
+  [0.65, 46, 88, 118],
+  [1.00, 36, 69, 95],      // = FLAT_SEA_RGB，与画布底色同值
+]);
+
+/**
+ * 地形图层的海面取色。
+ *
+ * 为什么要抽出来：地形档的海原先是**两条互不相干**的色带 ——
+ *   · `height`（分层设色）走 `HYPSO_WATER`（近白 → 浅蓝）；
+ *   · `terrain`/`satellite` 走 `OCEAN_DEPTH_STOPS`（青绿 → 深蓝）。
+ * 而“栅格包围盒边缘与画布底色对撞成一道矩形框”是**同一个病**，两条色带一起犯。
+ * 现在统一成一条：`u`（0 靠岸 → 1 最深）在 `SEA_CONVERGE_NEAR` 之前原样走 `TERRAIN_SEA_STOPS`，
+ * 到 `SEA_CONVERGE_FAR` 完全等于画布底色 —— 于是边框那一圈与框外同色，框消失。
+ *
+ * @param {number} u 海深（0 靠岸 → 1 最深）
+ * @returns {[number,number,number]}
+ */
+export function terrainSeaColor(u) {
+  const t = clamp01(u);
+  const deep = clamp01((t - SEA_CONVERGE_NEAR) / (SEA_CONVERGE_FAR - SEA_CONVERGE_NEAR));
+  return blendRgb(sampleStops(TERRAIN_SEA_STOPS, t), FLAT_SEA_RGB, deep);
+}
 
 /**
  * 平滑档（反“拼豆”，2026-10-09）—— 每格再细分成 SS×SS 个子像素做**双线性上采样**。
@@ -215,6 +365,16 @@ export function sampleStops(stops, t) {
   return [last[1], last[2], last[3]];
 }
 
+/** 两色线性混合（`t` = 0 → a，1 → b）。给“向平海收敛”用，纯函数、无副作用。 */
+export function blendRgb(a, b, t) {
+  const k = clamp01(t);
+  return [
+    a[0] + (b[0] - a[0]) * k,
+    a[1] + (b[1] - a[1]) * k,
+    a[2] + (b[2] - a[2]) * k,
+  ];
+}
+
 /** 海色：`t` 0（近岸）→ 1（深海）；SP-1025 的五档青绿→深蓝 */
 export function oceanDepthColor(t) {
   return sampleStops(OCEAN_DEPTH_STOPS, clamp01(t));
@@ -287,14 +447,33 @@ export function cellColor(kind, i, hm, palette, ctx) {
     }
     return hm.h[i] >= RASTER_SEA_LEVEL ? LAND_BASE_COLOR : SEA_BASE_COLOR;
   }
+  // ── 专题图（气温 / 降水）**只给陆地上色**，海面铺平海色 ────────────────────────
+  // 2026-12-09 用户：“只给陆地上色、海面铺平海色”。理由两条：
+  //   ① 专题图要回答的是“陆地上哪里冷哪里热”，赤道洋面的暖色会抢走注意力；
+  //   ② 海面按气温上色时，极地洋面是深蓝、赤道洋面是橙红，整幅图**一半的观感**由海决定，
+  //      而海温是模型给的副产物，不该反过来定义这张图在讲什么。
+  // 用画布底色（`FLAT_SEA_RGB`）而不是浅蓝：切换图层时海面不跳色，与地形/政治档一致。
+  if ((kind === 'temp' || kind === 'prec') && hm.h && hm.h[i] < RASTER_SEA_LEVEL) return FLAT_SEA_RGB;
   if (kind === 'temp') {
-    return sampleRamp(TEMP_RGB, (hm.temp[i] + 40) / 60);   // 实测范围 -40…20 °C
+    // 绝对温度 → 色标（见 `TEMP_STOPS`：温带是淡黄绿，橙红只留给 25 °C 以上）
+    return sampleStops(TEMP_STOP_RGB, tempT(hm.temp[i]));
   }
   if (kind === 'prec') {
-    return sampleRamp(PREC_RGB, hm.prec[i] / 100);         // FMG 降水标尺 0…100
+    // 降水（FMG 0…100 标尺）按**本幅图的 p2~p98** 归一化。
+    // 为什么不能写 `prec/100`：实测两份真实数据的 p50 就已经 86~100（模型在湿润区饱和），
+    // 直接除 100 会让大半个地图同色 —— 与“气温全红”是同一类病（归一化区间选错）。
+    const span = (ctx && ctx.precSpan) || null;
+    const lo = span && Number.isFinite(span.lo) ? span.lo : 0;
+    const hi = span && Number.isFinite(span.hi) ? span.hi : 100;
+    const v = hi - lo > 1e-6 ? (Number(hm.prec[i]) - lo) / (hi - lo) : 0.5;
+    return sampleRamp(PREC_RGB, clamp01(v));
   }
   if (CHANNEL_KEYS.indexOf(kind) >= 0) {
     // 文化/宗教：颜色来自行星自己的元数据调色板；无主（0）或调色板缺失 → 底色
+    // 2026-12-09：**海格是海，不是“无主陆地”** —— 通道数组在海格上恒为 0，若照 0 取
+    // `CHANNEL_UNASSIGNED` 整片海会变成米白纸（实拍 `build/gen-layers/gen-culture.png`），
+    // 地图读起来像“大陆被挖掉了”。海一律走与画布同一个平海色。
+    if (hm.h && hm.h[i] < RASTER_SEA_LEVEL) return FLAT_SEA_RGB;
     const arr = hm[kind];
     const v = arr ? (arr[i] | 0) : 0;
     return (palette && palette[v]) || CHANNEL_UNASSIGNED_RGB;
@@ -308,6 +487,11 @@ export function cellColor(kind, i, hm, palette, ctx) {
       if (kind === 'relief') return FLAT_SEA_RGB;
       const sea = ctx && ctx.sea;
       const tt = sea && sea.t ? (sea.t[i] || 0) : (RASTER_SEA_LEVEL - hs) / RASTER_SEA_LEVEL;
+      // 地形图层（2026-12-09）：海面与画布底色（`SEA_FLAT_CSS` = 同一个 FLAT_SEA_RGB）**同深**。
+      // 否则栅格只铺到高度图包围盒，框外是平海、框内是近白浅海 → 画布上有一个矩形海色框
+      // （实测同一条扫描线：框内 (140,196,223) → 框外 (36,69,95)，一格都没渐变）。
+      // 旧口径 0.06 + 0.64t 的上限 0.70 取到的是"深蓝"，本来就不是平海色。
+      if (ctx && ctx.seaConverge) return terrainSeaColor(tt);
       // 0.06 起步（最靠岸也保留青绿）；上限压到 0.70 —— 司天的海格 h 几乎恒定 12，
       // 若按 t=1 取到色带末端就是近黑（用户截图里的"黑海"）。0.7 落在海蓝/深蓝之间。
       return oceanDepthColor(0.06 + 0.64 * clamp01(tt));
@@ -322,8 +506,12 @@ export function cellColor(kind, i, hm, palette, ctx) {
   //    （实测截图）；层次交给等深线去表达，色带只负责"越远越深"。
   if (h < RASTER_SEA_LEVEL) {
     const sea = ctx && ctx.sea;
-    if (sea && sea.t) return sampleRamp(HYPSO_WATER_RGB, sea.t[i] || 0);
-    return sampleRamp(HYPSO_WATER_RGB, h / (RASTER_SEA_LEVEL - 1));
+    const t = sea && sea.t ? (sea.t[i] || 0) : h / (RASTER_SEA_LEVEL - 1);
+    // 地形图层（2026-12-09）：height 档的海走的是**另一条色带**（`HYPSO_WATER`，近白到浅蓝），
+    // 与上面 satellite/terrain 的 `OCEAN_DEPTH_STOPS` 不是同一套 —— 但“包围盒边缘对撞”是同一个病，
+    // 所以收敛只能抽成一份（`terrainSeaColor`），两条色带共用同一条吸收曲线。
+    if (ctx && ctx.seaConverge) return terrainSeaColor(t);
+    return sampleRamp(HYPSO_WATER_RGB, t);
   }
   // ── 陆：按**本幅图自己的陆地高度分位**归一化，再按非等宽分带取色 ──────────
   // 🔴 2026-10-26（用户附意大利地形图）：旧口径 `(h-20)/80` 在这份真实数据上
@@ -337,8 +525,35 @@ export function cellColor(kind, i, hm, palette, ctx) {
   return HYPSO_LAND_RGB[landBandIndex(t)];
 }
 
-/** t（0..1 的相对高度）→ 陆地色带下标（按 `HYPSO_LAND_BANDS` 的非等宽分档） */
-export function landBandIndex(t) {
+/**
+ * 取一份数值场的**分位区间**（默认 p2~p98）——专题图的归一化基准。
+ *
+ * 与 `landHeightSpan` 同一条纪律（“按本幅图自己的分布归一化，绝对量程换个数据就失效”），
+ * 但这条不认海平面、也不要求 ≥8 个样本之外的东西：给降水这类**会饱和**的标尺用
+ * （FMG 降水在湿润区顶到 100，直接除 100 会让大半个地图同色）。
+ *
+ * @param {ArrayLike<number>} values
+ * @param {number} [qLo] @param {number} [qHi]
+ * @returns {{lo:number, hi:number, count:number, fallback:boolean}}
+ */
+export function valueSpan(values, qLo = 0.02, qHi = 0.98) {
+  const vals = [];
+  if (values) {
+    for (let i = 0; i < values.length; i++) {
+      const v = Number(values[i]);
+      if (Number.isFinite(v)) vals.push(v);
+    }
+  }
+  if (vals.length < 8) return { lo: 0, hi: 100, count: vals.length, fallback: true };
+  vals.sort((a, b) => a - b);
+  const q = (p) => vals[Math.min(vals.length - 1, Math.max(0, Math.floor(p * (vals.length - 1))))];
+  const lo = q(qLo);
+  const hi = q(qHi);
+  if (!(hi - lo > 1e-6)) return { lo: 0, hi: 100, count: vals.length, fallback: true };
+  return { lo, hi, count: vals.length, fallback: false };
+}
+
+/** t（0..1 的相对高度）→ 陆地色带下标（按 `HYPSO_LAND_BANDS` 的非等宽分档） */export function landBandIndex(t) {
   const v = clamp01(Number.isFinite(t) ? t : 0);
   let idx = 0;
   for (let i = 0; i < HYPSO_LAND_BANDS.length; i++) {
@@ -589,6 +804,8 @@ export function buildHeightmapRaster(hm, kind, opts) {
   // ⚠️ 两样都是**一次性**算好再逐格用：逐格算分位数 = 每帧 O(n log n)，逐格 BFS = 每帧几十毫秒。
   const ctx = {
     span: kind === 'height' ? landHeightSpan(hm.h, RASTER_SEA_LEVEL) : null,
+    // 降水专题图按**本幅图的 p2~p98** 归一化（FMG 标尺在湿润区会饱和到 100，直接除 100 = 半张图同色）
+    precSpan: kind === 'prec' ? valueSpan(hm.prec, 0.02, 0.98) : null,
     // 海深场：height / satellite / terrain / 剧本政治底图（landAsSea）都要
     sea: (kind === 'height' || kind === 'satellite' || kind === 'terrain' || kind === 'relief'
       || (kind === 'landsea' && opts && opts.landAsSea))
@@ -597,6 +814,9 @@ export function buildHeightmapRaster(hm, kind, opts) {
       : null,
     // 剧本画布专用：landsea 只当海面纸（陆地由省份画）
     landAsSea: !!(opts && opts.landAsSea),
+    // 地形图层的海面**向平海收敛**（2026-12-09）：见 `SEA_CONVERGE_NEAR/FAR` 的说明。
+    // 只在调用方显式要求时开 —— 行星视图 / 专题图的行为一个像素都不变。
+    seaConverge: !!(opts && opts.seaConverge),
     // 湖（B④）：只在"读地形的档"上叠；专题图（温度/降水/文化/宗教）不叠 —— 那会把湖读成气候
     lakes: (kind === 'height' || kind === 'landsea' || kind === 'satellite' || kind === 'terrain' || kind === 'relief')
       ? buildLakeCellMap(hm)
@@ -744,7 +964,7 @@ function buildSmoothRaster(kind, hm, values, palette, spacing, p0, cols, rows, m
   // 🔴 2026-11-08 晚：**按高度图对象缓存**。视口块 + 整幅底图 + 粗档一次开图要烘 3–4 张，
   //    每张都在这里花 100ms 重算同一份逐格颜色（154k 格实测 105ms/次）—— 三张就是 300ms 白烧。
   //    同一个 hm 对象（写口一律换对象 → 引用变即失效）+ 同一档/同一阴影参数 = 同一份颜色。
-  const cellRgb = cellRgbFor(hm, `${kind}|${cols}x${rows}|sh${shade ? 1 : 0}|${ctx && ctx.landAsSea ? 1 : 0}`, () => {
+  const cellRgb = cellRgbFor(hm, `${kind}|${cols}x${rows}|sh${shade ? 1 : 0}|${ctx && ctx.landAsSea ? 1 : 0}|${ctx && ctx.seaConverge ? 1 : 0}`, () => {
     const arr = new Uint8Array(n * 3);
     for (let i = 0; i < n; i++) {
       const c = cellColor(kind, i, hm, palette, ctx);

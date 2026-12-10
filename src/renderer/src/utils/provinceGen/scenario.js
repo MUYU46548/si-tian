@@ -11,6 +11,15 @@
 //   · 每个省 = 主环 points + 其余环 extraRings（洞/飞地）；
 //   · 只导出"有格子的省"（种子被吃掉/空省不出现）；
 //   · 归属 ownership 只写有主的省；海格不导出。
+//
+// 🔴 2026-12-09（用户：“没数据说明生成器没做”）：`heightmap` 不再只有 `{h, grid, shoreline}` ——
+//    **气候（temp/prec/biome）与湖（lakes）必须在生成这一笔里一起产出**。
+//    否则 cells 世界（我们真正在用的生成器）永远是“气温/降水/群系三档空白、河网与降水无关”。
+//    实现一律复用既有单源：`utils/heightMath.js`（气候）与 `utils/lakes.js`（判湖 + 气候分档）。
+
+import { buildClimateInputs, deriveLayers } from '../heightMath';
+import { detectBasinLakes, classifyLakesByClimate } from '../lakes';
+import { deriveCultureLayers } from '../cultureDerive';
 
 /**
  * @param {object} o
@@ -72,11 +81,81 @@ export function buildScenarioPayload(o) {
     cellsY: cells.cellsY,
     spacing: cells.spacing,
   };
+  // ── 气候与湖：**生成器必须一起产出**（2026-12-09 用户：“没数据说明生成器没做”）──────────
+  // 旧口径这里只写 `{h, grid, shoreline}`，于是 cells 世界（也就是我们**真正在用的**那条生成器）
+  // 生成出来永远没有气温 / 降水 / 群系 / 湖：
+  //   · 画布上「气温 / 降水 / 卫星影像」三档是**空白**；
+  //   · `buildRiverNetwork` 拿到的 `temp/prec/biome` 全是 undefined → 河网与气候无关
+  //     （`generateCellsProvinces` 里那行传参早就写好了，只是一直拿到 undefined）。
+  // 现在把这三样在同一份地形上算出来（唯一实现 = `utils/heightMath.js`，与 Voronoi 那条路同一个函数），
+  // 湖则复用 `utils/lakes.js`（判定 + 气候分档同一份，别在这里另写一套）。
+  const climate = buildClimateInputs(terrain.h, grid, {
+    latitudeSpanDeg: Number.isFinite(o.latitudeSpanDeg) ? o.latitudeSpanDeg : undefined,
+  });
+  const derived = deriveLayers(
+    terrain.h,
+    grid.points,
+    climate.lat ? (_pt, i) => climate.lat[i] : null,
+    climate.ocean ? (_pt, i) => climate.ocean[i] : null,
+  );
+  // 湖：`buildTerrain` 已经把“被填平抬起来”的格标成 `lake=1`（判据 `filled > h + 0.5`），
+  // 这里把它还原成 `detectBasinLakes` 要的 basins 形状，连通块/面积/水位仍由那一份实现决定。
+  const basins = [];
+  for (let i = 0; i < terrain.h.length; i++) {
+    if (terrain.lake && terrain.lake[i]) {
+      basins.push({ i, before: terrain.h[i], after: terrain.filled[i] });
+    }
+  }
+  const rawLakes = detectBasinLakes(terrain.filled, basins, cells.cellsX, cells.cellsY, {});
+  const lakeClimate = classifyLakesByClimate(rawLakes, derived.precipitation, {
+    temp: derived.temperature,
+  });
+  // ── 文化 / 宗教：**同一笔产出**（2026-12-09，用户：“没数据说明生成器没做”）──────────
+  // 旧口径里这两层连“生成”这一步都没有：`utils/cultureDerive.js#deriveCultureLayers` 早就写好了
+  // （纯函数、确定性、同一 seed 同结果），但**没有任何地方调用它** ——
+  // 于是自建世界永远是“文化/宗教两档空白、省份没有文化、势力派生只能拿到 cultureId=0”。
+  // 这里把它接在生成链路里：逐格通道 + 元数据 + 每省的文化/宗教摘要，一次算完。
+  const culture = deriveCultureLayers({
+    grid,
+    h: terrain.h,
+    seaLevel: terrain.seaLevel,
+    terrain: outTerrain,
+    params: {
+      seed: Number.isFinite(o.seed) ? o.seed : 7,
+      cultureCount: Number.isFinite(o.cultureCount) ? o.cultureCount : 6,
+      religionCount: Number.isFinite(o.religionCount) ? o.religionCount : 4,
+    },
+  });
   const heightmap = {
     h: terrain.h,
     grid,
     shoreline: terrain.seaLevel,
+    // 🔴 三样都与高度同源同尺寸：画布按 kind 取色、河网按它算权重、群系档按它上图
+    temp: derived.temperature,
+    prec: derived.precipitation,
+    biome: derived.biome,
+    // 文化 / 宗教：逐格通道（0 = 无主）+ 元数据列表（下标 1 起 = 列表位置，见 `heightmapChannels.js`）
+    culture: culture.cultureGrid,
+    religion: culture.religionGrid,
+    cultures: culture.cultures,
+    religions: culture.religions,
+    // 纬度跨度随这份高度图落盘：之后“重算派生图层”按同一个跨度算，
+    // 否则“生成时 ±60°、重算时 ±90°”会让用户以为地形自己变了（静默不一致）。
+    climateSpec: { latitudeSpanDeg: climate.latitudeSpanDeg },
   };
+  // 分类后的湖只在**有条目**时才写这个键：空了就与“没有湖”同形状（老载荷不因此多一个空数组）
+  if (lakeClimate.lakes.length) heightmap.lakes = lakeClimate.lakes;
+  // 每省的文化/宗教摘要（省份属性面板与“按文化分组建势力”都读这几个字段）
+  for (const prov of outTerrain) {
+    const pc = culture.provinceCulture[prov.id];
+    if (!pc) continue;
+    prov.cultureId = pc.cultureId;
+    prov.culture = pc.culture;
+    prov.cultureColor = pc.cultureColor;
+    prov.religionId = pc.religionId;
+    prov.religion = pc.religion;
+    prov.religionColor = pc.religionColor;
+  }
 
   let landCells = 0;
   for (let i = 0; i < cells.count; i++) landCells += terrain.land[i];

@@ -63,6 +63,28 @@ async function main() {
     fs.copyFileSync(path.join(SRC, 'provinceGen', f), path.join(TMP, 'provinceGen', f));
   }
   fs.copyFileSync(path.join(SRC, 'fmg', 'lattice.js'), path.join(TMP, 'fmg', 'lattice.js'));
+  // 2026-12-09：`scenario.js` 现在还要产出气候/湖/文化（用户：“没数据说明生成器没做”），
+  // 它 import 的 `../heightMath` / `../lakes` / `../cultureDerive` 及其**传递依赖**都要搬过去。
+  // 手动列名单会漏（`cultureDerive` → `voronoiBatch` → `polygonBool` 就是这样被漏掉的），
+  // 所以按 import 图自动走一遍；顺带补齐省略的 .js 扩展名（Vite 能解析，Node 不能）。
+  const fixSpec = (src) => src.replace(/from '(\.{1,2}\/[^']+)'/g,
+    (all, spec) => (spec.endsWith('.js') ? all : `from '${spec}.js'`));
+  const queue = ['heightMath.js', 'lakes.js', 'cultureDerive.js'];
+  const done = new Set();
+  while (queue.length) {
+    const f = queue.pop().replace(/\\/g, '/');
+    if (done.has(f)) continue;
+    done.add(f);
+    const src = fs.readFileSync(path.join(SRC, f), 'utf8');
+    fs.mkdirSync(path.dirname(path.join(TMP, f)), { recursive: true });
+    fs.writeFileSync(path.join(TMP, f), fixSpec(src));
+    for (const m of src.matchAll(/from '(\.\.?\/[^']+)'/g)) {
+      const rel = path.posix.normalize(path.posix.join(path.posix.dirname(f), m[1]));
+      queue.push(rel.endsWith('.js') ? rel : rel + '.js');
+    }
+  }
+  fs.writeFileSync(path.join(TMP, 'provinceGen', 'scenario.js'),
+    fixSpec(fs.readFileSync(path.join(SRC, 'provinceGen', 'scenario.js'), 'utf8')));
   fs.writeFileSync(path.join(TMP, 'package.json'), JSON.stringify({ type: 'module' }));
 
   const { buildCells } = await import(pathToFileURL(path.join(TMP, 'provinceGen', 'cells.js')).href);
@@ -178,6 +200,106 @@ async function main() {
     }
     eq(payload.meta.coastRings, payload.landFeatures.length, 'coastRings 计数');
     return `${payload.landFeatures.length} 环 / ${payload.landFeatures.reduce((s, f) => s + f.points.length, 0)} 点`;
+  });
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // s8/s9 —— 生成器必须**连气候与湖一起产出**（2026-12-09 用户：“没数据说明生成器没做”）
+  //
+  // 病根（本轮修的）：`buildScenarioPayload` 旧版只写 `{h, grid, shoreline}`，
+  // 于是 cells 世界（真正在用的生成器）生成出来永远没有 temp/prec/biome/lakes：
+  // 画布「气温 / 降水 / 卫星影像」三档空白，河网也拿不到降水权重。
+  // ═══════════════════════════════════════════════════════════════════════
+
+  check('s8 气候：heightmap 带 temp/prec/biome，长度与 h 一致、且不是一堆常数', () => {
+    const hm = payload.heightmap;
+    const n = hm.h.length;
+    for (const k of ['temp', 'prec', 'biome']) {
+      assert(hm[k] && hm[k].length === n, `${k} 缺失或长度不对（${hm[k] && hm[k].length} vs ${n}）`);
+    }
+    assert(hm.climateSpec && Number.isFinite(hm.climateSpec.latitudeSpanDeg),
+      'climateSpec.latitudeSpanDeg 没落盘 —— 之后“重算派生图层”会用另一个跨度算');
+    const uniq = (arr) => new Set(Array.from(arr, (v) => Math.round(v))).size;
+    // 负向：全 0 的数组长度也对，但那是“生成了个空壳”。气温至少要有几档、
+    // 降水同理；群系至少要有 2 种（纯海洋世界除外 —— 这里陆地 45%，必有陆地群系）。
+    assert(uniq(hm.temp) >= 5, `气温只有 ${uniq(hm.temp)} 种取值，基本等于没算`);
+    assert(uniq(hm.prec) >= 5, `降水只有 ${uniq(hm.prec)} 种取值，基本等于没算`);
+    assert(uniq(hm.biome) >= 2, `群系只有 ${uniq(hm.biome)} 种，陆地上一片同色`);
+    return `temp ${uniq(hm.temp)} 档 / prec ${uniq(hm.prec)} 档 / biome ${uniq(hm.biome)} 种`;
+  });
+
+  check('s9 确定性：同 seed 两次生成，气候与湖逐值一致（不许用随机数）', () => {
+    const again = buildScenarioPayload({
+      cells, terrain, provinces, polities, rings,
+      coastRings,
+      provinceNameOf: (i) => `省${i}`,
+      polityNameOf: (k) => `国${k}`,
+      colorOfProvince: () => '#887766',
+      colorOfPolity: () => '#aa5544',
+    });
+    const a = payload.heightmap, b = again.heightmap;
+    for (const k of ['temp', 'prec', 'biome']) {
+      assert(a[k].length === b[k].length, `${k} 长度不一致`);
+      for (let i = 0; i < a[k].length; i++) {
+        assert(a[k][i] === b[k][i], `${k}[${i}] 两次不同：${a[k][i]} vs ${b[k][i]}`);
+      }
+    }
+    const la = JSON.stringify(a.lakes || []), lb = JSON.stringify(b.lakes || []);
+    assert(la === lb, ' 湖（lakes）两次不一致');
+    return '气候 + 湖逐值一致';
+  });
+
+  check('s10 湖：形状是 {level, cells}，索引在界内、条数受封顶', () => {
+    const lakes = payload.heightmap.lakes || [];
+    assert(Array.isArray(lakes), 'lakes 不是数组');
+    let cellsTotal = 0;
+    for (const lk of lakes) {
+      assert(typeof lk.level === 'number' && Number.isFinite(lk.level), '湖没有水位');
+      assert(Array.isArray(lk.cells) && lk.cells.length >= 8, `湖只有 ${lk.cells && lk.cells.length} 格（口径 minArea=8）`);
+      for (const i of lk.cells) {
+        assert(Number.isInteger(i) && i >= 0 && i < payload.heightmap.h.length, `湖格下标越界：${i}`);
+        assert(payload.heightmap.h[i] >= 20, '湖格不在陆地上（会画到海里）');
+      }
+      cellsTotal += lk.cells.length;
+    }
+    // 这一份 fixture 不保证一定有湖（取决于 seed 的洼地）；没有就明确报“0 条”，
+    // 不假装通过 —— 真要验“有湖”，用真实 415 省项目（`desite` 底图有 4 条湖）做真机那条。
+    return lakes.length ? `${lakes.length} 条 / ${cellsTotal} 格` : '0 条（本 fixture 无洼地湖）';
+  });
+
+  // ── s11/s12：文化 / 宗教（同一类缺口：生成器没做）──────────────────────────
+  check('s11 文化/宗教：逐格通道 + 元数据一起产出，且陆地上真的有分区', () => {
+    const hm = payload.heightmap;
+    const n = hm.h.length;
+    for (const k of ['culture', 'religion']) {
+      assert(hm[k] && hm[k].length === n, `${k} 通道缺失或长度不对`);
+    }
+    assert(Array.isArray(hm.cultures) && hm.cultures.length >= 2, `文化元数据只有 ${(hm.cultures || []).length} 条`);
+    assert(Array.isArray(hm.religions) && hm.religions.length >= 2, `宗教元数据只有 ${(hm.religions || []).length} 条`);
+    for (const c of hm.cultures) {
+      assert(typeof c.name === 'string' && c.name.length, '文化没有名字');
+      assert(/^#[0-9a-fA-F]{6}$/.test(String(c.color)), `文化颜色不合法：${c.color}`);
+    }
+    // 陆地上不许全是同一个文化（那等于没分区）
+    const landIdx = [];
+    for (let i = 0; i < n; i++) if (hm.h[i] >= 20) landIdx.push(hm.culture[i]);
+    const uniq = new Set(landIdx);
+    assert(uniq.size >= 2, `陆地文化只有 ${uniq.size} 种，没分区`);
+    assert(hm.culture[0] === 0 || hm.h[0] < 20, '海格不该有文化');
+    return `${hm.cultures.length} 文化 / ${hm.religions.length} 宗教，陆地 ${uniq.size} 区`;
+  });
+
+  check('s12 文化/宗教：省份摘要字段齐全（属性面板与“按文化分组建势力”都读它）', () => {
+    let withCulture = 0;
+    for (const p of payload.terrain) {
+      if (!p.cultureId) continue;
+      withCulture++;
+      assert(typeof p.culture === 'string' && p.culture.length, `${p.id} 有 cultureId 却没有名字`);
+      assert(/^#[0-9a-fA-F]{6}$/.test(String(p.cultureColor)), `${p.id} 的 cultureColor 不合法`);
+      assert(Number.isInteger(p.religionId) && p.religionId > 0, `${p.id} 没有宗教`);
+    }
+    assert(withCulture === payload.terrain.length,
+      `只有 ${withCulture}/${payload.terrain.length} 个省拿到文化 —— 形心落海的省没有被兜住`);
+    return `${withCulture}/${payload.terrain.length} 省有文化`;
   });
 
   const failed = results.filter((r) => !r.ok);

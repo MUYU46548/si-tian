@@ -29,6 +29,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { sceneContentHash, sceneFileHash } from './lib/sceneHash.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..', '..', '..');
@@ -42,6 +43,36 @@ function arg(name, dflt) {
   return v == null || v.startsWith('--') ? true : v;
 }
 
+/**
+ * 势力规模摘要（2026-12-09）—— 与 `scripts/tests/tools/polity_sizes.py` 同口径：
+ * 最大 / 中位 / Top10 占省 / 基尼 / 1–2 省小国数。判“世界档读不读得出大国/小国”就用这几个数。
+ */
+function politySizeSummary(ownership) {
+  const count = new Map();
+  for (const pid of Object.keys(ownership || {})) {
+    const pol = ownership[pid];
+    count.set(pol, (count.get(pol) || 0) + 1);
+  }
+  const vals = [...count.values()];
+  const n = vals.length;
+  if (!n) return null;
+  const total = vals.reduce((a, b) => a + b, 0);
+  const asc = vals.slice().sort((a, b) => a - b);
+  let cum = 0;
+  for (let i = 0; i < n; i++) cum += (i + 1) * asc[i];
+  const gini = (2 * cum) / (n * total) - (n + 1) / n;
+  const desc = vals.slice().sort((a, b) => b - a);
+  return {
+    polities: n,
+    provinces: total,
+    max: desc[0],
+    median: desc[Math.floor(n / 2)],
+    top10Share: +((100 * desc.slice(0, 10).reduce((a, b) => a + b, 0)) / total).toFixed(1),
+    gini: +gini.toFixed(3),
+    small12: vals.filter((v) => v <= 2).length,
+  };
+}
+
 const SEED = Number(arg('seed', 7)) | 0;
 const LAND_TARGET = Number(arg('land', 2500)) | 0;
 const N_POL = Number(arg('polities', 300)) | 0;
@@ -53,6 +84,11 @@ execFileSync(process.execPath, [
   '--provinces', String(LAND_TARGET), '--polities', String(N_POL),
   // 无主比例（2026-12-02，用户选 C）：默认 0 = 全归属；`--unowned 0.1` 保留 10%
   '--unowned', String(arg('unowned', 0)),
+  // 势力规模分布（2026-12-09，用户裁决：“做成生成世界时的可选参数，默认 2.0”）
+  // `--polity-alpha off` 回到旧的近均匀口径（复现历史产物用）
+  '--polity-alpha', String(arg('polity-alpha', 2.0)),
+  // 酋邦倍数（吞并前先种 3×N_POL 个）：吞并次数 = 种子数 - 势力数，这才是尾巴的旋钮
+  '--polity-seeds', String(arg('polity-seeds', 6)),
 ], { stdio: 'inherit' });
 
 const scene = JSON.parse(fs.readFileSync(path.join(OUT_DIR, 'scene.json'), 'utf8'));
@@ -479,6 +515,15 @@ const baseline = {
   sameColorAdjacent: scene.sameColorAdj,
   landFraction: scene.landFraction,
   polygonPoints: totalPoints,
+  // 势力规模分布（2026-12-09）：α 是口径，后面三个数是它的后果 —— 判“世界档读不读得出大国/小国”。
+  polityAlpha: scene.polityAlpha,
+  politySize: politySizeSummary(ownership),
+  // 2026-12-09：两个指纹分开记。
+  //   `contentSha256` —— 去时间戳、按键序归一之后的**内容**指纹：同 seed 必须一致（复现核对用它）。
+  //   `fileSha256`    —— 裸文件：每次跑都会变（文件里有 6 处时刻），只用来确认"就是这个文件"。
+  //   只记裸哈希 = 那条"连跑两次指纹一致"的判据永远红（实测 6d3367a2… vs a4ce74c6…）。
+  contentSha256: sceneContentHash(project),
+  fileSha256: sceneFileHash(fs.readFileSync(outProject)),
   bytes: fs.statSync(outProject).size,
   writeMs: Date.now() - tWrite,
 };

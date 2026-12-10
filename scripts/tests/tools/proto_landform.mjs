@@ -35,6 +35,14 @@ const W = Math.max(64, Number(arg('w', 900)) | 0);
 const H = Math.max(48, Number(arg('h', 560)) | 0);
 const N_PROV = Math.max(8, Number(arg('provinces', 5000)) | 0);
 const N_POL = Math.max(2, Number(arg('polities', 300)) | 0);
+// 势力规模分布（2026-12-09，用户裁决：“先 D，做成生成世界时的可选参数，默认 2.0”）
+//   · α > 0 → 幂律：抽 w = U^(-1/α) 再按权重把陆地预算分下去（少数大国 + 长尾小国）；
+//   · α <= 0 / 传 off → 旧口径（对数正态，3..60 省，几乎等高），用于复现历史产物。
+const POLITY_ALPHA = Number(arg('polity-alpha', 2.0));
+// 幂律口径先种 N_SEED 个“酋邦”再吞并到 N_POL（见下面的 3c 段）；旧口径种子数就是势力数。
+// `--polity-seeds N`：种子倍数，这才是**真正决定尾巴有多重**的旋钮（吞并次数 = N_SEED - N_POL）。
+const SEED_RATIO = Math.max(1, Number(arg('polity-seeds', 6)) || 6);
+const N_SEED = POLITY_ALPHA > 0 ? Math.round(N_POL * SEED_RATIO) : N_POL;
 const LAND_FRACTION = Number(arg('land', 0.46));
 
 // ── 随机与噪声（值噪声 + 平滑插值，纯函数、可复现）──────────────────────────
@@ -297,15 +305,18 @@ for (let p = 0; p < provinceCount; p++) {
 }
 
 // 种子：低地优先 + 最小间距（高地/深山留无主，像参考图边缘的灰地形）
-const minD2 = (Math.sqrt(landCount / N_POL) * 0.5) ** 2;
+// 幂律口径先种 N_SEED 个“酋邦”（N_SEED = 3×N_POL），长大后再**吞并**到 N_POL 个 ——
+// 规模的重尾是被吞并出来的。只调“目标省数”不够：实测 300 个种子同时生长，
+// 大目标只会被邻居围死，最终最大仍只有 69 省（2026-12-09 的第一次尝试）。
+const minD2 = (Math.sqrt(landCount / N_SEED) * 0.5) ** 2;
 const cand = [...Array(provinceCount).keys()]
   .filter((p) => provHeight[p] < 0.78)
   .sort((a, b) => provArea[b] - provArea[a]);
 for (let i = cand.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [cand[i], cand[j]] = [cand[j], cand[i]]; }
 const polSeeds = [];
 const farEnough = (p) => polSeeds.every((q) => (provCx[q] - provCx[p]) ** 2 + (provCy[q] - provCy[p]) ** 2 >= minD2);
-for (const p of cand) { if (polSeeds.length >= N_POL) break; if (farEnough(p)) polSeeds.push(p); }
-for (const p of cand) { if (polSeeds.length >= N_POL) break; if (!polSeeds.includes(p)) polSeeds.push(p); }
+for (const p of cand) { if (polSeeds.length >= N_SEED) break; if (farEnough(p)) polSeeds.push(p); }
+for (const p of cand) { if (polSeeds.length >= N_SEED) break; if (!polSeeds.includes(p)) polSeeds.push(p); }
 
 const owner = new Int32Array(provinceCount).fill(-1);   // -1 无主，0..N_POL-1 势力
 if (process.env.PROTO_DEBUG) {
@@ -316,13 +327,17 @@ if (process.env.PROTO_DEBUG) {
   }));
 }
 const frontier = polSeeds.map((p, id) => { owner[p] = id; return new Set(adj[p].filter((q) => owner[q] < 0)); });
-// 大小不一：对数正态，均值 ~10 省、长尾到 60
-const targets = polSeeds.map(() => Math.min(60, Math.max(3, Math.round(Math.exp(2.6 + (rnd() - 0.5) * 1.15)))));
-const sizes = new Int32Array(N_POL);
-let claimed = N_POL;
+// 目标省数：
+//   · 幂律：先不设上限（都尽量长成小块，规模留给后面的吞并决定）；
+//   · 旧口径：对数正态，均值 ~10 省、长尾到 60（几乎等高，世界档读不出大国/小国）。
+const targets = POLITY_ALPHA > 0
+  ? polSeeds.map(() => provinceCount)
+  : polSeeds.map(() => Math.min(60, Math.max(3, Math.round(Math.exp(2.6 + (rnd() - 0.5) * 1.15)))));
+const sizes = new Int32Array(polSeeds.length);
+let claimed = polSeeds.length;
 while (claimed < provinceCount) {
   let moved = false;
-  const order = [...Array(N_POL).keys()].sort(() => rnd() - 0.5);
+  const order = [...Array(polSeeds.length).keys()].sort(() => rnd() - 0.5);
   for (const id of order) {
     if (sizes[id] >= targets[id]) continue;
     const f = frontier[id];
@@ -385,6 +400,64 @@ const UNOWNED_RATIO = Math.max(0, Math.min(0.9, Number(arg('unowned', 0)) || 0))
       if (best >= 0) owner[q] = best;
     }
   }
+}
+
+// ── 3c. 幂律吞并（2026-12-09）：N_SEED 个酋邦 → N_POL 个势力 ─────────────────
+// 规则：每轮挑**最小**的那个，按 `规模^α` 偏好并进邻居 —— 富者愈富，规模因此长出重尾。
+// 为什么挑“最小”而不是随机：随机合并会留下一堆一等一的小国，重尾长不出来。
+// 为什么按 size^α 而不固定并给最大：α 就是那把旋钮（α 越大越集中；α→0 近似随机并）。
+if (POLITY_ALPHA > 0 && polSeeds.length > N_POL) {
+  const members = new Map();
+  for (let p = 0; p < provinceCount; p++) {
+    if (owner[p] < 0) continue;
+    if (!members.has(owner[p])) members.set(owner[p], []);
+    members.get(owner[p]).push(p);
+  }
+  const centroid = (list) => {
+    let sx = 0, sy = 0;
+    for (const p of list) { sx += provCx[p]; sy += provCy[p]; }
+    return [sx / list.length, sy / list.length];
+  };
+  while (members.size > N_POL) {
+    let small = -1, smallSize = Infinity;
+    for (const [id, list] of members) {
+      if (list.length < smallSize) { small = id; smallSize = list.length; }
+    }
+    const smallList = members.get(small);
+    const tally = new Map();
+    for (const p of smallList) {
+      for (const nb of adj[p]) {
+        const o = owner[nb];
+        if (o >= 0 && o !== small && members.has(o)) tally.set(o, (tally.get(o) || 0) + 1);
+      }
+    }
+    let best = -1;
+    if (tally.size) {
+      let bestScore = -Infinity;
+      for (const [id, contacts] of tally) {
+        const w = Math.pow(members.get(id).length, POLITY_ALPHA) * (1 + contacts * 0.15);
+        const score = w * (0.5 + rnd());
+        if (score > bestScore) { bestScore = score; best = id; }
+      }
+    } else {
+      // 孤岛（四周全被海/未属格隔开）：按质心最近的势力并，保证计数一定收敛到 N_POL
+      const [cx, cy] = centroid(smallList);
+      let bestD = Infinity;
+      for (const [id, list] of members) {
+        if (id === small) continue;
+        const [qx, qy] = centroid(list);
+        const d = (qx - cx) ** 2 + (qy - cy) ** 2;
+        if (d < bestD) { bestD = d; best = id; }
+      }
+    }
+    const dst = members.get(best);
+    for (const p of smallList) { owner[p] = best; dst.push(p); }
+    members.delete(small);
+  }
+  // 压实 id 到 0..N_POL-1（后面的着色、统计、`.sitian` 都按下标取）
+  const ids = [...members.keys()].sort((a, b) => a - b);
+  const remapId = new Map(ids.map((id, i) => [id, i]));
+  for (let p = 0; p < provinceCount; p++) if (owner[p] >= 0) owner[p] = remapId.get(owner[p]);
 }
 
 // ── 4b. 邻接图着色（DSATUR，16 色）──────────────────────────────────────────
@@ -454,6 +527,7 @@ const scene = {
   landFraction: +(landCount / (W * H)).toFixed(4),
   provinceCount,
   polityCount: N_POL,
+  polityAlpha: POLITY_ALPHA > 0 ? POLITY_ALPHA : 0,
   ownedProvinces: owner.filter((o) => o >= 0).length,
   adjacencyEdges: polAdj.reduce((a, s) => a + s.size, 0) / 2,
   colorsUsed,
@@ -468,11 +542,19 @@ const scene = {
   height: hByte,
 };
 fs.writeFileSync(path.join(outDir, 'scene.json'), JSON.stringify(scene));
+// 规模读数一律从最终 `owner` 现算 —— 吞并之后 `sizes`（生长阶段的计数）已经过期。
+const ownerCounts = new Map();
+for (let p = 0; p < provinceCount; p++) {
+  if (owner[p] >= 0) ownerCounts.set(owner[p], (ownerCounts.get(owner[p]) || 0) + 1);
+}
 const stats = {
   seed: SEED, w: W, h: H, landFraction: scene.landFraction,
   provinceCount, polityCount: N_POL, ownedProvinces: scene.ownedProvinces,
   unownedProvinces: provinceCount - scene.ownedProvinces,
   adjacencyEdges: scene.adjacencyEdges, colorsUsed, sameColorAdj,
+  polityAlpha: POLITY_ALPHA > 0 ? POLITY_ALPHA : 0,
+  politySizeMax: Math.max(0, ...ownerCounts.values()),
+  politySizeMin: Math.min(...ownerCounts.values()),
   provinceAreaMin: Math.min(...provArea), provinceAreaMax: Math.max(...provArea),
 };
 fs.writeFileSync(path.join(outDir, 'stats.json'), JSON.stringify(stats, null, 2));

@@ -16,6 +16,9 @@
 // ⚠️ 缓存（小地图缩略图）必须**按实例**：它按 `baseMapKey + 几何版本号` 失效，
 //    跨实例共享会让两个画布互相顶掉对方的缩略图。
 
+// 专题图图例（气温/降水）用的色带与刻度：与 `cellColor` **同一条色带**（唯一实现在 heightmapRaster）
+import { layerLegendInfo } from '../../utils/heightmapRaster';
+
 const MINIMAP_SIZE = 150;
 
 function formatPopulationFallback(n) {
@@ -146,7 +149,14 @@ export function createOverlayLayers() {
   /** 文化/宗教图例（右下角；只列前 22 条） */
   function drawCultureLegend(c, view) {
     const hm = view.baseMap && view.baseMap.heightmap;
-    const src = view.colorMode === 'culture' ? hm?.cultures : hm?.religions;
+    // 2026-12-09：图例跟着**当前图层**走，不跟 `colorMode` 走 ——
+    // 现在「文化 / 宗教」是两档独立图层（`rasterLayer`），图例若还看 `colorMode`，
+    // 就会出现“图层=文化、图例列的是宗教名”（实拍的 `build/gen-layers/gen-culture.png` 就是这样）。
+    const want = view.rasterLayer === 'religion' ? 'religion'
+      : view.rasterLayer === 'culture' ? 'culture'
+        : (view.colorMode === 'culture' ? 'culture' : null);
+    if (!want) return;
+    const src = want === 'culture' ? hm?.cultures : hm?.religions;
     if (!src || !src.length) return;
     const rows = src.filter(x => x && x.i > 0 && x.color);
     if (!rows.length) return;
@@ -178,6 +188,75 @@ export function createOverlayLayers() {
       c.fillText(shown[i].name || '', bx + 24, y + 12);
     }
     c.restore();
+  }
+
+  /**
+   * 专题图图例（2026-12-09）：气温 / 降水两档画一条带刻度的色带。
+   *
+   * 用户原话：“第三张红红的是什么鬼图？掉岩浆了？”—— 那既有**取色区间写错**的原因（已修），
+   * 也有**没有图例**的原因：一条没有刻度的色带，读图的人只能猜。
+   * 色带与刻度都来自 `layerLegendInfo`（与 `cellColor` 同一条色带，改配色图例自动跟）。
+   */
+  function drawRangeLegend(c, view) {
+    const kind = view.rasterLayer;
+    if (kind !== 'temp' && kind !== 'prec') return;
+    let info = null;
+    try { info = layerLegendInfo(kind, view.baseMap && view.baseMap.heightmap); } catch (_) { info = null; }
+    if (!info || !info.stops || !info.stops.length) return;
+    const barW = 148;
+    const barH = 10;
+    const pad = 8;
+    const boxW = barW + pad * 2;
+    const boxH = barH + 34;
+    const bx = view.w - boxW - 12;
+    const by = view.h - boxH - 12;
+    c.save();
+    c.fillStyle = 'rgba(15,26,46,0.86)';
+    c.strokeStyle = 'rgba(148,163,184,0.5)';
+    c.lineWidth = 1;
+    c.beginPath();
+    if (typeof c.roundRect === 'function') c.roundRect(bx, by, boxW, boxH, 6);
+    else c.rect(bx, by, boxW, boxH);
+    c.fill();
+    c.stroke();
+    c.font = '11px "PingFang SC", sans-serif';
+    c.fillStyle = '#cbd5e1';
+    c.fillText(info.title + (info.unit ? `（${info.unit}）` : ''), bx + pad, by + 14);
+    // 色带：一个格 1px 地铺，避免 createLinearGradient 在离屏/导出环境里的差异
+    const y0 = by + 20;
+    for (let i = 0; i < barW; i++) {
+      const t = i / (barW - 1);
+      const f = t * (info.stops.length - 1);
+      const i0 = Math.floor(f);
+      const i1 = Math.min(info.stops.length - 1, i0 + 1);
+      const k = f - i0;
+      const a = info.stops[i0], b = info.stops[i1];
+      c.fillStyle = mixHex(a, b, k);
+      c.fillRect(bx + pad + i, y0, 1, barH);
+    }
+    for (const tick of info.ticks) {
+      const x = bx + pad + Math.round(tick.t * (barW - 1));
+      c.fillStyle = '#94a3b8';
+      c.fillRect(x, y0 + barH, 1, 3);
+      const w = c.measureText(String(tick.label)).width;
+      const tx = Math.max(bx + 2, Math.min(bx + boxW - w - 2, x - w / 2));
+      c.fillStyle = '#cbd5e1';
+      c.fillText(String(tick.label), tx, y0 + barH + 13);
+    }
+    c.restore();
+  }
+
+  /** 两个 #rrggbb 之间线性插值（图例色带用；不引入新依赖） */
+  function mixHex(a, b, k) {
+    const pa = /^#?([0-9a-f]{6})$/i.exec(String(a || ''))
+      ? parseInt(String(a).replace('#', ''), 16) : 0;
+    const pb = /^#?([0-9a-f]{6})$/i.exec(String(b || ''))
+      ? parseInt(String(b).replace('#', ''), 16) : 0;
+    const ch = (p, s) => (p >> s) & 255;
+    const r = Math.round(ch(pa, 16) + (ch(pb, 16) - ch(pa, 16)) * k);
+    const g = Math.round(ch(pa, 8) + (ch(pb, 8) - ch(pa, 8)) * k);
+    const bl = Math.round(ch(pa, 0) + (ch(pb, 0) - ch(pa, 0)) * k);
+    return 'rgb(' + r + ',' + g + ',' + bl + ')';
   }
 
   /** 数据分布图（左下角；文化/宗教逐格统计） */
@@ -270,5 +349,5 @@ export function createOverlayLayers() {
     c.fillText(sub, tx + 9, ty + 28);
   }
 
-  return { drawMinimap, drawCultureLegend, drawDataChart, drawBurgTooltip, invalidateMinimap };
+  return { drawMinimap, drawCultureLegend, drawRangeLegend, drawDataChart, drawBurgTooltip, invalidateMinimap };
 }

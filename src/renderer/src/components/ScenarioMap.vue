@@ -144,6 +144,20 @@
             : '底图编辑模式（关）— 点开：地形 / 河流 / 道路 / 地貌 / 地名 / 文化 / 宗教 等**底图与地理**工具集中在这里，与日常的省份/归属编辑分开'"
           @click="toggleBasemapEditMode()"
         ><Icon name="mountain" :size="13"/>底图编辑{{ basemapEditMode ? ' ✓' : '' }}</button>
+        <!-- 2026-12-09（用户第三条：“政治档与地形档……不能同时出现、不见彼此，但**随时可以切换**”）：
+             切换成本本身就是需求，所以图层选择器从“更多 → 图层 · 着色”的卡片里**提到这一条**上，
+             常驻可见。清单/名字的唯一来源是 `scenario/layerMode.js`（这里只渲染）。
+             放在模式条里而不是主行：主行的可见控件数由 `test_65` / `test_97` 硬守（这一条不计入）。 -->
+        <label class="layer-pick" data-testid="layer-mode-pick"
+               title="地图图层 —— 一次只画一套（政治 / 地形 / 专题），切换立刻重画；`起伏明暗` 请在地形档里勾“立体”">
+          <span>图层</span>
+          <select :value="rasterLayer" data-testid="layer-mode-select"
+                  @change="rasterLayer = $event.target.value">
+            <optgroup v-for="g in layerGroups" :key="g.group" :label="g.group">
+              <option v-for="m in g.items" :key="m.id" :value="m.id" :title="m.title">{{ m.name }}</option>
+            </optgroup>
+          </select>
+        </label>
         <span class="mode-hint" data-testid="mode-hint">{{ basemapEditMode
           ? '底图 / 地理编辑中（省份与归属仍可用，但没有混在这一行）'
           : '日常剧本编辑（省份 / 归属 / 剧本）' }}</span>
@@ -485,7 +499,6 @@
         v-model:show-polity-labels="showPolityLabels"
         v-model:show-province-names="showProvinceNames"
         v-model:show-named-provinces-only="showNamedProvincesOnly"
-        v-model:raster-layer="rasterLayer"
         v-model:show-rivers="showRivers"
         v-model:show-routes="showRoutes"
         v-model:terrain-shade="terrainShade"
@@ -758,6 +771,10 @@
         <button class="rg-btn" @click="resumeRender">继续渲染</button>
       </span>
       <span>缩放: {{ (cameraScale * 100).toFixed(0) }}%</span>
+      <!-- 2026-12-09（用户：“EU4 有几十套图层……随时可以切换”）：切换成本本身就是需求 ——
+           状态栏常驻报“现在看的是哪一层”，用户不用回“更多”里反查那个下拉框。
+           名字唯一来源 = `scenario/layerMode.js`（与下拉框同一份，不在这里另写一套）。 -->
+      <span class="layer-badge" data-testid="layer-mode-badge" :title="'当前地图图层：' + layerShortName(rasterLayer)">图层：{{ layerShortName(rasterLayer) }}</span>
       <!-- A8：点开省份详情才给势力**全名**（地图上缩小时只画简称，全名到这里查） -->
       <span v-if="selectedProvince" class="selected-province">已选：{{ selectedProvince.name }}（{{ selectedProvince.biome || '未分类' }}）<template v-if="selectedProvincePolity"> · 势力：<b class="polity-fullname" :style="{ color: selectedProvincePolity.color || undefined }" data-testid="province-polity-name">{{ selectedProvincePolity.name }}</b><template v-if="selectedProvincePolity.abbr">（简称 {{ selectedProvincePolity.abbr }}）</template></template></span>
       <span v-if="drawPoints.length > 0" class="draw-hint">绘制中: {{ drawPoints.length }} 个点 (双击完成, Esc 取消)</span>
@@ -1055,7 +1072,7 @@ import { isBasemapPristine } from '../utils/basemapIdentity';
 import { mapNameFromFileName, backupMapSourceFile } from '../utils/mapImportSource';
 import { generateRoadPath } from '../utils/placement';
 import { drawIconOrEmoji } from '../utils/canvasIcon';
-import { buildHeightmapRaster, RASTER_SMOOTH, RASTER_SEA_LEVEL } from '../utils/heightmapRaster';   // M2/A2：与 PlanetMap 共用同一套栅格配色
+import { buildHeightmapRaster, buildChannelPalette, RASTER_SMOOTH, RASTER_SEA_LEVEL } from '../utils/heightmapRaster';   // M2/A2：与 PlanetMap 共用同一套栅格配色
 // 海面细节（2026-10-26）：海深是从高度图**推导**出来的（数据里海格高度是常数，见 utils/seaDepth.js），
 // 等深线由 marching squares 抽取（utils/contour.js）。两者都按高度图引用缓存，不落盘。
 import {
@@ -1214,6 +1231,10 @@ import {
 } from '../utils/scenarioPalette';
 // 政治档要不要叠地形浮雕栅格的**唯一判据**（2026-12-07 平涂化：默认关，见 `scenario/reliefMode.js`）
 import { reliefEnabled } from '../scenario/reliefMode';
+// 图层清单 / 人类可读名 / 分组（2026-12-09，用户：“EU4 有几十套图层……随时可以切换”）
+import { layerShortName, isTerrainLayer, layersByGroup, isChannelLayer, channelPaletteFor, paletteCacheKey, isFilledBaseLayer, isAnyRasterLayer, isRasterBaseLayer } from '../scenario/layerMode';
+// 模式条上“地图图层”下拉的分组清单（顺序与名字只在 layerMode.js 里改）
+const layerGroups = layersByGroup();
 // 浮在画布上的 UI 面板矩形（标签排版要绕开，见 `scenario/uiOccluders.js`）
 import { uiOccluderBoxes } from '../scenario/uiOccluders';
 // 群系 → 颜色：唯一实现在 `utils/biomeColors.js`（与 PlanetMap 同源，2026-11-05 收口）
@@ -1548,8 +1569,6 @@ const showTerrainNames = ref(true);
 // 两边合成的仍是**同一条数据形状**与**同一个写口**。
 const terrainLabelPick = ref(null);
 const TERRAIN_PICK_MIN_STEP = 3;     // 屏幕像素：采样抽稀，别让一条线攒出上千点
-
-
 
 /** 面板“完成”→ 采到的点已经变成一行（面板负责），这里只收尾 */
 
@@ -2317,11 +2336,7 @@ function pickPolityAt(wx, wy) {
 
 // commitOwnerStroke 已搬到 actions.js（2026-10-31）
 
-
-
 // onDeletePolity 已搬到 misc.js（2026-10-31）
-
-
 
 const showLineagePanel = ref(false);
 // 外交表（N3a-2，2026-11-02；A1 2026-11-05 起可补录关系）：按需打开的浮层。
@@ -2405,18 +2420,10 @@ let pendingReimportBundle = null;
 const sliceExportBusy = ref(false);
 
 
-
-
 // onSetChangeDate 已搬到 actions.js（2026-10-31）
 
 
 // onSetChangeDatesBulk 已搬到 riverOps.js（2026-10-31）
-
-
-
-
-
-
 
 
 // ——— 播放：一帧一剧本，剧本内年份线性扫过，跨剧本自动跳过年份断层 ———
@@ -2594,8 +2601,6 @@ const activeRingIdx = ref(0);
 /** 省份的全部环的顶点数组（去响应式）——多环感知的度量 / 小地图 都走它 */
 
 /** 选中省份始终指向 store 中的最新对象（updateBaseProvince 会生成新对象） */
-
-
 
 // ═══════════════════════════════════════════
 // Pan & Zoom
@@ -2913,8 +2918,6 @@ let freeTraceRejectReason = '';
 const emptyHintDismissed = ref(false);
 let suppressDrawClick = false;      // 一笔成型后紧随的 click 不要再落顶点
 
-
-
 /** 预览形状的节流缓存（手感线不用它；只有"地块形状"用） */
 let tracePreviewCache = { at: -1e9, ring: null };
 function previewTraceRing() {
@@ -2998,14 +3001,10 @@ function collectLinkedPatches(preview) {
 
 // confirmVertexBatchOverlap 已搬到 provinceOps.js（2026-10-31）
 
-
-
 // confirmVertexMoveOverlap 已搬到 provinceOps.js（2026-10-31）
 
 
 // addProvinceWithOverlapGate 已搬到 provinceOps.js（2026-10-31）
-
-
 
 // ══════════════════════════════════════════════════════════════════════════
 // 河流橡皮（2026-10-18 第十八修·三）—— 暮雨原话：
@@ -3024,18 +3023,12 @@ const riverEraseStroke = ref([]);
 
 // commitRiverErase 已搬到 actions.js（2026-10-31）
 
-
-
 // finishRiverDraft 已搬到 rivers.js（2026-10-31）
-
-
 
 // riverWidthsFor 已搬到 rivers.js（2026-10-31）
 
 
 // strokeRiverNetworkAsPaths 已搬到 rivers.js（2026-10-31）
-
-
 
 // drawOneHandRiver 已搬到 riverOps.js（2026-10-31）
 
@@ -3294,8 +3287,6 @@ function findProvinceAt(x, y) {
 }
 
 
-
-
 // ═══════════════════════════════════════════
 // 导入
 // ═══════════════════════════════════════════
@@ -3339,8 +3330,6 @@ const sourceRestoreMsg = ref('');
 
 // restoreFromSource 已搬到 canvasClick.js（2026-10-31）
 
-
-
 // applyReimportDialog 已搬到 helpers.js（2026-10-31）
 // B3（2026-11-05）：对话框只负责“显示与转发”，裁决落到 helpers 的唯一写点
 function onReimportConflictChoice(payload) {
@@ -3357,8 +3346,6 @@ function onToggleReimportReference() {
 
 
 // triggerMapImport 已搬到 canvasClick.js（2026-10-31）
-
-
 
 // triggerCoastlineRebuild 已搬到 canvasClick.js（2026-10-31）
 
@@ -3392,12 +3379,6 @@ const editingGroupId = ref('');
 const editGroupName = ref('');
 
 
-
-
-
-
-
-
 // clearAllScenarios 已搬到 misc.js（2026-10-31）
 
 
@@ -3408,10 +3389,6 @@ const editGroupName = ref('');
 //    **起止年** 建完就改不了 —— 年份填错只能“删剧本重建”，而重建会连带丢掉
 //    ownership / changeEvents / 标注 / 标记（那是真丢数据）。这里复用新建表单做编辑。
 const editingScenarioId = ref(null);
-
-
-
-
 
 
 // 每次打开管理对话框：新建表单落到**当前剧本集**（否则在自定义组里打开，默认会建到“默认”组）
@@ -3561,10 +3538,15 @@ function buildCellRaster(kind) {
     shade: terrainShade.value ? terrainShadeStrength.value
       : ((kind === 'satellite' || kind === 'terrain') ? 1 : 0),
     landAsSea: kind === 'landsea',
+    // 地形图层（2026-12-09）：海面**向画布底色收敛**，否则栅格包围盒边缘会露出一圈矩形海色框
+    // （框内近白浅海 / 框外平海对撞）。只在“地形类图层”上开 —— 专题图（气温/降水）与政治档零变化。
+    seaConverge: isTerrainLayer(kind),
     // 等高线（2026-11-03 第 6 刀）：只在“读地形”的两档（高度 / 浮雕）画 ——
     // 目视判据：`drill_scenario_pixels.py --raster height --tag terrain-on`（第 6 刀新加的开关）。
     // 对照图：`build/pixel-baseline/terrain-off.png`（纯色块，糊且脏）vs `terrain-on.png`。
     contour: (kind === 'height' || kind === 'relief'),
+    // 文化 / 宗教（2026-12-09）：按通道下标上色，必须给调色板（不给就是整片“未分类”灰，还不报错）
+    palette: channelPaletteFor(hm, kind),
     progressive: rasterProgressiveOpts(24),   // 先粗后精，不冻界面
   });
 }
@@ -3575,8 +3557,10 @@ function getRaster(kind) {  // 🔴 键里必须含**高度图对象引用**（2
   const hm = baseMapKey.value ? store.getHeightmapFor(baseMapKey.value) : null;
   // ⚠️ 缓存键必须含**阴影开关与强度**：否则"勾了阴影画布不变"（缓存命中）——
   //    这正是本项目反复踩的"开关改了没反应"，且不会报错。
+  // ⚠️ 通道档的键还要含调色板指纹（改一条文化的颜色不换 hm 对象 → 否则贴的还是旧色）
+  const palKey = paletteCacheKey(channelPaletteFor(hm, kind));
   const key = baseMapKey.value + '|' + kind + '|sh' + (terrainShade.value ? terrainShadeStrength.value : 0)
-    + '|bw' + bakeWidthFor(hm, cameraScale.value);
+    + '|bw' + bakeWidthFor(hm, cameraScale.value) + palKey;
   const hit = rasterCache.get(key);
   if (hit && hit.hm === hm) return hit.raster;
   const built = buildCellRaster(kind);
@@ -4110,9 +4094,13 @@ function polityBorderEdges() {
 //     必须画在省份之前、且不透明（2026-10-26 用户原话“看不出地形”就是两层半透明互相洗成的）；
 //   · 海岸（浅海带 `landsea` / 等深线 `rasterBase`）画在栅格之上、省界之下 —— 海岸属地形，压在行政边界以下；
 //   · 省份**永远画**（存下来/导出的就是它）；地形底图模式下只描边不填色（`fills:false`），否则地形被色块盖住。
-const RASTER_BASE_KINDS = new Set(['height', 'temp', 'prec', 'satellite', 'terrain']);
-const isRasterBase = () => RASTER_BASE_KINDS.has(rasterLayer.value);
-const isAnyRaster = () => rasterLayer.value === 'landsea' || isRasterBase();
+// 2026-12-09：栅格底图 / 通道图的判据都在 `scenario/layerMode.js`（省填色、国界、栅格、海深四处同源）。
+// ⚠️ 原来这里有一份本地 `RASTER_BASE_KINDS`，现在**删了** —— 两份判据必然漂移，而且
+//    `isTerrainLayer`（只管地形三档）也不是它：混用会让“气温 / 降水”的栅格不画、省色照填
+//    （切到“气温”看到的还是政治图，真机实测过一次）。
+const isRasterBase = () => isRasterBaseLayer(rasterLayer.value);
+const isFilledBaseMode = () => isFilledBaseLayer(rasterLayer.value);
+const isAnyRaster = () => isAnyRasterLayer(rasterLayer.value);
 
 /**
  * 一帧的“层可见世界”——**渲染层唯一的数据入口**（N1 接口化的核心）。
@@ -4303,13 +4291,13 @@ scenarioRenderLayers.register({
 });
 scenarioRenderLayers.register({
   id: 'provinces.fill', order: 50, cacheable: true,
-  draw: (c, view) => drawProvincesLayer(c, view, { fills: !isRasterBase() }),
+  draw: (c, view) => drawProvincesLayer(c, view, { fills: !isFilledBaseMode() }),
 });
 // 国界压在省界**下面**（先画粗的、后画细的）：省界 0.7 的细线会盖住 1.2 国界的中线，
 // 读起来才是"国界线外面还有一圈省界"的 EU4 层级，而不是两条线抢同一条边。
 scenarioRenderLayers.register({
   id: 'provinces.polityBorders', order: 55,
-  when: () => !isRasterBase() && showBorders.value, cacheable: true,
+  when: () => !isFilledBaseMode() && showBorders.value, cacheable: true,
   draw: (c, view) => drawPolityBordersLayer(c, view),
 });
 
@@ -4484,6 +4472,7 @@ function renderFrame() {
     profRun(prof, 'overlays.all', () => {
       overlayLayers.drawBurgTooltip(ctx.value, frameView);
       overlayLayers.drawCultureLegend(ctx.value, frameView);
+      overlayLayers.drawRangeLegend(ctx.value, frameView);   // 气温/降水：带刻度的色带
       overlayLayers.drawMinimap(ctx.value, frameView);
       overlayLayers.drawDataChart(ctx.value, frameView);
     });
@@ -4546,8 +4535,6 @@ const polityLabelTierNow = computed(() => provinceLabelTierFor(rawTerrain(), cam
 // 滞回状态放**模块级**（不是 ref）：它只影响“这一帧算多细”，不进响应式、不该触发渲染。
 
 /** 字号系数（放大略大 / 缩小略小；见 `labelZoom.labelFontScale`） */
-
-
 
 /**
  * 当前选中省份所属势力 —— “全名只在点开省份详情时给”那条诉求的落点
@@ -4625,10 +4612,6 @@ const markerTotal = computed(() => (selectedScenario.value?.markers || []).lengt
 const markerOrdinal = computed(() => (selectedMarkerIndex.value >= 0 ? selectedMarkerIndex.value + 1 : '?'));
 
 
-
-
-
-
 // 选中省份 / 换剧本 → 收起标记面板（面板占用同一块右侧位置）
 watch(selectedProvince, (p) => { if (p) closeMarkerEditor(); });
 watch(() => selectedScenario.value?.id, () => { closeMarkerEditor(); });
@@ -4657,8 +4640,6 @@ let smallCanvasWarned = false;
 // ═══════════════════════════════════════════
 // v2 智能放置与派生
 // ═══════════════════════════════════════════
-
-
 
 
 // exportPNG 已搬到 actions.js（2026-10-31）

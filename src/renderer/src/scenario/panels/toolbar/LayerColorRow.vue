@@ -25,17 +25,12 @@
       <button @click="$emit('toggleLayerPanel')" title="图层锁定设置" :class="{ active: layerPanelOpen }"><Icon name="lock" :size="13"/>锁定图层</button>
     </div>
     <div class="tool-group">
-      <label>底图图层：</label>
-      <select :value="rasterLayer" title="网格数据图层（一次只渲染一层，避免叠加失真）"
-              @change="$emit('update:rasterLayer', $event.target.value)">
-        <option value="none">无</option>
-        <option value="landsea">陆海底色</option>
-        <option value="satellite">卫星影像</option>
-        <option value="terrain">地形色</option>
-        <option value="height">地形高度</option>
-        <option value="temp">温度</option>
-        <option value="prec">降水</option>
-      </select>
+      <label>河流湖泊：</label>
+      <!-- 2026-12-09：**“地图图层”选择器搬走了** —— 它现在常驻在工具栏的模式条上
+           （`ScenarioMap.vue` 的 `[data-testid=toolbar-modes]`）。
+           原因：用户要的是“随时可以切换”，而它原来埋在这里的第三个下拉里 ——
+           得先想到“更多”、再认出“底图图层”这个词才点的到。
+           同一件事只留一个入口，免得两处各显示一个状态、互相对不上。 -->
       <label class="check-label"><input type="checkbox" :checked="showRivers" @change="$emit('update:showRivers', $event.target.checked)" /> 河流</label>
       <label class="check-label"><input type="checkbox" :checked="showRoutes" @change="$emit('update:showRoutes', $event.target.checked)" /> 道路</label>
       <!-- 🔴 山体阴影（2026-10-17 第七修）：用户“地形怎么3D表现”的落点。
@@ -80,8 +75,6 @@ defineProps({
   showNamedProvincesOnly: { type: Boolean, default: false },
   /** 锁定图层面板是否开着（决定那个按钮的高亮） */
   layerPanelOpen: { type: Boolean, default: false },
-  /** 底图栅格层：none / landsea / satellite / terrain / height / temp / prec */
-  rasterLayer: { type: String, default: 'none' },
   showRivers: { type: Boolean, default: true },
   showRoutes: { type: Boolean, default: true },
   /** 山体阴影（只对陆海底色 / 地形高度生效） */
@@ -95,7 +88,7 @@ const emit = defineEmits([
   'update:showBiomes', 'update:showBorders', 'update:showBurgs', 'update:showLabels',
   'update:showPlaceNames', 'update:showTerrainNames', 'update:showPolityLabels',
   'update:showProvinceNames', 'update:showNamedProvincesOnly',
-  'update:rasterLayer', 'update:showRivers', 'update:showRoutes',
+  'update:showRivers', 'update:showRoutes',
   'update:terrainShade', 'update:terrainRelief', 'update:colorMode',
   'toggleLayerPanel', 'terrainNamesChanged',
 ]);

@@ -121,6 +121,25 @@
   display: flex; align-items: center; gap: 10px; padding: 2px 4px 0;
 }
 .mode-hint { color: #94a3b8; font-size: 11px; letter-spacing: 0.5px; }
+/* 2026-12-09：模式条上的“图层”选择器（从“更多”里提上来的）。
+   为什么常驻在这里而不是“更多”的面板里：用户第三条要的是“**随时**可以切换” ——
+   政治与地形不见彼此，但切换成本必须接近零。
+   ⚠️ 几何：这一条**不计入** `test_65` 的“主行可见控件 ≤6”（那条闸门只数模式条之外的控件），
+   但也不要往里塞按钮 —— 它只放“我现在看的是哪一层”这一类状态。 */
+.layer-pick {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 1px 6px 1px 8px;
+  font-size: 12px; color: #cbd5e1;
+  background: rgba(148, 163, 184, 0.14);
+  border-radius: 4px;
+}
+.layer-pick > span { color: #94a3b8; }
+.layer-pick select {
+  padding: 1px 4px; font-size: 12px;
+  background: #1e293b; color: #e2e8f0;
+  border: 1px solid #334155; border-radius: 3px;
+}
+.layer-pick select:focus-visible { outline: 2px solid #7c3aed; outline-offset: 1px; }
 .basemap-edit-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; font-size: 12px; }
 /* 2026-12-06（#7 A）：模式条上的“小地图”常驻开关。几何与“底图编辑”对齐；
    选中色沿用工具栏皮肤（`button.active`），不在这里另立一套。 */
@@ -945,6 +964,21 @@
 /* 吸附提示：`draw-hint` 在这张视图里有 12 处在工具栏之外，所以 :deep 只加在工具栏那一侧 */
 .draw-hint,
 :deep(.draw-hint) { color: #a78bfa; font-weight: 600; }
+/* 2026-12-09：状态栏里的“当前图层”徽标。做成**一眼能扫到**的样子（不是灰字里的一句）——
+   用户要的是“随时可以切换”，前提是随时看得见自己在哪一层。
+   ⚠️ 几何纪律：它**不许把状态栏撑高**。状态栏高 1px，画布就矮 1px → `fitToView` 的缩放跟着变
+   → 整张地图的边线整体位移半个像素（实测：加了 border 之后，政治档逐像素对拍多出 3 万多个
+   “只差 1px”的边缘像素，看着一样、哈希全变，还会把像素基线打成假红）。
+   所以描边用 `box-shadow: inset`（不占布局），行高钉 1。 */
+.layer-badge {
+  line-height: 1;
+  padding: 0 6px;
+  border-radius: 3px;
+  color: #cbd5e1;
+  background: rgba(148, 163, 184, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.28);
+  white-space: nowrap;
+}
 .snap-feedback { color: #34d399; font-weight: 600; }
 .snap-feedback.edge { color: #22d3ee; }
 .layer-warn { color: #fbbf24; cursor: help; }
