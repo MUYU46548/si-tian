@@ -289,37 +289,56 @@ export function drawProvincesLayer(c, view, opts = {}) {
  */
 let _polityLineCache = { edges: null, lines: [] };
 
+/** 国界色：取国土色的加深版（EU4 是“加粗的深色彩色线”，不是统一的粗黑线）。 */
+function darkenBorderColor(col) {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(col || ''));
+  if (m) {
+    const n = parseInt(m[1], 16);
+    const r = Math.round(((n >> 16) & 255) * 0.58);
+    const g = Math.round(((n >> 8) & 255) * 0.58);
+    const b = Math.round((n & 255) * 0.58);
+    return `rgb(${r},${g},${b})`;
+  }
+  const mr = /^rgba?\(([^)]+)\)/i.exec(String(col || ''));
+  if (mr) {
+    const parts = mr[1].split(',').map((s) => parseFloat(s));
+    if (parts.length >= 3) {
+      return `rgb(${Math.round(parts[0] * 0.58)},${Math.round(parts[1] * 0.58)},${Math.round(parts[2] * 0.58)})`;
+    }
+  }
+  return 'rgba(46, 34, 26, 0.92)';
+}
+
 export function drawPolityBordersLayer(c, view) {
   if (!view.baseMap || !view.baseMap.terrain) return;
   if (typeof view.polityBorderEdges !== 'function') return;
   const edges = view.polityBorderEdges();
   if (!edges || !edges.length) return;
-  let lines = null;
-  if (_polityLineCache.edges === edges) lines = _polityLineCache.lines;
-  else {
-    lines = buildPolityBorderPolylines(edges);
-    _polityLineCache = { edges, lines };
+  const terrain = view.baseMap.terrain;
+  // 2026-12-10（用户：「EU4 是加粗的颜色更深的彩色线，不是粗黑线」）：
+  // 按边两侧省的国土色分组，每组一条 Path2D、描一次 —— 颜色随国，线宽 2.0（比省界粗）。
+  const groups = new Map();
+  for (const e of edges) {
+    let col = '';
+    const provs = e.provs || [];
+    for (const pi of provs) {
+      const p = terrain[pi];
+      if (p) { col = view.getProvinceColor(p); if (col) break; }
+    }
+    if (!col) continue;
+    let path = groups.get(col);
+    if (!path) { path = new Path2D(); groups.set(col, path); }
+    path.moveTo(e.a.x, e.a.y);
+    path.lineTo(e.b.x, e.b.y);
   }
   c.save();
-  c.strokeStyle = view.POLITY_BORDER_COLOR || 'rgba(46, 34, 26, 0.92)';
-  c.lineWidth = view.px(view.POLITY_BORDER_PX == null ? 1.2 : view.POLITY_BORDER_PX);
   c.lineCap = 'round';
   c.lineJoin = 'round';
-  c.beginPath();
-  if (lines && lines.length) {
-    for (const pts of lines) {
-      if (!pts || pts.length < 2) continue;
-      c.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y);
-    }
-  } else {
-    // 兜底：没有接成链时仍按边画（行为与旧版一致）
-    for (const e of edges) {
-      c.moveTo(e.a.x, e.a.y);
-      c.lineTo(e.b.x, e.b.y);
-    }
+  c.lineWidth = view.px(view.POLITY_BORDER_PX == null ? 2.0 : view.POLITY_BORDER_PX);
+  for (const [col, path] of groups) {
+    c.strokeStyle = darkenBorderColor(col);
+    c.stroke(path);
   }
-  c.stroke();
   c.restore();
 }
 
