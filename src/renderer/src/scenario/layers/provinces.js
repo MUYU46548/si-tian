@@ -314,31 +314,19 @@ export function drawPolityBordersLayer(c, view) {
   if (typeof view.polityBorderEdges !== 'function') return;
   const edges = view.polityBorderEdges();
   if (!edges || !edges.length) return;
-  const terrain = view.baseMap.terrain;
-  // 2026-12-10（用户：「EU4 是加粗的颜色更深的彩色线，不是粗黑线」）：
-  // 按边两侧省的国土色分组，每组一条 Path2D、描一次 —— 颜色随国，线宽 2.0（比省界粗）。
-  const groups = new Map();
-  for (const e of edges) {
-    let col = '';
-    const provs = e.provs || [];
-    for (const pi of provs) {
-      const p = terrain[pi];
-      if (p) { col = view.getProvinceColor(p); if (col) break; }
-    }
-    if (!col) continue;
-    let path = groups.get(col);
-    if (!path) { path = new Path2D(); groups.set(col, path); }
-    path.moveTo(e.a.x, e.a.y);
-    path.lineTo(e.b.x, e.b.y);
-  }
+  // 2026-12-10（用户画示意图：“深色线两边夹着亮色填充”）：国界是**深色细线**，
+  // 亮色是国土填色本身；此前把国界染成国土色（深彩线）是反的。恢复深色细线。
   c.save();
+  c.strokeStyle = view.POLITY_BORDER_COLOR || 'rgba(30, 24, 18, 0.85)';
+  c.lineWidth = view.px(view.POLITY_BORDER_PX == null ? 1.2 : view.POLITY_BORDER_PX);
   c.lineCap = 'round';
   c.lineJoin = 'round';
-  c.lineWidth = view.px(view.POLITY_BORDER_PX == null ? 1.4 : view.POLITY_BORDER_PX);
-  for (const [col, path] of groups) {
-    c.strokeStyle = darkenBorderColor(col);
-    c.stroke(path);
+  c.beginPath();
+  for (const e of edges) {
+    c.moveTo(e.a.x, e.a.y);
+    c.lineTo(e.b.x, e.b.y);
   }
+  c.stroke();
   c.restore();
 }
 
