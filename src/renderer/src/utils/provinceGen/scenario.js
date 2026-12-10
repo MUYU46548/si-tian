@@ -51,11 +51,15 @@ export function buildScenarioPayload(o) {
     if (!rs || !rs.length) continue;                 // 空省不导出
     const main = rs[0];
     if (!main || main.length < 3) continue;
-    const extraRings = rs.slice(1).filter((r) => r && r.length >= 3).map((r) => ({ points: r.slice() }));
+    const extraRings = rs.slice(1).filter((r) => r && r.length >= 3).map((r) => ({ points: r.slice(), preSmoothed: true }));
     const prov = {
       id: `cellprov_${p}`,
       name: nameOfProv(p),
       points: main.slice(),
+      // 2026-12-10（用户：“线都跑出两条了，边界应该永远唯一”）：`rings` 来自 P2 的
+      // “共边 → 接链 → 每条链只平滑一次 → 各省环由链拼出来”，两侧已经是同一串点；
+      // 渲染端若再逐环 Chaikin，会把共边拆成两条。标记 preSmoothed，渲染端原样使用。
+      preSmoothed: true,
       kind: 'land',
       color: colorOfProv(p),
     };
