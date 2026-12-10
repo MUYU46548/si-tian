@@ -27,9 +27,10 @@ function check(name, fn) {
   const eq = (a, b, msg) => { if (a !== b) throw new Error(`${msg}: ${JSON.stringify(a)} !== ${JSON.stringify(b)}`); };
 
   await check('省屏幕宽度 → 档位', () => {
-    eq(M.polityLabelTierByProvinceWidth(50), 'province', '50px');
-    eq(M.polityLabelTierByProvinceWidth(40), 'province', '40px 边界');
-    eq(M.polityLabelTierByProvinceWidth(39.9), 'polity', '39.9px');
+    eq(M.polityLabelTierByProvinceWidth(100), 'province', '100px');
+    eq(M.polityLabelTierByProvinceWidth(80), 'province', '80px 边界');
+    eq(M.polityLabelTierByProvinceWidth(79.9), 'polity', '79.9px');
+    eq(M.polityLabelTierByProvinceWidth(50), 'polity', '50px（EU4 印度参考仍是国名）');
     eq(M.polityLabelTierByProvinceWidth(12), 'polity', '12px 边界');
     eq(M.polityLabelTierByProvinceWidth(11.9), 'abbr', '11.9px');
     eq(M.polityLabelTierByProvinceWidth(0), 'polity', '0 退化');
@@ -40,12 +41,13 @@ function check(name, fn) {
     const sq = (x) => ({ kind: 'land', points: [[x, 0], [x + 10, 0], [x + 10, 10], [x, 10]] });
     const sea = { kind: 'sea', points: [[0, 0], [100, 0], [100, 100], [0, 100]] };
     const terrain = [sq(0), sq(20), sea];
-    // 两省各 100 面积 → 平均 100 → 宽 10；缩放 5 → 50px
-    eq(M.provinceLabelTierFor(terrain, 5), 'province', '50px');
+    // 两省各 100 面积 → 平均 100 → 宽 10；缩放 8 → 80px
+    eq(M.provinceLabelTierFor(terrain, 8), 'province', '80px');
+    eq(M.provinceLabelTierFor(terrain, 5), 'polity', '50px');
     eq(M.provinceLabelTierFor(terrain, 2), 'polity', '20px');
     eq(M.provinceLabelTierFor(terrain, 1), 'abbr', '10px');
     // 缓存命中（同数组、换缩放）
-    eq(M.provinceLabelTierFor(terrain, 4), 'province', '40px（缓存后）');
+    eq(M.provinceLabelTierFor(terrain, 4), 'polity', '40px（缓存后）');
     // 退化
     eq(M.provinceLabelTierFor(null, 5), 'polity', 'null 地形');
     eq(M.provinceLabelTierFor([], 5), 'polity', '空地形');
@@ -55,7 +57,7 @@ function check(name, fn) {
     const sq = (x, size) => ({ kind: 'land', points: [[x, 0], [x + size, 0], [x + size, size], [x, size]] });
     const a = [sq(0, 10)];
     const b = [sq(0, 80)];   // 80×80 → 宽 80；缩放 1 → 80px
-    eq(M.provinceLabelTierFor(a, 5), 'province', 'a 50px');
+    eq(M.provinceLabelTierFor(a, 5), 'polity', 'a 50px');
     eq(M.provinceLabelTierFor(b, 1), 'province', 'b 80px');
     eq(M.provinceLabelTierFor(a, 1), 'abbr', 'a 10px（不能被 b 污染）');
   });

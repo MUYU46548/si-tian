@@ -59,7 +59,10 @@ export function polityNameFloorFor(mapFillRatio) {
  * 换算到 2D 画布，等价判据是**省的屏幕宽度**：≥40px 画省名；12~40px 势力名；<12px 简称。
  * 40px 取自参考图 03（远档国名）里省约 20~40px 时省名消失。
  */
-export const PROVINCE_NAME_MIN_SCREEN_WIDTH = 40;
+// 2026-12-10（用户：“你看EU4怎么处理字号变化”，参考 `refs/src/20261210-01/02/03`）：
+// 省宽 ~50px（印度图）EU4 仍是**国名**；~100–150px（西班牙图）才换成**省名**；
+// 所以省名档的边界从 40px 提到 80px —— 40 太早，国名在区域档就被省名顶掉了。
+export const PROVINCE_NAME_MIN_SCREEN_WIDTH = 80;
 export const ABBR_NAME_MAX_SCREEN_WIDTH = 12;
 
 export function polityLabelTierByProvinceWidth(widthPx) {
