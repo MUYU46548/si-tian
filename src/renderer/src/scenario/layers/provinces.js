@@ -294,16 +294,16 @@ function darkenBorderColor(col) {
   const m = /^#([0-9a-f]{6})$/i.exec(String(col || ''));
   if (m) {
     const n = parseInt(m[1], 16);
-    const r = Math.round(((n >> 16) & 255) * 0.58);
-    const g = Math.round(((n >> 8) & 255) * 0.58);
-    const b = Math.round((n & 255) * 0.58);
+    const r = Math.round(((n >> 16) & 255) * 0.95);
+    const g = Math.round(((n >> 8) & 255) * 0.95);
+    const b = Math.round((n & 255) * 0.95);
     return `rgb(${r},${g},${b})`;
   }
   const mr = /^rgba?\(([^)]+)\)/i.exec(String(col || ''));
   if (mr) {
     const parts = mr[1].split(',').map((s) => parseFloat(s));
     if (parts.length >= 3) {
-      return `rgb(${Math.round(parts[0] * 0.58)},${Math.round(parts[1] * 0.58)},${Math.round(parts[2] * 0.58)})`;
+      return `rgb(${Math.round(parts[0] * 0.95)},${Math.round(parts[1] * 0.95)},${Math.round(parts[2] * 0.95)})`;
     }
   }
   return 'rgba(46, 34, 26, 0.92)';
@@ -319,7 +319,7 @@ export function drawPolityBordersLayer(c, view) {
   // 不是两种选一个还断断续续”）：每条共边画**两条并排的彩色线**，各在自己一侧、
   // 各用自己国土色的加深版；圆头+略延长让相邻边首尾相接，不出现断口。
   const groups = new Map();
-  const half = view.px(1.0);
+  const half = view.px(1.8);
   const ext = view.px(0.9);
   for (const e of edges) {
     const dx = e.b.x - e.a.x;
@@ -348,11 +348,21 @@ export function drawPolityBordersLayer(c, view) {
   c.save();
   c.lineCap = 'round';
   c.lineJoin = 'round';
-  c.lineWidth = view.px(1.6);
+  // 第一遍：两侧各自的国土色加深线（各偏 1.6px）
+  c.lineWidth = view.px(3.0);
   for (const [col, path] of groups) {
     c.strokeStyle = col;
     c.stroke(path);
   }
+  // 第二遍：中间压一条深色线（参考图：红—黑—蓝 三线夹心）
+  c.strokeStyle = view.POLITY_BORDER_COLOR || 'rgba(20, 16, 12, 0.9)';
+  c.lineWidth = view.px(1.2);
+  c.beginPath();
+  for (const e of edges) {
+    c.moveTo(e.a.x, e.a.y);
+    c.lineTo(e.b.x, e.b.y);
+  }
+  c.stroke();
   c.restore();
 }
 
@@ -512,3 +522,4 @@ export function drawProvinceBordersLayer(c, view) {
     c.stroke(path);
   }
 }
+
