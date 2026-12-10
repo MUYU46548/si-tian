@@ -76,7 +76,7 @@
 
 | 命令 | 什么时候用 |
 |---|---|
-| `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare a b]` | 像素基线对拍。**只在验收/发版点重立**（见下「基线政策」）。**当前基线 = `v20261207d`**（`hash 9dfd81f5` / `hashNoLabels 74e5d52d` / `riverHash d3ce2a38`；2026-12-07 立：海岸白边修复 + 政治档不再白烘纯色，河层未变）。作废：`v20261207c` / `v20261207a` / `v20261206f` 及更早。 |
+| `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare a b]` | 像素基线对拍。**只在验收/发版点重立**（见下「基线政策」）。**当前基线 = `v20261210a`**（`hash 21408770` / `hashNoLabels 74e5d52d` / `riverHash e942864c`；2026-12-10 立：国界三线夹心改 multiply 压暗带 —— 该夹具只有 1 个势力，国界层不入帧，所以 `hashNoLabels` 与上版**逐字节相同**、只有带标注的主帧变）。作废：`v20261207d` / `v20261207c` / `v20261207a` / `v20261206f` 及更早。 |
 | `python scripts/tests/tools/shot_real_project.py --zoom N --focus center` | 真实项目截图（只读）。**日常观感验收的主力**：同机位拍改前/改后两串，自己 `read_image` 看 |
 | `python scripts/tests/tools/probe_scale_frames.py --project <f> --key <k>` | 规模帧时间（开图 / 暖帧 / 平移 / 放大），性能账唯一入口 |
 | `python scripts/tests/tools/probe_toolbar_row_styles.py [--compare]` | 动工具栏 CSS 前留底、改完对拍（84 个按钮 computedStyle） |
