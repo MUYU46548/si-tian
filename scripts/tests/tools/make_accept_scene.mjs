@@ -278,7 +278,10 @@ function smoothChainShared(chain) {
   const key = useFwd ? fwd : rev;
   let sm = chainSmoothCache.get(key);
   if (!sm) {
-    sm = chaikinOpen(rdpSymmetric(seq, CELL * 0.6), 2);
+    // 2026-12-10：RDP 容差 0.6 → 1.0 格、Chaikin 2 → 4 轮。0.6 只能去掉半格以内的抖动，
+    // 一格一格的直角台阶还在，Chaikin 只会把台阶磨圆（用户：“台阶感”）；1.0 格先把小台阶
+    // 并成长直段，4 轮把长直段也微微弯出弧度。链只平滑一次、两侧共用，不会因此出缝。
+    sm = chaikinOpen(rdpSymmetric(seq, CELL * 1.0), 4);
     chainSmoothCache.set(key, sm);
   }
   return useFwd ? sm : sm.slice().reverse();
@@ -410,6 +413,27 @@ for (const p of terrain) {
   // 2026-12-10：标记“生成期已平滑、两侧共用同一串点”。渲染端见到必须原样使用 ——
   // 逐环再平滑会把共用链拆开（实测共用率 99.9% → 36%），缝就又回来了。
   p.preSmoothed = true;
+}
+// 自检（2026-12-10）：共边共用率。相邻省必须拿到同一串点，否则填色会留缝。
+// 低于 99% 直接失败 —— 这是“缝”复发的闸门，不靠肉眼。
+{
+  const owner = new Map();
+  for (const p of terrain) {
+    for (const q of p.points) {
+      const k = `${Math.round(q.x * 1000)},${Math.round(q.y * 1000)}`;
+      let s = owner.get(k);
+      if (!s) owner.set(k, s = new Set());
+      s.add(p.id);
+    }
+  }
+  let shared = 0, single = 0;
+  for (const [, s] of owner) { if (s.size >= 2) shared++; else single++; }
+  const ratio = shared / (shared + single);
+  console.error(`[shared] ${shared}/${shared + single} = ${(ratio * 100).toFixed(2)}%`);
+  if (ratio < 0.99) {
+    console.error('❌ 共边共用率 < 99%，拒绝写出（填色会留缝）');
+    process.exit(1);
+  }
 }
 totalPoints = 0;
 for (const p of terrain) {
