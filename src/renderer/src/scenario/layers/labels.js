@@ -21,7 +21,7 @@ import {
   PROVINCE_LABEL_STYLE, POLITY_LABEL_STYLE,
   ringAreaCentroid, labelFitsOnScreen, LABEL_MIN_AREA_PX, polityNameFloorFor,
 } from '../../utils/polityLabels';
-import { drawStyledLabel, fontString, drawTextAlongPath, effectiveFontSize } from '../../utils/labelStyles';
+import { drawStyledLabel, fontString, drawTextAlongPath } from '../../utils/labelStyles';
 import { layoutTextAlongPath, slicePathAroundPoint, pathLength } from '../../utils/textOnPath';
 import { layoutLabels, labelRetryPasses, dropRiversCoveredBy, rectsOverlap } from '../../utils/labelLayout';
 import { detailCaps } from '../../utils/labelZoom';
@@ -797,11 +797,9 @@ export function createLabelLayers() {
     // 代价必须说清：留缝变大 → 能放下的省名会变少（部分转 forced，而 forced 现在有重叠检查，
     // 撞了就丢弃）。这与 2026-12-03 定的"装不下就不标"一致，但**确实会让可见省名减少** ——
     // 若用户觉得少太多，`__SITIAN_LABEL_PAD__` 可以临时退回。
-    // 2026-12-10（用户：「文字贴过紧」）：每边净空 4 → 6px。留缝变大 → 放不下的省名会变少，
-    // 这是 2026-12-03「装不下就不标」的同一取舍；`__SITIAN_LABEL_PAD__` 仍可临时退回。
     const labelPad = (typeof window !== 'undefined' && Number.isFinite(window.__SITIAN_LABEL_PAD__))
       ? Math.max(0, Number(window.__SITIAN_LABEL_PAD__))
-      : 6;
+      : 4;
     const placed0 = layoutLabels(cands, { measure, bounds, pad: labelPad, reserve });
     const layout0Ms = (typeof performance !== 'undefined' ? performance.now() : 0) - tLayout0;
     let placedAll = placed0;
@@ -1179,34 +1177,6 @@ export function createLabelLayers() {
       // 2026-11-27锛圚RE 鍙傝€冨浘锛夛細璐磋竟鍦板悕琚敾甯冭鍗婃埅銆傛帓甯冮樁娈垫病绠楀睆骞曡竟缂橈紱
       // 杩欓噷涓嶄涪鏍囩锛屽彧鎶婅惤鐐?*澶瑰洖鐢诲竷鍐?*锛堝す瀹屽彲鑳戒笌閭绘爣閲嶅彔锛屼絾鑷冲皯璇诲緱鍏級銆?
       const placed = clampLabelToCanvas(view, lb, scale);
-      // 2026-12-10（用户：「字飞到海上」）：省名的文字盒四角必须都在**本省主环**内；
-      // 只要有一个角在外面就整条不画（宁缺勿越界）。海上小岛属于本省时，主环不含岛，
-      // 这种跨海写法会被这里挡掉 —— 用户也说了只有“海上有岛同属该省”才允许，先按严的来。
-      if (lb.kind === 'province' && lb.id && view.baseMap) {
-        const prov = (view.baseMap.terrain || []).find((p) => p && p.id === lb.id);
-        const ring = prov && provinceRings(prov)[0];
-        if (ring && Array.isArray(ring.points) && ring.points.length >= 3) {
-          const fs = effectiveFontSize(lb.style, scale);
-          c.font = fontString(lb.style, scale);
-          const tw = c.measureText(lb.text || '').width;
-          const lines = Array.isArray(lb.lines) && lb.lines.length ? lb.lines.length : 1;
-          const th = fs * lines * 1.1;
-          const rot = Number(placed.rotate) || 0;
-          const cs = Math.cos(rot), sn = Math.sin(rot);
-          const scr = ring.points.map((p) => ({ x: view.cameraX + p.x * scale, y: view.cameraY + p.y * scale }));
-          const inside = (px, py) => {
-            let hit = false;
-            for (let i = 0, n = scr.length; i < n; i++) {
-              const a = scr[i], b = scr[(i + 1) % n];
-              if (((a.y > py) !== (b.y > py)) && (px < (b.x - a.x) * (py - a.y) / (b.y - a.y) + a.x)) hit = !hit;
-            }
-            return hit;
-          };
-          const ok = [[-tw / 2, -th / 2], [tw / 2, -th / 2], [tw / 2, th / 2], [-tw / 2, th / 2]]
-            .every(([dx, dy]) => inside(placed.x + dx * cs - dy * sn, placed.y + dx * sn + dy * cs));
-          if (!ok) continue;
-        }
-      }
       drawStyledLabel(c, lb.text, placed.x, placed.y, lb.style, {
         align: 'center',
         baseline: 'middle',

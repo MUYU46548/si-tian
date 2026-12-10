@@ -155,8 +155,6 @@ export function collectScenarioLabels({
       const anchor = geom.anchor;
       out.push({
         kind: 'province', text: name, x: anchor.x, y: anchor.y, owner: null, era: -1, highlight: false,
-        // 2026-12-10：带上省 id —— 绘制层要拿主环做“文字盒是否飞出本省”的判定（用户：字飞到海上）。
-        id: prov.id,
         // 2026-11-29（节点二）：省名的竖排/折行要看包围盒，倾斜要看主轴（屏幕尺寸由调用方乘 scale）
         bboxW: box.w, bboxH: box.h,
         area,
