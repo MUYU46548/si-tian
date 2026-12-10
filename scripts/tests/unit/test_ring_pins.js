@@ -112,6 +112,38 @@ async function main() {
     return 'ok';
   });
 
+  // ── 2026-12-10：生成期已平滑、两侧共用同一串点的环不许再平滑（否则共用链被拆开）──
+  const circle = (n, r = 100) => Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * Math.PI * 2;
+    return { x: Math.cos(a) * r, y: Math.sin(a) * r };
+  });
+
+  check('preSmoothed：≥64 点的已平滑环原样返回（同一数组引用）', () => {
+    const pts = circle(80);
+    const out = ringPointsForRender({ points: pts, kind: 'land', fromGrid: false, preSmoothed: true });
+    assert(out === pts, 'preSmoothed 的环应原样返回同一数组引用');
+    return `pts=${pts.length}`;
+  });
+
+  check('负向探针：同一 ≥64 点环没有 preSmoothed 时会被再平滑（判据有判别力）', () => {
+    const pts = circle(80);
+    const out = ringPointsForRender({ points: pts, kind: 'land', fromGrid: false });
+    assert(out !== pts, '未标记的环应被平滑（数组引用不同）');
+    const minR = Math.min(...out.map((p) => Math.hypot(p.x, p.y)));
+    assert(minR < 99, `未标记的环应被切角（最小半径 ${minR}，输入 100）`);
+    return `${pts.length}→${out.length}，minR=${minR.toFixed(1)}`;
+  });
+
+  check('接线：省份级 preSmoothed 传到主环与 extraRings', () => {
+    const p = {
+      id: 'P', kind: 'land', points: circle(70), fromGrid: false, preSmoothed: true,
+      extraRings: [{ points: circle(10, 5), fromGrid: false, preSmoothed: true }],
+    };
+    const rings = provinceRings(p);
+    assert(rings.length === 2 && rings.every((r) => r.preSmoothed), '省份级标记应传到两个环');
+    return `rings=${rings.length}`;
+  });
+
   let pass = 0;
   for (const r of results) {
     console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.detail ? ' — ' + r.detail : ''}`);

@@ -57,14 +57,14 @@ export function provinceRings(prov) {
   // `fromGrid`：该环是否由“归属格轮廓”派生 —— 渲染端只有它需要平滑（消格点台阶），
   // 手绘 / 描点 / 贝塞尔环一律原样（顶点是用户刻意摆的）。主环的标记落在**省份级**字段
   // （`points` 是裸数组，挂不上环级标记），额外环各带各的。
-  if (isValidRing(prov.points)) out.push({ points: prov.points, kind: baseKind, fromGrid: !!prov.fromGrid });
+  if (isValidRing(prov.points)) out.push({ points: prov.points, kind: baseKind, fromGrid: !!prov.fromGrid, preSmoothed: !!prov.preSmoothed });
   const extra = prov.extraRings;
   if (Array.isArray(extra)) {
     for (const r of extra) {
       if (!r) continue;
       const pts = Array.isArray(r) ? r : r.points;
       if (!isValidRing(pts)) continue;
-      out.push({ points: pts, kind: normKind(r.kind || baseKind), fromGrid: !!(r && r.fromGrid) });
+      out.push({ points: pts, kind: normKind(r.kind || baseKind), fromGrid: !!(r && r.fromGrid), preSmoothed: !!(r && r.preSmoothed) });
     }
   }
   return out;
@@ -532,6 +532,10 @@ function looksGridDerived(points) {
 
 export function ringPointsForRender(ring, pins) {
   if (!ring || !Array.isArray(ring.points)) return null;
+  // 2026-12-10：生成期已平滑、且两侧共用同一串点的环（preSmoothed）原样返回。
+  // 生成器按“另一侧标签”切链、链只平滑一次，相邻省拿的是同一份点；渲染端再逐环
+  // 平滑会把这份共用拆掉（实测渲染环共用率 99.9% → 36%，填色之间又出缝）。
+  if (ring.preSmoothed) return ring.points;
   // 2026-12-03：旧项目里格点环没有 `fromGrid` 标记（见 `looksGridDerived` 注释）——
   // 认识它，才不会把格边原样画成锯齿。
   if (!ring.fromGrid && !looksGridDerived(ring.points)) return ring.points;

@@ -138,6 +138,25 @@ for (let i = 0; i < labelAll.length; i++) {
 }
 const totalLabels = L + S;
 
+// 2026-12-10：先消掉 2×2 棋盘（对角接触）。描环是逐标签走的；遇到 a/d 同标签、
+// b/c 同标签的对角块，两侧对同一个角的走法可以不同 → 共边角点序列不同 → 填色留缝。
+// 把这种块的一格改成相邻标签，边界就没有歧义了（只动几格，不改海陆比例的量级）。
+{
+  let passes = 0, totalFixed = 0;
+  for (; passes < 64; passes++) {
+    let fixed = 0;
+    for (let r = 0; r + 1 < H; r++) {
+      for (let c = 0; c + 1 < W; c++) {
+        const i00 = r * W + c, i10 = i00 + 1, i01 = i00 + W, i11 = i01 + 1;
+        const a = labelAll[i00], b = labelAll[i10], cc = labelAll[i01], d = labelAll[i11];
+        if (a === d && b === cc && a !== b) { labelAll[i11] = b; fixed++; }
+      }
+    }
+    totalFixed += fixed;
+    if (!fixed) break;
+  }
+}
+
 // ── 3. 轮廓：走产品同一条 `buildLabelOutlines`（复制到临时 .mjs，源码不改）──
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitian-accept-'));
 const srcOutline = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'gridOutline.js'), 'utf8');
@@ -156,25 +175,12 @@ const outlines = buildLabelOutlines(labelAll, W, H, {
 });
 
 // ── 3b. 共边平滑（一次算清，两侧共用）──────────────────────────────────────
-// 为什么不在渲染期做：`ringPointsForRender` 是**逐环** Chaikin，相邻两省的共边在交点处
-// 会各自分叉，填色之间留下几何缝（5000 省时就是白网格）。这里在生成期：
-//   · 先找“交点”= 同一个格角上出现 ≥3 个不同标签（含海/图外）；
-//   · 交点坐标**钉死**；交点之间的链做 Chaikin（端点固定）；
-//   · 两条链从两侧看是同一串点的反序 → 平滑结果逐点相同，共边严丝合缝。
-// 输出 `fromGrid:false`，渲染期不再二次平滑。
+// 为什么不在渲染期做：`ringPointsForRender` 是**逐环** Chaikin，相邻两省的共边会各自分叉，
+// 填色之间留下几何缝。这里在生成期按**边**切链（每条边的另一侧标签唯一），同一条共边
+// 两侧看到的是同一串角点 → 平滑结果逐点相同。输出 `fromGrid:false` + `preSmoothed:true`，
+// 渲染期原样使用（`ringPointsForRender` 见到 preSmoothed 直接返回）。
 function cornerKey(x, y) {
   return `${Math.round(x / CELL)}|${Math.round(y / CELL)}`;
-}
-const junctionCorners = new Set();
-for (let r = 0; r <= H; r++) {
-  for (let c = 0; c <= W; c++) {
-    const labs = new Set();
-    for (const [dc, dr] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) {
-      const cc = c + dc, rr = r + dr;
-      labs.add(cc < 0 || rr < 0 || cc >= W || rr >= H ? -999 : labelAll[rr * W + cc]);
-    }
-    if (labs.size >= 3) junctionCorners.add(`${c}|${r}`);
-  }
 }
 
 /**
@@ -255,62 +261,85 @@ function chaikinOpen(pts, iters) {
 
 const chainSmoothCache = new Map();
 
-/** 链条另一侧的省标签（用中点法线两侧各 0.6 格采样） */
-function neighborOfChain(a, b, label) {
-  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-  const dx = b.x - a.x, dy = b.y - a.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const nx = -dy / len, ny = dx / len;
-  const at = (x, y) => {
-    const c = Math.max(0, Math.min(W - 1, Math.floor(x / CELL)));
-    const r = Math.max(0, Math.min(H - 1, Math.floor(y / CELL)));
-    return labelAll[r * W + c];
-  };
-  const l1 = at(mx + nx * CELL * 0.6, my + ny * CELL * 0.6);
-  const l2 = at(mx - nx * CELL * 0.6, my - ny * CELL * 0.6);
+/**
+ * 共边链平滑：**按角点序列**归一化后只平滑一次（2026-12-10）。
+ *
+ * 旧口径按（两侧标签 + 端点）缓存 —— 端点相同但中间角点序列不同的两条链会命中同一个键，
+ * 或者同一串点因为邻居判定不同而被算两次。结果就是相邻省各拿一份点，填色之间留缝。
+ * 现在键 = 整条链的角点序列（正/反取字典序较小者），同一条共边**必然**拿到同一份点。
+ */
+function smoothChainShared(chain) {
+  const keys = chain.map((p) => cornerKey(p.x, p.y));
+  const fwd = keys.join('>');
+  const revKeys = keys.slice().reverse();
+  const rev = revKeys.join('>');
+  const useFwd = fwd <= rev;
+  const seq = useFwd ? chain : chain.slice().reverse();
+  const key = useFwd ? fwd : rev;
+  let sm = chainSmoothCache.get(key);
+  if (!sm) {
+    sm = chaikinOpen(rdpSymmetric(seq, CELL * 0.6), 2);
+    chainSmoothCache.set(key, sm);
+  }
+  return useFwd ? sm : sm.slice().reverse();
+}
+
+/** 把可能跨多格的轴对齐边展开成逐格角点（保证每条边的另一侧标签唯一） */
+function expandRing(pts) {
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    out.push(a);
+    const ca = Math.round(a.x / CELL), ra = Math.round(a.y / CELL);
+    const cb = Math.round(b.x / CELL), rb = Math.round(b.y / CELL);
+    if (ra === rb) {
+      const step = Math.sign(cb - ca);
+      for (let c = ca + step; c !== cb; c += step) out.push({ x: c * CELL, y: ra * CELL });
+    } else if (ca === cb) {
+      const step = Math.sign(rb - ra);
+      for (let r = ra + step; r !== rb; r += step) out.push({ x: ca * CELL, y: r * CELL });
+    }
+  }
+  return out;
+}
+
+/** 这条格边另一侧的标签（两条边共边时两侧看到的是同一条边 → 同一个邻居） */
+function neighborLabelOfEdge(a, b, label) {
+  const ca = Math.round(a.x / CELL), ra = Math.round(a.y / CELL);
+  const cb = Math.round(b.x / CELL), rb = Math.round(b.y / CELL);
+  const at = (r, c) => (r < 0 || c < 0 || r >= H || c >= W ? -999 : labelAll[r * W + c]);
+  let l1, l2;
+  if (ra === rb) { const r = ra, c = Math.min(ca, cb); l1 = at(r - 1, c); l2 = at(r, c); }
+  else { const c = ca, r = Math.min(ra, rb); l1 = at(r, c - 1); l2 = at(r, c); }
   return l1 === label ? l2 : l1;
 }
 
 /**
- * 共边链平滑**按链缓存**（不是按省各跑一遍）。
- *
- * 为什么必须这样：Laplacian/RDP 的输入只要差一个点，输出就差一截；按省各跑一遍时，
- * 相邻省看到的链起点/方向不同，平滑后会**分叉** —— 实测就是填色之间的大片米色楔形缝。
- * 这里把链按（两侧标签 + 排序后的端点）归一化，只平滑一次，两侧拿同一串点（必要时反转）。
+ * 按“另一侧标签”切链（2026-12-10）。切点是**边**的属性，不是角的属性 ——
+ * 两侧省看到的是同一串边、同一个邻居变化点，链的角点序列必然一致；
+ * 平滑按整条角点序列缓存一次，两侧拿同一份点。
  */
-function smoothChainCached(chain, label) {
-  const a = chain[0], b = chain[chain.length - 1];
-  const rev = (a.x > b.x) || (a.x === b.x && a.y > b.y);
-  const canon = rev ? chain.slice().reverse() : chain;
-  const ca = canon[0], cb = canon[canon.length - 1];
-  const nb = neighborOfChain(ca, cb, label);
-  const key = `${Math.min(label, nb)}|${Math.max(label, nb)}|${ca.x},${ca.y}|${cb.x},${cb.y}`;
-  let sm = chainSmoothCache.get(key);
-  if (!sm) {
-    sm = chaikinOpen(rdpSymmetric(canon, CELL * 0.6), 2);
-    chainSmoothCache.set(key, sm);
-  }
-  return rev ? sm.slice().reverse() : sm;
-}
-
 function smoothRingShared(pts, label, iters = 2) {
-  const n = pts.length;
-  const jidx = [];
-  for (let i = 0; i < n; i++) if (junctionCorners.has(cornerKey(pts[i].x, pts[i].y))) jidx.push(i);
-  if (jidx.length < 2) return chaikinOpen(pts.concat([pts[0]]), iters).slice(0, -1);
+  const ring0 = expandRing(pts);
+  const n0 = ring0.length;
+  if (n0 < 3) return ring0;
+  const others = [];
+  for (let i = 0; i < n0; i++) others.push(neighborLabelOfEdge(ring0[i], ring0[(i + 1) % n0], label));
+  let start = -1;
+  for (let i = 0; i < n0; i++) if (others[i] !== others[(i - 1 + n0) % n0]) { start = i; break; }
+  if (start < 0) return chaikinOpen(ring0.concat([ring0[0]]), iters).slice(0, -1);
+  const ring = ring0.slice(start).concat(ring0.slice(0, start));
+  const oth = others.slice(start).concat(others.slice(0, start));
   const out = [];
-  for (let k = 0; k < jidx.length; k++) {
-    const a = jidx[k], b = jidx[(k + 1) % jidx.length];
-    const chain = [];
-    for (let i = a; ; i = (i + 1) % n) {
-      chain.push(pts[i]);
-      if (i === b) break;
-      if (chain.length > n + 1) break;          // 防御：坏环不进入死循环
+  let chainStart = 0;
+  for (let i = 1; i <= n0; i++) {
+    if (i === n0 || oth[i] !== oth[i - 1]) {
+      const chain = [];
+      for (let k = chainStart; k <= i; k++) chain.push(ring[k % n0]);
+      const sm = smoothChainShared(chain);
+      for (let k = 0; k < sm.length - 1; k++) out.push(sm[k]);   // 末点 = 下一条链的起点
+      chainStart = i % n0;
     }
-    // 2026-11-28：RDP + Chaikin（**不用 Laplacian** —— 它会过冲、自交，even-odd 填充出洞）。
-    // 链按（两侧标签 + 端点）缓存一次，两侧共用同一串点。
-    const sm = smoothChainCached(chain, label);
-    for (let i = 0; i < sm.length - 1; i++) out.push(sm[i]);   // 末点 = 下一条链的起点（交点）
   }
   return out;
 }
@@ -362,7 +391,7 @@ function cleanRing(pts) {
   return out;
 }
 
-// 生成期把每条共边链平滑一次（端点=交点钉死），两侧共用同一串点；渲染期不再二次平滑
+// 生成期把每条共边链平滑一次（按边切链，两侧共用同一串点）；渲染期原样使用
 for (const p of terrain) {
   if (NO_SMOOTH) {
     p.fromGrid = true;
@@ -374,10 +403,13 @@ for (const p of terrain) {
   p.points = smoothRingShared(p.points, label);
   if (p.extraRings) {
     p.extraRings = p.extraRings.map((r) => ({
-      ...r, points: smoothRingShared(r.points, label), fromGrid: false,
+      ...r, points: smoothRingShared(r.points, label), fromGrid: false, preSmoothed: true,
     }));
   }
   p.fromGrid = false;
+  // 2026-12-10：标记“生成期已平滑、两侧共用同一串点”。渲染端见到必须原样使用 ——
+  // 逐环再平滑会把共用链拆开（实测共用率 99.9% → 36%），缝就又回来了。
+  p.preSmoothed = true;
 }
 totalPoints = 0;
 for (const p of terrain) {
