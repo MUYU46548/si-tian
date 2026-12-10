@@ -326,7 +326,10 @@ export const POLITY_LABEL_STYLE = Object.freeze({
   //    现在按参考图实测重定：**浅米色、1.6px、不透明度 0.55** ——
   //    比旧口径（0.75/2px，会在深色国土上读成一圈白框）更细更淡，
   //    目的是"在任何底图上都能读"，不是"套个白框"。
-  stroke: { enabled: true, color: 'rgba(246, 240, 226, 0.55)', width: 1.6 },
+  // 2026-12-10（用户批注：「描边还是太细」）：1.6/0.55 在区域档的国名上几乎看不见，
+  // 深色国土（青陵/平盛那种）字压边界时没有分离边。按 EU4 印度参考重定：2.4px / 0.72，
+  // 仍是浅米色细边，不是白框。
+  stroke: { enabled: true, color: 'rgba(246, 240, 226, 0.72)', width: 2.4 },
   shadow: { enabled: false, color: 'rgba(0,0,0,0.55)', blur: 6 },
   background: { enabled: false, color: '#000000', opacity: 0.32, padding: 4 },
   letterSpacingEm: 0.16,
