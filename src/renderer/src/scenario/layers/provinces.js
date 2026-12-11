@@ -149,51 +149,109 @@ export function paintProvinceBodies(c, view, terrain, fills = true, opts = {}) {
 }
 
 /**
- * 2026-12-06：**两套配色都保留**（用户当天裁决：「左边那种配色方案更好看，两种都保留作为不同的地图风格，
- * 大后期做地图风格切换」）。
- *   · 默认 = 旧的水洗口径（`wash 0.35` 混在彩色浮雕上，发灰但柔和）；
- *   · 可选 = 国色实色 + 灰度浮雕 multiply（对齐 `refs/src/20261202-01-eu4-西欧政治图.jpg` 的饱和国土色）。
- * 切换口先留排障开关 `window.__SITIAN_COUNTRY_SHADE__ = true`；等「地图风格」功能落地再接到 UI / 项目设置。
- * 默认不启用的原因：这个开关每帧多一张灰度栅格 multiply，且用户明确更喜欢左边那套。
+ * 2026-12-11：政治档**默认**把高度图的山体阴影乘到国色块上（用户 2026-12-10：
+ * 「现在政治图是完全平的是因为技术太弱做不到，如果能做到必然要透出地形起伏」）。
+ * 判据的唯一实现在 `scenario/reliefMode.js#countryShadeEnabled`，这里只管“这一帧画不画”；
+ * 乘子图本身由 `scenario/reliefRasterSlot.js#countryShadeRasterFor` 的 `'shade'` 档烘。
+ *
+ * 三处踩过的坑（别再来一遍）：
+ *   ① **位图烘焙路径也要乘**：旧版 `shade` 被 `!bmp` 挡着，5000 省的项目走整幅位图 →
+ *      一个像素都不变，这正是“开了开关却没效果”的真正原因；
+ *   ② **不许拿彩色浮雕的灰度当乘子**：那里**海拔**占主导，整块地方会被均匀压暗
+ *      （实测粉国 p50 97.6→73.8，-24%，正是“发土”），同一海拔带的地方又一点纹理都没有
+ *      （蓝国 MAD 0.00→3.52）。要的是 `'shade'` 档的 **hillshade**（只认坡向），不是设色图的亮度；
+ *   ③ **不能整体压暗**：乘子白=不变、只在背光面压下去。
+ *   乘性调制**只改 V**：三通道同比例缩放，HSV 的 S=(max-min)/max 不变 → 国色不会被灰吃掉。
  */
-const _shadeCache = new WeakMap();
 function countryShadeOn(view) {
-  if (typeof window === 'undefined' || !window) return false;
-  if (window.__SITIAN_COUNTRY_SHADE__ !== true) return false;   // 默认关 = 水洗风（用户偏好）
-  return !!(view && view.showRelief && typeof view.reliefRaster === 'function');
+  return !!(view && view.countryShade === true);
 }
-function shadeCanvasOf(src) {
-  const hit = _shadeCache.get(src);
-  if (hit) return hit;
-  // 半分辨率足够（明暗是低频信息）；4096 宽整幅灰度图会白吃 ~40MB
-  const w = Math.max(1, Math.min(2048, src.width));
+
+/**
+ * 地形**亮度板**（2026-12-11 第三版，换模型）。
+ *
+ * 🔴 前两轮为什么必然丑（这是架构错，不是参数错）：
+ *   我一直在「在国色上叠明暗」——`multiply` 只能压暗（做不出亮的高原）；
+ *   `overlay` 硬调出来的亮面会把饱和色顶成荧光（`1-2(1-Cb)(1-Cs)` 对深色底是**提饱和**）。
+ *   EU4 的成图公式是另一件事：**地形给亮度，国色只给色相/饱和度** ——
+ *   即 `SetLum(国色 HS, 地形 L)`。它天然满足两件用户说的事：
+ *   「不管省份染成什么色块，底下的山地隆起都非常直观」「地形甚至是亮的，有山脉和高原的地方很亮」
+ *   —— 因为亮度**整个**来自地形，国色不再参与明暗。
+ *
+ * canvas 里就是 `globalCompositeOperation = 'color'`（拿源的 H/S + 底的 L）。
+ * 所以这里只负责把浮雕栅格转成**灰度亮度板**，国色由省份填色以 `'color'` 混合叠上去。
+ * 浮雕栅格已经含等高设色 + 山体阴影，所以亮度里有“沙漠亮 / 森林暗 / 雪线最亮 / 坡向阴影”。
+ */
+const _lumCache = new WeakMap();
+function luminancePlateOf(src, exposure) {
+  const hit = _lumCache.get(src);
+  if (hit && hit.exposure === exposure) return hit.canvas;
+  const w = Math.max(1, Math.min(1536, src.width));
   const h = Math.max(1, Math.round(src.height * (w / src.width)));
   const cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
   const g = cv.getContext('2d');
-  g.fillStyle = '#b4b4b4';
-  g.fillRect(0, 0, w, h);
-  // brightness 补偿底色被压暗；contrast 让山脊/谷地读得出来
-  g.filter = 'grayscale(1) brightness(1.08) contrast(1.45)';
   g.drawImage(src, 0, 0, w, h);
-  g.filter = 'none';
-  _shadeCache.set(src, cv);
+  let img = null;
+  try { img = g.getImageData(0, 0, w, h); } catch (_) { img = null; }
+  if (!img) {                             // 读不到像素（极少见）：退回整幅去色
+    g.clearRect(0, 0, w, h);
+    g.filter = `grayscale(1) brightness(${exposure})`;
+    g.drawImage(src, 0, 0, w, h);
+    g.filter = 'none';
+    _lumCache.set(src, { canvas: cv, exposure });
+    return cv;
+  }
+  const d = img.data;
+  const n = (d.length / 4) | 0;
+  // 🔴 2026-12-11（用户：「图很丑很怪，**像陆地边缘泡水变湿**」）：
+  //   浮雕栅格里的**海**是平涂深蓝、**近岸**还有一圈浅水青 —— 亮度板和陆地差了 60~90 级。
+  //   把板缩小画到屏幕时，这些水像素沿每条海岸被插值洇进陆地，就是那圈“湿边”；
+  //   更糟的是浅水带落在**陆地并集之内**（浮雕海岸线比省份海岸宽一圈），直接被当成地面染上国色。
+  //   修法：先把**所有水像素**（浮雕里只有水是蓝色主导 —— 陆地是绿/棕/砂/雪）记下来，
+  //   用**陆地亮度中位**填平。于是海岸两侧都是“地面亮度”，既不亮也不暗，也没有可洇的边。
+  const landL = new Float32Array(n);
+  const isWater = new Uint8Array(n);
+  const hist = new Uint32Array(256);
+  let landN = 0;
+  for (let i = 0, p = 0; i < n; i++, p += 4) {
+    const r = d[p], gg = d[p + 1], b = d[p + 2];
+    if (b > r + 12) { isWater[i] = 1; landL[i] = -1; continue; }   // 蓝色主导 = 水
+    const L = 0.299 * r + 0.587 * gg + 0.114 * b;
+    landL[i] = L;
+    hist[L < 0 ? 0 : L > 255 ? 255 : (L | 0)]++;
+    landN++;
+  }
+  let median = 150;
+  if (landN) {
+    let acc = 0;
+    for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= landN / 2) { median = v; break; } }
+  }
+  for (let i = 0, p = 0; i < n; i++, p += 4) {
+    const L = isWater[i] ? median : landL[i];
+    const v = Math.max(0, Math.min(255, L * exposure)) | 0;
+    d[p] = v; d[p + 1] = v; d[p + 2] = v; d[p + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  _lumCache.set(src, { canvas: cv, exposure });
   return cv;
 }
-function drawCountryShade(c, view) {
+
+/** 把亮度板铺在陆地上（省份填色之前调用一次） */
+function drawTerrainPlate(c, view) {
   let r = null;
   try { r = view.reliefRaster(); } catch (_) { r = null; }
-  if (!r || !r.canvas) return;
-  const shade = shadeCanvasOf(r.canvas);
+  if (!r || !r.canvas) return false;
+  const exp = Number.isFinite(view.terrainPlateExposure) ? view.terrainPlateExposure : 0.78;
+  const plate = luminancePlateOf(r.canvas, exp);
   const union = landUnionFor(view);
   c.save();
-  if (union) c.clip(union);           // 只乘陆地：海面不能跟着变暗
-  c.globalCompositeOperation = 'multiply';
-  c.globalAlpha = 0.7;
+  if (union) c.clip(union);
   c.imageSmoothingEnabled = true;
   c.imageSmoothingQuality = 'high';
-  c.drawImage(shade, r.minX, r.minY, r.w, r.h);
+  c.drawImage(plate, r.minX, r.minY, r.w, r.h);
   c.restore();
+  return true;
 }
 
 export function drawProvincesLayer(c, view, opts = {}) {
@@ -210,23 +268,36 @@ export function drawProvincesLayer(c, view, opts = {}) {
   const changedSet = (outline && k > 0) ? new Set(tl.eraChg[k]?.changed || []) : null;
 
   const terrain = view.rawTerrain();
+  // 2026-12-11：地形给**亮度**、国色给**色相/饱和度**（EU4 模型，`SetLum(国色HS, 地形L)`）。
+  //   位图与直画两条路都要走（旧版只在直画路径乘，5000 省正好走位图 → 等于没改）。
+  const shade = fills && countryShadeOn(view);
+  const fillOpts = shade ? { wash: 1 } : undefined;
   // 刀 2：省数够多且相机在适屏档 → 整幅位图（一帧一次 drawImage）；否则直接画（唯一实现同一份）
   // 依赖一律从 view 取（层的纪律）：位图由 `ScenarioMap` 注入，层自己不 import 渲染模块
   const bmp = (fills && typeof view.provinceFillBitmap === 'function')
-    ? view.provinceFillBitmap(terrain, (bc, bv, bt) => paintProvinceBodies(bc, bv, bt, true))
+    ? view.provinceFillBitmap(terrain, (bc, bv, bt) => paintProvinceBodies(bc, bv, bt, true, fillOpts))
     : null;
-  // 2026-12-06（用户：「颜色发灰，和参考图差得远」）：国色近不透明填 + **灰度浮雕 multiply**。
-  // 旧做法是把国色按 0.35 alpha 混到彩色浮雕上 → 结果永远是粉灰；EU4 是国色实、地形只做明暗。
-  // 只走直画路径（位图烘焙的大项目保持旧口径，避免 5000 省同时付位图+乘层）。
-  const shade = fills && !bmp && countryShadeOn(view);
   c.save();                                   // 整层一对（原来每省 2 对）
+  const plated = shade ? drawTerrainPlate(c, view) : false;
+  if (plated) {
+    c.globalCompositeOperation = 'color';   // 底=地形亮度，源=国色 → 只借 H/S
+    // 🔴 2026-12-11 第四修（量出来的，不是感觉）：实测参考图陆地饱和度中位 **0.29~0.32**，
+    //   我们 **0.465~0.62** —— 高出 1.5~2 倍，这就是“又艳又吵、极丑”的直接来源。
+    //   纹理密度（高频能量）我们 3.47 vs 参考 3.13，**并不差**；差的是饱和度。
+    //   降饱和只能作用在**源**上（`color` 混合取源的 S），所以画填色时挂 `saturate()` 滤镜。
+    const sat = Number.isFinite(view.terrainSaturate) ? view.terrainSaturate : 0.62;
+    if (sat !== 1) c.filter = `saturate(${sat})`;
+  }
   if (bmp) {
     c.globalAlpha = 1;
     c.imageSmoothingEnabled = true;
     c.drawImage(bmp.canvas, bmp.minX, bmp.minY, bmp.w, bmp.h);
   } else {
-    paintProvinceBodies(c, view, terrain, fills, shade ? { wash: 1 } : undefined);
-    if (shade) drawCountryShade(c, view);
+    paintProvinceBodies(c, view, terrain, fills, fillOpts);
+  }
+  if (plated) {
+    c.filter = 'none';
+    c.globalCompositeOperation = 'source-over';
   }
 
   // 装饰（EU4 斜线 / 变化描边）必须逐省：它们叠在**本省**省身之上
@@ -344,6 +415,9 @@ export function drawPolityBordersLayer(c, view) {
   c.lineCap = 'round';
   c.lineJoin = 'round';
   // 第一遍：两侧各一条深色填充带（**一条 Path2D 收全体**，一次 stroke —— 上千条边逐条描会掉帧）
+  // 2026-12-11：2.6 → **2.0px**。实测两张参考在**区域档**（1600×900 / 1920×1200）的国界横截面
+  //   只有 1~2px 的暗线（`build/look-eu4-probe` 逐像素扫描），而我们是「2.6 带 + 2×1.5 偏移 + 1.6 缝」
+  //   ≈ 5px 的暗条 —— 那才是“HOI4 式”。带/填亮度比（0.78）与两侧异号的结构不动，只收宽度。
   if (segs.length) {
     const band = new Path2D();
     for (const s of segs) {
@@ -352,13 +426,13 @@ export function drawPolityBordersLayer(c, view) {
     }
     c.globalCompositeOperation = 'multiply';
     c.strokeStyle = POLITY_BAND_MULTIPLY;
-    c.lineWidth = view.px(2.6);
+    c.lineWidth = view.px(2.0);
     c.stroke(band);
     c.globalCompositeOperation = 'source-over';
   }
   // 第二遍：中间压一条深色线（夹心的那根黑线）
   c.strokeStyle = view.POLITY_BORDER_COLOR || 'rgba(20, 16, 12, 0.9)';
-  c.lineWidth = view.px(1.6);
+  c.lineWidth = view.px(1.2);
   c.beginPath();
   for (const e of edges) {
     c.moveTo(e.a.x, e.a.y);

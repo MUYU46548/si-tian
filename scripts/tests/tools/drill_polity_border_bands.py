@@ -342,7 +342,7 @@ CAM_CENTER_JS = r"""((wx, wy, scale) => {
 })"""
 
 
-CELLS_SCENE_JS = r"""((provCount, polityCount, seed) => {
+CELLS_SCENE_JS = r"""((provCount, polityCount, seed, unowned) => {
   const s = document.querySelector('#app').__vue_app__._instance.setupState.store;
   const sm = document.querySelector('.scenario-map-container').__vueParentComponent.setupState;
   const KEY = 'cells夹心底图';
@@ -360,6 +360,8 @@ CELLS_SCENE_JS = r"""((provCount, polityCount, seed) => {
   const r = s.generateCellsProvinces(KEY, {
     provinces: provCount, polities: polityCount, seed: seed,
     width: 35000, height: 24000, scenarioId: scId,
+    // 2026-12-11（用户 S03）：无主是**生成参数**，不写死。不传 = 0（全归属，向后兼容）。
+    unowned: (typeof unowned === 'number' ? unowned : 0),
   });
   sm.baseMapKey = KEY;
   if (typeof sm.onBaseMapChange === 'function') sm.onBaseMapChange();
@@ -378,6 +380,9 @@ CELLS_SCENE_JS = r"""((provCount, polityCount, seed) => {
     ok: !!(r && r.ok !== false), gen: r || null,
     provinces: (bmNow.terrain || []).length,
     polities: ((s.scenarios[scId] || {}).polities || []).length,
+    // 无主陆地省 = 没有任何 ownership 条目的陆地省（与渲染层同一判定）
+    unownedLandProvinces: (bmNow.terrain || []).filter((p) => p && p.kind !== 'sea'
+      && !(((s.scenarios[scId] || {}).ownership) || {})[p.id]).length,
     era: sm.tlEra,
   });
 })"""
@@ -400,6 +405,9 @@ def main():
             look = [float(x) for x in sys.argv[i + 1].split(',')]
     labels_on = '--labels-on' in sys.argv
     rivers_on = '--rivers-on' in sys.argv
+    unowned_ratio = 0.0
+    if '--unowned' in sys.argv:
+        unowned_ratio = float(sys.argv[sys.argv.index('--unowned') + 1])
     out_dir = os.path.join(OUT_ROOT, tag)
     os.makedirs(out_dir, exist_ok=True)
     print('=== 国界夹心结构演练 · tag=%s · 模式=%s ===' % (tag, '真实项目' if project else '合成四国图'), flush=True)
@@ -503,10 +511,10 @@ def main():
 
         # ── cells 真实密度模式（5000 省 / 300 势力，种子固定 → 改前改后同机位）──
         if cells:
-            c_ok, c = eval_json(cdp, CELLS_SCENE_JS + "(%d, %d, 7)" % (cells[0], cells[1]),
+            c_ok, c = eval_json(cdp, CELLS_SCENE_JS + "(%d, %d, 7, %r)" % (cells[0], cells[1], unowned_ratio),
                                 required=('ok',), desc='生成 cells 省')
             ck('cells 省已生成', bool(c_ok) and bool(c.get('ok')) and int(c.get('provinces') or 0) > 1000,
-               json.dumps(c, ensure_ascii=False)[:260])
+               json.dumps({k: c.get(k) for k in ('ok', 'unownedLandProvinces', 'provinces', 'polities')}, ensure_ascii=False))
             if not (c_ok and c.get('ok')):
                 return 1
             if rivers_on:

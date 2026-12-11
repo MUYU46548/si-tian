@@ -31,6 +31,26 @@
         <span class="fmg-val">{{ params.roughness }}</span>
       </div>
       <div class="fmg-row">
+        <label title="生成省时留下多少“无主”连片荒野（世界档读得出来的一层；0 = 全归属）">无主</label>
+        <input type="range" min="0" max="40" step="1" v-model.number="params.unownedPct" data-testid="fmg-unowned" />
+        <span class="fmg-val">{{ params.unownedPct }}%</span>
+      </div>
+      <div class="fmg-row">
+        <label title="山脊幅度：0 = 纯缓坡（与旧世界一致），越大山脉越明显">山脊</label>
+        <input type="range" min="0" max="80" step="2" v-model.number="params.ridgeAmp" data-testid="fmg-ridge" />
+        <span class="fmg-val">{{ params.ridgeAmp }}</span>
+      </div>
+      <div class="fmg-row">
+        <label title="起伏强度：整幅地形的高低差（0.2 = 很平，2 = 极端）">起伏</label>
+        <input type="range" min="0.2" max="2" step="0.1" v-model.number="params.relief" data-testid="fmg-relief" />
+        <span class="fmg-val">{{ params.relief }}</span>
+      </div>
+      <div class="fmg-row">
+        <label title="地形精度：每省大约多少格。越大细节越细，也越慢">细节</label>
+        <input type="range" min="6" max="30" step="2" v-model.number="params.cellsPerProvince" data-testid="fmg-detail" />
+        <span class="fmg-val">{{ params.cellsPerProvince }}</span>
+      </div>
+      <div class="fmg-row">
         <label>精度</label>
         <select v-model.number="params.cells" data-testid="fmg-cells">
           <option :value="2000">2k 格（快）</option>
@@ -110,7 +130,11 @@ const store = useGeodataStore();
 const templates = TEMPLATE_IDS.map((id) => ({ id, name: HEIGHT_TEMPLATES[id].name }));
 const isPlanet = computed(() => !!props.planetId);
 
-const params = reactive({ template: 'continents', seed: 7, coverage: 0.35, roughness: 0, cells: 8000 });
+const params = reactive({
+  template: 'continents', seed: 7, coverage: 0.35, roughness: 0, cells: 8000,
+  // 2026-12-11（用户：生成器是给人调参的，不许写死）：下面三项直接进 cells 生成器
+  unownedPct: 0, ridgeAmp: 0, relief: 1, cellsPerProvince: 12,
+});
 const coveragePct = computed({
   get: () => Math.round(params.coverage * 100),
   set: (v) => { params.coverage = Math.max(0.05, Math.min(0.9, Number(v) / 100)); },
@@ -214,6 +238,12 @@ function generateCells() {
         provinces: defaults.provinces,
         polities: defaults.polities,
         seed: params.seed,
+        // 无主是**生成参数**，不写死（用户 2026-12-11 S03）：0 = 全归属，默认 0 向后兼容。
+        unowned: params.unownedPct / 100,
+        // 地形/精度同理（见 `utils/provinceGen/genDefaults.js`：默认值只在那里写一次）
+        ridgeAmp: params.ridgeAmp,
+        relief: params.relief,
+        cellsPerProvince: params.cellsPerProvince,
       });
     } catch (err) {
       r = { ok: false, message: `生成失败：${(err && err.message) || err}` };

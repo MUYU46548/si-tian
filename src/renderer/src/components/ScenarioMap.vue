@@ -1015,7 +1015,7 @@ import { ensureMapFont } from '../utils/mapFont';
 import { drawBackgroundLayer, drawBiomeLegendLayer } from '../scenario/layers/background';
 import { renderProfiler, createFrameProbe, profRun, profStart, profEnd } from '../scenario/renderProfile';
 import { rasterProgressiveOpts, setRasterRefineHandler, bakeWidthFor } from '../scenario/rasterRefine';
-import { reliefRasterForBaseMap, warmReliefForBaseMap, setReliefCacheSink } from '../scenario/reliefRasterSlot';
+import { reliefRasterForBaseMap, warmReliefForBaseMap, setReliefCacheSink, countryShadeRasterFor } from '../scenario/reliefRasterSlot';
 import { reliefPatchPass } from '../scenario/viewBake';
 import { attachProvinceFillBitmap } from '../scenario/provinceFillBake';   // 规模刀 2：省色块整幅位图
 import { ensureStrokeBaseFrame } from '../scenario/strokeBaseFrame';
@@ -1230,7 +1230,7 @@ import {
   unownedProvinceColor as unownedProvinceColorFor,
 } from '../utils/scenarioPalette';
 // 政治档要不要叠地形浮雕栅格的**唯一判据**（2026-12-07 平涂化：默认关，见 `scenario/reliefMode.js`）
-import { reliefEnabled } from '../scenario/reliefMode';
+import { reliefEnabled, countryShadeEnabled, countryShadeGainsNow } from '../scenario/reliefMode';
 // 图层清单 / 人类可读名 / 分组（2026-12-09，用户：“EU4 有几十套图层……随时可以切换”）
 import { layerShortName, isTerrainLayer, layersByGroup, isChannelLayer, channelPaletteFor, paletteCacheKey, isFilledBaseLayer, isAnyRasterLayer, isRasterBaseLayer } from '../scenario/layerMode';
 // 模式条上“地图图层”下拉的分组清单（顺序与名字只在 layerMode.js 里改）
@@ -3590,16 +3590,30 @@ function drawRasterLayer(c, kind, alpha) {
 /** 图层里的“地形浮雕”勾选（产品默认**关**：政治档平涂） */
 const terrainRelief = ref(false);
 
+function currentHeightmap() {
+  return baseMapKey.value ? store.getHeightmapFor(baseMapKey.value) : null;
+}
+
+function hasHeightmapNow() {
+  const hm = currentHeightmap();
+  return !!(hm && hm.grid && Array.isArray(hm.grid.points) && hm.grid.points.length);
+}
+
 function reliefOn() {
-  const hm = baseMapKey.value ? store.getHeightmapFor(baseMapKey.value) : null;
-  const has = !!(hm && hm.grid && Array.isArray(hm.grid.points) && hm.grid.points.length);
   const override = (typeof window !== 'undefined' && window) ? window.__SITIAN_SCENARIO_RELIEF__ : undefined;
-  return reliefEnabled(rasterLayer.value, has, terrainRelief.value, override);
+  return reliefEnabled(rasterLayer.value, hasHeightmapNow(), terrainRelief.value, override);
+}
+
+/** 国色块乘山体阴影（2026-12-11 转正；判据唯一实现 = `reliefMode.js#countryShadeEnabled`）。
+ *  与 `reliefOn()`（浮雕**底**）解耦：底色默认仍关，只在国色块上做明暗调制。 */
+function countryShadeOnView() {
+  const override = (typeof window !== 'undefined' && window) ? window.__SITIAN_COUNTRY_SHADE__ : undefined;
+  return countryShadeEnabled(rasterLayer.value, hasHeightmapNow(), override);
 }
 
 /** 浮雕栅格（槽 + 色带/掩膜口径见 `scenario/reliefRasterSlot.js`；缓存键 = 高度图对象引用） */
 function getReliefRaster() {
-  const hm = baseMapKey.value ? store.getHeightmapFor(baseMapKey.value) : null;
+  const hm = currentHeightmap();
   return hm ? reliefRasterForBaseMap(hm, bakeWidthFor(hm, cameraScale.value), baseMap.value) : null;
 }
 
@@ -4115,6 +4129,7 @@ function buildLayerView(opts) {
   let tSeg = profStart(currentProf);
   // 浮雕底只在政治档开（见 reliefOn 上方注释）；每帧算一次，别让每个层各算一遍
   const relief = reliefOn();
+  const shadeFill = countryShadeOnView();
   profEnd(currentProf, 'view.relief', tSeg);
   tSeg = profStart(currentProf);
   buildRingPins(rawTerrain());   // 2026-12-02：注册共享交点表（三省交点钉死，修 5000 省透明洞）
@@ -4138,7 +4153,10 @@ function buildLayerView(opts) {
     showRelief: relief,
     reliefRaster: getReliefRaster,
     reliefPatch: reliefPatchPass,
-    politicalWash: relief ? politicalWashNow() : 1,
+    // 2026-12-11：国色块乘山体阴影（政治档默认开）。开启时水洗必须为 1 —— 明暗由乘性调制负责。
+    countryShade: shadeFill,
+    countryShadeRaster: () => countryShadeRasterFor(currentHeightmap(), 1024, countryShadeGainsNow()),
+    politicalWash: shadeFill ? 1 : (relief ? politicalWashNow() : 1),
     showBiomes: showBiomes.value,
     timeline: timeline.value,
     eraIndex: tlEra.value,

@@ -134,10 +134,45 @@ export function growPolities(adj, o = {}) {
     }
   }
 
-  // 孤立省（没有任何省邻居）：各自成一个势力
+  // 2026-12-11：**无主区**（用户 S03 补答：「无主本来就是生成时的可选参数，不应该写死，
+  // 用户自己设置」）。旧行为把每个省都占掉（没邻居的孤立省再自成一个势力），
+  // 于是世界档永远读不出“无主”这一层，P0 的“读得出无主”验收项也就没法验。
+  // 挖掉一片**连片**的省（从随机起点做 BFS）而不是撒胡椒面 —— 荒野在地图上本来就是一片。
+  const unowned = Math.max(0, Math.min(0.9, Number(o.unowned) || 0));
+  const freedByUnowned = new Uint8Array(P);
+  if (unowned > 0) {
+    const target = Math.round(P * unowned);
+    const seen = new Uint8Array(P);
+    let freed = 0;
+    // 第一个连通域用随机起点（形状自然）；吃光一个岛还没到目标就接着吃下一个。
+    // 🔴 实测教训：只吃“从随机起点能走到的那一片”时，起点落在小岛上会**悄悄达不到比例** ——
+    //   5000 省要 12%，实际只挖了 443（8.9%），因为那座岛就那么大。参数不能“差不多”。
+    let cursor = 0;
+    let first = true;
+    while (freed < target) {
+      let start = -1;
+      if (first) {
+        start = Math.min(P - 1, Math.max(0, Math.floor(rng.next() * P)));
+        first = false;
+        if (seen[start]) start = -1;
+      }
+      while (start < 0 && cursor < P) { if (!seen[cursor]) start = cursor; cursor++; }
+      if (start < 0) break;                       // 所有省都走遍了
+      const q2 = [start];
+      seen[start] = 1;
+      for (let head = 0; head < q2.length && freed < target; head++) {
+        const p = q2[head];
+        if (polityOf[p] >= 0) { polityOf[p] = -1; freedByUnowned[p] = 1; freed++; }
+        for (const nb of adj[p]) if (!seen[nb]) { seen[nb] = 1; q2.push(nb); }
+      }
+    }
+  }
+
+  // 孤立省（没有任何省邻居）：各自成一个势力。
+  // ⚠️ 开了无主区时，被**主动挖掉**的那些必须保持 -1（它们不是“漏长的孤岛”）。
   let extra = seeds.length;
   for (let p = 0; p < P; p++) {
-    if (polityOf[p] < 0) polityOf[p] = extra++;
+    if (polityOf[p] < 0 && !freedByUnowned[p]) polityOf[p] = extra++;
   }
 
   const total = extra;

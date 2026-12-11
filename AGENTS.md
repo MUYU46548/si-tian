@@ -61,7 +61,7 @@
 “全量全绿几万回都没用，该烂还是烂……浪费的大量时间和钱甚至能占总消耗的 30% 以上”）。
 
 - 全量跑法：`python scripts/tests/run_tests.py [test_47 …]`，必须用系统 Python（Hermes 自带 venv 缺
-  `websocket-client`）；它会先跑 `scripts/tests/unit/*.js`（**169 个**），失败计 1 个失败用例
+  `websocket-client`）；它会先跑 `scripts/tests/unit/*.js`（**176 个**），失败计 1 个失败用例
   - 数据源默认是仓库内合成 fixture（用户改自己的世界观数据不会让用例变红）；对真实库跑加 `--real-data`
   - **退出码 3 = 环境没起来**（`store.nodes` 恒 0 / 页面被关掉 / 基线项目打不开），整轮中止并印横幅，
     不是产品结论；`--retry-env 1` 让它自己重建浏览器重来一次
@@ -112,7 +112,7 @@
   `docs/plan/TEST_CHECKLIST_20261103.md`（逐项怎么测）。
 - **动工具栏 / 面板按钮之前**先读 `docs/plan/HANDOFF_20261105_UIUX.md`（用户四条硬要求 + 十个真机坑）；
   工具栏怎么拆已定：`docs/plan/DECISION_TOOLBAR_SPLIT_20261106.md`。
-- **动任何视觉之前**先读 `refs/MANIFEST.md`（本地参照图库；只有 README + MANIFEST 入库，**图片一律 gitignore**；
+- **动任何视觉之前**先读 `refs/SOURCES.md`（**抄源登记处**：产品/文档/图册级的台账，未登记 = 不存在）与 `refs/MANIFEST.md`（逐张图的**口径**：要抄的事实 + 吸收状态；只有 README/MANIFEST/SOURCES 入库，**图片一律 gitignore**；
   新增参看图必须写「要抄的事实 + 吸收状态」，否则下一轮等于没喂过）。
 - 参照件（不是施工令）：`docs/guides/20261023/00-…`、`docs/plan/SITIAN_GUIDE_DIGEST_20261023.md`、
   `docs/plan/CHASSIS_BASELINE_20261023.md`、`docs/plan/INTEGRATION_AUDIT_20261030.md`。
@@ -175,7 +175,7 @@
 | 锚点 | 期望值 | 核对方式 |
 |---|---|---|
 | 测试用例数 | 185 | `ls scripts/tests/cases/test_*.py \| wc -l` |
-| Node 单测文件数 | 169 | `ls scripts/tests/unit/*.js \| wc -l` |
+| Node 单测文件数 | 176 | `ls scripts/tests/unit/*.js \| wc -l` |
 | store 模块数 | 9 | `ls src/renderer/src/store/geodataModules/` |
 | App.vue 异步面板 | 25 | `grep -c defineAsyncComponent src/renderer/src/App.vue` |
 | IPC handle 数 | 49 | `grep -c "ipcMain.handle" src/main/index.js` |

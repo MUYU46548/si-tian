@@ -15,6 +15,7 @@
 //   渲染与省生长用 h，汇流/河用 filled —— 与 FMG 的 cells.h / 排水面的分工同型。
 
 import { MinHeap } from './heap.js';
+import { genParam } from './genDefaults.js';
 
 /** 海平面（与司天既有高度标尺一致：0..100，海平面 20） */
 export const SEA_LEVEL = 20;
@@ -83,6 +84,25 @@ export function buildTerrain(cells, o = {}) {
   const landRatio = clamp(Number(o.landRatio) || 0.35, 0.02, 0.95);
   const relief = Number.isFinite(o.relief) ? Number(o.relief) : 1;
   const riverFlux = Number.isFinite(o.riverFlux) ? Number(o.riverFlux) : 20;
+  // 2026-12-11：以下全部来自 `genDefaults.js`（用户：「生成器本来就主要是给用户自己调参数，
+  // 像《我的世界》创存档那样随便玩的，你居然写死」—— 所以这些数一个都不许留在画法里）
+  const coreAmp = genParam(o, 'coreAmp');
+  const detailAmp = genParam(o, 'detailAmp');
+  const warpFreq = genParam(o, 'warpFreq');
+  const detailFreq = genParam(o, 'detailFreq');
+  const edgeClose = Math.max(0.02, genParam(o, 'edgeClose'));
+  const edgeSink = genParam(o, 'edgeSink');
+  const blobCountMin = Math.max(1, Math.round(genParam(o, 'blobCountMin')));
+  const blobCountSpan = Math.max(0, Math.round(genParam(o, 'blobCountSpan')));
+  const blobSizeAmp = genParam(o, 'blobSizeAmp');
+  const blobSizeSpan = genParam(o, 'blobSizeSpan');
+  const blobAspect = genParam(o, 'blobAspect');
+  const blobAspectSpan = genParam(o, 'blobAspectSpan');
+  const heightCurve = Math.max(0.2, genParam(o, 'heightCurve'));
+  const ridgeAmp = genParam(o, 'ridgeAmp');
+  const ridgeFreq = Math.max(0.5, genParam(o, 'ridgeFreq'));
+  const ridgeBias = genParam(o, 'ridgeBias');
+  const ridgeInlandOnly = genParam(o, 'ridgeInlandOnly') ? 1 : 0;
 
   const px = (i) => cells.points[i * 2];
   const py = (i) => cells.points[i * 2 + 1];
@@ -95,15 +115,15 @@ export function buildTerrain(cells, o = {}) {
   // 现在：核决定大陆、噪声只做海岸细节、**先把核放大到覆盖率足够**、边缘用乘性闭合。
   const seedN = typeof seed === 'number' ? seed : 1;
   const hash01 = (k) => hash2(k, 0, seedN);
-  const blobCount = 3 + Math.floor(hash01(101) * 3);
+  const blobCount = blobCountMin + Math.floor(hash01(101) * (blobCountSpan + 1));
   const blobs = [];
   for (let k = 0; k < blobCount; k++) {
     for (let tryIdx = 0; tryIdx < 40; tryIdx++) {
       const u = hash01(200 + k * 40 + tryIdx * 3);
       const v = hash01(201 + k * 40 + tryIdx * 3);
       const s = hash01(202 + k * 40 + tryIdx * 3);
-      const rx = width * (0.12 + 0.09 * s);
-      const ry = rx * (0.62 + 0.55 * hash01(203 + k * 40 + tryIdx * 3));
+      const rx = width * (blobSizeAmp + blobSizeSpan * s);
+      const ry = rx * (blobAspect + blobAspectSpan * hash01(203 + k * 40 + tryIdx * 3));
       const cx = width * (0.16 + 0.68 * u);
       const cy = height * (0.16 + 0.68 * v);
       let ok = true;
@@ -141,6 +161,7 @@ export function buildTerrain(cells, o = {}) {
   }
 
   const score = new Float64Array(n);
+  const maskArr = new Float32Array(n);
   let maxScore = -Infinity;
   let minScore = Infinity;
   for (let i = 0; i < n; i++) {
@@ -148,19 +169,20 @@ export function buildTerrain(cells, o = {}) {
     const y = py(i);
     const nx = x / width;
     const ny = y / height;
-    const wx = fbm(nx * 2.4 + 11.3, ny * 2.4 + 3.7, seedN + 1, 4) - 0.5;
-    const wy = fbm(nx * 2.4 + 7.9, ny * 2.4 + 19.2, seedN + 2, 4) - 0.5;
-    const detail = fbm(nx * 4.2 + wx * 0.9, ny * 4.2 + wy * 0.9, seedN + 3, 5) - 0.5;
+    const wx = fbm(nx * warpFreq + 11.3, ny * warpFreq + 3.7, seedN + 1, 4) - 0.5;
+    const wy = fbm(nx * warpFreq + 7.9, ny * warpFreq + 19.2, seedN + 2, 4) - 0.5;
+    const detail = fbm(nx * detailFreq + wx * 0.9, ny * detailFreq + wy * 0.9, seedN + 3, 5) - 0.5;
     const mask = maskAt(x, y);
+    maskArr[i] = mask;
     // 海岸由两者共同决定：核给大陆，细节给海湾/半岛。细节必须放大到与核同量级，
     // 否则 fBm 的方差太小（±0.1），海岸仍是一圈光滑椭圆（2026-11-28 前两版就是这样）。
-    let v = mask * 0.8 + detail * 2.4;
+    let v = mask * coreAmp + detail * detailAmp;
     // 边缘闭合（2026-12-03 加宽）：原来只闭 4%，大陆核会顶穿图幅 → 陆地被图幅切出一条**直边**，
     // 屏幕上就是"地图被看不见的方框锁死，边缘平得发指"（用户批注 1）。现在闭 10%，
     // 且把"核外"压得更狠，保证图幅四边永远留一圈海。
     const edgeDist = Math.min(x, width - x, y, height - y) / Math.min(width, height);
-    const edgeK = smoothstep(edgeDist / 0.10);
-    v = v * edgeK - (1 - edgeK) * 4.0;      // 边缘乘性闭合：再高的噪声也顶不出去
+    const edgeK = smoothstep(edgeDist / edgeClose);
+    v = v * edgeK - (1 - edgeK) * edgeSink;   // 边缘乘性闭合：再高的噪声也顶不出去
     score[i] = v;
     if (v > maxScore) maxScore = v;
     if (v < minScore) minScore = v;
@@ -172,6 +194,15 @@ export function buildTerrain(cells, o = {}) {
   const thr = sorted[thrIdx];
 
   // ── 3. 高度：陆上 20..100，海里 0..20 ─────────────────────────────────
+  //
+  // 🔴 2026-12-11：陆上高度**再加一层山脊细节**（用户 S02=A「现在补高度图细节」）。
+  //   改之前只有“核 + fBm 起伏”，整片大陆是同一种缓坡 → 政治档上乘子 85% 顶在钳位上、
+  //   MAD/mean 只有 0.0171（`probe_terrain_detail.mjs --seed 7`），屏幕上就是“没有山”。
+  //
+  //   · 用 **ridged** 噪声（`1-|2n-1|`，尖脊）而不是再叠一层 fBm —— 后者只会让缓坡更像缓坡；
+  //   · 只加在**阈值之上**的陆格、且不改 `score`：海岸线由 `score` 的分位阈值决定，
+  //     动 `h` 不动 `score` → **海岸轮廓一个像素都不变**，只涨内陆起伏（改生成器最怕顺手改了轮廓）；
+  //   · 按 `maskArr`（大陆核）加权：越靠内陆越强，海岸线与飞地不会突然冒出尖山。
   const h = new Float32Array(n);
   const land = new Uint8Array(n);
   const span = Math.max(1e-6, maxScore - thr);
@@ -179,7 +210,14 @@ export function buildTerrain(cells, o = {}) {
   for (let i = 0; i < n; i++) {
     if (score[i] >= thr) {
       const t = clamp((score[i] - thr) / span, 0, 1);
-      h[i] = clamp(SEA_LEVEL + Math.pow(t, 1.25) * (100 - SEA_LEVEL) * relief, SEA_LEVEL, 100);
+      let hh = SEA_LEVEL + Math.pow(t, heightCurve) * (100 - SEA_LEVEL) * relief;
+      const nx = px(i) / width;
+      const ny = py(i) / height;
+      const rn = fbm(nx * ridgeFreq + 3.1, ny * ridgeFreq + 5.7, seedN + 5, 4);
+      const ridge = 1 - Math.abs(2 * rn - 1);          // 0..1，尖脊
+      const mk = ridgeInlandOnly ? maskArr[i] : 1;
+      hh += mk * mk * (ridge - ridgeBias) * 2 * ridgeAmp * relief;
+      h[i] = clamp(hh, SEA_LEVEL, 100);
       land[i] = 1;
     } else {
       const t = clamp((score[i] - minScore) / seaSpan, 0, 1);

@@ -20,6 +20,7 @@ import { createFmgRandom } from '../../utils/fmg/rng';
 // 不另写第二套口径。
 import { buildHeightmapRaster, reliefStyleKey } from '../../utils/heightmapRaster';
 import { RELIEF_BAKE_OPTS, reliefLandRingsFor, warmReliefFromProject } from '../../scenario/reliefRasterSlot';
+import { genParam } from '../../utils/provinceGen/genDefaults';
 import { heightmapStamp } from '../../utils/heightmapStamp';
 
 // ── A1/M1（2026-09-24）：高度图归属访问 ──────────────────────────────────────
@@ -5215,27 +5216,64 @@ export function createScenarioEditingModule(ctx) {
     // 格距：省数决定"每省多少格"，但**地形/海深/浮雕是拿高度图渲染的** ——
     // 只按省数给会让 300 省变成 78×46 的粗网格，海深渐变被插值放大成大片色雾
     //（用户实测："颜色出界，像一张图套了好几种渲染"）。所以再按"至少 24k 格"兜底。
-    const byProvince = Math.sqrt((width * height) / Math.max(1, provinceCount * 12));
-    const byCells = Math.sqrt((width * height) / 24000);
+    const cellsPerProvince = Math.max(1, genParam(opts, 'cellsPerProvince'));
+    const minCells = Math.max(1000, genParam(opts, 'minCells'));
+    const byProvince = Math.sqrt((width * height) / Math.max(1, provinceCount * cellsPerProvince));
+    const byCells = Math.sqrt((width * height) / minCells);
     const spacing = Number(opts.spacing) > 0
       ? Number(opts.spacing)
       : Math.min(byProvince, byCells);
 
-    const cells = buildCells({ width, height, spacing, jitter: 0.9, rng: createFmgRandom(seed) });
-    const terrain = buildTerrain(cells, { seed, landRatio: Number(opts.landRatio) || 0.4 });
+    const cells = buildCells({
+      width, height, spacing,
+      jitter: Number.isFinite(opts.jitter) ? opts.jitter : 0.9,
+      rng: createFmgRandom(seed),
+    });
+    // 地形参数**整组透传**（用户 2026-12-11：生成器是给人调参的，不许写死）：
+    // 每一项都覆盖 `genDefaults.js` 的默认值，缺省才回落。
+    const terrain = buildTerrain(cells, {
+      seed,
+      landRatio: genParam(opts, 'landRatio'),
+      relief: genParam(opts, 'relief'),
+      coreAmp: genParam(opts, 'coreAmp'),
+      detailAmp: genParam(opts, 'detailAmp'),
+      warpFreq: genParam(opts, 'warpFreq'),
+      detailFreq: genParam(opts, 'detailFreq'),
+      edgeClose: genParam(opts, 'edgeClose'),
+      edgeSink: genParam(opts, 'edgeSink'),
+      blobCountMin: genParam(opts, 'blobCountMin'),
+      blobCountSpan: genParam(opts, 'blobCountSpan'),
+      blobSizeAmp: genParam(opts, 'blobSizeAmp'),
+      blobSizeSpan: genParam(opts, 'blobSizeSpan'),
+      blobAspect: genParam(opts, 'blobAspect'),
+      blobAspectSpan: genParam(opts, 'blobAspectSpan'),
+      heightCurve: genParam(opts, 'heightCurve'),
+      ridgeAmp: genParam(opts, 'ridgeAmp'),
+      ridgeFreq: genParam(opts, 'ridgeFreq'),
+      ridgeBias: genParam(opts, 'ridgeBias'),
+      ridgeInlandOnly: genParam(opts, 'ridgeInlandOnly'),
+      riverFlux: genParam(opts, 'riverFlux'),
+    });
     const provinces = growProvinces(cells, terrain, { count: provinceCount, rng: createFmgRandom(seed + 1) });
     // 省界观感（2026-12-03 用户批注 2「锯齿感太强、恐怖恶心」）：
     //   边界噪声原来给 spacing×0.35（8.16 单位格距 → ±2.9 单位抖动）+ 2 层平滑，
     //   屏幕上是一圈毛刺。现在降到 ×0.16、平滑保持 2 层（3 层会把顶点翻倍，示例文件 20.7→41MB） —— 形状本身已经由 cell 链决定，
     //   不需要再靠大噪声"造碎感"。
-    const borderNoise = spacing * 0.16;
-    const borders = buildProvinceBorders(cells, provinces.labels, { smoothIters: 2, noiseAmp: borderNoise });
+    const borderNoise = spacing * genParam(opts, 'borderNoise');
+    const borderSmooth = Math.max(0, Math.round(genParam(opts, 'borderSmooth')));
+    const borders = buildProvinceBorders(cells, provinces.labels, { smoothIters: borderSmooth, noiseAmp: borderNoise });
     const rings = buildProvinceRings(cells, provinces.labels, borders);
     // 海岸环：同一批 cell 边（陆地↔海），给产品的海岸描边/海深掩膜用
-    const coastRings = buildCoastRings(cells, provinces.labels, { smoothIters: 2, noiseAmp: borderNoise });
+    const coastRings = buildCoastRings(cells, provinces.labels, { smoothIters: borderSmooth, noiseAmp: borderNoise });
     const padj = provinceAdjacency(cells, provinces.labels, provinces.count);
     // 2026-12-02：加权生长 —— 少数大国 + 大量小国（旧 BFS 等速，300 势力一样大）
-    const polities = growPolities(padj, { count: polityCount, rng: createFmgRandom(seed + 2), strengthBias: 1 });
+    // 2026-12-11（用户 S03）：「无主」是**生成时的可选参数**，不写死。默认 0（向后兼容
+    // 老行为：生成出来全归属）；传 0.1 就留 10% 连片荒野。
+    const unownedRatio = Math.max(0, Math.min(0.9, Number(opts.unowned) || 0));
+    const polities = growPolities(padj, {
+      count: polityCount, rng: createFmgRandom(seed + 2),
+      strengthBias: genParam(opts, 'strengthBias'), unowned: unownedRatio,
+    });
     // 2026-12-02：一省势力（孤岛/孤省）不单独成国 —— 并到最近的多省势力。
     // 否则 292 省会冒出 45 个势力（18 个种子 + 27 个一省岛国），面板写 18、图上 45。
     // 注意：多省小岛上的省彼此相邻，`padj[p].size` 不为 0，所以不能按“孤立省”判。
@@ -5276,8 +5314,10 @@ export function createScenarioEditingModule(ctx) {
       const n = parseInt(hex.slice(1), 16);
       let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
       const gray = 0.299 * r + 0.587 * g + 0.114 * b;
-      const sat = (v) => Math.max(0, Math.min(255, Math.round(gray + (v - gray) * 1.12)));
-      r = Math.round(sat(r) * 0.78); g = Math.round(sat(g) * 0.78); b = Math.round(sat(b) * 0.78);
+      const colorSat = genParam(opts, 'colorSat');
+      const colorDim = genParam(opts, 'colorDim');
+      const sat = (v) => Math.max(0, Math.min(255, Math.round(gray + (v - gray) * colorSat)));
+      r = Math.round(sat(r) * colorDim); g = Math.round(sat(g) * colorDim); b = Math.round(sat(b) * colorDim);
       return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
     });
     const payload = buildScenarioPayload({
@@ -5300,7 +5340,7 @@ export function createScenarioEditingModule(ctx) {
       const mask = landMaskFor(payload.terrain || []);
       const net = buildRiverNetwork(
         { grid: hm.grid, h: hm.h, lakes: hm.lakes, temp: hm.temp, prec: hm.prec, biome: hm.biome },
-        { minFlux: MIN_FLUX_TO_FORM_RIVER + 90 },
+        { minFlux: MIN_FLUX_TO_FORM_RIVER + genParam(opts, 'riverFluxBonus') },
       );
       riversAfter = toStoredRivers(net, { isLand: mask ? mask.lookup : undefined });
     } catch (e) {

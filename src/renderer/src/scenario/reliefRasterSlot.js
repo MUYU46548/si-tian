@@ -373,3 +373,44 @@ export function reliefSlotInfo() {
 // 排障口挂到 window（2026-11-16）：注释里一直写着 `window.__SITIAN_RELIEF_SLOT__`，但从没挂上过 ——
 // 真机探针读到的永远是 null，看起来像“没烘过”，实际是“没人挂”。烘焙宽度/命中与否要靠它判。
 if (typeof window !== 'undefined' && window) window.__SITIAN_RELIEF_SLOT__ = reliefSlotInfo;
+
+// ── 国色块山体阴影乘子图（2026-12-11）─────────────────────────────────────────
+//
+// 为什么**另开一个槽**，不复用 `reliefRasterFor` 的：那个槽按口径整张换（`slot.styleKey` 一变
+// 就重烘），两份图交替取用会每帧互相踢掉 → 每帧重烘几百毫秒。两份图的生命周期也不同：
+// 浮雕跟“用户勾没勾图层”走，乘子图跟“政治档要不要透地形”走。
+//
+// 宽度取 1024：明暗虽然是低频信息，但**网格粒度的坡向**在 512 下会被平均掉 ——
+// 实测 512 时起伏是“40~80px 的大色斑”（像脏了），放大到屏幕要直接拿格间高差，
+// 1024 才留得住山脊线。分块烘（默认 progressive）是为了不在开图首帧冻 0.6 秒。
+const COUNTRY_SHADE_STYLE = 'country-shade-v1';
+let shadeSlot = null;
+
+/**
+ * 取（必要时烘）政治档用的山体阴影乘子图（白 = 不变、灰 = 压暗）。
+ *
+ * @param {object} hm 高度图（**对象引用**即缓存键：换对象 = 内容变了）
+ * @param {number} [width] 烘焙宽度（默认 1024）
+ * @returns {{canvas:HTMLCanvasElement,minX:number,minY:number,w:number,h:number}|null}
+ */
+export function countryShadeRasterFor(hm, width, gains) {
+  if (!hm) return null;
+  const need = Math.max(128, Math.round(Number(width) || 1024));
+  const g = gains || {};
+  // 口径进缓存键：改了系数必须重烘，否则“改了没反应”（同 reliefSlot 的 styleKey 纪律）
+  const gk = [g.altGain, g.lightGain, g.norm].map((v) => (Number.isFinite(v) ? v.toFixed(3) : '-')).join(',');
+  const stamp = heightmapStamp(hm);
+  if (shadeSlot && shadeSlot.stamp === stamp
+      && shadeSlot.styleKey === COUNTRY_SHADE_STYLE + gk && shadeSlot.width >= need) {
+    return shadeSlot.raster;
+  }
+  // 2026-12-11：试过这里烘 `'satellite'`（生物群系色）当亮度板，实测**没有收益**，
+  //   已撤回：HF 3.19 → 3.29（+3%，噪声级）、S 0.342 → 0.340。而且它多付一次海深取色。
+  //   结论：亮度板的“地理身份”补不上来不是因为取哪张色带，而是高度场分辨率（见 FAQ 口径）。
+  const built = buildHeightmapRaster(hm, 'shade', {
+    bakeWidth: need, shade: 1,
+    altGain: g.altGain, lightGain: g.lightGain, norm: g.norm,
+  });
+  if (built) shadeSlot = { stamp, width: need, styleKey: COUNTRY_SHADE_STYLE + gk, raster: built };
+  return built;
+}

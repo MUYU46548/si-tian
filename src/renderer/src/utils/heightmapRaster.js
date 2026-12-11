@@ -480,6 +480,12 @@ export function cellColor(kind, i, hm, palette, ctx) {
   }
   // ── 卫星影像 / 地形色（阶段 0，来自 SP-1025 的 palettes）──────────────
   // 海：近岸两圈用距离场（turquoise 浅滩），远海用 h 的坡面渐变；不再是一块淡蓝。
+  // ── 2026-12-11：山体阴影**乘子图**（`shade` 档，政治档“国色块透出地形”专用）──
+  // 底色恒白：出口像素 = 255 × 乘子（见 fillRows 的通用口径），乘子本身由 `buildShadeMap`
+  // 的 `center` 模式按 p10/p90 铺到 `[low, high]`（默认 0.66~1.0），所以这张图直接就是
+  // “白=不变、灰=压暗”的乘子，供 `scenario/layers/provinces.js` 用 multiply 叠到国色块上。
+  // 这里**不许**混海拔设色 —— 混进来就变成“高处亮、低处暗”（那是设色，不是起伏）。
+  if (kind === 'shade') return [255, 255, 255];
   if (kind === 'satellite' || kind === 'terrain' || kind === 'relief') {
     const hs = hm.h[i];
     if (hs < RASTER_SEA_LEVEL) {
@@ -613,42 +619,167 @@ export function landHeightSpan(h, seaLevel = RASTER_SEA_LEVEL) {
 export function buildShadeMap(h, cols, rows, opts) {
   const strength = opts && Number.isFinite(opts.shade) ? opts.shade : 1;
   if (!h || !(cols > 1) || !(rows > 1) || h.length < cols * rows) return null;
+  // 🔴 2026-12-11 第三版（用户：“大图上看丑爆了，我只看到阴影，没看到地形。
+  //    EU4 的地形甚至是**亮**的，有山脉和高原的地方很亮”）：
+  //    `multiply` 数学上**只能压暗** —— 不管怎么调，屏幕上都不会出现“亮的高原”。
+  //    所以政治档改走 `overlay` + 一张**双向**调制图：中性 0.5、亮处 >0.5、暗处 <0.5。
+  //    这张图由两部分合成：**海拔**（高原/山体本身发亮）+ **坡向**（脊亮谷暗）。
+  //    走 overlay 时返回的是 0..1 的**直接灰度值**（不再是“乘子”），默认 false 不影响任何旧档。
+  if (opts && opts.overlay) return buildOverlayMap(h, cols, rows, opts);
   if (!(strength > 0)) return null;
   // 2026-10-27：卫星/地形色的阴影要更柔（0.90~1.02），否则整片陆地被压暗 20%，
   // 看起来像"脏"而不是"立体"。高度/陆海底色保持原来的 0.80~1.03。
   const shadeMin = opts && Number.isFinite(opts.min) ? opts.min : 0.8;
   const shadeMax = opts && Number.isFinite(opts.max) ? opts.max : 1.03;
   const norm = opts && Number.isFinite(opts.norm) ? opts.norm : 1.15;
+  // 2026-12-11：**百分位拉伸**（`opts.center`）。默认 false = 旧行为一字不动。
+  //   为什么需要：`dzdx/dzdy` 是**全图**归一化后的坡向，一块“从海岸向内陆逐渐抬升”的大陆，
+  //   两个分量都有系统性符号 → 光照项整体偏一边 → 撞 `max` 钳位后一半陆地没有明暗。
+  //   按本幅图自己的 p10/p90 线性铺到 [low, high]，既不撞钳位也不需要按数据调常数。
+  const center = !!(opts && opts.center);
 
-  // 高度标准差：把"陡峭度"归一化到本幅图自己的量纲上
-  let sum = 0, sum2 = 0, n = 0;
-  for (let i = 0; i < cols * rows; i++) {
-    const v = h[i] || 0;
-    sum += v; sum2 += v * v; n++;
-  }
-  const mean = n ? sum / n : 0;
-  const std = n ? Math.sqrt(Math.max(0, sum2 / n - mean * mean)) : 0;
-  // 标准差为 0（完全平坦）→ 没有坡可投影，直接给"无阴影"
-  if (!(std > 1e-6)) return null;
+  const stat = heightStdOf(h, cols * rows);
+  if (!stat) return null;                       // 完全平坦：没有坡可投影
+  const { std } = stat;
 
   const out = new Float32Array(cols * rows);
-  // 2026-10-27：默认 NORM 1.15（同样高差算"更缓"），区间由 opts 控制。
-  const NORM = norm;
+  const light = center ? lightFieldOf(h, cols, rows, norm, std) : null;
+  if (center) {
+    for (let i = 0; i < out.length; i++) out[i] = light.isLand[i] ? light.v[i] : 1;
+    const lo = opts && Number.isFinite(opts.low) ? opts.low : 0.70;
+    const hi = opts && Number.isFinite(opts.high) ? opts.high : 1.0;
+    const vals = [];
+    for (let i = 0; i < out.length; i++) if (light.isLand[i]) vals.push(out[i]);
+    if (vals.length) {
+      vals.sort((a, b) => a - b);
+      const p10 = quantileOf(vals, 0.10), p90 = quantileOf(vals, 0.90);
+      const spread = p90 - p10;
+      // 平坦地形守卫：百分位拉伸会把**任何**输入都铺满 [lo, hi]（包括根本没起伏）。
+      const minSpread = opts && Number.isFinite(opts.minSpread) ? opts.minSpread : 0.05;
+      if (spread < minSpread) {
+        for (let i = 0; i < out.length; i++) if (light.isLand[i]) out[i] = 1;
+        return out;
+      }
+      for (let i = 0; i < out.length; i++) {
+        if (!light.isLand[i]) continue;
+        let t = (out[i] - p10) / Math.max(1e-6, spread);
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        out[i] = lo + t * (hi - lo);
+      }
+      return out;
+    }
+  }
+  // 旧口径（逐格换算，不拉伸）
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {
       const i = y * cols + x;
-      if ((h[i] || 0) < RASTER_SEA_LEVEL) { out[i] = 1; continue; }   // 海面不投影
+      if ((h[i] || 0) < RASTER_SEA_LEVEL) { out[i] = 1; continue; }
+      const xl = x > 0 ? i - 1 : i, xr = x < cols - 1 ? i + 1 : i;
+      const yu = y > 0 ? i - cols : i, yd = y < rows - 1 ? i + cols : i;
+      const hv = (k) => ((h[k] || 0) < RASTER_SEA_LEVEL ? (h[i] || 0) : (h[k] || 0));
+      const dzdx = (hv(xr) - hv(xl)) / (2 * norm * std);
+      const dzdy = (hv(yd) - hv(yu)) / (2 * norm * std);
+      const shade = 1 + (dzdx * 0.7 + dzdy * 0.7) * strength;
+      out[i] = Math.max(shadeMin, Math.min(shadeMax, shade));
+    }
+  }
+  return out;
+}
+
+/** 全幅高度统计（np = cols*rows）；完全平坦返回 null */
+function heightStdOf(h, np) {
+  let sum = 0, sum2 = 0;
+  for (let i = 0; i < np; i++) { const v = h[i] || 0; sum += v; sum2 += v * v; }
+  const mean = sum / np;
+  const std = Math.sqrt(Math.max(0, sum2 / np - mean * mean));
+  return std > 1e-6 ? { mean, std } : null;
+}
+
+/** 已排序数组的分位数 */
+function quantileOf(sorted, p) {
+  if (!sorted.length) return 0;
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor(p * sorted.length)))];
+}
+
+/**
+ * 坡向光照项（NW 光，屏幕 y 向下）：脊朝向光 → 正，背光坡 → 负。
+ * 海格不参与（返回 0 且 `isLand=0`）。两种调制图共用**这一份**实现。
+ */
+function lightFieldOf(h, cols, rows, norm, std) {
+  const n = cols * rows;
+  const v = new Float32Array(n);
+  const isLand = new Uint8Array(n);
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const i = y * cols + x;
+      if ((h[i] || 0) < RASTER_SEA_LEVEL) continue;
       const xl = x > 0 ? i - 1 : i, xr = x < cols - 1 ? i + 1 : i;
       const yu = y > 0 ? i - cols : i, yd = y < rows - 1 ? i + cols : i;
       // 相邻格若有海格，按"高度 0"处理会让海岸出现一圈黑边 → 用自身高度代替
       const hv = (k) => ((h[k] || 0) < RASTER_SEA_LEVEL ? (h[i] || 0) : (h[k] || 0));
-      const dzdx = (hv(xr) - hv(xl)) / (2 * NORM * std);
-      const dzdy = (hv(yd) - hv(yu)) / (2 * NORM * std);
-      // 与 NW 光向点乘：坡朝向光 → 更亮
-      const shade = 1 + (dzdx * 0.7 + dzdy * 0.7) * strength;
-      // 只保留柔和的明暗（阴影是辅助，不该把地形涂成黑白）
-      out[i] = Math.max(shadeMin, Math.min(shadeMax, shade));
+      const dzdx = (hv(xr) - hv(xl)) / (2 * norm * std);
+      const dzdy = (hv(yd) - hv(yu)) / (2 * norm * std);
+      v[i] = dzdx * 0.7 + dzdy * 0.7;
+      isLand[i] = 1;
     }
+  }
+  return { v, isLand };
+}
+
+/**
+ * **双向调制图**（`overlay` 用，2026-12-11）：中性 0.5、亮处 >0.5、暗处 <0.5。
+ *
+ * 为什么必须是双向的：用户 2026-12-11 的原话 ——「我只看到阴影，没看到地形。
+ * EU4 的地形甚至是亮的，有山脉和高原的地方很亮」。`multiply` 只能压暗，永远做不出“亮的高原”。
+ * 这里合成两项：
+ *   · **海拔**（`altGain`）：高原/山体本身发亮 —— 这是“山脉很高”的读法，与朝向无关；
+ *   · **坡向**（`lightGain`）：脊亮谷暗 —— 这是“立体”。
+ * 两项都按**本幅图自己的分位数**归一化，换一份高度图不需要重调常数。
+ *
+ * 全部系数走 `opts`（生成器/观感都要能调，别再写死）。
+ *
+ * @returns {Float32Array} 0..1 的直接灰度（**不是**乘子）
+ */
+function buildOverlayMap(h, cols, rows, opts) {
+  const n = cols * rows;
+  const altGain = Number.isFinite(opts.altGain) ? opts.altGain : 0.34;
+  const lightGain = Number.isFinite(opts.lightGain) ? opts.lightGain : 0.26;
+  const norm = Number.isFinite(opts.norm) ? opts.norm : 0.42;
+  const loV = Number.isFinite(opts.min) ? opts.min : 0.06;
+  const hiV = Number.isFinite(opts.max) ? opts.max : 0.94;
+  const minSpread = Number.isFinite(opts.minSpread) ? opts.minSpread : 0.05;
+
+  const out = new Float32Array(n).fill(0.5);
+  const stat = heightStdOf(h, n);
+  if (!stat) return out;                         // 完全平坦 → 中性，不许拉出假起伏
+
+  const light = lightFieldOf(h, cols, rows, norm, stat.std);
+  // 海拔分位（只在陆地）
+  const hs = [];
+  const lights = [];
+  for (let i = 0; i < n; i++) if (light.isLand[i]) { hs.push(h[i] || 0); lights.push(light.v[i]); }
+  if (!hs.length) return out;
+  hs.sort((a, b) => a - b);
+  lights.sort((a, b) => a - b);
+  // 🔴 以**中位数**为中性、以 p10..p90 的半宽为标尺 —— 不是 0..1 拉伸。
+  //   实测教训：按 p05..p95 拉成 0..1 时，沿海低地整片落在 alt≈0 → 每个低地省都被
+  //   固定压暗一档（粉国 p50 70 → 57），整幅图变暗而不是“有高有低”。
+  //   以中位数为 0 之后，一半地形在 0.5 之上（发亮）、一半在之下（压暗），整体亮度不变。
+  const h10 = quantileOf(hs, 0.10), h50 = quantileOf(hs, 0.50), h90 = quantileOf(hs, 0.90);
+  const l10 = quantileOf(lights, 0.10), l50 = quantileOf(lights, 0.50), l90 = quantileOf(lights, 0.90);
+  const hHalf = Math.max(1e-6, (h90 - h10) / 2);
+  const lHalf = Math.max(1e-6, (l90 - l10) / 2);
+  // 平坦守卫：海拔与坡向都没有可读跨度 → 中性（0.5），别把噪声放大成假地形
+  if ((l90 - l10) < minSpread && (h90 - h10) <= 1e-6) return out;
+
+  for (let i = 0; i < n; i++) {
+    if (!light.isLand[i]) continue;
+    let altC = ((h[i] || 0) - h50) / hHalf;                 // 0 = 中位海拔
+    if (altC < -1) altC = -1; else if (altC > 1) altC = 1;
+    let litC = (light.v[i] - l50) / lHalf;
+    if (litC < -1) litC = -1; else if (litC > 1) litC = 1;
+    let v = 0.5 + altGain * 0.5 * altC + lightGain * 0.5 * litC;
+    out[i] = v < loV ? loV : v > hiV ? hiV : v;
   }
   return out;
 }
@@ -751,7 +882,7 @@ export function buildHeightmapRaster(hm, kind, opts) {
   //    只对"读地形的档"（高度 / 陆海底色）有意义 —— 温度/降水/文化那些是**专题图**，
   //    给它们加阴影会把数值读成地形（那是错的口径）。
   const shadeOn = !!(opts && opts.shade > 0)
-    && (kind === 'height' || kind === 'landsea' || kind === 'satellite' || kind === 'terrain' || kind === 'relief');
+    && (kind === 'height' || kind === 'landsea' || kind === 'satellite' || kind === 'terrain' || kind === 'relief' || kind === 'shade');
   const pts = hm?.grid?.points;
   if (!hm || !pts || !pts.length) return null;
   const values = kind === 'temp' ? hm.temp
@@ -834,13 +965,26 @@ export function buildHeightmapRaster(hm, kind, opts) {
   const cols = hm.grid.cellsX | 0, rows = hm.grid.cellsY | 0;
   if (smooth && cols > 0 && rows > 0 && cols * rows === values.length && pts.length === values.length) {
     const soft = kind === 'satellite' || kind === 'terrain' || kind === 'relief';
+    // 2026-12-11：`shade` 档走**双向**调制（overlay）：高原/山体本身发亮 + 脊亮谷暗。
+    // 不再返回“乘子”（那只能压暗，屏幕上永远看不到亮的高原）。系数全部走 opts，不写死。
+    const strong = kind === 'shade';
     const shade = shadeOn
-      ? buildShadeMap(hm.h, cols, rows, {
-        shade: opts.shade,
-        min: soft ? 0.9 : undefined,
-        max: soft ? 1.02 : undefined,
-        norm: soft ? 1.35 : undefined,
-      })
+      ? (strong
+        ? buildShadeMap(hm.h, cols, rows, {
+          overlay: true,
+          altGain: Number.isFinite(opts.altGain) ? opts.altGain : 0.44,
+          lightGain: Number.isFinite(opts.lightGain) ? opts.lightGain : 0.34,
+          norm: Number.isFinite(opts.norm) ? opts.norm : 0.42,
+          min: 0.06,
+          max: 0.94,
+          minSpread: 0.05,
+        })
+        : buildShadeMap(hm.h, cols, rows, {
+          shade: opts.shade,
+          min: soft ? 0.9 : undefined,
+          max: soft ? 1.02 : undefined,
+          norm: soft ? 1.35 : undefined,
+        }))
       : null;
     const contourOn = !!(opts && opts.contour) && (kind === 'height' || kind === 'relief');
     return buildSmoothRaster(kind, hm, values, palette, spacing, pts[0], cols, rows, minX, minY, w, h, shade, ctx, contourOn, opts);
