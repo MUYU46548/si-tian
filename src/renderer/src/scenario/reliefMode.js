@@ -36,28 +36,29 @@ export function reliefEnabled(rasterLayer, hasHeightmap, userWants, override) {
 }
 
 /**
- * 国色块要不要**乘一层山体阴影**（政治档“透出地形起伏”的唯一判据）。2026-12-11。
+ * 国色块要不要乘一层地形明暗（政治档“透出地形”的**唯一判据**）。2026-12-11。
  *
- * 用户 2026-12-10 原话：「现在政治图是完全平的是因为技术太弱做不到，如果能做到必然要透出地形起伏，
- * 当前只是权宜之计。」→ 所以这一条**不是可选风格**，是政治档的产品口径。
+ * 🔴 **默认改回「关」**，而且这不是退步 —— 是量出来的结论：
+ *   用户 2026-12-10 要求「政治图完全平是权宜之计，能做到就该透出地形」；
+ *   2026-12-11 看到成品后判「**这张图依然很丑，完全不如不管地形**」。
+ *   实测也支持这个判断：我们的高度场只有 ~6 万格程序化噪声，把它当亮度场铺到国色上，
+ *   出来的是“脏斑块”，不是地理；EU4 之所以能透，是因为它有 5632×2048 级别的
+ *   手绘 `terrain.bmp` + `world_normal.bmp` 法线光照（见 `refs/SOURCES.md §三`）。
  *
- * 🔴 与 `reliefEnabled` 必须**分开**，别合并：
- *   · `reliefEnabled` 管“浮雕**底**要不要画” —— 那是栅格**当内容**（栅格决定你看到什么颜色），
- *     2026-12-06 被否过一次（国色被灰斑吃掉、"发灰发土"）；
- *   · 本条管“国色块上乘不乘明暗” —— **乘性调制只改 V，不动色相与饱和度**
- *     （HSV 里乘一个灰 = 只缩 V，S=(max-min)/max 不变），所以国色不会被灰吃掉。
- *   底色关着（默认）也照样可以只调明暗：这正是 EU4 的做法，也是本轮不再重演老坑的原因。
+ *   所以：**平涂 = 当前资产水平下更好看的那一版**，地形改成**显式开关**，
+ *   等高度场分辨率 + 法线光照做完再翻回默认。
+ *   排障口 `window.__SITIAN_COUNTRY_SHADE__ = true` 可强制开（做 A/B 与将来验收用）。
  *
  * @param {string} rasterLayer 当前底图栅格层
  * @param {boolean} hasHeightmap 有没有可用高度图
- * @param {boolean|undefined} [override] 排障口 `window.__SITIAN_COUNTRY_SHADE__`（false = 强制关，做 A/B 对照）
+ * @param {boolean|undefined} [override] 排障口 `window.__SITIAN_COUNTRY_SHADE__`
+ *        （true = 强制开 / false = 强制关 / undefined = 产品默认，即**关**）
  * @returns {boolean}
  */
 export function countryShadeEnabled(rasterLayer, hasHeightmap, override) {
-  if (override === false) return false;              // 排障口：强制关（A/B 对照那一侧）
   if (rasterLayer !== 'landsea' && rasterLayer !== 'none') return false;   // 只跑政治档
   if (!hasHeightmap) return false;                   // 没高度图 = 没有起伏可透
-  return true;                                        // 产品默认：政治档就透地形
+  return override === true;                           // 产品默认平涂；显式开才透地形
 }
 
 /**

@@ -38,10 +38,10 @@ function assert(cond, msg) { if (!cond) throw new Error(msg); }
   const relief = M.reliefEnabled;
   assert(typeof on === 'function', 'reliefMode.js 必须导出 countryShadeEnabled');
 
-  check('c1 政治档（landsea）+ 有高度图 → 默认开', () => {
-    assert(on('landsea', true) === true, 'landsea 档没开');
-    assert(on('none', true) === true, 'none 档没开');
-    return 'landsea/none 都开';
+  check('c1 政治档（landsea）+ 有高度图 → **默认关**（平涂；地形是显式开关）', () => {
+    assert(on('landsea', true) === false, 'landsea 档默认开着地形——用户判过“完全不如不管地形”');
+    assert(on('none', true) === false, 'none 档默认开着地形');
+    return 'landsea/none 默认都关';
   });
 
   check('c2 非政治档一律不开', () => {
@@ -57,23 +57,23 @@ function assert(cond, msg) { if (!cond) throw new Error(msg); }
     return '无图即关';
   });
 
-  check('c4 排障口 false → 强制关（A/B 对照那侧要真能关）', () => {
-    assert(on('landsea', true, false) === false, 'override=false 没关掉');
-    assert(on('landsea', true, true) === true, 'override=true 反而关掉了');
-    return 'false=关 / true=仍按产品口径';
+  check('c4 排障口 true → 强制开（A/B 那一侧必须能真的打开）', () => {
+    assert(on('landsea', true, true) === true, 'override=true 没打开');
+    assert(on('landsea', true, false) === false, 'override=false 反而开着');
+    return 'true=开 / false=关';
   });
 
-  check('c5 与浮雕底互相独立：底色关着，国色块明暗照样在', () => {
-    // 浮雕底的产品默认是关（userWants=false）；国色块明暗不受它影响
+  check('c5 与浮雕底互相独立：底色关着时，地形开关仍能单独生效', () => {
+    // 浮雕底的产品默认是关（userWants=false）；国色块地形不受它影响
     const backdrop = relief('landsea', true, false, undefined);
     assert(backdrop === false, '前置不成立：浮雕底默认应为关');
-    assert(on('landsea', true) === true, '浮雕底关着时国色块明暗也被关掉了 —— 又合并回一条判据了');
-    return 'reliefEnabled=false 而 countryShadeEnabled=true';
+    assert(on('landsea', true, true) === true, '浮雕底关着时地形开关也打不开 —— 又合并回一条判据了');
+    return 'reliefEnabled=false 而 shade(true)=true';
   });
 
-  check('c5b 排障口互不影响：关掉浮雕底的对照口不许顺手关掉国色块明暗', () => {
+  check('c5b 排障口互不影响：关掉浮雕底不许顺手关掉地形开关', () => {
     assert(relief('landsea', true, false, false) === false, 'relief 对照口失效');
-    assert(on('landsea', true) === true, 'relief 对照口把 shade 带下去了');
+    assert(on('landsea', true, true) === true, 'relief 对照口把 shade 带下去了');
     return '两个开关各管各的';
   });
 
