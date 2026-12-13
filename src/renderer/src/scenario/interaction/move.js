@@ -50,6 +50,7 @@ export function createMoveHandlers(ctx) {
     px,
     render,
     renderCoalesced,
+    renderOnNextFrame,
     resolvePoints,
     resolveSnapPoint,
     riverActiveNode,
@@ -359,8 +360,10 @@ function onMouseMove(event) {
   cameraY.value += dy;
   st.panStart = { x: event.clientX, y: event.clientY };
   markCameraMotion();
-  // 平移也是高频手势：一帧内多次移动只画一次（画布尺寸不变，不会出现"尺寸不一致"）
-  renderCoalesced();
+  // 平移也是高频手势：一帧内多次移动只画一次（画布尺寸不变，不会出现"尺寸不一致"）。
+  // 2026-12-11（P0）：必须用**只排 rAF** 的合并器 —— 旧 `renderCoalesced` 在整帧 >15ms 时
+  // 等价于每个 mousemove 都同步渲染，事件越积越多（140% 实测 200 次移动 28.9s）。
+  renderOnNextFrame();
 }
 
   return { onMouseMove };

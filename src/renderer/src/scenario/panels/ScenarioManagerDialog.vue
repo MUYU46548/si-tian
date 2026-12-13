@@ -12,6 +12,9 @@
   <div v-if="open" class="modal-overlay" data-testid="scenario-manager-overlay" @click.self="$emit('close')">
     <div class="modal-dialog scenario-manager">
       <h3>剧本管理</h3>
+      <p v-if="readOnly" class="ro-banner" data-testid="scenario-manager-readonly">
+        {{ readOnlyReason || '只读：未打开项目' }} —— 先打开或新建项目才能管理剧本。
+      </p>
 
       <!-- 剧本集管理（2026-10-25）：一组 = 一条独立时间线。删除组**不删剧本**，只退回默认组。 -->
       <div class="scenario-groups" data-testid="scenario-groups">
@@ -21,7 +24,7 @@
         </div>
         <div v-for="g in groups" :key="g.id" class="sg-row" :data-testid="'scenario-group-row-' + g.id">
           <template v-if="editingGroupId === g.id">
-            <input v-model="editGroupName" class="sg-name-input" data-testid="scenario-group-rename-input"
+            <input v-model="editGroupName" :disabled="readOnly" class="sg-name-input" data-testid="scenario-group-rename-input"
                    @keydown.enter="$emit('commitRenameGroup')" @keydown.esc="$emit('cancelRenameGroup')" />
             <button class="sg-btn primary" data-testid="scenario-group-rename-save"
                     :disabled="!editGroupName.trim()" @click="$emit('commitRenameGroup')">保存</button>
@@ -40,7 +43,7 @@
           </template>
         </div>
         <div class="sg-new">
-          <input v-model="newGroupName" class="sg-name-input" placeholder="新剧本集名称（如：第二时间线 / 另一张底图）"
+          <input v-model="newGroupName" :disabled="readOnly" class="sg-name-input" placeholder="新剧本集名称（如：第二时间线 / 另一张底图）"
                  data-testid="scenario-group-name" @keydown.enter="$emit('createGroup')" />
           <button class="sg-btn primary" data-testid="scenario-group-create"
                   :disabled="readOnly || !newGroupName.trim()" @click="$emit('createGroup')">新建剧本集</button>
@@ -126,42 +129,42 @@
         </div>
         <div class="form-row">
           <label>剧本集：</label>
-          <select v-model="newScenario.group" data-testid="new-scenario-group" class="short-input"
+          <select v-model="newScenario.group" data-testid="new-scenario-group" class="short-input" :disabled="readOnly"
                   title="新剧本落在哪条时间线；切到该组后才出现在左栏与时间轴">
             <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option>
           </select>
         </div>
         <div class="form-row">
           <label>名称：</label>
-          <input v-model="newScenario.name" placeholder="如：第一时代·黑暗时代" />
+          <input v-model="newScenario.name" :disabled="readOnly" placeholder="如：第一时代·黑暗时代" />
         </div>
         <div class="form-row">
           <label>罗马数字：</label>
-          <input v-model="newScenario.roman" placeholder="如：Ⅰ" class="short-input" />
+          <input v-model="newScenario.roman" :disabled="readOnly" placeholder="如：Ⅰ" class="short-input" />
         </div>
         <div class="form-row">
           <label>时代标签：</label>
-          <input v-model="newScenario.label" placeholder="如：黑暗时代" />
+          <input v-model="newScenario.label" :disabled="readOnly" placeholder="如：黑暗时代" />
         </div>
         <div class="form-row">
           <label>起始年：</label>
-          <input v-model="newScenario.startYear" placeholder="如：历年 2006" />
+          <input v-model="newScenario.startYear" :disabled="readOnly" placeholder="如：历年 2006" />
         </div>
         <div class="form-row">
           <label>结束年：</label>
-          <input v-model="newScenario.endYear" placeholder="如：历年 2008" />
+          <input v-model="newScenario.endYear" :disabled="readOnly" placeholder="如：历年 2008" />
         </div>
         <div class="form-row">
           <label>描述：</label>
-          <textarea v-model="newScenario.description" placeholder="可选说明" rows="2"></textarea>
+          <textarea v-model="newScenario.description" :disabled="readOnly" placeholder="可选说明" rows="2"></textarea>
         </div>
         <div class="form-row">
           <label title="剧本卡片墙（选剧本界面）上显示的一句钩子文案，1-2 句为宜；留空则卡片不显示这行">钩子文案：</label>
-          <textarea v-model="newScenario.hook" placeholder="可选 —— 选剧本卡片上的一句话钩子，如：五雄歃血为盟又彼此提防" rows="2"></textarea>
+          <textarea v-model="newScenario.hook" :disabled="readOnly" placeholder="可选 —— 选剧本卡片上的一句话钩子，如：五雄歃血为盟又彼此提防" rows="2"></textarea>
         </div>
         <div class="form-row checkbox">
           <label>继承上一时代：</label>
-          <input type="checkbox" v-model="newScenario.inherit" />
+          <input type="checkbox" v-model="newScenario.inherit" :disabled="readOnly" />
         </div>
         <div class="form-actions">
           <button v-if="editingScenarioId" data-testid="scenario-save-edit"
@@ -223,6 +226,16 @@ defineEmits([
 </script>
 
 <style scoped>
+.ro-banner {
+  margin: 4px 0 12px;
+  padding: 8px 10px;
+  border: 1px solid rgba(240, 180, 90, 0.45);
+  border-radius: 6px;
+  background: rgba(240, 180, 90, 0.12);
+  color: #f0c07a;
+  font-size: 12px;
+  line-height: 1.5;
+}
 .modal-overlay {
   position: fixed;
   inset: 0;

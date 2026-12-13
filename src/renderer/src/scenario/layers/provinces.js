@@ -15,9 +15,10 @@
 //   timeline, eraIndex, date, diffMode, mode, isStriped(tl, k, id, at), polityColor(sc, owner),
 //   provinceBBox(rp), selectedProvince, multiSelect, mergeProvId
 
-import { buildPolityBandSegments } from '../polityBorders.js';
+import { buildPolityBandSegments, buildPolityBorderPolylines } from '../polityBorders.js';
 import { landUnionFor } from '../landUnion.js';
 import { ringAreaCentroid } from '../../utils/polityLabels.js';
+import { renderEdgeIndexFor } from '../../utils/vertexSharing';
 
 /** 颜色是否不透明（半透明色描边会变成可见的深色轮廓线） */
 export function isOpaqueColor(col) {
@@ -359,6 +360,19 @@ export function drawProvincesLayer(c, view, opts = {}) {
  * 边端点已经由 `buildPolityBorderEdges` 取**渲染环**顶点（`renderEdgeIndexFor`），
  * 所以接出来的链与省份填色/省界是同一条曲线 —— 不再有“国界和色块差半格”。
  */
+/**
+ * 国界层（2026-11-03）：三级线宽里缺的中间一级。
+ *
+ * 只画**共边两侧归属不同**的那些边（`view.polityBorderEdges()` 在共边索引上分拣，纯函数、不写数据）。
+ * 一次 `beginPath` 收全体、只 `stroke` 一次 —— 415 省底图上国界边可能上千条，逐条 stroke 会掉帧。
+ * 画在省界**之前**（order 55 < 省界两遍法）：0.7px 的细省界盖住 1.2px 国界的中线，
+ * 读起来才是"国界线外面还有一圈省界"的 EU4 层级，而不是两条线抢同一条边。
+ *
+ * 2026-11-27（HRE 参考图）：直接把共边线段连起来画，国家边是格子锯齿；改成
+ * 「边接链 → 每条链一条路径」。只改画法，不改几何/归属。
+ * 边端点已经由 `buildPolityBorderEdges` 取**渲染环**顶点（`renderEdgeIndexFor`），
+ * 所以接出来的链与省份填色/省界是同一条曲线 —— 不再有“国界和色块差半格”。
+ */
 // 省形心缓存：键是 terrain 数组引用（与 `renderEdgeIndexFor` 同一纪律：写口一律换数组）。
 // 国界定侧要用“这个省在哪一边”，每帧对上千条边现算形心会白烧 CPU。
 let _centroidCache = { terrain: null, map: null };
@@ -457,6 +471,81 @@ export function drawPolityBordersLayer(c, view) {
 export const PROVINCE_BORDER_MAX_VISIBLE = 800;
 
 /** 可见省数 → 是否画省界（纯函数，用例直接验） */
+// ── 海岸带（2026-12-13，矢量口径）────────────────────────────────────────────
+// 12-12 的像素材质里，海岸有「提亮带 + 压暗线」；材质下线后这条带没了，用户判「不如之前」。
+// 这里用**矢量描边**把它画回来：
+//   · 海岸线 = 共边索引里**只属于一个省**的边（陆地并集的边界）。端点由 `renderEdgeIndexFor`
+//     取渲染环 → 与填色 / 省界 / 国界同一条曲线；
+//   · 亮带用 `screen` + 半透明白：压在谁身上就提亮谁的颜色（两侧各自色，不需要取色口）；
+//   · 暗线固定深色，压在亮带上给海岸一条清晰的边；
+//   · 宽度走 `view.px()`（CSS 像素）→ 任何缩放同宽。
+let _coastPathCache = { terrain: null, path: null };
+
+/** 开折线的 Chaikin（只切角、端点不动）：海岸带用它把残余抖动磨平 ——
+ *  宽描边会把 0.5px 的残余抖动放大成一条可见的波浪，所以描之前必须再顺一遍。 */
+function chaikinOpen(pts, iters) {
+  let cur = pts;
+  for (let k = 0; k < iters; k++) {
+    const n = cur.length;
+    if (n < 3) break;
+    const out = [cur[0]];
+    for (let i = 0; i < n - 1; i++) {
+      const a = cur[i], b = cur[i + 1];
+      out.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 });
+      out.push({ x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 });
+    }
+    out.push(cur[n - 1]);
+    cur = out;
+  }
+  return cur;
+}
+
+export function drawCoastBandLayer(c, view) {
+  const terrain = typeof view.rawTerrain === 'function' ? view.rawTerrain() : view.baseMap.terrain;
+  if (!Array.isArray(terrain) || !terrain.length) return;
+  if (typeof Path2D !== 'function') return;
+  if (_coastPathCache.terrain !== terrain) {
+    const index = renderEdgeIndexFor(terrain);
+    const list = [];
+    for (const e of index.values()) {
+      if (!e || !e.a || !e.b) continue;
+      if (Array.isArray(e.provs) && e.provs.length > 1) continue;   // 两侧都有省 = 内部边
+      list.push(e);
+    }
+    // 🔴 必须**先接链再描**：把每条边当成独立短笔画（moveTo+lineTo 各一遍）时，
+    //    相邻短笔画在放大后叠不齐 —— 描出来是一条波浪带（高倍截图实测），
+    //    和当年「蚂蚁排队」是同一个错。接成折线后一次 moveTo 到底，边缘才连续顺滑。
+    const chains = list.length ? buildPolityBorderPolylines(list) : [];
+    const path = new Path2D();
+    let any = false;
+    for (const ch of chains) {
+      if (!ch || ch.length < 2) continue;
+      const sm = chaikinOpen(ch, 2);
+      if (sm.length < 2) continue;
+      path.moveTo(sm[0].x, sm[0].y);
+      for (let i = 1; i < sm.length; i++) path.lineTo(sm[i].x, sm[i].y);
+      any = true;
+    }
+    _coastPathCache = { terrain, path: any ? path : null };
+  }
+  const path = _coastPathCache.path;
+  if (!path) return;
+  c.save();
+  c.lineCap = 'butt';
+  c.lineJoin = 'round';
+  // ① 亮带：screen 提亮底下那层（陆侧提亮陆色、海侧提亮海色，天然分侧，不用取色）
+  c.globalCompositeOperation = 'screen';
+  c.strokeStyle = 'rgba(255, 255, 255, 0.30)';
+  c.lineWidth = view.px(2.6);
+  c.stroke(path);
+  // ② 暗线：压在亮带上
+  c.globalCompositeOperation = 'source-over';
+  c.strokeStyle = 'rgba(14, 24, 34, 0.55)';
+  c.lineWidth = view.px(0.9);
+  c.stroke(path);
+  c.restore();
+}
+
 export function provinceBordersVisibleAt(visibleProvinces) {
   const n = Number(visibleProvinces);
   return !(Number.isFinite(n) && n > PROVINCE_BORDER_MAX_VISIBLE);
@@ -525,7 +614,6 @@ export function provinceBorderWeightFor(terrain, scale) {
 
 export function drawProvinceBordersLayer(c, view) {
   if (!view.baseMap || !view.baseMap.terrain) return;
-  const multi = view.multiSelect;
   const terrain = view.rawTerrain();
   // 2026-12-02：`landsea` 档（政治默认）的海面由栅格画深度色带，海省边界**不许画** ——
   // 5228 省场景 221 个海省，每个海格描一圈 0.7px 省界，整片海变成六边形格纸
@@ -583,19 +671,39 @@ export function drawProvinceBordersLayer(c, view) {
   }
   c.restore();
   }
-  // ── 第二遍：选中 / 多选 / 合并目标（只画这几个，顺序=层叠顺序）──────────────
+}
+
+/**
+ * 选中 / 多选 / 合并目标描边。
+ *
+ * 2026-12-13 用户实测两个问题：
+ *   ① 「选中省份的高亮在国界线的位置会被隐藏，高亮轮廓是断开的」——
+ *      它原来在 `drawProvinceBordersLayer` 里，画在国界材质**之前**，被材质盖住；
+ *   ② 白线在锐角扎出尖刺，看起来像“三省共占”—— 原来在 `c.restore()` 之后用默认
+ *      `miter` 接头，锐角会往外扎；这里必须 `round`。
+ *
+ * 因此：**从省界层拆出来，画在 `drawPolityBordersLayer` 之后**；同时不进基帧
+ * （否则每次选中都重建基帧，连带 2× 材质/首贴重算，用户体感“点一下就卡五秒”）。
+ */
+export function drawProvinceSelectionLayer(c, view) {
+  if (!view || !view.baseMap || !view.baseMap.terrain) return;
+  const terrain = view.rawTerrain();
+  const multi = view.multiSelect;
+  c.save();
+  c.lineJoin = 'round';
+  c.lineCap = 'round';
   for (const prov of terrain) {
     const isSelected = view.selectedProvince && view.selectedProvince.id === prov.id;
-    const isMulti = multi.has(prov.id);
+    const isMulti = multi && multi.has(prov.id);
     const isMergeTarget = view.mergeProvId === prov.id;
     if (!isSelected && !isMulti && !isMergeTarget) continue;
     const rp = view.rawProvOf(prov);
     const path = view.provincePathFor(rp, view.altStraight);
     if (!path) continue;
-    // 多选描边用**青色 + 更粗**：单选白色 1.5px，两者叠在一起也看得出"这些是批量对象"
+    // 多选描边用**青色 + 更粗**：单选白色 1.5px，两者叠在一起也看得出“这些是批量对象”
     c.strokeStyle = isMergeTarget ? '#ffd700' : (isMulti ? '#22d3ee' : '#ffffff');
     c.lineWidth = isMulti ? view.px(2.5) : view.px(1.5);
     c.stroke(path);
   }
+  c.restore();
 }
-

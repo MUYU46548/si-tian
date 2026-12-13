@@ -40,6 +40,7 @@ export function createHelperActions(ctx) {
     rasterLayer,
     reimportDialog,
     render,
+    renderOnNextFrame,
     riverWidthSeriesCache,
     screenToWorld,
     statusMsg,
@@ -270,7 +271,8 @@ function onWheel(event) {
   cameraX.value += (worldAfter.x - worldBefore.x) * cameraScale.value;
   cameraY.value += (worldAfter.y - worldBefore.y) * cameraScale.value;
   markCameraMotion();   // 缩放期跳过标签/聚落/小地图，停稳后补全量
-  render();
+  // 2026-12-11（P0）：滚轮同样是高频输入，只排 rAF（旧实现每个 wheel 事件同步整帧）。
+  renderOnNextFrame();
 }
 
 /**

@@ -31,14 +31,24 @@ export function strokeBaseKeyOf(s) {
 }
 
 /**
- * 有基帧且键一致 → 贴图；否则重建再贴。返回 true = 这一帧的静态层已画好。
+ * 有基帧且键/相机一致 → 贴图；否则按需重建再贴。返回 true = 这一帧的静态层已画好。
  * `o.build(key)` 负责把键一起存进基帧记录。
+ *
+ * 2026-12-11（P0 拖动性能）：相机在动时**不建基帧**。旧实现相机一动就先 `build()`
+ * 再 `blit()` —— 离屏画完立刻贴回来，实测这一步在 1080×526 上要 140~450ms
+ * （刚画过的 canvas 当 drawImage 源会强制同步），比直接画主画布（~15~26ms）还贵一个数量级。
+ *   · `noBuild: true` —— 只贴已有的帧，没有就返回 false（调用方直接画主画布）；
+ *   · `buildOnly: true` —— 只补基帧、不贴（这一帧已经直接画好了）。
  */
 export function ensureStrokeBaseFrame(o) {
   const key = strokeBaseKeyOf(o);
-  if (!o.base || !sameStrokeBaseKey(o.base.key, key)) {
-    if (o.base) o.end();
-    o.build(key);
+  const b = o.base;
+  if (b && sameStrokeBaseKey(b.key, key)) {
+    // 键一致就交给 `blit`：平移由它按相机位移贴图，缩放/尺寸不符由它弃帧。
+    return o.buildOnly ? false : o.blit();
   }
-  return o.blit();
+  if (b) o.end();
+  if (o.noBuild) return false;
+  o.build(key);
+  return o.buildOnly ? false : o.blit();
 }

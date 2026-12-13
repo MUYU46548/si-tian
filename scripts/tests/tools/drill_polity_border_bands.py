@@ -184,9 +184,11 @@ def judge(ck, name, prof, boundary, scale=None):
         ck('%s · 剖面长度够' % name, False, len(px))
         return
     sc_ = scale or prof['scale']
-    band_off = 1.5 / sc_          # 带心离边线 1.5 屏幕 px
-    fill_near = 5.0 / sc_         # 填色取样：离边线 5~9 屏幕 px
-    fill_far = 9.0 / sc_
+    zoomed = sc_ > 0.9
+    band_off = (2.0 if zoomed else 1.2) / sc_   # 亮带带心：放大档 2.0px / 整幅档 1.2px
+    inner_off = 3.4 / sc_         # 内边深线：带子内侧再 1.0px + 半线宽（只在放大档画）
+    fill_near = 5.5 / sc_         # 填色取样：离边线 5.5~9.5 屏幕 px
+    fill_far = 9.5 / sc_
 
     def nearest(world):
         return min(px, key=lambda p: abs(p['world'] - world))
@@ -194,6 +196,8 @@ def judge(ck, name, prof, boundary, scale=None):
     seam = nearest(boundary)
     lb = nearest(boundary - band_off)
     rb = nearest(boundary + band_off)
+    li = nearest(boundary - inner_off)
+    ri = nearest(boundary + inner_off)
     lf = avg([p for p in px if boundary - fill_far <= p['world'] <= boundary - fill_near])
     rf = avg([p for p in px if boundary + fill_near <= p['world'] <= boundary + fill_far])
 
@@ -201,16 +205,22 @@ def judge(ck, name, prof, boundary, scale=None):
        'L=%.0f rgb=(%d,%d,%d)' % (lum(seam), seam['r'], seam['g'], seam['b']))
     if lf:
         ratio = lum(lb) / max(1.0, lum(lf))
-        ck('%s · 左带比左填暗且不是黑（0.40~0.90）' % name, 0.40 <= ratio <= 0.90,
+        ck('%s · 左亮带比左填亮/饱和（0.85~1.60）' % name, 0.85 <= ratio <= 1.60,
            'ratio=%.2f band=(%d,%d,%d)' % (ratio, lb['r'], lb['g'], lb['b']))
+        if zoomed:
+            ck('%s · 左带内侧有深线（<140）' % name, lum(li) < 140,
+               'L=%0.f rgb=(%d,%d,%d)' % (lum(li), li['r'], li['g'], li['b']))
         ck('%s · 左带色相家族 = 左国（不是右国的颜色跑过来）' % name, hue_family(lb) == hue_family(lf),
            'band r-b=%d / fill r-b=%d' % (lb['r'] - lb['b'], lf['r'] - lf['b']))
     else:
         ck('%s · 左填取样' % name, False, 'no-left-fill')
     if rf:
         ratio = lum(rb) / max(1.0, lum(rf))
-        ck('%s · 右带比右填暗且不是黑（0.40~0.90）' % name, 0.40 <= ratio <= 0.90,
+        ck('%s · 右亮带比右填亮/饱和（0.85~1.60）' % name, 0.85 <= ratio <= 1.60,
            'ratio=%.2f band=(%d,%d,%d)' % (ratio, rb['r'], rb['g'], rb['b']))
+        if zoomed:
+            ck('%s · 右带内侧有深线（<140）' % name, lum(ri) < 140,
+               'L=%0.f rgb=(%d,%d,%d)' % (lum(ri), ri['r'], ri['g'], ri['b']))
         ck('%s · 右带色相家族 = 右国（不是左国的颜色跑过来）' % name, hue_family(rb) == hue_family(rf),
            'band r-b=%d / fill r-b=%d' % (rb['r'] - rb['b'], rf['r'] - rf['b']))
     else:

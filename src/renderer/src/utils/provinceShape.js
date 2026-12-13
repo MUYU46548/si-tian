@@ -510,6 +510,91 @@ export { smoothPolyline, decimatePolyline, smoothRiverNodes } from './polylineSm
  */
 const renderRingCache = new WeakMap();
 
+// ── 针尖顶点（2026-12-13）─────────────────────────────────────────────────
+// 用户：「省份轮廓有时候会不会太尖锐了？边角容易乱刺」。
+// 实测（`验收-20261205.sitian` / sample_land / 300 省）：存盘环 179,421 个顶点里有
+// **8,266 个**是「相邻两边夹角 >150° 且短边 <1.5 世界单位」的零宽度尖刺，其中含 **180° 完全折返**。
+// Chaikin 不会消掉它们 —— 只把针尖磨成一颗半圆鼓包，放大后是一排「乱刺 / 毛刺」。
+// 所以在**平滑之前**先把针拔掉：只删这类顶点，其它顶点一个不动；`pins`（共享链端点）
+// 永远不删，避免把相邻两省的共边拆开。
+const NEEDLE_MAX_SHORT = 1.2;     // 世界单位：短边多长算针
+const NEEDLE_MIN_ANGLE = 150;     // 度：折返多尖算针
+const needleCache = new WeakMap();
+
+/** 拔针（纯函数）：返回新数组；没有针时原样返回入参 */
+export function dropNeedleVertices(points, pins, passes = 2) {
+  if (!Array.isArray(points) || points.length < 5) return points;
+  const ax = (q) => (Array.isArray(q) ? Number(q[0]) : Number(q && q.x));
+  const ay = (q) => (Array.isArray(q) ? Number(q[1]) : Number(q && q.y));
+  let cur = points;
+  for (let pass = 0; pass < passes; pass++) {
+    const n = cur.length;
+    if (n < 5) break;
+    const keep = [];
+    let dropped = 0;
+    for (let i = 0; i < n; i++) {
+      const a = cur[(i - 1 + n) % n], b = cur[i], c = cur[(i + 1) % n];
+      const bx = ax(b), by = ay(b);
+      const l1 = Math.hypot(bx - ax(a), by - ay(a));
+      const l2 = Math.hypot(ax(c) - bx, ay(c) - by);
+      if (!(l1 > 1e-9) || !(l2 > 1e-9)) { dropped++; continue; }
+      if (pins && typeof pins.has === 'function' && pins.has(vertexKeyOf(b))) { keep.push(b); continue; }
+      const cos = Math.max(-1, Math.min(1,
+        ((bx - ax(a)) * (ax(c) - bx) + (by - ay(a)) * (ay(c) - by)) / (l1 * l2)));
+      const ang = Math.acos(cos) * 180 / Math.PI;
+      if (ang > NEEDLE_MIN_ANGLE && Math.min(l1, l2) < NEEDLE_MAX_SHORT) { dropped++; continue; }
+      keep.push(b);
+    }
+    cur = keep;
+    if (!dropped) break;
+  }
+  return cur.length >= 3 ? cur : points;
+}
+
+/** 拔针 + 按顶点数组缓存（渲染热路径每帧都问，必须缓存） */
+function needleCleaned(points, pins) {
+  const hit = needleCache.get(points);
+  if (hit && hit.pins === (pins || null)) return hit.out;
+  const out = dropNeedleVertices(points, pins);
+  needleCache.set(points, { pins: pins || null, out });
+  return out;
+}
+
+// ── 对称拉普拉斯平滑（2026-12-13，第二轮）────────────────────────────────────
+// 拔针只去掉了零宽度尖刺，剩下的是**高频抖动**：实测相邻边夹角中位 37°、p90 132°
+// （0.585 世界单位的段长 ⇒ 2.09× 下每 1.2 像素拐一次弯）。
+// 用「顶点向两邻中点收」的拉普拉斯平滑压平它：**只移动顶点、不删点**，所以
+//   · 相邻两省看同一串共享顶点，邻居集合完全相同（只是遍历方向相反）→ 结果逐位相同，**不会开缝**；
+//   · `pins`（共享链端点）**原地不动**，交点/三叉口不漂。
+// 参数是离线量出来的（不是试出来的）：40 省扫描 λ=0.4~0.6 / 2~4 轮 ——
+//   原始转角中位 37° / p90 132°；
+//   λ=0.5 × 3 轮 → 中位 10° / p90 35°，最大偏移 3.6 世界单位（7.5px@2.09×，且都发生在尖刺上）。
+const LAPLACIAN_PASSES = 3;
+const LAPLACIAN_LAMBDA = 0.5;
+const laplacianCache = new WeakMap();
+
+function laplacianSmooth(points, pins) {
+  const hit = laplacianCache.get(points);
+  if (hit && hit.pins === (pins || null)) return hit.out;
+  let cur = points;
+  for (let pass = 0; pass < LAPLACIAN_PASSES; pass++) {
+    const n = cur.length;
+    if (n < 5) break;
+    const out = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const q = cur[i];
+      if (pins && typeof pins.has === 'function' && pins.has(vertexKeyOf(q))) { out[i] = q; continue; }
+      const a = cur[(i - 1 + n) % n], b = cur[(i + 1) % n];
+      const x = px(q) * (1 - LAPLACIAN_LAMBDA) + (px(a) + px(b)) * 0.5 * LAPLACIAN_LAMBDA;
+      const y = py(q) * (1 - LAPLACIAN_LAMBDA) + (py(a) + py(b)) * 0.5 * LAPLACIAN_LAMBDA;
+      out[i] = { x, y };
+    }
+    cur = out;
+  }
+  laplacianCache.set(points, { pins: pins || null, out: cur });
+  return cur;
+}
+
 /**
  * 这条环像不像**格点轮廓**（2026-12-03，用户：「省份边界像针扎」「方块图」）。
  *
@@ -543,18 +628,27 @@ export function ringPointsForRender(ring, pins) {
   const pinSet = pins === undefined ? ringPinsOf(ring.points) : (pins || null);
   // 2026-11-29（提速）：先查缓存，再扫 40 点控制柄 —— 之前每次 plan 都给 5000 省扫一遍
   // 控制点（200k 次）才命中缓存，collect 的 8ms 有一半在这里。
+  // 2026-12-13：对照开关（只读，默认关）—— 打开时跳过「拔针 + 拉普拉斯」，
+  // 用同一台相机拍两张 1:1 对照图（`build/probe_ab_rings.py`）。不参与产品语义。
+  const noSmooth = (typeof window !== 'undefined' && !!window.__RING_NO_SMOOTH__);
   const key = ring.points;
   const hit = renderRingCache.get(key);
-  if (hit && hit.pins === pinSet) return hit.out;
+  if (hit && hit.pins === pinSet && hit.noSmooth === noSmooth) return hit.out;
   for (const q of ring.points) if (q && (q.controlOut || q.controlIn)) {
-    renderRingCache.set(key, { pins: pinSet, out: ring.points });
+    renderRingCache.set(key, { pins: pinSet, noSmooth, out: ring.points });
     return ring.points;
   }
   // 2026-12-03（用户「省份边界像针扎」）：2 轮不够 —— 格点环在 4 点跨度上的**中位转角 37°**
   //   （实测 40 个省的抽样），2 轮 Chaikin 只削掉一半，屏幕上还剩 1~2px 的锯齿。
   //   3 轮：转角降到 ~1/8，且**只切角不外扩**（交点表照旧钉死共享链两端，不会开洞）。
-  const out = smoothRing(ring.points, 3, pinSet);
-  renderRingCache.set(key, { pins: pinSet, out });
+  // 2026-12-13：先拔针、再做对称拉普拉斯平滑，最后 Chaikin 磨角。
+  //   拔针：Chaikin 会把零宽度尖刺磨成半圆鼓包（放大就是"乱刺"）；
+  //   拉普拉斯：把 37°/132° 的高频抖动压到 10°/35°（邻居对称 → 共享边逐位相同，不开缝）；
+  //   两者都不删共享链端点（pinSet）。
+  const out = noSmooth
+    ? smoothRing(ring.points, 3, pinSet)
+    : smoothRing(laplacianSmooth(needleCleaned(ring.points, pinSet), pinSet), 3, pinSet);
+  renderRingCache.set(key, { pins: pinSet, noSmooth, out });
   return out;
 }
 

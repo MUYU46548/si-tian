@@ -74,6 +74,18 @@ async function main() {
   fs.copyFileSync(path.join(SCENARIO, 'polityBorders.js'), path.join(tmp, 'polityBorders.js'));
   // 2026-12-05：provinces.js / background.js 又 import 了 '../landUnion.js'（陆地并集，纯函数、无依赖）
   fs.copyFileSync(path.join(SCENARIO, 'landUnion.js'), path.join(tmp, 'landUnion.js'));
+  // 2026-12-12：provinces.js 的 `provinceCentroidOf` import `../../utils/polityLabels.js`（2026-12-10 起）。
+  // layers 在 tmp/layers，`../../utils` 会落到 **%TEMP%/utils**（不是 tmp/utils）——
+  // 改写成 `../utils/...` 再把这条链（含 labelOrient）放进 tmp/utils。
+  const provCopy = path.join(tmp, 'layers', 'provinces.js');
+  fs.writeFileSync(provCopy,
+    fs.readFileSync(provCopy, 'utf8')
+      .replace(/'\.\.\/\.\.\/utils\/polityLabels\.js'/g, "'../utils/polityLabels.js'"));
+  fs.mkdirSync(path.join(tmp, 'utils'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'polityLabels.js'),
+    path.join(tmp, 'utils', 'polityLabels.js'));
+  fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'labelOrient.js'),
+    path.join(tmp, 'utils', 'labelOrient.js'));
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
   const B = await import(pathToFileURL(path.join(tmp, 'layers', 'background.js')).href);
   const P = await import(pathToFileURL(path.join(tmp, 'layers', 'provinces.js')).href);
@@ -228,7 +240,9 @@ async function main() {
     const src = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'ScenarioMap.vue'), 'utf8');
     assert(/const terrainRelief = ref\(false\)/.test(src),
       'ScenarioMap.vue 里 terrainRelief 必须默认 false（政治档平涂）');
-    assert(/reliefEnabled\(rasterLayer\.value, has, terrainRelief\.value, override\)/.test(src),
+    // 第 2 参是“有没有高度图”，实现从 `has` 改名成 `hasHeightmapNow()`（2026-12 已改）；
+    // 守卫要钉的是“四个参数、第 3 个是 terrainRelief”，不是那个局部变量叫什么。
+    assert(/reliefEnabled\(rasterLayer\.value, [^,]+, terrainRelief\.value, override\)/.test(src),
       'reliefOn() 必须走 reliefMode.js#reliefEnabled（判据不许有第二份实现）');
     const w = /watch\(\[([^\]]*terrainRelief[^\]]*)\]/.exec(src);
     assert(w, 'terrainRelief 没进重绘 watch —— 勾了画布不会变');

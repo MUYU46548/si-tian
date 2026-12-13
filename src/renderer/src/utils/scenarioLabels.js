@@ -89,13 +89,21 @@ export function collectScenarioLabels({
   if (tier !== 'province') {
     const polityTier = tier;                       // 'polity' | 'abbr'
     const items = [];
+    // 2026-12-11：势力名要放在“自己的地”里（用户画的参考图：字必须在每个区域的形状内部）。
+    // 把每个势力的省环引用带上去，标签层用它做“文字盒 9 点是否都在领土内”的判定；
+    // 只是引用，不复制点。
+    const ringsByOwner = new Map();
     for (const prov of provinces) {
       if (!prov) continue;
       const ref = ownerRefOf ? ownerRefOf(prov.id) : null;
       if (!ref || !ref.owner) continue;
       const ring = mainRing(prov);
       if (!ring || ring.kind === 'sea') continue;   // 海不是谁的领土
-      items.push({ key: `${ref.era}|${ref.owner}`, points: ring.points });
+      const key = `${ref.era}|${ref.owner}`;
+      items.push({ key, points: ring.points });
+      const arr = ringsByOwner.get(key);
+      if (arr) arr.push(ring.points);
+      else ringsByOwner.set(key, [ring.points]);
     }
     const agg = aggregateTerritories(items, (it) => it.key);
     const cands = [];
@@ -107,12 +115,19 @@ export function collectScenarioLabels({
       if (!text) continue;                          // 查不到势力 → 静默跳过（绝不画 id 上去）
       cands.push({
         kind: 'polity', text, x: st.cx, y: st.cy, owner, era,
+        // 2026-12-11：稳定 key —— 手工标签覆盖（拖到哪存哪）按它落库
+        key: `polity:${era}|${owner}`,
         // 领土**世界面积**（2026-10-27）：画布按它给字号（EU4 的大国名/小国名层次）
         area: st.area,
         // 2026-12-07（用户批注「文字越界」）：国名可用宽度要用**真实包围盒**，不能用 sqrt(面积) 估 ——
         // 方形国土（金原）会被估小 → 两个字被误判要折行 → 折完更高、反而越界。
+        // 2026-12-11：补左上角原点 —— 标签层要用它判断“夹回画布后是不是还在自己的国土上”。
+        bboxX: st.bboxX,
+        bboxY: st.bboxY,
         bboxW: st.bboxW,
         bboxH: st.bboxH,
+        // 领土的省环引用（标签层做“文字盒是否都在自己的地里”的判定）
+        rings: ringsByOwner.get(key) || null,
         // C2（2026-10-29）：领土主轴与细长比 —— 超大国名要沿走向排 / 超宽要折行
         axis: st.axis,
         elongation: st.elongation,
@@ -155,7 +170,11 @@ export function collectScenarioLabels({
       const anchor = geom.anchor;
       out.push({
         kind: 'province', text: name, x: anchor.x, y: anchor.y, owner: null, era: -1, highlight: false,
+        // 2026-12-11：稳定 key —— 手工标签覆盖（拖到哪存哪）按它落库
+        key: 'province:' + prov.id,
         // 2026-11-29（节点二）：省名的竖排/折行要看包围盒，倾斜要看主轴（屏幕尺寸由调用方乘 scale）
+        // 2026-12-11：补左上角原点（同上，标签层判断“夹完还在不在自己省内”用）
+        bboxX: box.minX, bboxY: box.minY,
         bboxW: box.w, bboxH: box.h,
         area,
         axis: shape.angle, elongation: shape.elongation,

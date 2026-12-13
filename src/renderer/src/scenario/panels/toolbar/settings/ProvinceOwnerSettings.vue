@@ -15,7 +15,9 @@
     >
       涂归属要先有剧本：
       <button data-testid="owner-brush-pick-scenario" @click="$emit('openScenarioList')">用左侧剧本列表选一个</button>
-      <button data-testid="owner-brush-new-scenario" @click="$emit('newScenario')">新建剧本…</button>
+      <button data-testid="owner-brush-new-scenario" :disabled="readOnly"
+              :title="readOnly ? '只读：未打开项目，先打开或新建项目' : '新建一条剧本（时期）'"
+              @click="$emit('newScenario')">新建剧本…</button>
     </span>
     <span class="row-label">涂归属：</span>
     <span class="row-hint" data-testid="owner-brush-polity" :class="{ ready: !!selectedPolity || clearOwnerMode }">
@@ -45,6 +47,8 @@ defineProps({
   clearOwnerMode: { type: Boolean, default: false },
   /** 笔刷半径（屏幕像素） */
   brushRadius: { type: Number, default: 24 },
+  /** 只读（未打开项目）：入口按钮直接灰，不要“点了才提示” */
+  readOnly: { type: Boolean, default: false },
 });
 defineEmits(['openScenarioList', 'newScenario', 'update:brushRadius']);
 </script>

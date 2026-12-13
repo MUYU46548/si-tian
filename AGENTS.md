@@ -23,9 +23,10 @@
 ### 日常
 
 - `npm install` · `npm run dev`（只前端，端口 **5180**）· `npm run dev:watch`（连 Electron）· `npm run build`
-- **打包**：`npm run dist` / `dist:dir` / `dist:publish` —— 产物落**仓库外**（`scripts/lib/distPaths.mjs` 是唯一实现，
-  `SITIAN_DIST_ROOT` 可覆盖）。**不许**写进仓库、**不许**裸调 electron-builder、**不许**再开 `release-xxx/`
-  （历史攒过 10 个目录 / 3.9 GB）；验包脚本问同一个模块，守门 `unit/test_dist_paths.js`。
+- **打包**：`npm run dist` / `dist:dir` / `dist:publish` —— 产物落**仓库根 `release/`**（`scripts/lib/distPaths.mjs`
+  是唯一实现，`SITIAN_DIST_ROOT` 可覆盖）。`release*/` 在 `.gitignore` 里 = **不提交、不推送**；
+  **不许**裸调 electron-builder、**不许**再开 `release-xxx/`（历史攒过 10 个目录 / 3.9 GB）；
+  验包脚本问同一个模块，守门 `unit/test_dist_paths.js`。
 - `python scripts/gen_architecture_map.py`：再生成 `docs/ARCHITECTURE_MAP.md`（`--check` 自检）
 - `python scripts/icon_check.py`：图标名引用一致性 · `python scripts/emoji_audit.py [--detail] [--file <p>]`：emoji 审计
 

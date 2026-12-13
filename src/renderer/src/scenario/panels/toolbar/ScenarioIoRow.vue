@@ -12,7 +12,8 @@
        见 `scenario-map.css` 开头那段“为什么必须 :deep”，别删。 -->
   <div class="toolbar-row">
     <div class="tool-group">
-      <button @click="$emit('openManager')" title="剧本管理"><Icon name="file-text" :size="15"/>剧本管理</button>
+      <button @click="$emit('openManager')" :disabled="readOnly"
+              :title="readOnly ? '只读：未打开项目，先打开或新建项目' : '剧本管理'"><Icon name="file-text" :size="15"/>剧本管理</button>
       <button @click="$emit('openLineage')" title="势力谱系管理（人工纠正继承关系 / 易主年份）" data-testid="open-lineage"><Icon name="git-branch" :size="15"/>势力谱系</button>
       <!-- 外交表（N3a-2，2026-11-02）：回答“某年 A 与 B 什么关系”——
            关系标签 / 该年生效事件 / “为什么”+ 势力关系矩阵；面板顶部可补录一条（一次录入 = 一条撤销）。
@@ -61,6 +62,8 @@ defineProps({
   diplomacyOpen: { type: Boolean, default: false },
   /** 撤销历史面板是否开着（同上） */
   historyOpen: { type: Boolean, default: false },
+  /** 只读（未打开项目）：剧本管理入口直接灰，不要“点了才提示” */
+  readOnly: { type: Boolean, default: false },
 });
 defineEmits([
   'openManager', 'openLineage', 'toggleDiplomacy', 'toggleHistory',

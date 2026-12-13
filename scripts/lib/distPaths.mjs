@@ -1,31 +1,24 @@
-// scripts/lib/distPaths.mjs — 打包产物的落点（**唯一实现**，2026-11-08）
+// scripts/lib/distPaths.mjs — 打包产物的落点（**唯一实现**）
 //
-// 为什么要单独一份：用户 2026-11-08 的批评是“构建目录本来就不应该跑到其他文件夹里污染仓库”。
-// 历史情况：`npm run dist` 默认写 `release/`，而几次实验又用 `release-xxx/` 输出，
-// 结果仓库里堆了 10 个目录、3.9 GB（已清理）。根因不是“哪个名字”，是**默认落点在仓库里**。
-//
-// 现在的口径：
-//   · 默认落到系统的用户数据目录（Windows = %LOCALAPPDATA%\sitian-build\release）
-//   · 想改就设环境变量 `SITIAN_DIST_ROOT`（**仓库内也允许**，但那是你显式选的，不是默认）
-//   · 仓库里再出现 `release*/` 只可能是历史残留；`unit/test_dist_paths.js` 守着默认值不在仓库内
+// 2026-12-11（用户拍板，纠正 2026-11-08 的误读）：
+//   “构建目录不许跑进仓库”指的是**产物不提交、不推送**，不是把产物赶到仓库外 ——
+//   仓库里就该有 `release/`，安装包放里面（隔壁方寸/绒花墨坊同样有稳定的产物目录）。
+//   所以默认落点 = **<仓库根>/release**（`.gitignore` 里 `release*/` 挡住提交）；
+//   想换地方仍然设 `SITIAN_DIST_ROOT`（显式选择，优先级最高）。
 //
 // 单一实现：`scripts/dist.mjs`（打包）与 `scripts/tests/drill_packaged_app.py`（验包）都问这里。
-import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-/** 产物根目录（不是最终 `release/`，是它的上一层） */
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+/** 仓库根（scripts/lib 往上两级） */
+export const REPO_ROOT = path.resolve(HERE, '..', '..');
+
+/** 产物根目录（不是最终 `release/`，是它的上一层；默认 = 仓库根） */
 export function resolveDistRoot() {
   const env = String(process.env.SITIAN_DIST_ROOT || '').trim();
   if (env) return path.resolve(env);
-  if (process.platform === 'win32') {
-    const base = String(process.env.LOCALAPPDATA || '').trim() || path.join(os.homedir(), 'AppData', 'Local');
-    return path.join(base, 'sitian-build');
-  }
-  if (process.platform === 'darwin') {
-    return path.join(os.homedir(), 'Library', 'Application Support', 'sitian-build');
-  }
-  const base = String(process.env.XDG_DATA_HOME || '').trim() || path.join(os.homedir(), '.local', 'share');
-  return path.join(base, 'sitian-build');
+  return REPO_ROOT;
 }
 
 /** 最终产物目录（electron-builder 的 `directories.output`） */

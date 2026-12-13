@@ -3,8 +3,9 @@ node_modules/
 
 # Build output
 dist/
-# 打包产物：默认**不落仓库**（2026-11-08 起 `npm run dist*` 输出到 %LOCALAPPDATA%\sitian-build\release）。
-# 这条规则留着只做保险：万一手工把目录指回来，也不至于把几个 GB 的 exe 提交上去。
+# 打包产物：约定的落点是仓库根 `release/`（安装包放这里），但**不提交、不推送**。
+# 2026-12-11 用户拍板纠正：此前“默认不落仓库”是误读，构建目录不进仓库的意思是“不提交”，不是赶到仓库外。
+# `.gitignore` 挡住 release*/ ，避免几个 GB 的 exe 被提交。
 release*/
 
 # Cache

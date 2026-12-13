@@ -77,6 +77,22 @@ async function main() {
     fs.readFileSync(path.join(tmp, 'provinces.js'), 'utf8')
       .replace(/'\.\.\/landUnion\.js'/g, "'./landUnion.js'"));
   fs.copyFileSync(path.join(path.dirname(SRC), '..', 'landUnion.js'), path.join(tmp, 'landUnion.js'));
+  // 2026-12-13：`provinces.js` 现在 import `../strokeBaseFrame.js`（材质缓存键比较）。
+  // 同样摊平到临时目录根，改写成 './strokeBaseFrame.js'。
+  fs.writeFileSync(path.join(tmp, 'provinces.js'),
+    fs.readFileSync(path.join(tmp, 'provinces.js'), 'utf8')
+      .replace(/'\.\.\/strokeBaseFrame\.js'/g, "'./strokeBaseFrame.js'"));
+  fs.copyFileSync(path.join(path.dirname(SRC), '..', 'strokeBaseFrame.js'), path.join(tmp, 'strokeBaseFrame.js'));
+  // 2026-12-12：`provinceCentroidOf` 用 `../../utils/polityLabels.js` 的形心（2026-12-10 起就有）。
+  // 摊平后它指向 %TEMP%/utils/ —— 这条链从加上那天起就是红的（fixture 没跟着更新），
+  // 顺手补齐：polityLabels.js 只再依赖 labelOrient.js。
+  fs.writeFileSync(path.join(tmp, 'provinces.js'),
+    fs.readFileSync(path.join(tmp, 'provinces.js'), 'utf8')
+      .replace(/'\.\.\/\.\.\/utils\/polityLabels\.js'/g, "'./polityLabels.js'"));
+  fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'polityLabels.js'),
+    path.join(tmp, 'polityLabels.js'));
+  fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'labelOrient.js'),
+    path.join(tmp, 'labelOrient.js'));
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
   const P = await import(pathToFileURL(path.join(tmp, 'provinces.js')).href);
 
@@ -218,6 +234,44 @@ async function main() {
     assert(/if \(faint\) c\.globalAlpha = weight\.alpha;/.test(src), '省界层没有把 alpha 落到档位上');
     assert(/PROVINCE_BORDER_PX \* weight\.widthScale/.test(src), '省界层没有把线宽落到档位上');
     return `大省满强度 / 40px→${w40.faint}档 / 12px→${w12.faint}档 · 省数判据仍保留`;
+  });
+
+  // 2026-12-13 用户实测：EU4 斜线模式下，绿国（旧主）的国界带被画成蓝色（当前主）。
+  // 2026-12-13 晚：国界从「像素材质」改回**矢量三线**（用户：「像素铅笔」「EU4 放大都清」）。
+  // 判据不变的是**同源**：带色必须来自底下那份填色本身，不许另起一套取色。
+  //   矢量实现的同源方式是 multiply 压当前那一侧的填色 → 必须出现 multiply，
+  //   且不许再出现 polityColor / ownerKeyOf 这类「第二取色口」。
+  check('k 国界带取色必须与省填色同源（EU4 斜线不许绿国蓝带）', () => {
+    const src = fs.readFileSync(SRC, 'utf8').replace(/\r\n/g, '\n');
+    const start = src.indexOf('export function drawPolityBordersLayer');
+    const end = src.indexOf('export function provinceBorderWeightFor');
+    assert(start >= 0 && end > start, '找不到 drawPolityBordersLayer');
+    const fn = src.slice(start, end);
+    const code = fn.replace(/\/\/[^\n]*/g, '');   // 判据先剥注释：注释里提到旧实现不算违规
+    assert(/globalCompositeOperation\s*=\s*'multiply'/.test(code),
+      '国界带没有走 multiply 压填色 —— 另起了一套颜色');
+    assert(!/ownerKeyOf/.test(code), '国界带仍按 ownerKeyOf 取当前主色 —— EU4 斜线会绿国蓝带');
+    assert(!/view\.polityColor/.test(code), '国界带另起 polityColor 取色 —— 与填色双源');
+    return '同源（multiply 填色）';
+  });
+
+  // 2026-12-13 用户实测：选中高亮在国界线处断开（画在材质之前）+ 锐角扎刺（miter）。
+  // 判据：高亮层必须在国界材质之后、且不在基帧键里（否则每次选中重建基帧，体感卡五秒）。
+  check('l 选中高亮必须画在国界材质之后，且不进基帧', () => {
+    const sm = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'ScenarioMap.vue'), 'utf8');
+    const iPol = sm.indexOf('drawPolityBordersLayer(ctx.value');
+    const iSel = sm.indexOf('drawProvinceSelectionLayer(ctx.value');
+    assert(iPol >= 0, '找不到 drawPolityBordersLayer 调用');
+    assert(iSel > iPol, '选中高亮画在国界材质之前（会被盖住）');
+    const ps = fs.readFileSync(SRC, 'utf8');
+    const start = ps.indexOf('export function drawProvinceBordersLayer');
+    const end = ps.indexOf('export function drawProvinceSelectionLayer');
+    assert(start >= 0 && end > start, '找不到省界层/高亮层');
+    assert(!/isSelected/.test(ps.slice(start, end)), '省界层仍含选中高亮（会被材质盖住）');
+    assert(/export function drawProvinceSelectionLayer/.test(ps), '缺少 drawProvinceSelectionLayer');
+    const pd = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'p0Drag.js'), 'utf8');
+    assert(!/selectedProvince:/.test(pd), 'selectedProvince 仍在基帧键里 —— 每次选中会重建基帧');
+    return '材质之后 / 不进基帧';
   });
 
   const failed = results.filter((r) => !r.ok);

@@ -3022,6 +3022,74 @@ export function createScenarioEditingModule(ctx) {
     saveScenarios();
   }
 
+  /**
+   * 2026-12-11（用户：“只能靠人工标注”）：面状标签手工覆盖。
+   * key = `polity:<era>|<owner>` 或 `province:<省 id>`；placement = { x, y, rotate }（世界坐标）。
+   * 自动排布只做默认值；这里存的是用户拖到的位置，渲染层优先用。
+   * 一条 undo；落盘走 scenarios 的常规保存链（不另开写口）。
+   */
+  function setScenarioLabelOverride(scenarioId, key, placement) {
+    const scenario = scenarios.value[scenarioId];
+    if (!scenario || !key || !placement) return { ok: false, reason: 'bad-args' };
+    const prev = scenario.labelOverrides || null;
+    const next = {
+      ...(prev || {}),
+      [key]: {
+        x: Number(placement.x) || 0,
+        y: Number(placement.y) || 0,
+        // 没给角度就存 null（渲染层保留自动算的走向；给 0 才是“强制横排”）
+        rotate: Number.isFinite(Number(placement.rotate)) ? Number(placement.rotate) : null,
+      },
+    };
+    execute({
+      type: 'label-override',
+      label: '调整地名位置',
+      undo: () => {
+        scenarios.value = {
+          ...scenarios.value,
+          [scenarioId]: { ...scenarios.value[scenarioId], labelOverrides: prev },
+        };
+      },
+      redo: () => {
+        scenarios.value = {
+          ...scenarios.value,
+          [scenarioId]: { ...scenarios.value[scenarioId], labelOverrides: next },
+        };
+      },
+    });
+    saveScenarios();
+    return { ok: true };
+  }
+
+  /** 恢复某个地名到自动位置（删掉它的手工覆盖；一条 undo） */
+  function clearScenarioLabelOverride(scenarioId, key) {
+    const scenario = scenarios.value[scenarioId];
+    if (!scenario || !key || !scenario.labelOverrides || !scenario.labelOverrides[key]) {
+      return { ok: false, reason: 'no-override' };
+    }
+    const prev = scenario.labelOverrides;
+    const next = { ...prev };
+    delete next[key];
+    execute({
+      type: 'label-override-clear',
+      label: '恢复地名自动位置',
+      undo: () => {
+        scenarios.value = {
+          ...scenarios.value,
+          [scenarioId]: { ...scenarios.value[scenarioId], labelOverrides: prev },
+        };
+      },
+      redo: () => {
+        scenarios.value = {
+          ...scenarios.value,
+          [scenarioId]: { ...scenarios.value[scenarioId], labelOverrides: next },
+        };
+      },
+    });
+    saveScenarios();
+    return { ok: true };
+  }
+
   function removeScenarioLabel(scenarioId, labelRef) {
     const scenario = scenarios.value[scenarioId];
     if (!scenario) return { ok: false, reason: 'no-scenario' };
@@ -5539,6 +5607,8 @@ export function createScenarioEditingModule(ctx) {
     applyScenarioState,
     exportScenariosPayload, auditScenariosPayload, importScenariosPayload, removeAllScenarios,
     addScenarioLabel, removeScenarioLabel, addScenarioMarker, removeScenarioMarker,
+    // 2026-12-11（手工标签）：把国名/省名拖到指定位置 / 恢复自动位置（各一条 undo）
+    setScenarioLabelOverride, clearScenarioLabelOverride,
     // 2026-10-24（第 5 件补“点标记”）：标记面板的唯一写口（一条 undo；只认白名单字段）
     updateScenarioMarker,
     // B1（2026-11-05）：剧本 ↔ 笔记绑定（只认 notePath 一个字段，一条 undo）

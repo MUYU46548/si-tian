@@ -89,3 +89,41 @@ export function layoutLabelSpecs(specs, opts = {}) {
   }
   return placed;
 }
+
+/**
+ * **最后一道去重**（2026-12-11）：不管前面谁排的，按优先级保留、把矩形重叠的剔掉。
+ *
+ * 为什么放在“出图之前”而不是各排布分支里：
+ *   标签有主排布（`layoutLabels`）与 forced 兜底两条路，各自有自己的碰撞表；
+ *   任一处漏登记（例如 forced 落下的没回写），两类标签就会叠 —— 用户报的“复发第 3 次”正是这类。
+ *   在最终列表上统一过一遍，是**与排布实现无关**的保证。
+ *
+ * @param {Array} items 已排好的标签（任意结构）
+ * @param {{boxOf:(it)=>object|null, priorityOf?:(it)=>number}} o
+ *        `boxOf` 返回 {x0,y0,x1,y1}（屏幕像素）；`priorityOf` 越大越优先保留
+ * @returns {Array} 保留下来的条目（原顺序）
+ */
+export function dropOverlaps(items, o = {}) {
+  const list = Array.isArray(items) ? items : [];
+  const boxOf = typeof o.boxOf === 'function' ? o.boxOf : null;
+  const priorityOf = typeof o.priorityOf === 'function' ? o.priorityOf : () => 0;
+  if (!boxOf || !list.length) return list.slice();
+  const scored = list.map((it, i) => ({ it, i, box: boxOf(it), pr: Number(priorityOf(it)) || 0 }));
+  // 优先级高的先占位；同优先级保持原序（稳定排序）
+  scored.sort((a, b) => (b.pr - a.pr) || (a.i - b.i));
+  const kept = [];
+  const taken = [];
+  for (const s of scored) {
+    if (s.box) {
+      let hit = false;
+      for (let k = 0; k < taken.length; k++) {
+        if (rectsOverlap(s.box, taken[k], 0)) { hit = true; break; }
+      }
+      if (hit) continue;
+      taken.push(s.box);
+    }
+    kept.push(s);
+  }
+  kept.sort((a, b) => a.i - b.i);
+  return kept.map((s) => s.it);
+}

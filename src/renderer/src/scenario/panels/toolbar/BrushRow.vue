@@ -114,7 +114,7 @@
       <button
         :class="{ active: tool === 'label' }"
         @click="$emit('setTool', 'label')"
-        title="历史地名 (T) — 点击放置文字标记"
+        title="地名 (T) — 点空白处加地名；点已有的国名/省名可两步挪位置（右键取消，Ctrl+Z 撤销）"
       ><Icon name="tag" :size="15"/>地名</button>
       <select v-if="tool === 'label'" :value="selectedLabelPreset" class="brush-biome-select" title="标签样式预设"
               @change="$emit('update:selectedLabelPreset', $event.target.value)">

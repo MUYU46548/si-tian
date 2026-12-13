@@ -9,6 +9,8 @@ import { buildScenariosJson, parseMapFile } from '../../utils/azgaar-parser';
 import { findRiverSegment, hitTestRiver, insertNodeBetween } from '../../utils/rivers';
 import { generateRoadPath } from '../../utils/placement';
 import { isBasemapPristine } from '../../utils/basemapIdentity';
+import { pendingLabelMove, clearLabelFeedback, selectLabel, armBlankNew, consumeBlankNew } from './labelFeedback.js';
+export { installLabelHover, drawLabelFeedback, labelHover, pendingLabelMove } from './labelFeedback.js';
 
 export function createCanvasClickHandlers(ctx) {
   const { st, ...rest } = ctx;
@@ -47,6 +49,7 @@ export function createCanvasClickHandlers(ctx) {
     handleMergeClick,
     handleSplitClick,
     hitBaseMapRiver,
+    labelLayers,
     onBatchSeedClick,
     onPolySplitClick,
     openBurgEditor,
@@ -101,7 +104,15 @@ export function createCanvasClickHandlers(ctx) {
     viewMode,
   } = rest;
 
+  // 2026-12-11（手工标签，两次点击）：第一次点中已有的国名/省名 → 记住它；第二次点落点 → 写覆盖。
+  // 2026-12-13：待移动项/悬停反馈统一放 `labelFeedback.js`（画布层要画虚线框）。
+
 async function onCanvasClick(event) {  if (event.button === 2) {
+    if (pendingLabelMove.value) {
+      clearLabelFeedback();
+      statusMsg('已取消调整地名位置');
+      return;
+    }
     // 批量铺底：右键 = 去掉最近的种子点（这个工具下不需要省份右键菜单）
     if (tool.value === 'voronoi') {
       const rect = canvas.value.getBoundingClientRect();
@@ -338,6 +349,31 @@ async function onCanvasClick(event) {  if (event.button === 2) {
         : '没点到省份；另外：“✕ 清除归属”模式下油漆桶点省份 = 清空该省归属，想指派请先点一个势力色块');
     }
   } else if (tool.value === 'label') {
+    // 2026-12-11（手工标签，两次点击；用户：“只能靠人工标注”）：
+    //   ① 点中已有的国名/省名 → 记住它，状态栏提示“再点一下放哪”；
+    //   ② 再点一下 → 把位置写进 scenario.labelOverrides（渲染层优先，Ctrl+Z 可撤）；
+    //   ③ 点空白处（没有待搬家标签）→ 先明确“这里没有可移动的地名”；再点一次才新建。
+    const hit = (labelLayers && typeof labelLayers.hitTestAreaLabel === 'function')
+      ? labelLayers.hitTestAreaLabel(sx, sy) : null;
+    if (pendingLabelMove.value) {
+      store.setScenarioLabelOverride(selectedScenario.value.id, pendingLabelMove.value.key, {
+        x: world.x, y: world.y,
+      });
+      statusMsg(`已把“${pendingLabelMove.value.text}”放到这里（Ctrl+Z 撤销；再点它可继续挪）`);
+      clearLabelFeedback();
+      render();
+      return;
+    }
+    if (hit) {
+      selectLabel(hit);
+      statusMsg(`已选中“${hit.text}”（${hit.kind === 'polity' ? '国名' : '省名'}）：点目标位置；右键取消`);
+      return;
+    }
+    if (!consumeBlankNew()) {
+      armBlankNew();
+      statusMsg('这里没有可移动的地名（再点一次空白处新建地名）');
+      return;
+    }
     const text = await askText({ title: '输入地名' });
     if (text) {
       const preset = LABEL_PRESETS.find(p => p.id === selectedLabelPreset.value) || LABEL_PRESETS[0];

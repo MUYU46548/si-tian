@@ -264,10 +264,10 @@
         data-testid="owner-brush-settings"
         :has-scenario="!!selectedScenario"
         :selected-polity="selectedPolity"
-        :clear-owner-mode="clearOwnerMode"
+        :clear-owner-mode="clearOwnerMode" :read-only="store.isReadOnly"
         v-model:brush-radius="provBrushRadius"
         @open-scenario-list="showScenarioList = true"
-        @new-scenario="showScenarioManager = true"
+        @new-scenario="openScenarioManager"
       />
       <ProvincePaintSettings
         v-if="tool === 'provincePaint'"
@@ -516,8 +516,8 @@
            `scenario/panels/toolbar/ScenarioIoRow.vue`（2 props / 10 emits，状态仍归这里）。 -->
       <ScenarioIoRow
         :diplomacy-open="diplomacyOpen"
-        :history-open="showHistoryPanel"
-        @open-manager="showScenarioManager = true"
+        :history-open="showHistoryPanel" :read-only="store.isReadOnly"
+        @open-manager="openScenarioManager"
         @open-lineage="showLineagePanel = true"
         @toggle-diplomacy="diplomacyOpen = !diplomacyOpen"
         @toggle-history="showHistoryPanel = !showHistoryPanel"
@@ -753,11 +753,11 @@
         :shown="sortedScenarios"
         :scenario-groups="store.scenarioGroups || []"
         :selected-id="selectedScenario?.id || ''"
-        :scenario-meta="scenarioMeta"
+        :scenario-meta="scenarioMeta" :read-only="store.isReadOnly"
         @picker="$emit('picker')"
         @select="selectScenarioAt"
         @switch-group="switchGroup"
-        @manage="showScenarioManager = true"
+        @manage="openScenarioManager"
         @msg="statusMsg"
       />
     </div>
@@ -1012,15 +1012,16 @@ import { useLayersStore } from '../store/layers';
 import { createLayerRegistry } from '../utils/scenarioLayerRegistry';
 import { ensureMapFont } from '../utils/mapFont';
 // N1 刀 1：四层里已搬出本文件的三组（底图 / 海岸浅滩 / 省界）；文字标注层下一波
-import { drawBackgroundLayer, drawBiomeLegendLayer } from '../scenario/layers/background';
+import { drawBackgroundLayer, drawBiomeLegendLayer, SEA_FLAT_CSS } from '../scenario/layers/background';
 import { renderProfiler, createFrameProbe, profRun, profStart, profEnd } from '../scenario/renderProfile';
 import { rasterProgressiveOpts, setRasterRefineHandler, bakeWidthFor } from '../scenario/rasterRefine';
 import { reliefRasterForBaseMap, warmReliefForBaseMap, setReliefCacheSink, countryShadeRasterFor } from '../scenario/reliefRasterSlot';
 import { reliefPatchPass } from '../scenario/viewBake';
 import { attachProvinceFillBitmap } from '../scenario/provinceFillBake';   // 规模刀 2：省色块整幅位图
-import { ensureStrokeBaseFrame } from '../scenario/strokeBaseFrame';
+import { ensureStrokeBaseFrame, strokeBaseKeyOf } from '../scenario/strokeBaseFrame';
+import { createNextFrameRenderer, baseFrameArgsFrom, previewActive, paintShiftedStrokeBase, createCameraSettle } from '../scenario/p0Drag';
 import { drawSeaDetailLayer, drawPoliticalCoastLayer } from '../scenario/layers/coast';
-import { drawProvincesLayer, drawProvinceBordersLayer, drawPolityBordersLayer } from '../scenario/layers/provinces';
+import { drawProvincesLayer, drawProvinceBordersLayer, drawPolityBordersLayer, drawProvinceSelectionLayer, drawCoastBandLayer } from '../scenario/layers/provinces';
 // N1 刀 1：文字标注层（四档统一避让排布 / 地形注记 / 浮动地名）
 import { createLabelLayers } from '../scenario/layers/labels';
 import { installCameraHook } from '../scenario/debugCamera';
@@ -1033,7 +1034,7 @@ import { createPointerHandlers } from '../scenario/interaction/pointer';
 import { createMoveHandlers } from '../scenario/interaction/move';
 import { createDownHandlers } from '../scenario/interaction/down';
 import { createRiverActions } from '../scenario/interaction/rivers';
-import { createCanvasClickHandlers } from '../scenario/interaction/canvasClick';
+import { createCanvasClickHandlers, installLabelHover, drawLabelFeedback, labelHover, pendingLabelMove } from '../scenario/interaction/canvasClick';
 import { createMiscActions } from '../scenario/interaction/misc';
 import { createProvinceOps } from '../scenario/interaction/provinceOps';
 import { createRiverOps } from '../scenario/interaction/riverOps';
@@ -2584,11 +2585,15 @@ function provincePathFor(prov, straight = false) {
   const hit = entry[slot];
   // 快路径：只比**数据引用**（points / extraRings / rings），不再每帧跑 provinceRings + 建签名数组
   // —— 415 省 × 每帧会白造 400+ 个数组，CPU 采样里 GC 占 72ms/20 帧。
-  if (hit && hit.pts === prov.points && hit.extra === prov.extraRings && hit.rings === prov.rings) {
+  // 2026-12-13：对照开关也进键（`window.__RING_NO_SMOOTH__` 只用于同相机 A/B，
+  // 不进这个键的话切开关后 Path2D 还是旧缓存，两张图会一模一样）。
+  const ringNoSmooth = (typeof window !== 'undefined' && !!window.__RING_NO_SMOOTH__) ? 1 : 0;
+  if (hit && hit.pts === prov.points && hit.extra === prov.extraRings && hit.rings === prov.rings
+    && hit.noSmooth === ringNoSmooth) {
     return hit.path;
   }
   const path = buildProvincePath(prov, straight);
-  entry[slot] = { pts: prov.points, extra: prov.extraRings, rings: prov.rings, path };
+  entry[slot] = { pts: prov.points, extra: prov.extraRings, rings: prov.rings, path, noSmooth: ringNoSmooth };
   return path;
 }
 
@@ -2614,23 +2619,11 @@ let isPanning = false;
 let pendingRiverPick = null;
 // 相机移动期（平移 / 滚轮缩放）：标签、聚落、浮雕、小地图这些"读完就够"的层先跳过，
 // 停稳 140ms 再补一帧全量。415 省实测：带这些层的帧 ~23ms，去掉后接近静止帧（5~9ms）。
-let cameraMotion = false;
-let cameraSettleTimer = null, deferPlanOnce = false, settleDeferRafId = null;
-function markCameraMotion() {
-  cameraMotion = true;
-  if (cameraSettleTimer) clearTimeout(cameraSettleTimer);
-  cameraSettleTimer = setTimeout(() => { cameraSettleTimer = null; settleCamera(); }, 140);
-}
-// 2026-11-30（settle 帧拆排）：停稳第一帧只重建基帧/静态层 + 贴旧 plan，plan 的 collect/fit
-// 挪到下一帧（`__SITIAN_SETTLE_DEFER_PLAN__ = false` 回旧行为，供 A/B）。
-function settleCamera() {
-  cameraMotion = false; if (cameraSettleTimer) { clearTimeout(cameraSettleTimer); cameraSettleTimer = null; } if (settleDeferRafId != null && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(settleDeferRafId); settleDeferRafId = null; }
-  if (typeof window !== 'undefined' && window.__SITIAN_SETTLE_DEFER_PLAN__ === false) { render(); return; }
-  deferPlanOnce = true; render(); deferPlanOnce = false;
-  if (typeof requestAnimationFrame === 'function') settleDeferRafId = requestAnimationFrame(() => { settleDeferRafId = null; if (!cameraMotion) render(); });
-}
+// ── 相机停稳 / 只平移时冻结标签 plan：实现在 `scenario/p0Drag.js`（本文件有 5,762 行棘轮）──
+const cameraSettle = createCameraSettle({ render, getScale: () => cameraScale.value });
+const markCameraMotion = cameraSettle.mark;
+const settleCamera = cameraSettle.settle;
 let panStart = { x: 0, y: 0 };
-
 // ═══════════════════════════════════════════
 // Phase 3：省份“归属标签网格”（笔刷 / 套索 / 自动省界）
 //   数据 = store.provinceEditing（按 baseMaps[key] 走 undo）；本处只做交互与渲染。
@@ -3862,6 +3855,8 @@ function renderCoalesced() {
 }
 let lastRenderAt = -1e9;
 let rafRenderId = null;
+// 平移/缩放的“只排一帧”合并器（原因见 scenario/p0Drag.js）。
+const renderOnNextFrame = createNextFrameRenderer({ isPaused: () => renderPaused.value, render });
 
 // 本帧的渲染计时器（`__SITIAN_RENDER_PROFILE__` 没开就是 null）；只在 `renderFrame` 里设/清
 let currentProf = null;
@@ -3918,28 +3913,7 @@ async function copyRenderError() {
     statusMsg(`复制失败，请手动选中：${renderError.value}`);
   }
 }
-
-// ══════════════════════════════════════════════════════════════════════════
-// 手势期“底图基帧”缓存（2026-10-18 第十八修·二）—— 卡顿的主刀
-//
-// 🔴 为什么是这个做法（而不是"给每个图层各加一层缓存"）：CPU 采样实测，拖一圈省份的 4 秒里
-//    **(program) 占 67%** —— 也就是**原生 canvas 光栅化本身**（fill / stroke / lineTo /
-//    drawImage），不是任何一段 JS。当时的每一帧都把**整张地图**重画一遍（200 省 / 160 河 /
-//    24018 个顶点 / 9975 格高度图）。绘图软件遇到这件事的标准答案就是**分层**：底图只在需要
-//    时画一次，笔迹画在它上面。这里用最小代价实现同一件事 —— 手势按下时把“没有草稿的那一帧”
-//    渲染进一张离屏画布，手势期间每帧改成“贴这张图 + 画在动的浮层”。
-//    它与 `renderCoalesced` 是同一条纪律：**只在明确的高频手势里启用**，手势一结束就丢掉，
-//    `render()` 的同步语义与全量重画路径一个字不改。
-//
-// 🔴 为什么可以整帧缓存（不需要维护依赖键）：启用的前提是**这一笔不改地图数据**（草稿都在
-//    组件本地状态里：`freeTrace` / `riverDraft` / `riverDrag` / `dragPreview` / 框选矩形），
-//    且相机不动 —— 相机一动立刻弃用并**解甲**（`blitStrokeBase`），否则"重建 + 贴图"会比
-//    全量重画还贵一倍。⚠️ 涂抹 / 高度 / 群系笔刷**不启用**（它们每帧真的在改底图数据）。
-//
-// 口径：基帧只装“草稿之下的静态层”。草稿之上的静态层（省名 / 势力名 / 浮雕 / 标记）与
-//    屏幕空间浮层（小地图 / 图例 / 统计）在手势帧里**照常逐帧画** ⇒ 贴图帧与全量帧的
-//    **层叠顺序逐层相同**、像素应当逐点相同（回归 `test_121` 就按这条判）。
-// ══════════════════════════════════════════════════════════════════════════
+// 手势期“底图基帧”缓存：做法与踩坑见 `scenario/strokeBaseFrame.js` 文件头（本文件有行数棘轮）。
 let strokeBase = null;            // { canvas, w, h, camX, camY, camScale }
 let strokeBasePool = null;        // 离屏画布（只在尺寸变化时重建）
 let strokeBaseArmed = false;      // 手势期启用（mousedown 开；mouseup/离开/滚轮/卸载关）
@@ -4009,18 +3983,14 @@ function buildStrokeBase(key) {
   strokeBaseStats.builds += 1;
 }
 
-/** 有可用基帧就贴回来；返回 true = 这一帧的“草稿之下的静态层”已经画好了 */
+/** 有可用基帧就贴回来（平移按位移贴、缩放弃帧）；实现见 `scenario/p0Drag.js` */
 function blitStrokeBase() {
-  const b = strokeBase;
-  if (!b) return false;
-  if (b.camX !== cameraX.value || b.camY !== cameraY.value || b.camScale !== cameraScale.value) {
-    endStrokeBase();
+  const cv = canvas.value;
+  if (!cv || !paintShiftedStrokeBase(ctx.value, strokeBase, cameraX.value, cameraY.value,
+    cameraScale.value, canvasDpr, cv.width, cv.height, SEA_FLAT_CSS)) {
+    if (strokeBase) endStrokeBase();
     return false;
   }
-  const c = ctx.value;
-  c.setTransform(1, 0, 0, 1, 0, 0);
-  c.drawImage(b.canvas, 0, 0, b.w, b.h);
-  c.setTransform(canvasDpr, 0, 0, canvasDpr, 0, 0);
   strokeBaseStats.blits += 1;
   return true;
 }
@@ -4196,7 +4166,7 @@ function buildLayerView(opts) {
     POLITY_BORDER_PX,
     provinceBBox,
     isStriped,
-    polityColor,
+    polityColor, ownerKeyOf,
     polylineInView,
     strokeWorldPolyline,
     // 文字层要的几个组件内判据（档位/字号/领土来源/地图尺寸）
@@ -4286,6 +4256,12 @@ function makeLayerView(opts) {
 const labelLayers = createLabelLayers();
 const overlayLayers = createOverlayLayers();
 
+/** 默认“选择”工具下预览层空转 8~14ms/帧（画 0 个像素）—— 判据在 `scenario/p0Drag.js`。 */
+const previewState = () => ({
+  freeTraceActive, freeTrace, drawPoints: drawPoints.value, polySplitPoints: polySplitPoints.value,
+  snapMarker: snapMarker.value, brushPreview: brushPreview.value, roadPath: roadPath.value, splitPoints: splitPoints.value,
+  riverEraseStroke: riverEraseStroke.value, riverDraft: riverDraft.value, terrainLabelPick: terrainLabelPick.value });
+
 const scenarioRenderLayers = createLayerRegistry();
 scenarioRenderLayers.register({
   id: 'basemap.background', order: 10, cacheable: true,
@@ -4311,13 +4287,15 @@ scenarioRenderLayers.register({
   id: 'provinces.fill', order: 50, cacheable: true,
   draw: (c, view) => drawProvincesLayer(c, view, { fills: !isFilledBaseMode() }),
 });
-// 国界压在省界**下面**（先画粗的、后画细的）：省界 0.7 的细线会盖住 1.2 国界的中线，
-// 读起来才是"国界线外面还有一圈省界"的 EU4 层级，而不是两条线抢同一条边。
-scenarioRenderLayers.register({
-  id: 'provinces.polityBorders', order: 55,
-  when: () => !isFilledBaseMode() && showBorders.value, cacheable: true,
-  draw: (c, view) => drawPolityBordersLayer(c, view),
-});
+/** 基帧的数据键 + 相机（`ensureStrokeBaseFrame` 的唯一入口参数；拼装见 `scenario/p0Drag.js`） */
+const baseDeps = {
+  base: null, build: buildStrokeBase, end: endStrokeBase, blit: blitStrokeBase, cameraX, cameraY, cameraScale, baseMapKey, baseMap, rawTerrain: () => rawTerrain(), selectedScenario, tlEra, tlDate,
+  rasterLayer, reliefOn: () => reliefOn(), showBiomes, showBorders, showRiverBase, showRiverAuto, tlDiffMode, colorMode, showRoutes, showPlaceNames, autoRivers, riverSmooth, riverSmoothRadius, riverSmoothPasses, selectedPolity, showBurgs, selectedBurg, selectedProvince,
+};
+function baseFrameArgs() {
+  baseDeps.base = strokeBase;
+  return baseFrameArgsFrom(baseDeps);
+}
 
 function renderFrame() {
   if (!ctx.value) return;
@@ -4335,12 +4313,12 @@ function renderFrame() {
   ctx.value.clearRect(0, 0, w, h);
   profEnd(prof, 'frame.clear', tSeg);
 
-  // 基帧（2026-11-29）：不止手势期 —— 同相机/同数据的稳态帧也贴图，海岸 8.5ms 只在重建时付。
-  // ⚠️ 递归保护：建基帧时会再进一次本函数（`strokeBaseBuilding`），那一次不许再走这条分支。
+  // 基帧：同相机/同数据贴图；递归保护见 `strokeBaseBuilding`。
   let blitted = false;
   tSeg = profStart(prof);
   if (!strokeBaseBuilding) {
-    blitted = ensureStrokeBaseFrame({ base: strokeBase, build: buildStrokeBase, end: endStrokeBase, blit: blitStrokeBase, baseMapKey: baseMapKey.value, baseMap: baseMap.value, terrain: rawTerrain(), scenario: selectedScenario.value, eraIndex: tlEra.value, date: tlDate.value, rasterLayer: rasterLayer.value, relief: reliefOn(), biomes: showBiomes.value, borders: showBorders.value, riverBase: showRiverBase.value, riverAuto: showRiverAuto.value, diffMode: tlDiffMode.value, colorMode: colorMode.value, showRoutes: showRoutes.value, showPlaceNames: showPlaceNames.value, autoRivers: autoRivers.value, riverSmooth: riverSmooth.value, riverSmoothRadius: riverSmoothRadius.value, riverSmoothPasses: riverSmoothPasses.value, selectedPolity: selectedPolity.value && selectedPolity.value.id, burgs: showBurgs.value, selectedBurg: selectedBurg.value && selectedBurg.value.id, selectedProvince: selectedProvince.value && selectedProvince.value.id });
+    // P0：只有笔画手势建基帧；平移/稳态不建（离屏首贴本机实测 3.9s，见 scenario/p0Drag.js）
+    blitted = ensureStrokeBaseFrame({ ...baseFrameArgs(), noBuild: !strokeBaseArmed });
   }
   profEnd(prof, 'frame.base', tSeg);
 
@@ -4352,6 +4330,7 @@ function renderFrame() {
 
   // 一帧只建一份层视图（层只读、全仓无 `view.x =` 赋值）；以前每层各建一次 = 17 次/帧
   const frameView = makeLayerView();
+  frameView.materialKey = [...strokeBaseKeyOf(baseFrameArgs()), cameraX.value, cameraY.value, cameraScale.value, cw(), ch(), canvasDpr, frameView.altStraight ? 1 : 0];
 
   if (!blitted) {
     // ── N1 刀 1（2026-10-30）：底图 / 栅格 / 海岸浅滩 / 等深线 / 群系 / 省界 六层走注册表 ──
@@ -4459,24 +4438,34 @@ function renderFrame() {
   profEnd(prof, 'draw.autoRivers', tSeg);
   // 省界（N1 刀 1）：仍直接调用 —— 它的门控是 `showBorders`，且必须画在河流/草稿之上，
   // 塞进注册表会改变层叠顺序（那是刀 2 的事）。实现已搬到 `scenario/layers/provinces.js`。
+  // 海岸带（矢量，2026-12-13）：画在省界之前，省界的细线压在上面。
+  if (!blitted && showBorders.value) profRun(prof, 'draw.coastBand', () => drawCoastBandLayer(ctx.value, frameView));
   if (!blitted && showBorders.value) profRun(prof, 'draw.provinceBorders', () => drawProvinceBordersLayer(ctx.value, frameView));
+  // 国界：必须画在省界**之后** —— 省界在共边上每条被描两次（0.66×2 ≈ 0.88 近黑），
+  // 压在国界上会把缝线盖成中性黑线。国界带自己是完整色带（multiply 压填色），不借省界线。
+  // 2026-12-13：国界已改回**矢量三线**（像素材质下线），单帧 2~5ms，不再需要在相机 motion 里跳过。
+  if (!blitted && showBorders.value && !isFilledBaseMode()) profRun(prof, 'draw.polityBorders', () => drawPolityBordersLayer(ctx.value, frameView));
+  // 选中/多选/合并目标必须压在国界材质**之上**（2026-12-13 用户：高亮在国界线位置被隐藏、轮廓断开）；
+  // 也不能进基帧：每次选中重建基帧会连带 2× 材质/首贴重算，体感“点一下就卡五秒”。
+  if (!strokeBaseBuilding && showBorders.value) profRun(prof, 'draw.provinceSelection', () => drawProvinceSelectionLayer(ctx.value, frameView));
   if (!strokeBaseBuilding) profRun(prof, 'draw.vertexHandles', () => drawVertexHandlesLayer(ctx.value, frameView));
-  if (!blitted && showBurgs.value && (!cameraMotion || strokeBaseBuilding)) profRun(prof, 'draw.burgs', () => drawBurgsLayer(ctx.value, frameView));
+  if (!blitted && showBurgs.value && (!cameraSettle.motion || strokeBaseBuilding)) profRun(prof, 'draw.burgs', () => drawBurgsLayer(ctx.value, frameView));
   // 城镇名不能进基帧（会冻住名字）：城镇点进基帧，名字每帧在基帧之上重画
-  if (!strokeBaseBuilding && showBurgs.value && !cameraMotion && showPlaceNames.value) {
+  if (!strokeBaseBuilding && showBurgs.value && !cameraSettle.motion && showPlaceNames.value) {
     profRun(prof, 'labels.placeNames', () => labelLayers.drawPlanned(ctx.value, frameView, ['capital', 'town'], null, true));
   }
   if (!strokeBaseBuilding && (PROVINCE_GRID_TOOLS.has(tool.value) || tool.value === 'ownerBrush' || tool.value === 'provincePaint')) profRun(prof, 'draw.brushOverlay', () => drawProvinceBrushOverlayLayer(ctx.value, frameView));
-  if (!strokeBaseBuilding) profRun(prof, 'draw.previewOverlay', () => drawPreviewOverlayLayer(ctx.value, makePreviewView(frameView)));
+  if (!strokeBaseBuilding && previewActive(tool.value, previewState())) profRun(prof, 'draw.previewOverlay', () => drawPreviewOverlayLayer(ctx.value, makePreviewView(frameView)));
   // ── 以下四层画在**草稿之上**（省名/势力名/浮雕/标记）——
   //    基帧里**不含**它们（`!strokeBaseBuilding`），所以贴图帧与全量帧的层叠顺序逐层相同：
   //    “基帧（草稿之下的静态层）→ 草稿 → 这四层 → 屏幕空间浮层”。
   // 地形注记（山系名沿脊线）：画在用户地名之下、河流/城镇名之上
-  if (!strokeBaseBuilding && !cameraMotion) profRun(prof, 'labels.terrain', () => labelLayers.drawTerrain(ctx.value, frameView));
-  if (!strokeBaseBuilding && showLabels.value && !cameraMotion) profRun(prof, 'labels.scenario', () => labelLayers.drawScenarioLabels(ctx.value, frameView));
+  if (!strokeBaseBuilding && !cameraSettle.motion) profRun(prof, 'labels.terrain', () => labelLayers.drawTerrain(ctx.value, frameView));
+  if (!strokeBaseBuilding && showLabels.value && !cameraSettle.motion) profRun(prof, 'labels.scenario', () => labelLayers.drawScenarioLabels(ctx.value, frameView));
   // A8：势力标注画在用户浮动文本之后（势力名是底层读物，不该被浮字压住）
-  if (!strokeBaseBuilding) profRun(prof, 'labels.polity', () => labelLayers.drawPolity(ctx.value, frameView, cameraMotion || deferPlanOnce));
-  if (!strokeBaseBuilding && !cameraMotion) {
+  if (!strokeBaseBuilding) profRun(prof, 'labels.polity', () => labelLayers.drawPolity(ctx.value, frameView, cameraSettle.motion || cameraSettle.deferPlan || cameraSettle.frozen));
+  if (!strokeBaseBuilding) drawLabelFeedback(ctx.value, canvasDpr, labelHover.value, pendingLabelMove.value);
+  if (!strokeBaseBuilding && !cameraSettle.motion) {
     profRun(prof, 'draw.reliefIcons', () => drawReliefIconsLayer(ctx.value, frameView));
     profRun(prof, 'draw.markers', () => drawScenarioMarkersLayer(ctx.value, frameView));
   }
@@ -4486,7 +4475,7 @@ function renderFrame() {
   profEnd(prof, 'frame.restore', tSeg);
 
   // 以下浮层画在屏幕坐标系：字号与命中不受缩放影响
-  if (!strokeBaseBuilding && !cameraMotion) {
+  if (!strokeBaseBuilding && !cameraSettle.motion) {
     profRun(prof, 'overlays.all', () => {
       overlayLayers.drawBurgTooltip(ctx.value, frameView);
       overlayLayers.drawCultureLegend(ctx.value, frameView);
@@ -4499,6 +4488,11 @@ function renderFrame() {
   if (prof) prof.flush([Math.round(cw()), Math.round(ch())], { build: strokeBaseBuilding, blitted });
   currentProf = null;
   recordFrameProbe(blitted, probeT0);
+
+  // 基帧缺失（首帧/换图/缩放）→ 只补不贴；相机在动时不补（平移靠位移贴图）。
+  if (!strokeBaseBuilding && !cameraSettle.motion && !blitted && !strokeBase) {
+    ensureStrokeBaseFrame({ ...baseFrameArgs(), buildOnly: true });
+  }
 }
 
 
@@ -4765,7 +4759,7 @@ onMounted(async () => {
       if (target) selectScenarioAt(target);
     }, 320);
   }
-  if (props.openManager) showScenarioManager.value = true;
+  if (props.openManager) openScenarioManager();
 
   // 🔴 游标监听必须**在这里**注册（不能在 setup 顶层）：顶层 watch 会在挂载前求值一次并
   //    触发 render()，那一帧用的是未适屏相机 (0,0,1) →“首帧 = 空画布”（test_61 抓到的帧序：
@@ -4791,7 +4785,7 @@ onUnmounted(() => {
     cancelAnimationFrame(rafRenderId);
     rafRenderId = null;
   }
-  if (cameraSettleTimer) { clearTimeout(cameraSettleTimer); cameraSettleTimer = null; } if (settleDeferRafId != null) { cancelAnimationFrame(settleDeferRafId); settleDeferRafId = null; }
+  cameraSettle.dispose();
   // 🔴 `provinceGridTimer` 是格点模型（P2 前）的遗留引用 —— 那个变量**全仓从未声明**，
   //    于是卸载时这里必抛 `ReferenceError: provinceGridTimer is not defined`（0.2.3 用户实测崩溃，
   //    Vue 报在 `runtime-um`＝卸载钩子上）。网格渲染已随 P2 退役，正确做法是删掉它。
@@ -4816,6 +4810,10 @@ onUnmounted(() => {
 // ⚠️ `terrainShade` / `terrainShadeStrength` 同理（2026-10-17 第七修）：漏了就是"勾了立体没反应"。
 // ⚠️ `terrainRelief` 同理（2026-12-07 平涂化）：漏了就是“勾了地形浮雕，画布不变”。
 watch([rasterLayer, showRivers, riverSource, showRoutes, colorMode, showBiomes, showBorders, showLabels, showPlaceNames, showPolityLabels, showProvinceNames, showTerrainNames, terrainShade, terrainShadeStrength, terrainRelief], () => render());
+// 数据/剧本/图层一变就解冻 plan（只平移才冻结；见 scenario/p0Drag.js）。
+watch([baseMap, selectedScenario, tlEra, tlDate, showPolityLabels, showProvinceNames, showLabels], () => {
+  cameraSettle.unfreeze();
+});
 // 🔴 手势期基帧的**安全阀**（2026-10-18 第十八修·二）：只要底图几何/河网换了引用
 //    （撤销、别的入口写入、导入…），立刻解甲 —— 底图变了还贴旧图就是"改了数据画面不动"。
 //    启用基帧的前提本来就是"这一笔不改数据"，这条 watch 是**把前提落实成机制**，
@@ -4943,6 +4941,15 @@ const { createGroup, startRenameGroup, cancelRenameGroup, commitRenameGroup, del
   statusMsg,
   store,
 });
+// 2026-12-11（用户截图“未打开项目居然能进剧本管理”）：无项目 = 只读，入口直接挡住并说明原因。
+// 对话框内部的按钮本来就有 readOnly 门（ScenarioManagerDialog），但“能点开一个全是灰按钮的框”本身就是坏的。
+function openScenarioManager() {
+  if (store.isReadOnly) {
+    statusMsg(store.readOnlyReason || '只读：未打开项目，先打开或新建项目');
+    return;
+  }
+  showScenarioManager.value = true;
+}
 // ── N1.5：导入导出（切片帧导出 / 重导预览 / 底图缺项诊断）──
 const { onRunSliceExport, importScenariosJson, fmtSrcBytes, fmtSrcTime, openReimportDialog, closeReimportDialog, describeBaseMapMissing } = createTransferActions({
   st: {
@@ -4991,10 +4998,8 @@ const pointerState = {
   set provLassoActive(v) { provLassoActive = v; },
   get isPanning() { return isPanning; },
   set isPanning(v) { isPanning = v; },
-  get cameraMotion() { return cameraMotion; },
-  set cameraMotion(v) { cameraMotion = v; },
-  get cameraSettleTimer() { return cameraSettleTimer; },
-  set cameraSettleTimer(v) { cameraSettleTimer = v; },
+  get cameraMotion() { return cameraSettle.motion; },
+  set cameraMotion(v) { if (v) cameraSettle.mark(); else cameraSettle.settle(); },
   get isBrushing() { return isBrushing; },
   set isBrushing(v) { isBrushing = v; },
   get vertexLinkCtx() { return vertexLinkCtx; },
@@ -5158,6 +5163,7 @@ const { getSeaDetail, mapWorldSize, riverWidthSeries, applyReimportDialog, setRe
   rasterLayer,
   reimportDialog,
   render,
+  renderOnNextFrame,
   riverWidthSeriesCache,
   screenToWorld,
   statusMsg,
@@ -5553,6 +5559,7 @@ const { onMouseMove } = createMoveHandlers({
   px,
   render,
   renderCoalesced,
+  renderOnNextFrame,
   resolvePoints,
   resolveSnapPoint,
   riverActiveNode,
@@ -5702,6 +5709,7 @@ const { onCanvasClick, triggerMapImport, triggerCoastlineRebuild, runBatchSubdiv
   handleMergeClick,
   handleSplitClick,
   hitBaseMapRiver,
+  labelLayers,
   onBatchSeedClick,
   onPolySplitClick,
   openBurgEditor,
@@ -5755,6 +5763,6 @@ const { onCanvasClick, triggerMapImport, triggerCoastlineRebuild, runBatchSubdiv
   tool,
   viewMode,
 });
+installLabelHover({ canvas, labelLayers, tool, cameraX, cameraY, cameraScale, viewMode, selectedScenario, render });
 </script>
-
 <style scoped src="./scenario-map.css"></style>

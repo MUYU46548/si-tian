@@ -41,8 +41,8 @@
           {{ g.name }}（{{ groupCount(g.id) }}）
         </option>
       </select>
-      <button class="slp-group-manage" data-testid="scenario-group-manage"
-              title="新建 / 改名 / 删除剧本集，或把某条剧本移到别的组（不删任何剧本）"
+      <button class="slp-group-manage" data-testid="scenario-group-manage" :disabled="readOnly"
+              :title="readOnly ? '只读：未打开项目，先打开或新建项目' : '新建 / 改名 / 删除剧本集，或把某条剧本移到别的组（不删任何剧本）'"
               @click="$emit('manage')">管理</button>
       <!-- A3：看全部剧本集（只读总览）—— 别的时间线只能看、要改先切过去 -->
       <button class="slp-group-overview" :class="{ on: overview }" data-testid="scenario-group-overview"
@@ -79,8 +79,8 @@
           </div>
         </div>
       </template>
-      <button class="slp-manage" data-testid="slp-manage"
-              title="新建 / 编辑 / 删除剧本，以及管理当前剧本的地名与标记"
+      <button class="slp-manage" data-testid="slp-manage" :disabled="readOnly"
+              :title="readOnly ? '只读：未打开项目，先打开或新建项目' : '新建 / 编辑 / 删除剧本，以及管理当前剧本的地名与标记'"
               @click="$emit('manage')">
         <Icon name="file-text" :size="13"/> 新建 / 管理剧本…
       </button>
@@ -104,6 +104,8 @@ defineProps({
   selectedId: { type: String, default: '' },
   /** 每条剧本的第二行小字（父组件的 scenarioMeta） */
   scenarioMeta: { type: Function, default: () => '' },
+  /** 只读（未打开项目）：管理入口直接灰，不要“点了才提示” */
+  readOnly: { type: Boolean, default: false },
 });
 
 const open = defineModel('open', { type: Boolean, default: true });

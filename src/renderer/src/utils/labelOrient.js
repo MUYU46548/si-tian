@@ -391,8 +391,8 @@ export function splitLabelLines(text, maxWidthPx, fontSize, opts = {}) {
 
 /** 旋转夹持：±30°（转太多就"倒着读"了） */
 export const POLITY_MAX_ROTATE = Math.PI / 6;
-/** 转不转的判据：细长比 ≥ 1.6 才认为是"有走向"的国土 */
-export const POLITY_ROTATE_ELONGATION = 1.6;
+/** 转不转的判据：细长比 ≥ 2.0 才认为是"有走向"的国土（用户手绘参考图：方的/团的一律横排） */
+export const POLITY_ROTATE_ELONGATION = 2.0;
 
 /**
  * 省名形状决策（2026-11-29，节点二 + 参考图 refs/src/20261129-01-eu4-近档省名.png）：

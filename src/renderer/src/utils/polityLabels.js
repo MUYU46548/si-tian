@@ -241,6 +241,10 @@ export function aggregateTerritories(items, keyOf = (it) => it && it.owner) {
       axis: angle,
       elongation,
       // 真实包围盒（世界单位）；没有有效顶点时留 0，调用方按 0 处理（回退 sqrt(area)）
+      // 2026-12-11：补上左上角原点 —— 标签层要拿“自己领土的屏幕包围盒”判断
+      // “这个字被夹回画布之后是不是还落在自己的国土上”（用户：文字别飞到画布边上）。
+      bboxX: Number.isFinite(a.minX) ? a.minX : 0,
+      bboxY: Number.isFinite(a.minY) ? a.minY : 0,
       bboxW: Number.isFinite(a.maxX) ? Math.max(0, a.maxX - a.minX) : 0,
       bboxH: Number.isFinite(a.maxY) ? Math.max(0, a.maxY - a.minY) : 0,
     });

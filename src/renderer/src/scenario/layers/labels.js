@@ -24,6 +24,7 @@ import {
 import { drawStyledLabel, fontString, drawTextAlongPath } from '../../utils/labelStyles';
 import { layoutTextAlongPath, slicePathAroundPoint, pathLength } from '../../utils/textOnPath';
 import { layoutLabels, labelRetryPasses, dropRiversCoveredBy, rectsOverlap } from '../../utils/labelLayout';
+import { dropOverlaps } from '../../utils/labelEngine';
 import { detailCaps } from '../../utils/labelZoom';
 import {
   scenarioLabelTextStyle, burgLabelTextStyle, riverLabelTextStyle, terrainLabelTextStyle,
@@ -221,11 +222,237 @@ function clampLabelToCanvas(view, lb, scale) {
 }
 
 /**
+ * 面状标签（国名 / 省名）—— 它们的“落点”应该停在自己的领土上，不能为了不出画布被拽走。
+ * 城镇/首都/河名不在此列（城镇名跟着圆点、河名沿河排字，贴边夹一下是合理的）。
+ */
+function isAreaLabel(p) {
+  return !!p && (p.kind === 'polity' || p.kind === 'province');
+}
+
+/**
+ * 面状标签所属领土的环（世界坐标）：省 = 自身环；势力 = 旗下各省环的引用；缺数据 = null。
+ */
+function areaLabelRings(p) {
+  if (!p) return null;
+  if (p.kind === 'province') {
+    return Array.isArray(p.ringPoints) && p.ringPoints.length >= 3 ? [p.ringPoints] : null;
+  }
+  if (p.kind === 'polity') {
+    return Array.isArray(p.rings) && p.rings.length ? p.rings : null;
+  }
+  return null;
+}
+
+/** 把一个环裁到轴对齐矩形（Sutherland–Hodgman；裁剪窗口是凸的，对任意凹陷的领土都成立）。 */
+function clipRingToRect(points, x0, y0, x1, y1) {
+  let cur = [];
+  for (const p of points || []) {
+    const x = Number(p && p.x), y = Number(p && p.y);
+    if (Number.isFinite(x) && Number.isFinite(y)) cur.push([x, y]);
+  }
+  if (cur.length < 3) return null;
+  const cutX = (a, b, x) => {
+    const d = b[0] - a[0];
+    const t = Math.abs(d) < 1e-12 ? 0 : (x - a[0]) / d;
+    return [x, a[1] + t * (b[1] - a[1])];
+  };
+  const cutY = (a, b, y) => {
+    const d = b[1] - a[1];
+    const t = Math.abs(d) < 1e-12 ? 0 : (y - a[1]) / d;
+    return [a[0] + t * (b[0] - a[0]), y];
+  };
+  const clip = (inside, cut) => {
+    if (!cur.length) return;
+    const out = [];
+    for (let i = 0; i < cur.length; i++) {
+      const p = cur[i];
+      const prev = cur[(i + cur.length - 1) % cur.length];
+      const pin = inside(p), qin = inside(prev);
+      if (pin) {
+        if (!qin) out.push(cut(prev, p));
+        out.push(p);
+      } else if (qin) {
+        out.push(cut(prev, p));
+      }
+    }
+    cur = out;
+  };
+  clip((p) => p[0] >= x0, (a, b) => cutX(a, b, x0));
+  clip((p) => p[0] <= x1, (a, b) => cutX(a, b, x1));
+  clip((p) => p[1] >= y0, (a, b) => cutY(a, b, y0));
+  clip((p) => p[1] <= y1, (a, b) => cutY(a, b, y1));
+  return cur.length >= 3 ? cur : null;
+}
+/** 多边形（[[x,y],...]）的面积加权形心 */
+function ringCentroid2(pts) {
+  let a = 0, cx = 0, cy = 0;
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const [x0, y0] = pts[i];
+    const [x1, y1] = pts[(i + 1) % n];
+    const cr = x0 * y1 - x1 * y0;
+    a += cr;
+    cx += (x0 + x1) * cr;
+    cy += (y0 + y1) * cr;
+  }
+  a *= 0.5;
+  if (Math.abs(a) < 1e-9) {
+    let sx = 0, sy = 0;
+    for (const [x, y] of pts) { sx += x; sy += y; }
+    return { area: 0, cx: sx / n, cy: sy / n };
+  }
+  return { area: Math.abs(a), cx: cx / (6 * a), cy: cy / (6 * a) };
+}
+
+/**
+ * 文字（**按实际旋转后的矩形**，不是屏幕 AABB）的 9 个采样点是否全落在自己的领土里。
+ * @param {object} p plan 条目（wx/wy/rotate/text/style）
+ * @param {Function} measure 量字
+ * @param {Array<Array<[number,number]>>|null} ringsOverride 用这组环代替原始领土环
+ *        （给“领土被视口裁过”的可见部分用）
+ */
+function labelBoxInsideTerritory(p, measure, ringsOverride = null) {
+  let rings = ringsOverride;
+  if (!rings) {
+    const raw = areaLabelRings(p);
+    if (!raw) return true;              // 数据异常：不因此丢字
+    rings = raw.map((r) => {
+      const out = [];
+      for (const q of r) {
+        const x = Number(q && q.x), y = Number(q && q.y);
+        if (Number.isFinite(x) && Number.isFinite(y)) out.push([x, y]);
+      }
+      return out;
+    });
+  }
+  const flats = [];
+  for (const ring of rings) {
+    if (!ring || ring.length < 3) continue;
+    const flat = [];
+    for (const pt of ring) flat.push(pt[0], pt[1]);
+    flats.push(flat);
+  }
+  if (!flats.length) return false;
+  const m = measure(String(p.text || ''), p) || {};
+  const w = Math.max(0, Number(m.w) || 0);
+  const h = Math.max(0, Number(m.h) || 0);
+  if (!(w > 0) || !(h > 0)) return false;
+  const cx = Number(p.wx) || 0;
+  const cy = Number(p.wy) || 0;
+  const rot = Number(p.rotate) || 0;
+  const co = Math.cos(rot), si = Math.sin(rot);
+  for (const [ux, uy] of BOX_UNIT_PTS) {
+    const dx = ux * w / 2, dy = uy * h / 2;
+    const wx = cx + dx * co - dy * si;
+    const wy = cy + dx * si + dy * co;
+    let inside = false;
+    for (const flat of flats) {
+      if (pointInRingFlat(wx, wy, flat)) { inside = true; break; }
+    }
+    if (!inside) return false;
+  }
+  return true;
+}
+
+/**
+ * plan 条目**真正画在哪里**（世界坐标）—— 单源：`drawPlanned` 落笔 + 下面的 `drawnLabelBox`。
+ *
+ * 2026-12-11 政策（用户手绘参考图：每个区域的名字必须在**区域形状内部**、居中、沿形；
+ * “字乱跑”就是被夹回画布/被搬到“可见部分中心”造成的）：
+ *   · **面状标签（国名/省名）不夹、不搬**：位置就是布局算出来的落点（省 = 环内最好落点，
+ *     势力 = 领土形心）；放不进自己的地就缩字，缩到下限还放不进才不画（见 planWork 收口）；
+ *   · 点状标签（城镇/首都）仍按旧逻辑夹回画布（它们贴着圆点，夹一下合理）。
+ */
+function planLabelDrawPos(view, p, scale) {
+  const noDedupe = typeof window !== 'undefined' && window.__SITIAN_LABEL_NO_DEDUPE__;
+  if (!noDedupe && isAreaLabel(p)) {
+    return { x: Number(p.wx) || 0, y: Number(p.wy) || 0, rotate: Number(p.rotate) || 0 };
+  }
+  return clampLabelToCanvas(view, p, scale);
+}
+
+/**
+ * 面状标签所属领土的屏幕包围盒（屏幕 px）。plan 里带 `bboxX/bboxY/bboxW/bboxH`（世界单位），
+ * 由 `collectScenarioLabels` 从省环/势力聚合里带上来。缺数据返回 null（调用方按保守策略处理）。
+ */
+function territoryScreenBox(view, p, scale) {
+  if (!isAreaLabel(p)) return null;
+  const x = Number(p.bboxX), y = Number(p.bboxY);
+  const w = Number(p.bboxW), h = Number(p.bboxH);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !(w > 0) || !(h > 0)) return null;
+  const sx = (Number(view.cameraX) || 0) + x * scale;
+  const sy = (Number(view.cameraY) || 0) + y * scale;
+  return { x0: sx, y0: sy, x1: sx + w * scale, y1: sy + h * scale };
+}
+
+/**
+ * plan 条目**真正画在屏幕上的矩形**（屏幕 px）—— 单源：出 plan 前的最后一道去重 + 排障 dump。
+ *
+ * 为什么不能直接用排布框（2026-12-11 实测，用户的“标签重叠复发第 3 次”）：
+ *   `layoutLabels` 排完框之后，`drawPlanned` 在**落笔前还会调一次 `clampLabelToCanvas`**
+ *   把贴边标签夹回画布。排布时两个标签是分开的，夹完可能被推到同一条边上互相压住：
+ *   cells 5000/300 @0.19 实拍，排布框重叠 **0 对**、夹回画布后 **3 对**（武水/商兴、汉成/平邦、
+ *   宋郡/平邦 —— 三对全在画布边缘，且都带几十到上百 px 的夹取位移）。
+ *   所以“按排布框去重”永远是空转：它看不见夹取造成的重叠。这里按**最终落笔位置**算框
+ *   （面状标签不夹之后，就是它们在领土里的那个位置）。
+ *
+ * 两类标签不按水平框算：
+ *   · 河名沿河道排字（`drawRiverNameAlongPath`），落点不在 plan 的 (wx,wy) 上 → 不参与；
+ *   · 省名沿脊线排字（`drawProvinceNameAlongSpine`）→ 用脊线的屏幕包围盒 + 字高兜边。
+ *
+ * @param {object} view 层视图（cameraX/cameraY/w/h）
+ * @param {object} p plan 条目（wx/wy/style/text/lines/rotate/spine/kind）
+ * @param {number} scale 当前缩放
+ * @param {(text:string, cand:object)=>{w:number,h:number}} measure 量字（与排布同一份）
+ * @returns {{x0:number,y0:number,x1:number,y1:number}|null} 屏幕像素矩形；null = 不参与碰撞
+ */
+function drawnLabelBox(view, p, scale, measure) {
+  if (!p || p.kind === 'river') return null;
+  if (p.kind === 'province' && Array.isArray(p.spine) && p.spine.length >= 3) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const q of p.spine) {
+      const x = Number(view.cameraX) + (Number(q && q.x) || 0) * scale;
+      const y = Number(view.cameraY) + (Number(q && q.y) || 0) * scale;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    if (!Number.isFinite(minX)) return null;
+    const pad = (Number(p.style && p.style.fontSize) || 12) * 0.75;
+    return { x0: minX - pad, y0: minY - pad, x1: maxX + pad, y1: maxY + pad };
+  }
+  const m = measure(String(p.text || ''), p) || {};
+  const w = Math.max(0, Number(m.w) || 0);
+  const h = Math.max(0, Number(m.h) || 0);
+  if (!(w > 0) || !(h > 0)) return null;
+  const placed = planLabelDrawPos(view, p, scale);
+  const cx = Number(placed.x) * scale + (Number(view.cameraX) || 0);
+  const cy = Number(placed.y) * scale + (Number(view.cameraY) || 0);
+  const rot = Number(placed.rotate) || 0;
+  const co = Math.abs(Math.cos(rot)), si = Math.abs(Math.sin(rot));
+  const bw = w * co + h * si;
+  const bh = w * si + h * co;
+  return { x0: cx - bw / 2, y0: cy - bh / 2, x1: cx + bw / 2, y1: cy + bh / 2 };
+}
+
+/**
  * 鍒涘缓杩欎竴灞傜殑鍥涗釜鍏ュ彛銆?*缂撳瓨鎸夊疄渚?*锛堣鏂囦欢澶?鈿狅笍锛夈€?
  */
 export function createLabelLayers() {
   let planCanvas = null;
   let planCache = { refs: null, nums: null, plan: [] };
+  // 2026-12-11：手工标签覆盖（scenario.labelOverrides，世界坐标）。键 = plan 条目的 `key`。
+  // 引用一变就丢 plan 缓存（覆盖位置变了必须重算，否则拖完还画旧位置）。
+  let userOverrides = null;
+  let lastPlanView = null;
+  function setUserLabelOverrides(map) {
+    const next = map || null;
+    if (next === userOverrides) return;
+    userOverrides = next;
+    planCache = { refs: null, nums: null, plan: [] };
+  }
 
   // 2026-11-29锛堟彁閫燂級锛氶噺瀛楃粨鏋滄寜 (瀛椾綋涓? 瀛楄窛, 鏂囨湰) 缂撳瓨 鈥斺€?CJK 24MB 瀛椾綋鐨?measureText
   // 涓€娆?~0.5ms锛?5 涓渷鍚?脳 妯?绔?涓よ鍑犳。 脳 6 杞噸璇曡兘鏀掑嚭鍑犵櫨娆°€?
@@ -379,6 +606,9 @@ export function createLabelLayers() {
       (typeof window !== 'undefined' && window.__SITIAN_LABEL_LEGACY_BOX__) ? 1 : 0,
       // 2026-11-30锛氫竴娆″皾璇曞紑鍏充篃鏀瑰彉鎺掑竷缁撹锛屽繀椤昏繘缂撳瓨閿紙A/B 鍒囨崲鍚庤鐪熺殑閲嶆帓锛?
       labelOnePassMode() ? 1 : 0,
+      // 2026-12-11：最后一道去重的 A/B 开关同样改变 plan —— 不进缓存键的话，
+      // “关掉去重”会继续吃旧 plan，对照试验就成了空转。
+      (typeof window !== 'undefined' && window.__SITIAN_LABEL_NO_DEDUPE__) ? 1 : 0,
       // 鍦板舰娉ㄨ鐨勪繚鐣欏尯锛堟樉绀哄紑鍏?+ 妗ｄ綅锛変篃鏀瑰彉鎺掑竷缁撹
       view.showTerrainNames ? 1 : 0,
       // 2026-12-07锛歎I 閬尅鐭╁舰鐨?*鍥涜竟鍙栨暣**涔熻杩涚紦瀛橀敭 鈥斺€?
@@ -397,6 +627,8 @@ export function createLabelLayers() {
     const scale = view.cameraScale;
     const W = view.w;
     const H = view.h;
+    // 2026-12-11：命中测试用（点击“字”拖标签时，要拿这一帧的相机/尺度复算文字盒）
+    lastPlanView = { cameraX: view.cameraX, cameraY: view.cameraY, scale, W, H, plan: null };
     const detail = view.labelDetail();
     const caps = detailCaps(detail);
     const fontScale = view.labelScale();
@@ -550,13 +782,16 @@ export function createLabelLayers() {
           // 实测 1920 宽下大国名“德里”约 120px = 6.25% 屏宽，“孟加拉”约 80px = 4.2%，
           // “梅瓦尔”约 60px = 3.1% —— 字号随国土屏上尺寸变化，大国就是大字。
           // 旧上限 52（1080 的 4.8%）把大国的字压成小字；上限提到 68（6.3%），保留 byArea/byFit 约束。
-          const cap = Math.max(18, Math.min(86, W * 0.08));
+          const baseCap = Math.max(18, Math.min(86, W * 0.08));
+          const bigCap = Math.min(260, Math.max(baseCap, W * 0.18));
+          const grow = Math.min(1, Math.max(0, (Math.sqrt(Math.max(1, areaPx)) - 300) / 220));
+          const cap = baseCap + (bigCap - baseCap) * grow;
           const byArea = Math.max(16, Math.min(cap, Math.sqrt(Math.max(1, areaPx)) * 0.30));
           // 馃敶 2026-11-28锛氳繕瑕?*鏀惧緱涓?* 鈥斺€?瀛楀 鈮?棰嗗湡灞忓箷鐩村緞鐨?90%锛?
           //    鍚﹀垯闈㈢Н缁欑殑澶у瓧鍙蜂細鎾戝嚭鐪佺晫銆佸帇浣忛偦鍥藉悕锛?000 鐪佸疄娴嬫埅鍥撅級
           const chars = Array.from(String(lb.text || '')).length;
           const byFit = Math.sqrt(Math.max(1, lb.area)) * scale * 0.9 / Math.max(1, chars);
-          style = { ...style, fontSize: Math.min(60, Math.max(12, Math.min(byArea, byFit)) * fontScale) };
+          style = { ...style, fontSize: Math.min(cap, Math.max(12, Math.min(byArea, byFit)) * fontScale) };
         }
         // C2锛氳秴澶у浗鍚嶆部棰嗗湡涓昏酱鎺掋€佽秴瀹芥姌涓よ
         // 2026-11-29锛圥1/P2锛夛細鐪佸悕鍏堣瘯**娌胯剨绾垮集鎺?*锛堟槑鏄惧集鎵嶇敤锛夛紝鍐嶇洿鎺?绔栨帓/涓よ锛?
@@ -708,6 +943,8 @@ export function createLabelLayers() {
         }
         cands.push({
           id: lb.kind + ':' + lb.text,
+          // 2026-12-11：稳定 key（势力 = era|owner；省 = 省 id）—— 手工标签覆盖按它落库
+          key: lb.key || null,
           kind: lb.kind,          // 'province' | 'polity'
           text: lb.text,
           x: anchorX, y: anchorY,
@@ -716,6 +953,11 @@ export function createLabelLayers() {
           lines: shape ? shape.lines : null,
           rotate: shape && shape.rotate ? shape.rotate : 0,
           spine: curved ? lb.spine : null,
+          // 2026-12-11：领土包围盒原点/尺寸（世界单位）—— 夹回画布后要验“字还在不在自己国土上”
+          bboxX: lb.bboxX, bboxY: lb.bboxY, bboxW: lb.bboxW, bboxH: lb.bboxH,
+          // 领土的环（世界坐标）：省 = 自身环；势力 = 旗下各省环的引用。字盒 9 点要全在环内。
+          ringPoints: lb.ringPoints || null,
+          rings: lb.rings || null,
           // 鍔垮姏鍚?鐪佸悕鏄?*闈㈢姸澶у瓧**锛氬煄甯傚渾鐐逛笉璇ユ妸瀹冩尅鎺夛紙EU4 閲屽浗鍚嶇洿鎺ュ帇鍦ㄥ煄甯備笂锛?
           ignoreSoftObstacles: true,
           // 2026-11-29锛氳惤鐐圭敱 bestBoxAnchor 閫夛紱鍙︾粰鍑犱釜楠岃繃鍦ㄧ渷鍐呯殑灏忔鎸綅锛堥槻鎾炰涪锛?
@@ -848,6 +1090,12 @@ export function createLabelLayers() {
     // 2026-11-30锛堜竴娆″皾璇曪級锛氬彧缂╄繃 1 杞椂瀛楀彿杩樺彲鑳芥槸 30~48px锛岀洿鎺ュ己鍒朵細鍘嬩綇涓€鐗囷紝
     // 缁熶竴鍘嬪埌 16~18px锛堟棫 6 杞矾寰勬湰鏉ヤ篃浼氱缉鍒拌繖涓尯闂达級锛涘叧鎺夊紑鍏虫椂淇濇寔鏃у彛寰勩€?
     const forced = [];
+    // 🔴 2026-12-11（用户：“标签重叠…这是复发（至少第三次）”）：
+    //   `hits()` 原来只跟 `placedAll`（**主排布**）比，而 forced 落下的标签**没有回写进碰撞表** ——
+    //   于是“兜底队列里的相邻两条”可以互相压在一起。补 `forcedBoxes` 台账（这一段是对的），
+    //   但**不是** 0.19 档实拍那三对的成因：那里 forced 省名整层被 overviewDrop 跳过，
+    //   三对是国名（polity）在“夹回画布”时被推到同一条边上（见下面 §最后一道统一去重）。
+    const forcedBoxes = [];
     // 馃敶 2026-12-03锛堢敤鎴凤細"鏂囧瓧浜掔浉閬尅"锛夛細姒傝妗?*涓嶅啀**鎶婅涓嶄笅鐨勭渷鍚嶅己鍒跺鍥炶惤鐐广€?
     // 鍘熸潵 remaining 閲岀殑鐪佸悕涓€寰?forced 鍒?16~18px锛?娌″瓧鐨勭渷涓嶈兘鎺ュ彈"锛?026-11-29 瀹氱殑锛夛紝
     // 72 涓渷鍦?fit 妗ｆ牴鏈笉鍙兘閮借涓?鈫?灞忓箷涓婃槸涓€鍧ㄩ噸鍙犲瓧銆傜幇鍦ㄦ槸鍦板浘姒傛嫭锛?
@@ -890,12 +1138,14 @@ export function createLabelLayers() {
         if (!(w2 > 0) || !(h2 > 0)) return null;
         return { x0: c.x - w2 / 2, y0: c.y - h2 / 2, x1: c.x + w2 / 2, y1: c.y + h2 / 2 };
       };
-      const hits = (box) => box && placedAll.some((p) => p.box && rectsOverlap(box, p.box, 0));
+      const hits = (box) => box && (placedAll.some((p) => p.box && rectsOverlap(box, p.box, 0))
+        || forcedBoxes.some((b) => rectsOverlap(box, b, 0)));
       const box0 = mkBox(forcedFs);
       if (hits(box0)) {
         const shrunk = Math.max(11, Math.round(forcedFs * 0.8));
         const box1 = shrunk < forcedFs ? mkBox(shrunk) : null;
-        if (!box1 || hits(box1)) continue;             // 鈶?璁╀笉鍔ㄤ簡锛氳繖涓€鏉′笉鐢?
+        if (!box1 || hits(box1)) continue;
+        forcedBoxes.push(box1);            // 落一条进碰撞表，下一条必须绕开它
         forced.push({
           kind: c.kind,
           text: c.text,
@@ -911,6 +1161,7 @@ export function createLabelLayers() {
         });
         continue;
       }
+      forcedBoxes.push(box0);
       forced.push({
         kind: c.kind,
         text: c.text,
@@ -956,6 +1207,7 @@ export function createLabelLayers() {
     }
     const plan = placedFinal.map((p) => ({
       kind: p.kind,
+      key: p.key || null,     // 手工标签覆盖的落库键（见 planWork 里的 applyOverrides）
       text: p.text,
       style: p.style,
       highlight: !!p.highlight,
@@ -965,20 +1217,226 @@ export function createLabelLayers() {
       rotate: p.rotate || 0,
       spine: p.spine || null,
       path: p.kind === 'river' ? (p.path || null) : null,
+      // 2026-12-11：领土包围盒（世界单位）随 plan 带上 —— 收口处要验“夹完还在不在自己国土上”
+      bboxX: p.bboxX, bboxY: p.bboxY, bboxW: p.bboxW, bboxH: p.bboxH,
+      // 领土的环（世界坐标）：字盒 9 点必须全落在里面（省=自身环；势力=旗下各省环之一）
+      ringPoints: p.ringPoints || null,
+      rings: p.rings || null,
     }));
     plan.push(...forced);
+    // 2026-12-11：手工标签覆盖优先 —— 用户拖过的位置/角度直接落位，跳过自动收口（用户说了算）。
+    if (userOverrides) {
+      for (const p of plan) {
+        const ov = p.key ? userOverrides[p.key] : null;
+        if (!ov) continue;
+        if (Number.isFinite(Number(ov.x))) p.wx = Number(ov.x);
+        if (Number.isFinite(Number(ov.y))) p.wy = Number(ov.y);
+        if (ov.rotate !== null && ov.rotate !== undefined && Number.isFinite(Number(ov.rotate))) {
+          p.rotate = Number(ov.rotate);
+        }
+        p.userPlaced = true;
+      }
+    }
+    // 🔴 2026-12-11（用户：“标签重叠…这是复发（至少第三次）”“文字还在满屏幕到处乱飞”）：
+    //   **最后一道收口**，做两件事（都在“真正画出来的矩形”上判，`drawnLabelBox()` 与
+    //   `drawPlanned` 的落笔位置同源）：
+    //   ① 面状标签（国名/省名）**夹回画布之后必须还在自己的领土包围盒里**。旧行为是夹完就画：
+    //      大势力的落点在画布外，字被拽到画布边上 —— 可能落到海上或邻国，就是用户说的“乱飞”；
+    //      排布框本来不叠，夹完才会叠（实测：排布框重叠 0 对 → 夹回画布后 3 对）。
+    //      注意不是“一夹就丢”：只露一部分、但字夹完仍落在自己国土上的（示例世界 105% 的汉顺），
+    //      照常画 —— 小挪一下还在自己的地上，不叫乱飞。
+    //   ② 剩下的按优先级（国名 > 省名 > 首都 > 城镇；河名沿河排字，不参与）去重，
+    //      剔掉落笔矩形仍相交的低优先级标签。算法仍只有一份：`utils/labelEngine.js#dropOverlaps`。
+    //   A/B 开关：`window.__SITIAN_LABEL_NO_DEDUPE__ = true` 整体退回旧行为（全夹 + 不去重），
+    //   只用于同机位对照，生产不设。
+    if (typeof window === 'undefined' || !window.__SITIAN_LABEL_NO_DEDUPE__) {
+      const boxes = new Map();
+      const kept0 = [];
+      const droppedDiag = (typeof window !== 'undefined' && window.__SITIAN_LABEL_PLAN_DUMP__) ? [] : null;
+      if (droppedDiag) window.__SITIAN_LABEL_DROPPED__ = droppedDiag;
+      const noteDrop = (p, why) => {
+        if (!droppedDiag) return;
+        droppedDiag.push({
+          text: String(p.text || '').slice(0, 12), kind: p.kind, why,
+          fs: Number(p.style && p.style.fontSize) || 0,
+          wx: Number(p.wx) || 0, wy: Number(p.wy) || 0,
+          tbox: (() => { const t = territoryScreenBox(view, p, scale); return t ? [t.x0, t.y0, t.x1, t.y1] : null; })(),
+        });
+      };
+      // 参考图口径（用户 2026-12-11 手绘：每个区域的名字必须在**区域形状内部**、居中、沿形；
+      // 放不进就缩字，缩到下限还放不进才不画）。**不夹回画布、不搬到画布边上**。
+      // 领土被视口裁掉一部分时，落点取“可见那块领土”的形心（不是整个领土的形心、更不是
+      // 视口中心）—— 字永远在**看得见的那块自己的地**里。
+      const fitArea = (p) => {
+        const fs0 = Number(p.style && p.style.fontSize) || 12;
+        const fsMin = Math.max(10, Math.ceil(fs0 * 0.25));
+        // 可见视口的世界矩形
+        const vx0 = (0 - view.cameraX) / scale, vx1 = (W - view.cameraX) / scale;
+        const vy0 = (0 - view.cameraY) / scale, vy1 = (H - view.cameraY) / scale;
+        const rawRings = areaLabelRings(p);
+        let visRings = null;
+        if (rawRings) {
+          visRings = [];
+          for (const r of rawRings) {
+            const c = clipRingToRect(r, vx0, vy0, vx1, vy1);
+            if (c) visRings.push(c);
+          }
+          if (!visRings.length) return null;      // 领土完全不在视口里 → 不画
+        }
+        const fitAt = (wx, wy) => {
+          const base = { ...p, wx, wy };
+          let b = drawnLabelBox(view, base, scale, measure);
+          if (b && labelBoxInsideTerritory(base, measure, visRings)) {
+            return { wx, wy, fs: fs0, box: b };
+          }
+          let fs = Math.floor(fs0 * 0.9);
+          while (fs >= fsMin) {
+            const q = { ...base, style: { ...p.style, fontSize: fs } };
+            b = drawnLabelBox(view, q, scale, measure);
+            if (b && labelBoxInsideTerritory(q, measure, visRings)) {
+              return { wx, wy, fs, box: b };
+            }
+            fs = Math.floor(fs * 0.9);
+          }
+          return null;
+        };
+        // ① 先试原地（领土里算出来的落点）
+        let hit = fitAt(Number(p.wx) || 0, Number(p.wy) || 0);
+        // ② 原地放不进（形心在画外/字比可见部分大）→ 落到“可见领土最大一块的形心”
+        if (!hit && visRings.length) {
+          let best = null;
+          for (const ring of visRings) {
+            const c = ringCentroid2(ring);
+            if (!best || c.area > best.area) best = c;
+          }
+          if (best) hit = fitAt(best.cx, best.cy);
+        }
+        if (!hit) return null;
+        if (hit.wx !== (Number(p.wx) || 0) || hit.wy !== (Number(p.wy) || 0)) {
+          p.wx = hit.wx;
+          p.wy = hit.wy;
+          // 搬到“可见那块领土”的形心后，整块的走向不一定适用 —— 按用户手绘参考图：
+          // 这种只露一部分的区域，名字**水平**放，不跟着整块领土的轴乱转。
+          p.rotate = 0;
+          p.moved = true;
+        }
+        if (hit.fs < fs0) {
+          p.fs0 = fs0;
+          p.style = { ...p.style, fontSize: hit.fs };
+        }
+        p.fitRings = visRings;    // 供下面的“缩字避重叠”复用同一组可见领土环
+        return hit.box;
+      };
+      for (const p of plan) {
+        let box = drawnLabelBox(view, p, scale, measure);
+        // 手工覆盖的标签：位置/角度是用户定的，不做“放不进就丢”的自动收口，也不参与缩字
+        if (p.userPlaced) {
+          if (box) { boxes.set(p, box); kept0.push(p); }
+          continue;
+        }
+        const isSpineArea = isAreaLabel(p) && Array.isArray(p.spine) && p.spine.length >= 3;
+        if (isAreaLabel(p) && !isSpineArea) {
+          box = fitArea(p);
+          if (!box) { noteDrop(p, 'fit'); continue; }   // 缩到下限还放不进自己的地 → 不画（宁可少标）
+        } else if (box && isAreaLabel(p)) {
+          // 沿脊线排字的省名：字跟着脊线走，不做缩字（框是脊线包围盒）；只要不出画布
+          if (box.x0 < -2 || box.y0 < -2 || box.x1 > W + 2 || box.y1 > H + 2) { noteDrop(p, 'spine-out'); continue; }
+        }
+        if (box) boxes.set(p, box);
+        kept0.push(p);
+      }
+      const rank = (k) => (k === 'polity' ? 4 : k === 'province' ? 3
+        : k === 'capital' ? 2 : k === 'town' ? 1 : 0);
+      // 先按优先级排序（同档比字号）；面状标签重叠时**先缩字再考虑不画** ——
+      // 参考图里每个区域都有名字，只有缩到下限还互相压住才丢。最终保持原 plan 顺序落笔。
+      const order = kept0.map((p, i) => ({ p, i }))
+        .sort((a, b) => (rank(b.p.kind) - rank(a.p.kind))
+          || ((Number(b.p.style && b.p.style.fontSize) || 0) - (Number(a.p.style && a.p.style.fontSize) || 0))
+          || (a.i - b.i));
+      const keptSet = new Set();
+      const taken = [];
+      for (const { p } of order) {
+        // 手工覆盖的：永远保留（用户自己摆的位置，压住别人也认）
+        if (p.userPlaced) {
+          const b = drawnLabelBox(view, p, scale, measure);
+          if (b) { taken.push(b); keptSet.add(p); }
+          continue;
+        }
+        const fs0 = Number(p.style && p.style.fontSize) || 12;
+        const canShrink = isAreaLabel(p) && Array.isArray(p.fitRings);
+        const fsMin = canShrink ? Math.max(10, Math.ceil(fs0 * 0.25)) : fs0;
+        for (let fs = fs0; fs >= fsMin; fs = Math.floor(fs * 0.9)) {
+          const q = fs === fs0 ? p : { ...p, style: { ...p.style, fontSize: fs } };
+          const b = drawnLabelBox(view, q, scale, measure);
+          if (!b) continue;
+          if (canShrink && !labelBoxInsideTerritory(q, measure, q.fitRings)) continue;
+          if (taken.some((t) => rectsOverlap(b, t, 0))) continue;
+          if (fs !== fs0) {
+            p.fs0 = p.fs0 || fs0;
+            p.style = { ...p.style, fontSize: fs };
+          }
+          taken.push(b);
+          keptSet.add(p);
+          break;
+        }
+      }
+      const kept = kept0.filter((p) => keptSet.has(p));
+      if (droppedDiag) {
+        for (const p of kept0) if (!keptSet.has(p)) noteDrop(p, 'overlap');
+      }
+      plan.length = 0;
+      plan.push(...kept);
+    }
     planCache = { refs, nums, plan };
+    if (lastPlanView) lastPlanView.plan = plan;
     // 鍙璇婃柇鍙ｏ紙2026-12-07锛夛細鎶?鏈€缁堢湡鐨勪細鐢诲嚭鏉ョ殑 plan"闇插嚭鏉ワ紝渚涙帓闅滆剼鏈煡
     // "鏌愬嚑涓瓧鍒板簳鏄皝鎺掔殑銆佹槸涓嶆槸 forced銆佽惤鐐瑰湪涓嶅湪宸︽爮搴曚笅"銆?
     // 涔嬪墠鍙兘闈犳埅鍥剧寽锛岀粫浜嗗緢澶氬集璺?鈥斺€?杩欎釜鍙ｄ笉鍙備笌娓叉煋锛屽紓甯镐篃涓嶅奖鍝嶆湰甯с€?
     if (typeof window !== 'undefined' && window.__SITIAN_LABEL_PLAN_DUMP__) {
       try {
-        window.__SITIAN_LABEL_PLAN_DUMP__ = plan.map((p) => ({
-          kind: p.kind, text: String(p.text || '').slice(0, 12), forced: !!p.forced,
-          fs: p.style && p.style.fontSize, wx: p.wx, wy: p.wy,
-          sx: p.wx * scale + view.cameraX, sy: p.wy * scale + view.cameraY,
-        }));
-      } catch (_) { /* 璇婃柇涓嶅奖鍝嶆覆鏌?*/ }
+        // 2026-12-11：dump 必须给**真正画出来的位置**。label 的落点在 `drawPlanned` 里还会被
+        // `clampLabelToCanvas` 夹回画布一次；只 dump 排布坐标，运行期判据就会把“夹完才叠”
+        // 的标签判成没问题 —— 这正是上一轮“改了没效果、截图哈希不变”的盲点。
+        // `box` 与去重用的是同一个函数（`drawnLabelBox`），判据与产品同源。
+        window.__SITIAN_LABEL_PLAN_DUMP__ = plan.map((p) => {
+          const sx = p.wx * scale + view.cameraX;
+          const sy = p.wy * scale + view.cameraY;
+          const pos = planLabelDrawPos(view, p, scale);
+          const cx = Number(pos.x) * scale + view.cameraX;
+          const cy = Number(pos.y) * scale + view.cameraY;
+          const box = drawnLabelBox(view, p, scale, measure);
+          const terr = territoryScreenBox(view, p, scale);
+          const m2 = measure(String(p.text || ''), p) || {};
+          return {
+            kind: p.kind, text: String(p.text || '').slice(0, 12), forced: !!p.forced,
+            key: p.key || null,
+            fs: p.style && p.style.fontSize,
+            // fit-before-drop 缩过字的记原字号（fs < fs0 = 这一条被缩过）
+            fs0: (p.fs0 || (p.style && p.style.fontSize)),
+            // 这一条走没走“缩字 / 改落点”的补救（诊断用；正常视野里大多为 false）
+            moved: !!(p.moved || p.fs0),
+            wx: p.wx, wy: p.wy,
+            sx, sy, cx, cy,
+            w: Math.max(0, Number(m2.w) || 0), h: Math.max(0, Number(m2.h) || 0),
+            lines: Array.isArray(p.lines) ? p.lines.length : 0,
+            spine: Array.isArray(p.spine) ? p.spine.length : 0,
+            rotate: Number(pos.rotate) || 0,
+            // 真正落笔的屏幕矩形；null = 沿河排字（河名）不参与碰撞
+            box: box ? [box.x0, box.y0, box.x1, box.y1] : null,
+            // 所属领土的屏幕包围盒（只对面状标签有）；判据用它验“字还在不在自己地上”
+            tbox: terr ? [terr.x0, terr.y0, terr.x1, terr.y1] : null,
+            // 落点是否在画布内；文字盒是否全在自己的领土里（面状标签、非沿脊线排字）
+            anchorIn: (sx >= -2 && sx <= W + 2 && sy >= -2 && sy <= H + 2),
+            polyOk: (box && isAreaLabel(p) && !(Array.isArray(p.spine) && p.spine.length >= 3))
+              ? labelBoxInsideTerritory(p, measure) : null,
+            dx: cx - sx, dy: cy - sy,
+          };
+        });
+        window.__SITIAN_LABEL_PLAN_DUMP_META__ = {
+          scale, cameraX: view.cameraX, cameraY: view.cameraY, w: W, h: H,
+          t: (typeof performance !== 'undefined' ? performance.now() : Date.now()),
+        };
+      } catch (_) { /* 诊断不影响渲染 */ }
     }
     if (typeof window !== 'undefined' && window.__SITIAN_LABEL_STATS__
       && typeof performance !== 'undefined') {
@@ -1173,6 +1631,7 @@ export function createLabelLayers() {
 
   /** 鐢诲嚭鎺掑竷缁撹閲岀殑鎸囧畾妗ｄ綅锛堜笘鐣屽潗鏍?鈫?drawStyledLabel锛?*/
   function drawPlanned(c, view, kinds, cachedPlan = null, incremental = false) {
+    setUserLabelOverrides((view.selectedScenario && view.selectedScenario.labelOverrides) || null);
     const plan = Array.isArray(cachedPlan) && cachedPlan.length ? cachedPlan
       : (incremental ? getPlanIncremental(view) : getPlan(view));
     if (!plan.length) return;
@@ -1185,9 +1644,11 @@ export function createLabelLayers() {
       if (lb.kind === 'province' && Array.isArray(lb.spine) && lb.spine.length >= 3) {
         if (drawProvinceNameAlongSpine(c, view, lb, scale)) continue;
       }
-      // 2026-11-27锛圚RE 鍙傝€冨浘锛夛細璐磋竟鍦板悕琚敾甯冭鍗婃埅銆傛帓甯冮樁娈垫病绠楀睆骞曡竟缂橈紱
-      // 杩欓噷涓嶄涪鏍囩锛屽彧鎶婅惤鐐?*澶瑰洖鐢诲竷鍐?*锛堝す瀹屽彲鑳戒笌閭绘爣閲嶅彔锛屼絾鑷冲皯璇诲緱鍏級銆?
-      const placed = clampLabelToCanvas(view, lb, scale);
+      // 2026-11-27（HRE 参考图）：贴边地名被画布裁半截。排布阶段没算屏幕边缘；
+      // 这里不丢标签，只把落点**夹回画布内**（夹完可能与邻标重叠，但至少读得全）。
+      // 2026-12-11：国名/省名例外 —— 夹回会把字从领土上拽到画布边（用户：“乱飞”），
+      // 它们改成“放不进画布就不画”（判定在 plan 收口处），这里只夹点状标签。
+      const placed = planLabelDrawPos(view, lb, scale);
       drawStyledLabel(c, lb.text, placed.x, placed.y, lb.style, {
         align: 'center',
         baseline: 'middle',
@@ -1201,6 +1662,8 @@ export function createLabelLayers() {
 
   /** 鐪佸悕 + 鍔垮姏鍚嶏紙闂ㄦ帶鍦ㄥ眰閲岋細涓や釜寮€鍏冲悇鑷敓鏁堬級 */
   function drawPolity(c, view, useCachedPlan = false) {
+    // 手工覆盖（scenario.labelOverrides）优先：引用变了就重排，用户拖过的位置立刻生效
+    setUserLabelOverrides((view.selectedScenario && view.selectedScenario.labelOverrides) || null);
     if (!view.showPolityLabels && !view.showProvinceNames) {
       // 鏃у疄鐜板彧鍒?showPolityLabels锛涗袱涓紑鍏抽兘鍦ㄦ椂涔熷緱鈥滃崟寮€鐪佸悕鈥濊兘鍑哄瓧
       if (!view.showProvinceNames) return;
@@ -1302,5 +1765,36 @@ export function createLabelLayers() {
     });
   }
 
-  return { getPlan, drawPlanned, drawPolity, drawTerrain, drawScenarioLabels };
+  /**
+   * 命中测试：屏幕坐标 (sx, sy) 落在哪个面状标签的文字盒里。返回 { key, kind, text } 或 null。
+   * 用最近一次 plan 的相机/尺度复算（点击前刚渲染过，一致）。
+   */
+  function hitTestAreaLabel(sx, sy) {
+    const lv = lastPlanView;
+    if (!lv || !lv.plan || !lv.plan.length || !(lv.scale > 0)) return null;
+    const view = { cameraX: lv.cameraX, cameraY: lv.cameraY, cameraScale: lv.scale, w: lv.W, h: lv.H };
+    const measure = (text, cand) => (cand && Array.isArray(cand.lines) && cand.lines.length > 1
+      ? measureTextBlockWithStyle(cand.lines, cand.style) : measureTextWithStyle(text, cand.style));
+    let hit = null;
+    for (const p of lv.plan) {
+      if (!isAreaLabel(p) || !p.key) continue;
+      // 2026-12-13：命中框必须是**文字盒**，不是领土包围盒 —— 用户要虚线框住“岭林”两个字，
+      // 不是框住整个省（面板/拖拽误触也大）。旋转标签按 AABB 包住文字。
+      const m = measure(p.text, p);
+      if (!m || !(m.w > 0) || !(m.h > 0)) continue;
+      const cx = (Number(lv.cameraX) || 0) + (Number(p.wx) || 0) * lv.scale;
+      const cy = (Number(lv.cameraY) || 0) + (Number(p.wy) || 0) * lv.scale;
+      const rad = (Number(p.rotate) || 0) * Math.PI / 180;
+      const cc = Math.abs(Math.cos(rad)), ss = Math.abs(Math.sin(rad));
+      const bw = m.w * cc + m.h * ss, bh = m.w * ss + m.h * cc;
+      const tb = { x0: cx - bw / 2, y0: cy - bh / 2, x1: cx + bw / 2, y1: cy + bh / 2 };
+      if (sx < tb.x0 - 6 || sx > tb.x1 + 6 || sy < tb.y0 - 6 || sy > tb.y1 + 6) continue;
+      if (!hit || (p.kind === 'polity' && hit.kind !== 'polity')) {
+        hit = { key: p.key, kind: p.kind, text: String(p.text || ''), box: tb };
+      }
+    }
+    return hit;
+  }
+
+  return { getPlan, drawPlanned, drawPolity, drawTerrain, drawScenarioLabels, setUserLabelOverrides, hitTestAreaLabel };
 }
