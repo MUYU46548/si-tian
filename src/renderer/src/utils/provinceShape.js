@@ -569,7 +569,10 @@ function needleCleaned(points, pins) {
 // 参数是离线量出来的（不是试出来的）：40 省扫描 λ=0.4~0.6 / 2~4 轮 ——
 //   原始转角中位 37° / p90 132°；
 //   λ=0.5 × 3 轮 → 中位 10° / p90 35°，最大偏移 3.6 世界单位（7.5px@2.09×，且都发生在尖刺上）。
-const LAPLACIAN_PASSES = 3;
+// 2026-12-13 18:10：由 3 次改为 **40 次** —— 依据是 `build/vector-band-proto/proto4.html`
+// （iters=40&k=0.5）产出的 `proto4-6.png`：用户 17:33 亲自截图并认定「四道线全顺滑、没有像素和串珠」。
+// 上一轮会话把它判成「省形变成团」而没落进产品，于是好状态只活在原型里。
+const LAPLACIAN_PASSES = 40;
 const LAPLACIAN_LAMBDA = 0.5;
 const laplacianCache = new WeakMap();
 
