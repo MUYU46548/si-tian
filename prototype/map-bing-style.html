@@ -27,6 +27,7 @@
   <div class="bar"><b id="title">江城 · 必应画风原型</b><span id="stat"></span></div>
   <div class="panel">
     <div class="row"><label>骨架</label><select id="skeleton"><option value="radial">放射+环</option><option value="grid">网格</option><option value="mixed">混合</option></select></div>
+    <div class="row"><label>时代</label><select id="era"><option value="stone">砖石城</option><option value="earth">土城</option><option value="ruin">残城</option></select></div>
     <div class="row"><label>弯曲度 <b id="vCurv">0.55</b></label><input id="curv" type="range" min="0" max="1" step="0.05" value="0.55"></div>
     <div class="row"><label>密度 <b id="vDen">1.0</b></label><input id="den" type="range" min="0.5" max="2" step="0.1" value="1.0"></div>
     <div class="row"><label>街区 <b id="vBlk">30</b></label><input id="blk" type="range" min="16" max="60" step="2" value="30"></div>
@@ -64,6 +65,7 @@ const CFG = {
   curvature: 0.55,      // 0 直 / 1 极弯（真实图里那种九曲路）
   blockSize: 30,        // 支路网格斑块大小 px
   density: 1.0,         // 街道密度倍率
+  era: 'stone',         // 时代：stone 砖石 / earth 土城（木栅+干壕+少门）/ ruin 残城（墙断成段）
   seed: SEED,
 };
 function ihash(x, y, t) {
@@ -691,7 +693,27 @@ function buildCountry() {
 // 与原型既有语义的关系：墙走 urbanAt≈0.115（= 铺街的下限）再外移 2.5px，所以墙包住全部街道；
 // 街区面（≥0.14）在墙内，郊野（<0.30）可能从墙根露出来 —— 那是城内园地，不是 bug。
 const WALL = { thick: 4.6, moat: 16, clear: 4.5, gap: 7, towerStep: 76 };
-const WALL_PAL = { case: '#7e7462', stone: '#f2e9d4', tower: '#f4eddb', post: '#f5efdd', bridge: '#eae3d0' };
+/** 时代 → 墙的形制（抄源 walls.ts：stone/palisade 两 kind + remnant 残段）。
+ *  thick 墙厚 / towers 沿墙补塔间距 / gates 门数上限 / moat 壕宽 / moatKind water|dry / road 街宽倍率 / keep 完整度（残城） */
+const ERA = {
+  stone: { name: '砖石城', thick: 4.6, towers: 76, gates: 8, moat: 16, moatKind: 'water', road: 1.0 },
+  earth: { name: '土城', thick: 8.6, towers: 132, gates: 3, moat: 14, moatKind: 'dry', road: 0.82 },
+  ruin: { name: '残城', thick: 3.4, towers: 96, gates: 3, moat: 16, moatKind: 'water', road: 1.0, keep: 0.42 },
+};
+const eraNow = () => ERA[CFG.era] || ERA.stone;
+const WALL_PAL = {
+  stone: { case: '#7e7462', face: '#f2e9d4', tower: '#f4eddb', post: '#f5efdd', bridge: '#eae3d0' },
+  // 土城：夯土色（无石芯），木栅用深褐虚线压在外沿
+  earth: { case: '#b3a17c', face: '#dccfae', tower: '#cdbd9b', post: '#d3c3a0', bridge: '#cdbd9b', fence: '#9c855e' },
+  // 残城：风化的浅灰褐，墙薄、缺口多
+  ruin: { case: '#8b8271', face: '#e9e3d3', tower: '#ece7d8', post: '#ece7d8', bridge: '#e6e0d0' },
+};
+const wallPal = (era) => WALL_PAL[era] || WALL_PAL.stone;
+/** 干壕/水壕的横断面配色 */
+const MOAT_PAL = {
+  water: { edge: '#8ac6e4', fill: '#b2dcf1', inner: '#cbe9f8', a: 0.35 },   // 与 PAL.water 同色（PAL 在后面声明，不能在这里引用）
+  dry: { edge: '#b9a97f', fill: '#c3b48e', inner: '#8f7f5c', a: 0.55 },  // 干壕：壕底比土墙暗、比田野沉  // 干壕：土壁 + 壕底暗影，没有水面
+};
 
 const D2 = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 /** 点到线段的距离、参数与最近点 */
@@ -877,7 +899,7 @@ function wallGates(loop, arterials) {
   return out;
 }
 /** 敌台：断口两端（水门/桥头）必有，拐角大处必有，长墙每 step 补一座 */
-function wallTowers(loop, solid, gates) {
+function wallTowers(loop, solid, gates, step = WALL.towerStep) {
   const n = loop.length, out = [];
   const gateNear = (q) => gates.some((g) => D2(g.p, q) < 15);
   const free = (q, r) => !gateNear(q) && !out.some((t) => D2(t, q) < r);
@@ -900,7 +922,7 @@ function wallTowers(loop, solid, gates) {
   for (let i = 0; i < n; i++) {
     if (!solid[i]) { since = 0; continue; }
     since += D2(loop[i], loop[(i + 1) % n]);
-    if (since > WALL.towerStep && free(loop[i], 14)) { out.push(loop[i]); since = 0; }
+    if (since > step && free(loop[i], 14)) { out.push(loop[i]); since = 0; }
   }
   return out;
 }
@@ -960,9 +982,22 @@ function densifyLine(pts, step) {
   return out;
 }
 function buildWall(arterials) {
+  const E = eraNow();
   const base = offsetLoop(simplifyLoop(urbanWallLoop(0.115), 12), 2.5);
   const tidy = tidyLoop(base, 22);
   const { loop, solid } = densifyWall(tidy);
+  // 残城：按"完整度"把墙断成一段段（每 ~30 个顶点一块，ihash 定去留）——
+  // 断口自然生成残端塔，护城河跟着断，城门只留还能开在实心墙上的
+  if (E.keep) {
+    // 按边成段：墙环只有 30~40 个顶点（每个 ~80px），所以块长按 2 条边（~160px）取，太粗会整圈全灭/全留
+    // 每块 1~3 条边（80~240px），块长也随 hash 变，缺口才不会一圈等宽
+    let i = 0;
+    while (i < solid.length) {
+      const len = 1 + Math.floor(ihash(i, 5, 409) * 3);
+      const keep = ihash(i, 3, 411) < E.keep;
+      for (let k = 0; k < len && i < solid.length; k++, i++) if (!keep) solid[i] = false;
+    }
+  }
   const gates = wallGates(loop, arterials).filter((g) => {
     // 门只能开在实心墙段上：贴着水口的门会被插进"断口"里，把墙架到水上
     for (let i = 0; i < loop.length; i++) {
@@ -970,7 +1005,7 @@ function buildWall(arterials) {
       if (segDist(g.p, loop[i], loop[(i + 1) % loop.length]).d < 0.5) return true;
     }
     return false;
-  });
+  }).slice(0, E.gates);
   for (const g of gates) {
     let bi = 0, bd = 1e9;
     for (let i = 0; i < loop.length; i++) {
@@ -982,13 +1017,15 @@ function buildWall(arterials) {
     solid.splice(bi + 1, 0, true);
   }
   const gateIdx = gates.map((g) => loop.indexOf(g.p));
-  const towers = wallTowers(loop, solid, gates);
-  const moatD = WALL.thick / 2 + WALL.clear + WALL.moat / 2;
+  const towers = wallTowers(loop, solid, gates, E.towers);
+  const moatD = E.thick / 2 + WALL.clear + E.moat / 2;
   const moat = wallMoat(loop, solid, moatD)
     .map((r) => {
       const line = densifyLine(r, 6);
-      line.unshift(...moatToWater(line[0]).reverse());     // 头：倒着接
-      line.push(...moatToWater(line[line.length - 1]));    // 尾：顺着接
+      if (E.moatKind === 'water') {                        // 水壕才挖进江/湖；干壕停在岸上
+        line.unshift(...moatToWater(line[0]).reverse());   // 头：倒着接
+        line.push(...moatToWater(line[line.length - 1]));  // 尾：顺着接
+      }
       return line;
     })
     // 去掉废段：偏移在尖角上绞出来的小闭环（首尾重合）、以及两头都缩到同一处水里的小碎片
@@ -1007,7 +1044,7 @@ function buildWall(arterials) {
     g.bridge = [-9, 9].every((s) => moat.some((r) => r.some((q) =>
       D2(q, [g.p[0] + nx * moatD + tx * s, g.p[1] + ny * moatD + ty * s]) < 4.5)));
   }
-  return { loop, solid, gates, gateIdx, towers, moat, moatD };
+  return { loop, solid, gates, gateIdx, towers, moat, moatD, thick: E.thick, moatW: E.moat, moatKind: E.moatKind, era: CFG.era };
 }
 
 // ── 绘制 ────────────────────────────────────────────────────────────
@@ -1350,8 +1387,9 @@ const ROAD = {
 function drawRoad(segs, cls) {
   const R = ROAD[cls];
   if (!R || !segs.length) return;
-  if (R.case) strokePolylines(segs, R.edge, R.case);
-  strokePolylines(segs, R.fill, R.w);
+  const k = eraNow().road;                     // 土城：窄巷（0.82 倍）
+  if (R.case) strokePolylines(segs, R.edge, Math.max(1.2, R.case * k));
+  strokePolylines(segs, R.fill, Math.max(0.8, R.w * k));
 }
 /** 去掉碎段：<minLen 的残段是"塑料屑"（流线在城边/水边被截断的尾巴），剪掉比留着干净 */
 function trimRuns(segs, minLen = 12) {
@@ -1511,11 +1549,12 @@ function drawMoat() {
   const W = CITY_DATA.wall;
   if (!W || !W.moat.length) return;
   ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
+  const M = MOAT_PAL[W.moatKind] || MOAT_PAL.water;
   for (const r of W.moat) {
-    strokeOne(r, PAL.waterEdge, WALL.moat + 2.6);
-    strokeOne(r, PAL.water, WALL.moat);
-    ctx.save(); ctx.globalAlpha = 0.35;
-    strokeOne(r, PAL.waterInner, WALL.moat * 0.4);
+    strokeOne(r, M.edge, W.moatW + 2.6);
+    strokeOne(r, M.fill, W.moatW);
+    ctx.save(); ctx.globalAlpha = M.a;
+    strokeOne(r, M.inner, W.moatW * 0.4);
     ctx.restore();
   }
 }
@@ -1524,6 +1563,7 @@ function drawWall() {
   const W = CITY_DATA.wall;
   if (!W) return;
   const { loop, solid, gates, gateIdx, towers } = W;
+  const pal = wallPal(W.era), thick = W.thick;
   const n = loop.length, gap = WALL.gap;
   const isGate = new Set(gateIdx);
   ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
@@ -1548,13 +1588,45 @@ function drawWall() {
     cur.push(b);
   }
   if (cur.length > 1) runs.push(cur);
-  strokePolylines(runs, WALL_PAL.case, WALL.thick + 1.3);
-  strokePolylines(runs, WALL_PAL.stone, WALL.thick - 1.0);
-  // 敌台（圆点）：角楼与马面在这个缩放级别就是一个凸出的小圆
+  if (W.era === 'ruin') {
+    // 遗址线：已被拆掉的墙段留一道浅虚线，城界还在（环城路/林荫道的前身）
+    const gone = [];
+    let cur2 = [];
+    for (let i = 0; i < n; i++) {
+      const a = loop[i], b = loop[(i + 1) % n];
+      if (solid[i]) { if (cur2.length > 1) gone.push(cur2); cur2 = []; continue; }
+      if (waterDist(a) < 4) { if (cur2.length > 1) gone.push(cur2); cur2 = []; continue; }  // 水口不画
+      if (!cur2.length) cur2.push(a);
+      cur2.push(b);
+    }
+    if (cur2.length > 1) gone.push(cur2);
+    // 拆掉的墙段 = 沿旧墙走的环城路（巴黎梯也尔城墙→苏尔特大道那种），
+    // 路面上再压一道浅虚线当"墙的旧址"；只画虚线太淡，1× 看不出来
+    strokePolylines(gone, '#e8e3d5', 3.4);
+    strokePolylines(gone, '#fdfcf7', 2.2);
+    ctx.save();
+    ctx.setLineDash([5, 5]);
+    strokePolylines(gone, '#c6bda6', 1.3);
+    ctx.restore();
+  }
+  strokePolylines(runs, pal.case, thick + 1.3);
+  strokePolylines(runs, pal.face, thick - 1.0);
+  // 土城：外沿压一道木栅（虚线）—— 没有它就是一堵土垄，看不出是"城"
+  if (W.era === 'earth') {
+    ctx.save();
+    ctx.setLineDash([2.6, 3.4]);
+    strokePolylines(runs, pal.fence, 1.3);
+    ctx.restore();
+  }
+  // 敌台：砖石/残城是凸出的小圆（马面）；土城是方形木楼（夯土上不起圆台）
   for (const t of towers) {
-    ctx.beginPath(); ctx.arc(t[0], t[1], WALL.thick * 1.15, 0, Math.PI * 2);
-    ctx.fillStyle = WALL_PAL.tower; ctx.fill();
-    ctx.strokeStyle = WALL_PAL.case; ctx.lineWidth = 1.1; ctx.stroke();
+    if (W.era === 'earth') {
+      rectAt(t[0], t[1], 0, thick * 0.82, thick * 0.82, pal.tower, pal.case, 1);
+      continue;
+    }
+    ctx.beginPath(); ctx.arc(t[0], t[1], thick * 1.15, 0, Math.PI * 2);
+    ctx.fillStyle = pal.tower; ctx.fill();
+    ctx.strokeStyle = pal.case; ctx.lineWidth = 1.1; ctx.stroke();
   }
   // 城门：门洞两侧方墩 + 穿门的路 + 跨护城河的桥
   ctx.lineCap = 'round';
@@ -1562,18 +1634,19 @@ function drawWall() {
     const ux = Math.cos(g.ang), uy = Math.sin(g.ang);
     const tx = -g.n[1], ty = g.n[0];        // 门墩沿墙摆（沿路摆会让斜穿的门墩离墙飞出去）
     for (const side of [-1, 1]) {
-      rectAt(g.p[0] + tx * (gap + 3.4) * side, g.p[1] + ty * (gap + 3.4) * side, g.ang, 6.6, 5.4,
-        WALL_PAL.post, WALL_PAL.case, 1);
+      const pw = W.era === 'earth' ? 7.6 : 6.6;
+      rectAt(g.p[0] + tx * (gap + 3.4) * side, g.p[1] + ty * (gap + 3.4) * side, g.ang, pw, pw * 0.82,
+        pal.post, pal.case, 1);
     }
     strokeOne([[g.p[0] - ux * 9, g.p[1] - uy * 9], [g.p[0] + ux * 9, g.p[1] + uy * 9]], ROAD.trunk.edge, 3.6);
     strokeOne([[g.p[0] - ux * 9, g.p[1] - uy * 9], [g.p[0] + ux * 9, g.p[1] + uy * 9]], ROAD.trunk.fill, 2.5);
     // 桥：从墙脚外沿一直跨到护城河外岸（朝这道墙的外法向）
     if (g.bridge) {
-      const d0 = WALL.thick / 2 + 1.5, d1 = W.moatD + WALL.moat / 2 + 2.5;
+      const d0 = thick / 2 + 1.5, d1 = W.moatD + W.moatW / 2 + 2.5;
       const A = [g.p[0] + g.n[0] * d0, g.p[1] + g.n[1] * d0];
       const B = [g.p[0] + g.n[0] * d1, g.p[1] + g.n[1] * d1];
-      strokeOne([A, B], WALL_PAL.case, 8.4);
-      strokeOne([A, B], WALL_PAL.bridge, 6.6);
+      strokeOne([A, B], pal.case, 8.4);
+      strokeOne([A, B], pal.bridge, 6.6);
     }
   }
 }
@@ -1708,11 +1781,11 @@ function buildLabels(cells, wall) {
       let name = dirs[sec] + '门';
       if (used[name]) name = nameAt(i + 30) + '门';
       used[name] = 1;
-      const off = wall.moatD + WALL.moat / 2 + 13;
+      const off = wall.moatD + wall.moatW / 2 + 13;
       const nx = g.n ? g.n[0] : Math.cos(a), ny = g.n ? g.n[1] : Math.sin(a);
       const out = [g.p[0] + nx * off, g.p[1] + ny * off];
       // 门外是水（江面比护城河宽）就贴到门里侧，别把门名印在江上
-      const put = waterDist(out) < 2 ? [g.p[0] - nx * (WALL.thick / 2 + 11), g.p[1] - ny * (WALL.thick / 2 + 11)] : out;
+      const put = waterDist(out) < 2 ? [g.p[0] - nx * (wall.thick / 2 + 11), g.p[1] - ny * (wall.thick / 2 + 11)] : out;
       gates.push([name, put[0], put[1]]);
     });
     // 水门：城墙在水口断开的地方（江从城里穿过、城墙接湖）
@@ -1798,7 +1871,7 @@ function render() {
   if (!BAKE) bakeStatic();
   ctx.drawImage(BAKE, 0, 0, BASE_W, BASE_H);
   drawLabels();
-  document.getElementById('stat').textContent = `街区 ${CITY_DATA.cells.length} · 主街 ${CITY_DATA.major.length} · 副街 ${CITY_DATA.minor.length} · 主干 ${CITY_DATA.arterials.length} · 田 ${CITY_DATA.country ? CITY_DATA.country.blocks.length : 0} · 村 ${CITY_DATA.country ? CITY_DATA.country.hamlets.length : 0} · 城门 ${CITY_DATA.wall ? CITY_DATA.wall.gates.length : 0} · 敌台 ${CITY_DATA.wall ? CITY_DATA.wall.towers.length : 0} · 壕 ${CITY_DATA.wall ? CITY_DATA.wall.moat.length : 0}段 · 生成 ${LAST_BUILD_MS}ms · 烘焙 ${BAKE_MS}ms · 帧 ${Math.round(performance.now() - tR)}ms · 宗地 ${PARCEL_DEBUG}`;
+  document.getElementById('stat').textContent = `时代 ${eraNow().name} · 街区 ${CITY_DATA.cells.length} · 主街 ${CITY_DATA.major.length} · 副街 ${CITY_DATA.minor.length} · 主干 ${CITY_DATA.arterials.length} · 田 ${CITY_DATA.country ? CITY_DATA.country.blocks.length : 0} · 村 ${CITY_DATA.country ? CITY_DATA.country.hamlets.length : 0} · 城门 ${CITY_DATA.wall ? CITY_DATA.wall.gates.length : 0} · 敌台 ${CITY_DATA.wall ? CITY_DATA.wall.towers.length : 0} · 壕 ${CITY_DATA.wall ? CITY_DATA.wall.moat.length : 0}段 · 生成 ${LAST_BUILD_MS}ms · 烘焙 ${BAKE_MS}ms · 帧 ${Math.round(performance.now() - tR)}ms · 宗地 ${PARCEL_DEBUG}`;
 }
 function fit() {
   const s = document.getElementById('stage');
@@ -1831,6 +1904,7 @@ stage.addEventListener('wheel', (e) => {
 window.addEventListener('resize', fit);
 function regen() { regenCity(); }
 document.getElementById('skeleton').addEventListener('change', (e) => { CFG.skeleton = e.target.value; regen(); });
+document.getElementById('era').addEventListener('change', (e) => { CFG.era = e.target.value; regen(); });
 document.getElementById('curv').addEventListener('input', (e) => { CFG.curvature = Number(e.target.value); document.getElementById('vCurv').textContent = CFG.curvature.toFixed(2); regen(); });
 document.getElementById('den').addEventListener('input', (e) => { CFG.density = Number(e.target.value); document.getElementById('vDen').textContent = CFG.density.toFixed(1); regen(); });
 document.getElementById('blk').addEventListener('input', (e) => { CFG.blockSize = Number(e.target.value); document.getElementById('vBlk').textContent = CFG.blockSize; regen(); });
@@ -1843,6 +1917,7 @@ document.getElementById('regen').addEventListener('click', () => { SEED = Number
     el.value = v; el.dispatchEvent(new Event(label));
   };
   if (q.get('skel')) apply('skeleton', 'skel', String, 'change');
+  if (q.get('era')) apply('era', 'era', String, 'change');
   if (q.get('curv')) apply('curv', 'curv', Number, 'input');
   if (q.get('den')) apply('den', 'den', Number, 'input');
   if (q.get('blk')) apply('blk', 'blk', Number, 'input');
