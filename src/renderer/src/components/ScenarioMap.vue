@@ -1021,7 +1021,7 @@ import { attachProvinceFillBitmap } from '../scenario/provinceFillBake';   // �
 import { ensureStrokeBaseFrame, strokeBaseKeyOf } from '../scenario/strokeBaseFrame';
 import { createNextFrameRenderer, baseFrameArgsFrom, previewActive, paintShiftedStrokeBase, createCameraSettle } from '../scenario/p0Drag';
 import { drawSeaDetailLayer, drawPoliticalCoastLayer } from '../scenario/layers/coast';
-import { drawProvincesLayer, drawProvinceBordersLayer, drawPolityBordersLayer, drawProvinceSelectionLayer, drawCoastBandLayer } from '../scenario/layers/provinces';
+import { drawProvincesLayer, drawProvinceBordersLayer, drawPolityBordersLayer, drawProvinceSelectionLayer } from '../scenario/layers/provinces';
 // N1 刀 1：文字标注层（四档统一避让排布 / 地形注记 / 浮动地名）
 import { createLabelLayers } from '../scenario/layers/labels';
 import { installCameraHook } from '../scenario/debugCamera';
@@ -1547,7 +1547,6 @@ const baseMapCanSynthesizeTerrain = computed(() =>
 
 // synthesizeBaseMapTerrainFromShape 已搬到 misc.js（2026-10-31）
 
-
 // ── P0-1（2026-10-25）：地形生成参数面板 ─────────────────────────────────────
 // “按轮廓生成地形”保留为**一键最快路径**（默认参数）；想调/想挑形状走这个面板。
 // 两条路都走同一个 store 入口（`synthesizeBaseMapTerrain`），所以 undo/落盘/绑定行星
@@ -1563,7 +1562,6 @@ const terrainLabelsOpen = ref(false);
 /** 与“自动地名”分开：FMG 的英文城镇名可以关，山系名是自己的数据、默认开 */
 const showTerrainNames = ref(true);
 
-
 // ── D3 手绘（2026-10-27）：山系/海域拖一条线、平原点一个点 ──────────────────
 // 为什么几何采集放这里而不是面板里：只有画布知道相机与屏幕→世界的换算，
 // 也只有它能画“拖到一半”的预览。面板负责命名与整表落库（`applyTerrainLabels`），
@@ -1573,7 +1571,6 @@ const TERRAIN_PICK_MIN_STEP = 3;     // 屏幕像素：采样抽稀，别让一�
 
 /** 面板“完成”→ 采到的点已经变成一行（面板负责），这里只收尾 */
 
-
 /** 面板应用回执：与一键入口做同样的画布侧收尾（缓存失效 + 切到地形高度 + 重绘） */
 
 // ── P0-2（2026-10-25）：造陆面板 ─────────────────────────────────────────────
@@ -1581,9 +1578,7 @@ const TERRAIN_PICK_MIN_STEP = 3;     // 屏幕像素：采样抽稀，别让一�
 // 只读态/绑定行星都不影响省份创建；已有陆地时面板里会先问一次（覆盖 = 整张替换）。
 const landmassOpen = ref(false);
 
-
 // applyLandmassResult 已搬到 misc.js（2026-10-31）
-
 
 // ── P0-4（2026-10-25）：文化/宗教/势力派生 ───────────────────────────────────
 const deriveOpen = ref(false);
@@ -4438,8 +4433,6 @@ function renderFrame() {
   profEnd(prof, 'draw.autoRivers', tSeg);
   // 省界（N1 刀 1）：仍直接调用 —— 它的门控是 `showBorders`，且必须画在河流/草稿之上，
   // 塞进注册表会改变层叠顺序（那是刀 2 的事）。实现已搬到 `scenario/layers/provinces.js`。
-  // 海岸带（矢量，2026-12-13）：画在省界之前，省界的细线压在上面。
-  if (!blitted && showBorders.value) profRun(prof, 'draw.coastBand', () => drawCoastBandLayer(ctx.value, frameView));
   if (!blitted && showBorders.value) profRun(prof, 'draw.provinceBorders', () => drawProvinceBordersLayer(ctx.value, frameView));
   // 国界：必须画在省界**之后** —— 省界在共边上每条被描两次（0.66×2 ≈ 0.88 近黑），
   // 压在国界上会把缝线盖成中性黑线。国界带自己是完整色带（multiply 压填色），不借省界线。

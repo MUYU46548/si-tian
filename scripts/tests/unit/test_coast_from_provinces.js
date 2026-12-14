@@ -16,6 +16,9 @@
  *   c5. 全海 / 无海 → 空数组（调用方回落到 landFeatures → 高度场）；
  *   c6. 四面环海的岛：四条海岸边接成**首尾同点**的闭合链（绘制方不用再 closePath）；
  *   c7. 反例：改陆地省一个顶点 → 原本共边不再重合 → 海岸必须跟着少一条（证明不是缓存死值）。
+ *   c8. 没有海省的生成图：陆地省并集边界 = 只属于一个省的边（内部共边一条都不取），
+ *       并接成首尾同点的闭环（2026-12-14 P2.1；浅海带改跟它走）；
+ *   c9. 有海省时并集只算陆地省（海省的边不混进来）。
  *
  * 用法：node scripts/tests/unit/test_coast_from_provinces.js
  */
@@ -87,7 +90,8 @@ function islandTerrain() {
 }
 
 async function main() {
-  const { hasSeaProvinces, buildLandSeaCoastEdges, buildLandSeaCoastLines } = await loadModule();
+  const { hasSeaProvinces, buildLandSeaCoastEdges, buildLandSeaCoastLines,
+    buildLandUnionCoastEdges, buildLandUnionCoastLines } = await loadModule();
 
   check('c1 识别：有海省 → true；全陆地 → false', () => {
     assert(hasSeaProvinces(quadTerrain()) === true, '四象限里有 2 个海省，应识别为 true');
@@ -158,6 +162,45 @@ async function main() {
     assert(before === 2, `改前应有 2 条岸边，实际 ${before}`);
     assert(after === 1, `改后 A-C 不再共边，应只剩 1 条（B-D），实际 ${after}`);
     return `改前 ${before} → 改后 ${after}`;
+  });
+
+  check('c8 全陆地：并集边界只取外圈（内部共边 0 条），接成闭环', () => {
+    const allLand = [
+      { id: 'a', kind: 'land', points: [[0, 0], [10, 0], [10, 10], [0, 10]] },
+      { id: 'b', kind: 'land', points: [[10, 0], [20, 0], [20, 10], [10, 10]] },
+      { id: 'c', kind: 'land', points: [[0, 10], [10, 10], [10, 20], [0, 20]] },
+      { id: 'd', kind: 'land', points: [[10, 10], [20, 10], [20, 20], [10, 20]] },
+    ];
+    const edges = buildLandUnionCoastEdges(allLand);
+    assert(edges.length === 8, `外圈应 8 条边（内部 4 条共边不许取），实际 ${edges.length}`);
+    const mids = edges.map((e) => `${(e.a.x + e.b.x) / 2},${(e.a.y + e.b.y) / 2}`).sort();
+    assert(!mids.includes('10,5') && !mids.includes('5,10'),
+      `陆陆共边不该混进并集边界，实际 ${mids.join(' ')}`);
+    const lines = buildLandUnionCoastLines(allLand);
+    assert(lines.length === 1, `外圈应接成 1 条闭合链，实际 ${lines.length}`);
+    assert(lines[0].length === 9, `闭合链应有 9 点（8 边 + 回到起点），实际 ${lines[0].length}`);
+    assert(coord(lines[0][0]) === coord(lines[0][8]),
+      `首尾应同点，实际 ${coord(lines[0][0])} vs ${coord(lines[0][8])}`);
+    return `8 边 / 1 环 / 9 点`;
+  });
+
+  check('c9 有海省：海省自己的单主边不算陆地并集边界', () => {
+    const mixed = [
+      { id: 'land', kind: 'land', points: [[0, 0], [10, 0], [10, 10], [0, 10]] },
+      // 孤立的海省：四条边都是“单主边”，但它属于水，不能进陆地并集
+      { id: 'sea', kind: 'sea', points: [[20, 0], [30, 0], [30, 10], [20, 10]] },
+    ];
+    const edges = buildLandUnionCoastEdges(mixed);
+    assert(edges.length === 4, `只应剩陆地省那 4 条边，实际 ${edges.length}`);
+    for (const e of edges) {
+      for (const idx of e.provs) {
+        assert(mixed[idx].kind !== 'sea', `海省 ${idx} 的边混进了陆地并集`);
+      }
+    }
+    const lines = buildLandUnionCoastLines(mixed);
+    assert(lines.length === 1, `应接成 1 条闭合链，实际 ${lines.length}`);
+    assert(lines[0].length === 5, `链应有 5 点（4 边 + 回到起点），实际 ${lines[0].length}`);
+    return `4 边 / 1 链 / 5 点（海省 0 条）`;
   });
 
   const bad = results.filter((r) => !r.ok);

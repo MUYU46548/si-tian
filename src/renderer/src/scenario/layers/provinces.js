@@ -15,10 +15,9 @@
 //   timeline, eraIndex, date, diffMode, mode, isStriped(tl, k, id, at), polityColor(sc, owner),
 //   provinceBBox(rp), selectedProvince, multiSelect, mergeProvId
 
-import { buildPolityBandSegments, buildPolityBorderPolylines } from '../polityBorders.js';
+import { buildPolityBandSegments } from '../polityBorders.js';
 import { landUnionFor } from '../landUnion.js';
 import { ringAreaCentroid } from '../../utils/polityLabels.js';
-import { renderEdgeIndexFor } from '../../utils/vertexSharing';
 
 /** 颜色是否不透明（半透明色描边会变成可见的深色轮廓线） */
 export function isOpaqueColor(col) {
@@ -471,81 +470,6 @@ export function drawPolityBordersLayer(c, view) {
 export const PROVINCE_BORDER_MAX_VISIBLE = 800;
 
 /** 可见省数 → 是否画省界（纯函数，用例直接验） */
-// ── 海岸带（2026-12-13，矢量口径）────────────────────────────────────────────
-// 12-12 的像素材质里，海岸有「提亮带 + 压暗线」；材质下线后这条带没了，用户判「不如之前」。
-// 这里用**矢量描边**把它画回来：
-//   · 海岸线 = 共边索引里**只属于一个省**的边（陆地并集的边界）。端点由 `renderEdgeIndexFor`
-//     取渲染环 → 与填色 / 省界 / 国界同一条曲线；
-//   · 亮带用 `screen` + 半透明白：压在谁身上就提亮谁的颜色（两侧各自色，不需要取色口）；
-//   · 暗线固定深色，压在亮带上给海岸一条清晰的边；
-//   · 宽度走 `view.px()`（CSS 像素）→ 任何缩放同宽。
-let _coastPathCache = { terrain: null, path: null };
-
-/** 开折线的 Chaikin（只切角、端点不动）：海岸带用它把残余抖动磨平 ——
- *  宽描边会把 0.5px 的残余抖动放大成一条可见的波浪，所以描之前必须再顺一遍。 */
-function chaikinOpen(pts, iters) {
-  let cur = pts;
-  for (let k = 0; k < iters; k++) {
-    const n = cur.length;
-    if (n < 3) break;
-    const out = [cur[0]];
-    for (let i = 0; i < n - 1; i++) {
-      const a = cur[i], b = cur[i + 1];
-      out.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 });
-      out.push({ x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 });
-    }
-    out.push(cur[n - 1]);
-    cur = out;
-  }
-  return cur;
-}
-
-export function drawCoastBandLayer(c, view) {
-  const terrain = typeof view.rawTerrain === 'function' ? view.rawTerrain() : view.baseMap.terrain;
-  if (!Array.isArray(terrain) || !terrain.length) return;
-  if (typeof Path2D !== 'function') return;
-  if (_coastPathCache.terrain !== terrain) {
-    const index = renderEdgeIndexFor(terrain);
-    const list = [];
-    for (const e of index.values()) {
-      if (!e || !e.a || !e.b) continue;
-      if (Array.isArray(e.provs) && e.provs.length > 1) continue;   // 两侧都有省 = 内部边
-      list.push(e);
-    }
-    // 🔴 必须**先接链再描**：把每条边当成独立短笔画（moveTo+lineTo 各一遍）时，
-    //    相邻短笔画在放大后叠不齐 —— 描出来是一条波浪带（高倍截图实测），
-    //    和当年「蚂蚁排队」是同一个错。接成折线后一次 moveTo 到底，边缘才连续顺滑。
-    const chains = list.length ? buildPolityBorderPolylines(list) : [];
-    const path = new Path2D();
-    let any = false;
-    for (const ch of chains) {
-      if (!ch || ch.length < 2) continue;
-      const sm = chaikinOpen(ch, 2);
-      if (sm.length < 2) continue;
-      path.moveTo(sm[0].x, sm[0].y);
-      for (let i = 1; i < sm.length; i++) path.lineTo(sm[i].x, sm[i].y);
-      any = true;
-    }
-    _coastPathCache = { terrain, path: any ? path : null };
-  }
-  const path = _coastPathCache.path;
-  if (!path) return;
-  c.save();
-  c.lineCap = 'butt';
-  c.lineJoin = 'round';
-  // ① 亮带：screen 提亮底下那层（陆侧提亮陆色、海侧提亮海色，天然分侧，不用取色）
-  c.globalCompositeOperation = 'screen';
-  c.strokeStyle = 'rgba(255, 255, 255, 0.30)';
-  c.lineWidth = view.px(2.6);
-  c.stroke(path);
-  // ② 暗线：压在亮带上
-  c.globalCompositeOperation = 'source-over';
-  c.strokeStyle = 'rgba(14, 24, 34, 0.55)';
-  c.lineWidth = view.px(0.9);
-  c.stroke(path);
-  c.restore();
-}
-
 export function provinceBordersVisibleAt(visibleProvinces) {
   const n = Number(visibleProvinces);
   return !(Number.isFinite(n) && n > PROVINCE_BORDER_MAX_VISIBLE);

@@ -132,7 +132,10 @@ async function main() {
     assert(/palette:\s*channelPaletteFor\(hm, kind\)/.test(sm), 'buildCellRaster 没有给通道档传 palette');
     // ② 省色不填 + 国界不画：否则分布图被国色盖住
     assert(/fills:\s*!isFilledBaseMode\(\)/.test(sm), '省填色没有按 isFilledBaseMode 分流');
-    assert(/!isFilledBaseMode\(\) && showBorders\.value/.test(sm), '国界没有按 isFilledBaseMode 分流');
+    // 2026-12-14：条件顺序不作判据（`showBorders.value && !isFilledBaseMode()` 与反过来等价；
+    // 12-13 的提交换了顺序，旧正则把“顺序变了”误判成“没分流”）。
+    assert(/(?:!isFilledBaseMode\(\)\s*&&\s*showBorders\.value|showBorders\.value\s*&&\s*!isFilledBaseMode\(\))/.test(sm),
+      '国界没有按 isFilledBaseMode 分流');
     // ③ 缓存键要含调色板指纹（改一条文化的颜色不换 hm 对象 → 否则贴的还是旧色）
     assert(/paletteCacheKey\(/.test(sm), '栅格缓存键里没有调色板指纹');
     // ④ 图例跟着 rasterLayer 走（曾经在文化档里列宗教名）

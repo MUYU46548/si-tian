@@ -71,3 +71,50 @@ export function buildLandSeaCoastLines(provinces) {
   if (!edges.length) return [];
   return buildPolityBorderPolylines(edges);
 }
+
+/**
+ * 陆地并集边界（2026-12-14，P2.1）：**没有海省**的生成图，海岸 = 只属于一个陆地省的边。
+ *
+ * 为什么需要它：`getSeaDetail()` 对这类图原来回落到 `landFeatures` 环（生成器另存的一圈海岸）。
+ * 两圈几何不是同一条曲线：省填色边是 `ringPointsForRender`（拔针 + 拉普拉斯 40 + Chaikin 3），
+ * landFeatures 是生成时只 Chaikin 1~2 次的格边链 → 314% 下 6px 浅海带的外缘是一串珠状波浪。
+ * 这里取**渲染环的并集边界**，与填色 / 省界 / 国界同源：带子必然贴住填色边。
+ *
+ * 口径：
+ *   · 边来自 `renderEdgeIndexFor`（与国界同一份渲染环索引）；
+ *   · 只留 `provs.length === 1` 的边（两侧都有省 = 省界，不是海岸）；海省不参与；
+ *   · 接链复用 `buildPolityBorderPolylines`（闭合环得到首尾同点的链）。
+ *
+ * @param {Array} provinces `baseMap.terrain`（原始数组）
+ * @returns {Array<{a:{x:number,y:number}, b:{x:number,y:number}, provs:number[]}>}
+ */
+export function buildLandUnionCoastEdges(provinces) {
+  const list = Array.isArray(provinces) ? provinces : [];
+  if (list.length < 2) return [];
+  const index = renderEdgeIndexFor(list);
+  const sea = new Uint8Array(list.length);
+  for (let i = 0; i < list.length; i++) sea[i] = list[i] && list[i].kind === 'sea' ? 1 : 0;
+  const out = [];
+  for (const e of index.values()) {
+    if (!e || !e.a || !e.b) continue;
+    const provs = Array.isArray(e.provs) ? e.provs : [];
+    if (provs.length !== 1) continue;
+    if (sea[provs[0]]) continue;
+    out.push(e);
+  }
+  return out;
+}
+
+/**
+ * 陆地并集海岸线（世界坐标；闭合环首尾同点）。
+ *
+ * ⚠️ 返回的闭合链**已经带闭合点**，绘制方不要再 `closePath`；开口链（图幅边上的断头）更不能闭合。
+ *
+ * @param {Array} provinces `baseMap.terrain`
+ * @returns {Array<Array<{x:number,y:number}>>}
+ */
+export function buildLandUnionCoastLines(provinces) {
+  const edges = buildLandUnionCoastEdges(provinces);
+  if (!edges.length) return [];
+  return buildPolityBorderPolylines(edges);
+}
