@@ -85,7 +85,8 @@ CFG / SEED
 | 桥 | `pairBridges` `riverFrame` | 跨江断头街配对成桥 |
 | 城郭 | `urbanWallLoop` `simplifyLoop` `tidyLoop` `offsetLoop` `densifyWall` `wallDry` `wallGates` `wallTowers` `wallMoat` `moatToWater` `buildWall` | 墙基线（射线+滞回）→ 简化/整理 → 进出水断成 `solid` → 门（官道穿墙 + 主干贴墙）→ 角塔/沿墙补塔 → 护城河沿外侧偏移并挖进水里 |
 | 城郭绘制 | `drawWall` `drawMoat` `rectAt` `strokeOne` `WALL` `WALL_PAL` | 两遍描（外描边+石色）+ 敌台圆点 + 门洞方墩/穿门路/跨壕桥 |
-| 道路 | `ROAD` `drawRoad` `trimRuns` `cleanNetwork` `drawStreets` `drawBridges` | 等级宽度表（唯一来源）→ 剪裁到城区 → 并断头/删残段 → 按等级描 → 桥 |
+| 道路 | `ROAD` `drawRoad` `trimRuns` `cleanNetwork` `drawStreets` `drawBridges` | 等级宽度表（唯一来源）→ 剪裁到城区（0.14）→ 并断头/删残段 → 按等级描 → 桥 |
+| 顺城街 | `wallSideStreet` | 沿城墙内侧偏移 8.5px 的一圈；不画就会有 16px 秃带（街网停在 0.19、墙在 0.115） |
 | 底图 | `drawBase` | 有城郭时城区底按**墙内平涂**；无墙才按 `urbanAt` 渐变 |
 | 标注 | `NAME_A/NAME_B` `nameAt` `labelAnchors` `buildLabels` `drawLabels` | 地名生成 + 从真实街区取锚点 + 门名按方位（东南/西北…），同名回退 `nameAt+门` |
 | 绘制 | `PAL` `drawBase` `drawTerrain` `drawCountryside` `drawBlocks` `drawStreets` `drawWater` `drawBridges` `drawLabels` | 顺序即层级，见 §3 |
@@ -102,7 +103,8 @@ seed `20261214`、`skel=radial`、`curv .55`、`den 1.0`、`blk 30`：
 | 宗地 | **7482** |
 | 郊野 田 / 村 | **177 / 23** |
 | 城郭 城门 / 敌台 / 护城河 | **8 / 27 / 3 段** |
-| 生成 / 烘焙 / 帧 | **~235ms / ~135ms / 0ms**（城区底改平涂后烘焙快了 ~35ms） |
+| 生成 / 烘焙 / 帧 | **~235ms / ~137ms / 0ms**（城区底平涂后烘焙快了 ~35ms） |
+| 悬空端点（`--streets`） | **4**（并断头+删残段后；副街 0.1/千 px） |
 
 这些数字在状态栏直接打出来。**帧耗时涨到几十 ms 就是烘焙失效了**（有人把地物画回了 `render()`）。
 换 seed/骨架这些数字当然会变；要看"有没有改坏"用探针（`--sweep` 的五个闸门），不要死记数字。
@@ -165,6 +167,10 @@ seed `20261214`、`skel=radial`、`curv .55`、`den 1.0`、`blk 30`：
 **6.15 宗地按"比例"内缩会让整片发花**
 `0.93` 比例内缩 = 地块越大地块间缝越细、平均色越深；地块密度一变就是一片斑。
 改**固定 0.8px 内缩**（逐点朝质心收 0.8px），平均覆盖恒定，1× 才不花。宗地颜色也要统一一档，逐块随机色叠起来同样是污渍。
+
+**6.17 有墙却不下顺城街 = 城"挂在画框里"**
+街网剪裁在 urbanAt 0.19、城墙在 0.115：墙里必有一条 16px 秃带。`wallSideStreet` 沿墙内偏移 8.5px 画一圈（并入主街档，一起清路网），
+街道剪裁同时放到 0.14（仍在墙内）。判据看 `--streets` 的悬空端点（应是个位数）与 1× 图里墙内侧有没有秃带。
 
 **6.16 城区底别在有墙时按 urbanAt 渐变**
 `drawBlocks` 会跳过 span>92 / 贴边的格，那些格露出底下的渐变 → 1× 是一片片软边灰斑。
