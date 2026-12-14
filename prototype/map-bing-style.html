@@ -1015,16 +1015,26 @@ function buildWall(arterials) {
 const PAL = {
   land: '#e3e7e2',
   urbanTint: 'rgba(243,242,237,',
-  block: ['#f0efe9', '#f3f2ec', '#edecE6', '#f4f3ed'],
+  block: ['#edecE5', '#eeede6', '#edecE5', '#eeede6'],
   park: '#d5e6c3',
   water: '#b2dcf1', waterEdge: '#8ac6e4', waterInner: '#cbe9f8',
-  roadCase: '#d5d9dc', road: '#ffffff',
-  artCase: '#c8d0d6',
 };
 function drawBase() {
   ctx.fillStyle = PAL.land;
   ctx.fillRect(0, 0, BASE_W, BASE_H);
-  // 建成区底（比外围略亮，边缘按 urbanAt 淡出，避免硬边）
+  const W = CITY_DATA.wall;
+  if (W && W.loop.length > 3) {
+    // 有城郭：城区底按墙内**平涂**，边界交给城墙。
+    // （旧做法是按 urbanAt 渐变填 8px 格；被 drawBlocks 跳过的单元格就会露出这段渐变，
+    //   在 1× 是一片片软边灰斑 —— 这是"城内脏"的一大来源。）
+    ctx.beginPath();
+    W.loop.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+    ctx.closePath();
+    ctx.fillStyle = PAL.urbanTint + '0.58)';
+    ctx.fill();
+    return;
+  }
+  // 无墙的城（将来的"开城/拆尽"档）：仍按 urbanAt 淡出
   for (let y = 0; y < BASE_H; y += 8) for (let x = 0; x < BASE_W; x += 8) {
     const u = urbanAt(x, y);
     if (u > 0.14) {
@@ -1274,17 +1284,19 @@ function drawBlocks() {
     if (!park && urbanAt(cx, cy) > 0.20) {
       if (!cell.parcels) { cell.parcels = parcelsOf(cell, cx, cy, wi); PARCEL_DEBUG += cell.parcels.length; }
       for (const lot of cell.parcels) {
-        const t = ihash(Math.round(lot[0][0]), Math.round(lot[0][1]), 311);
-        // 每块缩 0.93：缝里露出街区底色 → 宗地分界（比描边干净，也不会把小块描成黑点）
+        // 宗地统一一档色 + **固定 0.8px 内缩**：按比例缩（曾用 0.93）会让"地块越大地块间缝越细、
+        // 平均色越深"，地块密度一变就是整片斑；固定内缩让平均覆盖恒定，1× 才不花。
         let lx = 0, ly = 0;
         for (const p of lot) { lx += p[0] / lot.length; ly += p[1] / lot.length; }
         ctx.beginPath();
         lot.forEach((p, k) => {
-          const x = lx + (p[0] - lx) * 0.93, y = ly + (p[1] - ly) * 0.93;
+          const r = Math.hypot(p[0] - lx, p[1] - ly) || 1;
+          const k2 = Math.max(0, 1 - 0.8 / r);
+          const x = lx + (p[0] - lx) * k2, y = ly + (p[1] - ly) * k2;
           k ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
         });
         ctx.closePath();
-        ctx.fillStyle = t < 0.34 ? '#ebe9e3' : t < 0.68 ? '#e8e6e0' : '#eeecE6';
+        ctx.fillStyle = '#eae8e2';
         ctx.fill();
       }
     }
@@ -1324,6 +1336,33 @@ function strokePolylines(segs, color, width) {
     ctx.stroke();
   }
 }
+/** 道路等级表（唯一来源：别在 draw* 里再写宽度数字）。
+ *  w = 路面宽、case = 描边宽（0 = 不描边，巷子/副街不描边才不会像塑料管）、
+ *  fill/edge = 纸面偏暖的近白 + 暖灰描边（纯白 + 冷灰 = 塑料感的第一来源）。 */
+const ROAD = {
+  highway: { w: 3.4, case: 4.9, fill: '#f4e7ca', edge: '#cbb68e' },
+  trunk: { w: 3.6, case: 5.1, fill: '#fdfcf7', edge: '#cfcabc' },
+  river: { w: 2.8, case: 4.0, fill: '#fdfcf7', edge: '#d3cfc2' },
+  major: { w: 2.2, case: 3.2, fill: '#fdfcf7', edge: '#dad5c7' },
+  minor: { w: 1.4, case: 1.9, fill: '#fdfcf6', edge: '#e5e1d5' },
+};
+/** 一段路按等级描一档（先描边后路面） */
+function drawRoad(segs, cls) {
+  const R = ROAD[cls];
+  if (!R || !segs.length) return;
+  if (R.case) strokePolylines(segs, R.edge, R.case);
+  strokePolylines(segs, R.fill, R.w);
+}
+/** 去掉碎段：<minLen 的残段是"塑料屑"（流线在城边/水边被截断的尾巴），剪掉比留着干净 */
+function trimRuns(segs, minLen = 12) {
+  const out = [];
+  for (const s of segs) {
+    let L = 0;
+    for (let i = 0; i + 1 < s.length; i++) L += Math.hypot(s[i + 1][0] - s[i][0], s[i + 1][1] - s[i][1]);
+    if (L >= minLen) out.push(s);
+  }
+  return out;
+}
 /** 滨江路：沿两岸偏移出来的continuous道路，只画在城区段 —— 有江的城市必有这条路 */
 function drawRiverside() {
   for (const side of [1, -1]) {
@@ -1338,48 +1377,103 @@ function drawRiverside() {
     }
     // 断开城区外
     let run = [];
-    const flush = () => { if (run.length > 3) {
-      strokePolylines([run], PAL.artCase, 5.6);
-      strokePolylines([run], PAL.road, 4.0);
-    } run = []; };
+    const flush = () => { if (run.length > 3) drawRoad([run], 'river'); run = []; };
     for (const s of samples) { if (s) run.push(s); else flush(); }
     flush();
   }
 }
+/** 路网清理（烘焙时一次）：把"塑料刺"从几何上消掉，别指望靠线宽糊过去。
+ *  ① 并断头：端点 2.5~12px 内有别的路就接过去，补成 T 字口（实测有一半悬空端点就是几 px 的缝）
+ *  ② 删残渣：两头仍悬空、且短于 64px 的孤立段 = 流线被截断的尾巴，留一根就是一根刺
+ *  索引按 12px 格网装线段（不是顶点），否则"端点落在另一条路中间"会被误判成悬空。 */
+function cleanNetwork(groups) {
+  const CELL = 12, grid = new Map(), items = [];
+  for (const g of groups) for (const r of g.runs) items.push({ r, g });
+  const runLen = (seg) => {
+    let l = 0;
+    for (let k = 0; k + 1 < seg.length; k++) l += Math.hypot(seg[k + 1][0] - seg[k][0], seg[k + 1][1] - seg[k][1]);
+    return l;
+  };
+  const build = () => {
+    grid.clear();
+    items.forEach((it, idx) => {
+      it.idx = idx;
+      for (let k = 0; k + 1 < it.r.length; k++) {
+        const a = it.r[k], b = it.r[k + 1];
+        const x0 = Math.floor(Math.min(a[0], b[0]) / CELL), x1 = Math.floor(Math.max(a[0], b[0]) / CELL);
+        const y0 = Math.floor(Math.min(a[1], b[1]) / CELL), y1 = Math.floor(Math.max(a[1], b[1]) / CELL);
+        for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) {
+          const kk = `${gx},${gy}`;
+          if (!grid.has(kk)) grid.set(kk, []);
+          grid.get(kk).push([idx, k]);
+        }
+      }
+    });
+  };
+  /** 到"别的路"最近的线段距离与落点（不含自己） */
+  const nearest = (p, self) => {
+    let bd = 1e9, bq = null;
+    const gx = Math.floor(p[0] / CELL), gy = Math.floor(p[1] / CELL);
+    for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
+      for (const [idx, k] of grid.get(`${gx + dx},${gy + dy}`) || []) {
+        if (idx === self) continue;
+        const r = items[idx].r, a = r[k], b = r[k + 1];
+        const s = segDist(p, a, b);
+        if (s.d < bd) { bd = s.d; bq = s.q; }
+      }
+    }
+    return { d: bd, q: bq };
+  };
+  build();
+  for (const it of items) {
+    for (const head of [true, false]) {
+      const p = head ? it.r[0] : it.r[it.r.length - 1];
+      const n = nearest(p, it.idx);
+      if (n.q && n.d > 2.5 && n.d <= 26) {
+        if (head) it.r.unshift([n.q[0], n.q[1]]);
+        else it.r.push([n.q[0], n.q[1]]);
+      }
+    }
+  }
+  build();
+  for (const g of groups) {
+    g.runs = g.runs.filter((r) => {
+      if (runLen(r) >= 64) return true;
+      const it = items.find((x) => x.r === r);
+      if (!it) return false;
+      return nearest(r[0], it.idx).d <= 2.5 || nearest(r[r.length - 1], it.idx).d <= 2.5;
+    });
+  }
+}
 function drawStreets() {
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  const segsOf = (lines) => {
+  // 方头 + 圆接：圆头的端点会让每条街看起来像一根塑料管（断头处尤其脏）
+  ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
+  const runsOf = (lines, min) => {
     const out = [];
     for (const l of lines) for (const seg of landSegments(l, 0, 0.19)) out.push(seg);
-    return out;
+    return trimRuns(out, min);
   };
-  // 1) 主干：从两族街里挑出来的宽路（同一个走向体系里画粗一点，不是另画一套骨架）
-  const artSegs = segsOf(CITY_DATA.arterials);
-  strokePolylines(artSegs, PAL.artCase, 9.2);
-  strokePolylines(artSegs, PAL.road, 6.6);
-  // 2) 主走向的街（密）
-  const majSegs = segsOf(CITY_DATA.major);
-  strokePolylines(majSegs, PAL.roadCase, 3.9);
-  strokePolylines(majSegs, PAL.road, 2.8);
-  // 3) 副走向的街（疏，街区因此是长条）
-  const minSegs = segsOf(CITY_DATA.minor);
-  strokePolylines(minSegs, PAL.roadCase, 3.4);
-  strokePolylines(minSegs, PAL.road, 2.3);
+  // 三档先各自剪裁，再一起清路网（跨等级也要能接上）
+  const groups = [
+    { cls: 'trunk', runs: runsOf(CITY_DATA.arterials, 16) },
+    { cls: 'major', runs: runsOf(CITY_DATA.major, 12) },
+    { cls: 'minor', runs: runsOf(CITY_DATA.minor, 12) },
+  ];
+  cleanNetwork(groups);
+  // 1) 主干 → 2) 主街 → 3) 副街（副街不描边，宽度只细一档）
+  for (const g of groups) drawRoad(g.runs, g.cls);
   // 4) 滨江路
   drawRiverside();
-  // 5) 高速：绕城，过江时按桥连续画（高速桥是实桥，不该断）
-  for (const h of HIGHWAYS) {          // 官道/驿路：土黄细线，不是现代高速的橙黄粗带
-    strokePolylines([h.pts], '#d6c39c', 6.6);
-    strokePolylines([h.pts], '#f1e2c0', 4.0);
-  }
+  // 5) 官道/驿路：土黄，等级与主干同档（不是现代高速的橙黄粗带）
+  for (const h of HIGHWAYS) drawRoad([h.pts], 'highway');
   // 6) 滨江路已画，桥在 drawBridges() 里单独画（要压在水面之上）
 }
 /** 桥：按江法向跨在两岸之间，压在水面之上，两端接到滨江路 */
 function drawBridges() {
   for (const b of BRIDGES) {
     ctx.beginPath(); ctx.moveTo(b[0][0], b[0][1]); ctx.lineTo(b[1][0], b[1][1]);
-    ctx.strokeStyle = '#9dadba'; ctx.lineWidth = 8.6; ctx.stroke();
-    ctx.strokeStyle = '#fdfcf7'; ctx.lineWidth = 5.2; ctx.stroke();
+    ctx.strokeStyle = '#cbc6b8'; ctx.lineWidth = 6.2; ctx.stroke();
+    ctx.strokeStyle = '#fdfcf7'; ctx.lineWidth = 4.0; ctx.stroke();
   }
 }
 /** 单条折线描一笔 */
@@ -1455,8 +1549,8 @@ function drawWall() {
       rectAt(g.p[0] + tx * (gap + 3.4) * side, g.p[1] + ty * (gap + 3.4) * side, g.ang, 6.6, 5.4,
         WALL_PAL.post, WALL_PAL.case, 1);
     }
-    strokeOne([[g.p[0] - ux * 9, g.p[1] - uy * 9], [g.p[0] + ux * 9, g.p[1] + uy * 9]], PAL.roadCase, 4.4);
-    strokeOne([[g.p[0] - ux * 9, g.p[1] - uy * 9], [g.p[0] + ux * 9, g.p[1] + uy * 9]], PAL.road, 3.0);
+    strokeOne([[g.p[0] - ux * 9, g.p[1] - uy * 9], [g.p[0] + ux * 9, g.p[1] + uy * 9]], ROAD.trunk.edge, 3.6);
+    strokeOne([[g.p[0] - ux * 9, g.p[1] - uy * 9], [g.p[0] + ux * 9, g.p[1] + uy * 9]], ROAD.trunk.fill, 2.5);
     // 桥：从墙脚外沿一直跨到护城河外岸（朝这道墙的外法向）
     if (g.bridge) {
       const d0 = WALL.thick / 2 + 1.5, d1 = W.moatD + WALL.moat / 2 + 2.5;
@@ -1527,8 +1621,8 @@ function drawCountryside() {
   for (const lane of C.lanes) {
     ctx.beginPath();
     lane.forEach((p, k) => k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
-    ctx.strokeStyle = '#cfc7b2'; ctx.lineWidth = 4.4; ctx.stroke();
-    ctx.strokeStyle = '#fdfcf6'; ctx.lineWidth = 2.4; ctx.stroke();
+    ctx.strokeStyle = '#d3cbb6'; ctx.lineWidth = 2.6; ctx.stroke();
+    ctx.strokeStyle = '#fdfcf6'; ctx.lineWidth = 1.6; ctx.stroke();
   }
   ctx.globalAlpha = 1;
   // 村舍
