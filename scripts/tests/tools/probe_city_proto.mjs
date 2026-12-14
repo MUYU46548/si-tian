@@ -19,7 +19,8 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(import.meta.dirname, '../../..');
-const html = fs.readFileSync(path.join(root, 'prototype/map-bing-style.html'), 'utf8');
+const fileArg = (() => { const i = process.argv.indexOf('--file'); return i > 0 ? process.argv[i + 1] : null; })();
+const html = fs.readFileSync(fileArg || path.join(root, 'prototype/map-bing-style.html'), 'utf8');
 const baseCode = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
 function makeCtx() {
@@ -53,7 +54,7 @@ const byId = (id) => { if (!els.has(id)) els.set(id, el()); return els.get(id); 
 /** 跑一遍原型，拿到内部数据 */
 export function load({ seed = 20261214, skel = 'radial', curv = '', den = '', blk = '' } = {}) {
   const q = `?seed=${seed}&skel=${skel}${curv ? `&curv=${curv}` : ''}${den ? `&den=${den}` : ''}${blk ? `&blk=${blk}` : ''}`;
-  const code = baseCode + '\n;globalThis.__P = { CITY_DATA, CITY, nearRiver, urbanAt, WALL, VIEW_HINT, LAKES, waterDist };';
+  const code = baseCode + '\n;globalThis.__P = { CITY_DATA, CITY, nearRiver, urbanAt, WALL, VIEW_HINT, LAKES, waterDist, landSegments, trimRuns: typeof trimRuns === \"undefined\" ? null : trimRuns, ROAD: typeof ROAD === \"undefined\" ? null : ROAD, cleanNetwork: typeof cleanNetwork === \"undefined\" ? null : cleanNetwork };';
   const sandbox = {
     console,
     Math, Date, Number, String, Object, Array, Float32Array, Uint8Array, Uint8ClampedArray, Map, Set, JSON, isNaN,
@@ -114,6 +115,102 @@ export function measure(P) {
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(`--${k}`); return i >= 0 ? args[i + 1] : d; };
+
+/** 街道体检：段数 / 里程 / <12px 碎段 / 悬空端点（到"别的路"最近距离 >2.5px 的端点）+ 距离直方图。
+ *  悬空端点是"脏"的可量代理：一个端点悬在半空 = 一根塑料刺。 */
+function segDist(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const L = dx * dx + dy * dy;
+  let t = L ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  return Math.hypot(a[0] + dx * t - p[0], a[1] + dy * t - p[1]);
+}
+function streetStats(P, cls, lines, min) {
+  const runLen = (seg) => {
+    let l = 0;
+    for (let k = 0; k + 1 < seg.length; k++) l += Math.hypot(seg[k + 1][0] - seg[k][0], seg[k + 1][1] - seg[k][1]);
+    return l;
+  };
+  const raw = [];
+  for (const l of lines) for (const seg of P.landSegments(l, 0, 0.19)) raw.push(seg);
+  const kept = raw.filter((seg) => runLen(seg) >= min);   // 探针自己剪，不依赖被测版本的实现
+  return { cls, raw, kept, runLen, w: P.ROAD && P.ROAD[cls] ? P.ROAD[cls].w : '-' };
+}
+
+if (args.includes('--streets')) {
+  const { P } = load({ seed: Number(opt('seed', 20261214)), skel: opt('skel', 'radial') });
+  const build = () => {
+    const out = [];
+    const push = (cls, lines, min) => {
+      const runs = [];
+      for (const l of lines) for (const seg of P.landSegments(l, 0, 0.19)) {
+        let len = 0;
+        for (let k = 0; k + 1 < seg.length; k++) len += Math.hypot(seg[k + 1][0] - seg[k][0], seg[k + 1][1] - seg[k][1]);
+        if (len >= min) runs.push(seg);
+      }
+      out.push({ cls, runs });
+    };
+    push('trunk', P.CITY_DATA.arterials, 16);
+    push('major', P.CITY_DATA.major, 12);
+    push('minor', P.CITY_DATA.minor, 12);
+    return out;
+  };
+  const before = build();
+  const after = before.map((g) => ({ cls: g.cls, runs: g.runs.map((r) => r.map((p) => [p[0], p[1]])) }));
+  if (P.cleanNetwork) P.cleanNetwork(after);
+
+  // 全路网段索引（跨等级互连才算连通）
+  const measure = (groups) => {
+    const all = [];
+    groups.forEach((g, gi) => g.runs.forEach((seg, si) => all.push({ seg, gi, si })));
+    const CELL = 12, grid = new Map();
+    all.forEach((it, idx) => {
+      for (let k = 0; k + 1 < it.seg.length; k++) {
+        const a = it.seg[k], b = it.seg[k + 1];
+        const x0 = Math.floor(Math.min(a[0], b[0]) / CELL), x1 = Math.floor(Math.max(a[0], b[0]) / CELL);
+        const y0 = Math.floor(Math.min(a[1], b[1]) / CELL), y1 = Math.floor(Math.max(a[1], b[1]) / CELL);
+        for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) {
+          const kk = `${gx},${gy}`;
+          if (!grid.has(kk)) grid.set(kk, []);
+          grid.get(kk).push(idx);
+        }
+      }
+    });
+    const nearest = (p, self) => {
+      let bd = 1e9;
+      const gx = Math.floor(p[0] / CELL), gy = Math.floor(p[1] / CELL), seen = new Set();
+      for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
+        for (const idx of grid.get(`${gx + dx},${gy + dy}`) || []) {
+          if (idx === self || seen.has(idx)) continue;
+          seen.add(idx);
+          const it = all[idx];
+          for (let k = 0; k + 1 < it.seg.length; k++) bd = Math.min(bd, segDist(p, it.seg[k], it.seg[k + 1]));
+        }
+      }
+      return bd;
+    };
+    const rows = groups.map((g) => {
+      let len = 0, dead = 0;
+      g.runs.forEach((seg, si) => {
+        for (let k = 0; k + 1 < seg.length; k++) len += Math.hypot(seg[k + 1][0] - seg[k][0], seg[k + 1][1] - seg[k][1]);
+        const self = all.findIndex((it) => it.gi === groups.indexOf(g) && it.si === si);
+        if (nearest(seg[0], self) > 2.5) dead++;
+        if (nearest(seg[seg.length - 1], self) > 2.5) dead++;
+      });
+      return { cls: g.cls, runs: g.runs.length, len, dead };
+    });
+    return rows;
+  };
+  const mb = measure(before), ma = measure(after);
+  console.log(`路面宽 = ${ma.map((r, i) => `${r.cls} ${P.ROAD ? P.ROAD[r.cls].w : '-'}`).join(' / ')}`);
+  console.log('等级   里程px  段数(前→后)   悬空端点(前→后)  悬空/千px(后)');
+  for (let i = 0; i < ma.length; i++) {
+    console.log(`${ma[i].cls.padEnd(6)} ${Math.round(ma[i].len).toString().padStart(6)} ${String(mb[i].runs).padStart(4)}→${String(ma[i].runs).padEnd(4)} ${String(mb[i].dead).padStart(6)}→${String(ma[i].dead).padEnd(6)} ${(ma[i].dead / (ma[i].len / 1000 || 1)).toFixed(1).padStart(9)}`);
+  }
+  const db = mb.reduce((s2, r) => s2 + r.dead, 0), da = ma.reduce((s2, r) => s2 + r.dead, 0);
+  console.log(`合计悬空端点 ${db} → ${da}（${((1 - da / db) * 100).toFixed(0)}% 消除）`);
+  process.exit(0);
+}
 
 if (args.includes('--json')) {
   const { P } = load({ seed: Number(opt('seed', 20261214)), skel: opt('skel', 'radial') });
