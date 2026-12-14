@@ -1,7 +1,7 @@
 # 交接：城市地图原型（`prototype/map-bing-style.html`）
 
 > 写给下一个接手的人/AI。读完这份就该能改、能验、不踩已知坑。
-> 落盘日期 2026-12-14，对应提交 `5814c29`，文件 1296 行。
+> 落盘日期 2026-12-14（第一版 `5814c29`；同日第二轮加城郭），文件 **1744 行**。
 > **行号会随改动漂移**，按函数名检索，别按行号定位。
 
 ---
@@ -39,7 +39,10 @@
   --screenshot="E:\CODE\CangKu\SiTian\build\round-1214\shot.png" \
   "file:///E:/CODE/CangKu/SiTian/prototype/map-bing-style.html?z=2.6&cx=880&cy=430"
 ```
-- 改完必做两件事：`node -e "new Function(script)"` 语法校验 + 截一张图**自己看**（别信"应该没问题"）。
+- 改完必做**三件**事：`node -e "new Function(script)"` 语法校验 + 截一张图**自己看** + 跑读数探针
+  `node scripts/tests/tools/probe_city_proto.mjs`（把脚本跑在假 DOM 上，不起浏览器、秒级，直接读几何）。
+  `--sweep` = 5 seed × 3 骨架，闸门：墙段在水上 0 / 断口不在水上 0 / 护城河断头离水 ≤2 / 门都有桥 / 墙外街区 ≤3。
+  `--json` 给脚本用。**别用"我觉得像"下结论**（判据可复验）。
 - 状态栏（左上）会打出基线数字，用来判断有没有改坏，见 §5。
 
 ## 3. 数据流（改哪一层，看这一段）
@@ -56,7 +59,8 @@ CFG / SEED
        ├─ voronoi(sites)                        → 街区（cells，四边形长条）
        ├─ pairBridges([...])                    → 桥（配对跨江断头街）
        ├─ buildCountry()                        → 城外郊野（田/林/村/郊野路）
-       └─ buildLabels(cells)                    → 城名/坊/POI/水名
+       ├─ buildWall(arterials)                  → 城郭（墙基线→进出水断口→城门→敌台→护城河），要 arterials 才知门开在哪
+       └─ buildLabels(cells, wall)               → 城名/坊/POI/水名/门名（含水门）
   └─ bakeStatic()   把所有静态图层画进 2× 离屏画布（BAKE）
   └─ render()       drawImage(BAKE) + drawLabels()（标注不进烘焙，保持清晰）
 ```
@@ -79,7 +83,9 @@ CFG / SEED
 | 宗地 | `parcelsOf` | 内缩 → 每条临街边切前缘条带 → 垂直切面宽 → 内院二分 |
 | 郊野 | `buildCountry` `furlongAngle` `FIELD_COLOR` | 杜能圈用地/条田/林地/村落/郊野路 |
 | 桥 | `pairBridges` `riverFrame` | 跨江断头街配对成桥 |
-| 标注 | `NAME_A/NAME_B` `nameAt` `labelAnchors` `buildLabels` `drawLabels` | 地名生成 + 从真实街区取锚点 |
+| 城郭 | `urbanWallLoop` `simplifyLoop` `tidyLoop` `offsetLoop` `densifyWall` `wallDry` `wallGates` `wallTowers` `wallMoat` `moatToWater` `buildWall` | 墙基线（射线+滞回）→ 简化/整理 → 进出水断成 `solid` → 门（官道穿墙 + 主干贴墙）→ 角塔/沿墙补塔 → 护城河沿外侧偏移并挖进水里 |
+| 城郭绘制 | `drawWall` `drawMoat` `rectAt` `strokeOne` `WALL` `WALL_PAL` | 两遍描（外描边+石色）+ 敌台圆点 + 门洞方墩/穿门路/跨壕桥 |
+| 标注 | `NAME_A/NAME_B` `nameAt` `labelAnchors` `buildLabels` `drawLabels` | 地名生成 + 从真实街区取锚点 + 门名按方位（东南/西北…），同名回退 `nameAt+门` |
 | 绘制 | `PAL` `drawBase` `drawTerrain` `drawCountryside` `drawBlocks` `drawStreets` `drawWater` `drawBridges` `drawLabels` | 顺序即层级，见 §3 |
 | 缓存 | `bakeStatic` `render` `fit` | 2× 烘焙 + 每帧贴图 |
 
@@ -93,11 +99,13 @@ seed `20261214`、`skel=radial`、`curv .55`、`den 1.0`、`blk 30`：
 | 主街 / 副街 / 主干 | **53 / 57 / 24** |
 | 宗地 | **7482** |
 | 郊野 田 / 村 | **177 / 23** |
-| 生成 / 烘焙 / 帧 | **~230ms / ~170ms / 0ms** |
+| 城郭 城门 / 敌台 / 护城河 | **8 / 27 / 3 段** |
+| 生成 / 烘焙 / 帧 | **~235ms / ~170ms / 0ms** |
 
 这些数字在状态栏直接打出来。**帧耗时涨到几十 ms 就是烘焙失效了**（有人把地物画回了 `render()`）。
+换 seed/骨架这些数字当然会变；要看"有没有改坏"用探针（`--sweep` 的五个闸门），不要死记数字。
 
-## 6. 六个坑（都踩过，别再踩）
+## 6. 坑（都踩过，别再踩）
 
 **6.1 `clipHalf` 的符号约定** —— 最高危。
 `clipHalf(poly, o, n)` 保留的是 **`(p−o)·n ≤ 0`** 的一侧，`n` 必须是**朝外**法向。推论：
@@ -122,6 +130,28 @@ seed `20261214`、`skel=radial`、`curv .55`、`den 1.0`、`blk 30`：
 **6.6 Edge 无头截图会复用实例**
 不指定 `--user-data-dir` 时，新 URL 可能被已存在的 headless 进程忽略，截出来是旧图。**文件字节数一模一样就是征兆**。每次用唯一 profile。
 
+**6.7 墙基线不能用"从城心打射线取最外一圈"**
+城区不是星形：射线越过一条湾以后还会撞到远处的角，包络就把墙甩到城外的空地上、墙里留一圈没房没田的死地
+（seed 2026 实测整片北墙外飘 60px）。射线可以用，但必须**带滞回**：连续 26px 都在城下才算出城 —— 小凹口忽略，江面/山口才穿过去。
+
+**6.8 别在原型里重写 marching squares**
+贴阈值的退化格会插出零长段，端点拼环直接断链（560 段 560 点、度数全 2，却拼不出任何闭环）；
+而且 27k 次 `urbanAt` 要多花 300ms+。要用先想清楚退化格怎么处理。
+
+**6.9 门必须插在实心墙段上**
+`wallGates` 给出的点若被插进 `solid=false` 的断口，会把一小段墙**架到水面上**（探针"墙段在水上 1"抓出来的）。
+插门时只在 `solid[i]` 的边上找最近边。
+
+**6.10 护城河 = 一条中心线，且必须加密到 6px**
+"门外有没有壕"是量最近点距离；粗折线（13 点覆盖 1560px）会让每个门都判成"没壕"，8 个门 7 个不架桥。
+按 `moatD ± 半宽` 算桥长，别按射线方向（斜墙角上的桥会甩出去）。
+
+**6.11 偏移环在尖角会绞出小闭环**
+首尾重合的 ~96px 小环是偏移伪影，会在草地上留一截孤立水带。按"首尾距离 ≤8"过滤，再谈"挖进水里"。
+
+**6.12 门名 / 水门名会打架**
+门外是水面（江比壕宽）时门名要挪到门里侧，否则字印在江上；水门名与陆门名必须隔开 70px，否则叠字。
+
 ## 7. 抄源映射（改算法前先看这里，别自己发明）
 
 | 本文件 | 上游（`E:/CODE/CangKu/Temp/cartographer-src`，MIT） | 台账 |
@@ -130,10 +160,14 @@ seed `20261214`、`skel=radial`、`curv .55`、`den 1.0`、`blk 30`：
 | `traceStreamlines` | 同上 traceStreamlines（Jobard–Lefer，0.55·sep 停线） | #6/#9 |
 | `cellSites` | 同上 cellSites（沿主线切段、段中点向两侧量半格） | #6 |
 | `parcelsOf` | `src/settlement/wards.ts` subdivide + Vanegas 2012 宗地 | #9 |
+| `urbanWallLoop` `simplifyLoop` `tidyLoop` `offsetLoop` `densifyWall` `wallGates` `wallTowers` | `src/settlement/walls.ts`：`wallFromLoop`（进出水断成 solid / 干道交点设门 / 断口两端塔 + 角塔 + 沿墙补塔）+ `insetLoop`/`simplifyLoop`/`cleanLoop`/`bastioned` | #6 |
+| `wallMoat` `moatToWater` | 同上 `moatOf`：外侧等距偏移、临水段不挖、两头 `toWater` 挖进水里、门外架桥 | #6 |
 | `buildCountry` / `furlongAngle` | `src/settlement/outer.ts` farm / wild / vegetation | #6 |
 | `FIELD_COLOR` / `PAL` | OSM Carto 的 landuse 配色与道路描边习惯 | #10 |
 
-**没抄的部分（有明确上游先例）**：尽端巷/胡同（`blindAlleys`）、四文化形态（`culture.ts`）、人口连续生长（`history.ts`）。要做就照上游做，写进 `refs/SOURCES.md` 再动手。
+**没抄的部分（有明确上游先例）**：瓮城 `barbican`（方形/半圆外堡，外门错位内门）、棱堡 `bastioned`、
+城门外接路 `routeGate`/`connectGates`、尽端巷/胡同（`blindAlleys`）、四文化形态（`culture.ts`）、人口连续生长（`history.ts`）。
+要做就照上游做，写进 `refs/SOURCES.md` 再动手。
 
 ## 8. 与产品的关系（别做错方向）
 
@@ -144,12 +178,16 @@ seed `20261214`、`skel=radial`、`curv .55`、`den 1.0`、`blk 30`：
 
 ## 9. 没做完的（按价值排）
 
-1. **城郭**：城墙 / 城门 / 护城河 —— 古代城市最强识别物，缺它不像"一座城"。
+> 城郭（2026-12-14 第二轮）已有：墙 / 水口断口 / 陆门（官道穿墙 + 主干贴墙，按方位命名）/ 敌台（断口两端、拐角、沿墙 76px）/ 护城河（外侧偏移、两头挖进水里、门外架桥）/ 水门标注。
+> **它的细项还没做**：瓮城外堡、马面凸出（现在塔是圆点）、顺城街（街网停在 `urbanAt 0.19`，墙根留 ~16px 空带）、
+> 水门/闸的建筑体量、桥栏与桥名、城外的关厢（贴墙的关外街区）。
+
+1. **城郊过渡带**：城区直接贴农田，缺半城市化的细碎地块。
 2. **语义可配置**：`NAME_A/NAME_B` 与 POI 词表现硬编码前现代，应按「世界观/时代 → 词表」抽配置。
-3. **城郊过渡带**：城区直接贴农田，缺半城市化的细碎地块。
-4. **水系地理形态**：湖是圆斑、支流是平滑线，缺汊道/湿地/江心洲。
-5. 道路等级线宽表 + label 避让（OSM Carto 规范，现在是手调）。
-6. 四条硬指标脚本（四岔口率 / 街区四边率 / 宗地沿街率 / 主街连续度）—— 把"我觉得像"变成"能算"。
+3. **水系地理形态**：湖是圆斑、支流是平滑线，缺汊道/湿地/江心洲。
+4. 道路等级线宽表 + label 避让（OSM Carto 规范，现在是手调）。
+5. 四条硬指标脚本（四岔口率 / 街区四边率 / 宗地沿街率 / 主街连续度）—— 把"我觉得像"变成"能算"。
+   （城郭已经有了五个闸门，这四条是街区/宗地层面的同类脚本，`probe_city_proto.mjs` 可以照抄结构。）
 
 ## 10. 不许做的事
 
@@ -157,4 +195,5 @@ seed `20261214`、`skel=radial`、`curv .55`、`den 1.0`、`blk 30`：
 - 不许把拼装用的中间片段（`build/new-*.js` 那种）留在仓库里——直接改进 HTML。
 - 不许改 `refs/`（那是抄源台账与参考图，本地证据，gitignore 的）。
 - 不许在没有上游出处的情况下"自己发明"几何算法 —— 先查 `refs/SOURCES.md`，没登记就先登记。
-- 不许跳过「语法校验 + 截图自检」就报完成。
+- 不许跳过「语法校验 + 截图自检」就报完成；也不许**只看截图**就报"城郭好了"——
+  墙架在水上、壕断头悬在草地上，1× 根本看不出来，必须过探针那五个闸门。
