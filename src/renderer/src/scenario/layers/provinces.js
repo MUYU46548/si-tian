@@ -689,7 +689,9 @@ export function drawPolityBordersLayer(c, view) {
     }
   }
   c.save();
-  c.lineCap = 'butt';
+  // 2026-12-14：0 度断头用圆头（butt 时两条链在省交界会留一个楔形缺口 —— 用户看到的“条带断裂”）。
+  // 圆头只在链端多出半个带宽，不会串到对面；海岸端也跟着收圆，不再有硬切。
+  c.lineCap = 'round';
   c.lineJoin = 'round';
   for (const [color, path] of lights) { c.strokeStyle = color; c.lineWidth = lightW; c.stroke(path); }
   for (const [color, path] of darks) { c.strokeStyle = color; c.lineWidth = darkW; c.stroke(path); }
