@@ -415,18 +415,38 @@ const POLITY_BAND_REF_PX = 180;   // avgPx ≥ 180 → 全宽（区域档）；�
 // 接链与定色只跟“地形 + 归属 + 时段”有关，跟相机无关 → 缓存；每帧只重算偏移路径。
 let _bandOwnerCache = { edges: null, terrain: null, key: '', owners: null };
 
-/** 开链逐顶点法向偏移（proto4 的 offset：相邻两点连线转 90°；端点用本段方向） */
+/**
+ * 开链逐顶点法向偏移（**斜接/miter**，2026-12-14）。
+ *
+ * proto4 的 offset 用的是“前后邻点连线转 90°”（chord normal）——在那张原型里圆环的转角很小，
+ * 误差看不见；产品里国界在省交界处是 60~90° 的硬拐弯，chord 偏移的转角距离只有 `d`，
+ * 而斜接需要 `d/cos(半角)`（90° 时差 41%）→ 外角短缺、内角重叠，正是用户看到的“条带断裂”。
+ * 这里改成斜接：顶点沿两段法向的角平分线偏移 `d/cos(半角)`；接近回折时封顶 4d，避免长刺。
+ */
 function offsetOpenPolyline(pts, d) {
   const n = pts.length;
   if (!(Math.abs(d) > 1e-9) || n < 2) return pts;
-  const out = new Array(n);
-  for (let i = 0; i < n; i++) {
-    const a = pts[Math.max(0, i - 1)], c = pts[Math.min(n - 1, i + 1)];
-    let dx = c.x - a.x, dy = c.y - a.y;
-    if (i === 0) { dx = pts[1].x - pts[0].x; dy = pts[1].y - pts[0].y; }
-    if (i === n - 1) { dx = pts[n - 1].x - pts[n - 2].x; dy = pts[n - 1].y - pts[n - 2].y; }
+  const segN = new Array(n - 1);
+  for (let i = 0; i < n - 1; i++) {
+    const dx = pts[i + 1].x - pts[i].x, dy = pts[i + 1].y - pts[i].y;
     const l = Math.hypot(dx, dy) || 1;
-    out[i] = { x: pts[i].x + (-dy / l) * d, y: pts[i].y + (dx / l) * d };
+    segN[i] = { x: -dy / l, y: dx / l };
+  }
+  const out = new Array(n);
+  out[0] = { x: pts[0].x + segN[0].x * d, y: pts[0].y + segN[0].y * d };
+  out[n - 1] = { x: pts[n - 1].x + segN[n - 2].x * d, y: pts[n - 1].y + segN[n - 2].y * d };
+  for (let i = 1; i < n - 1; i++) {
+    const a = segN[i - 1], b = segN[i];
+    let mx = a.x + b.x, my = a.y + b.y;
+    const ml = Math.hypot(mx, my);
+    if (!(ml > 1e-6)) {
+      out[i] = { x: pts[i].x + a.x * d, y: pts[i].y + a.y * d };
+      continue;
+    }
+    mx /= ml; my /= ml;
+    const cos = Math.max(-1, Math.min(1, a.x * mx + a.y * my));
+    const scale = Math.min(4, 1 / Math.max(0.25, Math.abs(cos)));
+    out[i] = { x: pts[i].x + mx * d * scale, y: pts[i].y + my * d * scale };
   }
   return out;
 }
@@ -451,6 +471,109 @@ function addChainToPath(path, pts) {
   if (!pts || pts.length < 2) return;
   path.moveTo(pts[0].x, pts[0].y);
   for (let i = 1; i < pts.length; i++) path.lineTo(pts[i].x, pts[i].y);
+}
+
+/** 等弧长重采样（开链；端点保留）—— 平滑前把 0.2 单位/点的密点压到 0.4，转角尺度才够 */
+function resampleOpenChain(pts, step) {
+  const n = pts.length;
+  if (n < 2 || !(step > 0)) return pts;
+  const cum = new Array(n);
+  cum[0] = 0;
+  for (let i = 1; i < n; i++) {
+    cum[i] = cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  }
+  const total = cum[n - 1];
+  if (!(total > 0)) return pts;
+  const count = Math.max(1, Math.ceil(total / step));
+  const out = [];
+  let j = 1;
+  for (let k = 0; k <= count; k++) {
+    const s = Math.min(total, k * step);
+    while (j < n - 1 && cum[j] < s) j++;
+    const a = pts[j - 1], b = pts[j];
+    const seg = cum[j] - cum[j - 1] || 1;
+    const t = (s - cum[j - 1]) / seg;
+    out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  }
+  return out;
+}
+
+/** 开链平滑（拉普拉斯 + 1 轮 Chaikin；端点钉死）—— 把国界带在省交界的直角拐弯磨圆 */
+function smoothOpenChain(pts) {
+  let cur = resampleOpenChain(pts, 0.4);
+  const n0 = cur.length;
+  if (n0 < 3) return cur;
+  for (let pass = 0; pass < 6; pass++) {
+    const n = cur.length;
+    if (n < 3) break;
+    const out = new Array(n);
+    out[0] = cur[0]; out[n - 1] = cur[n - 1];
+    for (let i = 1; i < n - 1; i++) {
+      out[i] = {
+        x: cur[i].x * 0.5 + (cur[i - 1].x + cur[i + 1].x) * 0.25,
+        y: cur[i].y * 0.5 + (cur[i - 1].y + cur[i + 1].y) * 0.25,
+      };
+    }
+    cur = out;
+  }
+  // Chaikin 1（开链，端点不动）
+  const n = cur.length;
+  const out = [cur[0]];
+  for (let i = 0; i < n - 1; i++) {
+    const a = cur[i], b = cur[i + 1];
+    out.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 });
+    out.push({ x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 });
+  }
+  out.push(cur[n - 1]);
+  return out;
+}
+
+const unit = (x, y) => { const l = Math.hypot(x, y) || 1; return { x: x / l, y: y / l }; };
+
+/**
+ * 同势力的链在断头处合并（三国以上交界的 degree>2 断点）。
+ *
+ * 2026-12-14：按**最小转角**配对（转角 > 110° 视为回折，不接），而不是按端点就近——
+ * 四省交界处两条链的端点重合，若本势力占对角两格，硬接会折返、把带子画到邻居身上。
+ * 调用前链已归一为“本势力在左侧”（sign=+1），所以合并后仍用 +偏移。
+ */
+function mergeChains(chains) {
+  const list = chains.filter((c) => c && c.pts && c.pts.length >= 2)
+    .map((c) => ({ pts: c.pts.slice(), edgeIdxs: (c.edgeIdxs || []).slice() }));
+  let changed = true;
+  while (changed) {
+    changed = false;
+    let best = null;
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i], b = list[j];
+        for (const [ea, eb] of [[1, 0], [1, 1], [0, 0], [0, 1]]) {
+          const pa = ea ? a.pts[a.pts.length - 1] : a.pts[0];
+          const pb = eb ? b.pts[b.pts.length - 1] : b.pts[0];
+          if (Math.hypot(pa.x - pb.x, pa.y - pb.y) > 0.05) continue;
+          const aPrev = ea ? a.pts[a.pts.length - 2] : a.pts[1];
+          const bNext = eb ? b.pts[b.pts.length - 2] : b.pts[1];
+          const u = unit(pa.x - aPrev.x, pa.y - aPrev.y);       // 进入交点的方向
+          const v = unit(bNext.x - pb.x, bNext.y - pb.y);       // 从交点离开的方向
+          const cos = Math.max(-1, Math.min(1, u.x * v.x + u.y * v.y));
+          const turn = Math.acos(cos) * 180 / Math.PI;
+          if (turn > 110) continue;
+          if (!best || turn < best.turn) best = { i, j, ea, eb, turn };
+        }
+      }
+    }
+    if (!best) break;
+    const { i, j, ea, eb } = best;
+    const a = list[i], b = list[j];
+    const apts = ea ? a.pts : a.pts.slice().reverse();
+    const bpts = eb ? b.pts.slice().reverse() : b.pts;
+    const aids = ea ? a.edgeIdxs : a.edgeIdxs.slice().reverse();
+    const bids = eb ? b.edgeIdxs.slice().reverse() : b.edgeIdxs;
+    const merged = { pts: apts.concat(bpts.slice(1)), edgeIdxs: aids.concat(bids) };
+    list.splice(j, 1); list.splice(i, 1); list.push(merged);
+    changed = true;
+  }
+  return list;
 }
 
 /** 链的“内侧”法向符号：形心在 +法向那侧 → +1；取不到返回 0（退化，跳过） */
@@ -547,13 +670,22 @@ export function drawPolityBordersLayer(c, view) {
   for (const o of owners) {
     const lp = bucket(lights, o.light);
     const dp = bucket(darks, o.dark);
+    // 先把每条链归一为“本势力在左侧”（sign=+1），再按最小转角合并断头；
+    // 这样偏移方向只有一个：+法向 = 本势力内侧，不会把一半带子画到邻居身上。
+    const oriented = [];
     for (const ch of o.chains) {
       const sign = chainInwardSign(ch, o.list, terrain, o.owner, ownerOf);
       if (!sign) continue;
-      const pts = extendOpenChain(ch.pts, ext);
-      addChainToPath(lp, offsetOpenPolyline(pts, sign * lightOff));
-      addChainToPath(dp, offsetOpenPolyline(pts, sign * darkOff));
-      addChainToPath(seam, ch.pts);
+      oriented.push(sign > 0
+        ? { pts: ch.pts.slice(), edgeIdxs: (ch.edgeIdxs || []).slice() }
+        : { pts: ch.pts.slice().reverse(), edgeIdxs: (ch.edgeIdxs || []).slice().reverse() });
+    }
+    for (const ch of mergeChains(oriented)) {
+      const smooth = smoothOpenChain(ch.pts);
+      const pts = extendOpenChain(smooth, ext);
+      addChainToPath(lp, offsetOpenPolyline(pts, lightOff));
+      addChainToPath(dp, offsetOpenPolyline(pts, darkOff));
+      addChainToPath(seam, smooth);
     }
   }
   c.save();
