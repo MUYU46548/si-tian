@@ -54,7 +54,7 @@ const byId = (id) => { if (!els.has(id)) els.set(id, el()); return els.get(id); 
 /** 跑一遍原型，拿到内部数据 */
 export function load({ seed = 20261214, skel = 'radial', curv = '', den = '', blk = '' } = {}) {
   const q = `?seed=${seed}&skel=${skel}${curv ? `&curv=${curv}` : ''}${den ? `&den=${den}` : ''}${blk ? `&blk=${blk}` : ''}`;
-  const code = baseCode + '\n;globalThis.__P = { CITY_DATA, CITY, nearRiver, urbanAt, WALL, VIEW_HINT, LAKES, waterDist, landSegments, trimRuns: typeof trimRuns === \"undefined\" ? null : trimRuns, ROAD: typeof ROAD === \"undefined\" ? null : ROAD, cleanNetwork: typeof cleanNetwork === \"undefined\" ? null : cleanNetwork };';
+  const code = baseCode + '\n;globalThis.__P = { CITY_DATA, CITY, nearRiver, urbanAt, WALL, VIEW_HINT, LAKES, waterDist, landSegments, trimRuns: typeof trimRuns === \"undefined\" ? null : trimRuns, ROAD: typeof ROAD === \"undefined\" ? null : ROAD, cleanNetwork: typeof cleanNetwork === \"undefined\" ? null : cleanNetwork, wallSideStreet: typeof wallSideStreet === \"undefined\" ? null : wallSideStreet };';
   const sandbox = {
     console,
     Math, Date, Number, String, Object, Array, Float32Array, Uint8Array, Uint8ClampedArray, Map, Set, JSON, isNaN,
@@ -143,7 +143,7 @@ if (args.includes('--streets')) {
     const out = [];
     const push = (cls, lines, min) => {
       const runs = [];
-      for (const l of lines) for (const seg of P.landSegments(l, 0, 0.19)) {
+      for (const l of lines) for (const seg of P.landSegments(l, 0, 0.14)) {
         let len = 0;
         for (let k = 0; k + 1 < seg.length; k++) len += Math.hypot(seg[k + 1][0] - seg[k][0], seg[k + 1][1] - seg[k][1]);
         if (len >= min) runs.push(seg);
@@ -152,6 +152,15 @@ if (args.includes('--streets')) {
     };
     push('trunk', P.CITY_DATA.arterials, 16);
     push('major', P.CITY_DATA.major, 12);
+    if (P.wallSideStreet) {
+      const runs = [];
+      for (const r of P.wallSideStreet()) {
+        let len = 0;
+        for (let k = 0; k + 1 < r.length; k++) len += Math.hypot(r[k + 1][0] - r[k][0], r[k + 1][1] - r[k][1]);
+        if (len >= 12) runs.push(r);
+      }
+      out[out.length - 1].runs.push(...runs);
+    }
     push('minor', P.CITY_DATA.minor, 12);
     return out;
   };
