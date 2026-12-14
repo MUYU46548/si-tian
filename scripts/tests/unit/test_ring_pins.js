@@ -98,6 +98,20 @@ async function main() {
     return `pins=${pins.size}`;
   });
 
+  check('共享链中段（两侧环绕向相同）：同样**不钉**（2026-12-14）', () => {
+    // 旧版只认“邻居对反向”，两侧环绕向相同时会把整条共享链钉死：
+    // sample_land 实测 39,585 个共享顶点被误钉，cellprov_2 75.3% 顶点推不动拉普拉斯。
+    const A = { id: 'A', kind: 'land', fromGrid: true, points: [
+      { x: 0, y: 0 }, { x: 50, y: 50 }, { x: 100, y: 0 }, { x: 100, y: -100 }, { x: 0, y: -100 },
+    ] };
+    const B = { id: 'B', kind: 'land', fromGrid: true, points: [
+      { x: 0, y: 0 }, { x: 50, y: 50 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 },
+    ] };
+    const pins = buildRingPins([A, B]);
+    assert(!pins.has(key(50, 50)), '两侧环绕向相同的共享链中段被误钉死');
+    return `pins=${pins.size}`;
+  });
+
   check('缓存：同一 terrain 引用第二次取到同一份交点表', () => {
     const terrain = [prov('A', sq(0, 0, 10, 10))];
     const a = buildRingPins(terrain);

@@ -415,8 +415,12 @@ export function buildRingPins(terrain) {
       // 出现 1 次 = 只属于一个环（陆地外缘/海岸），不会分叉（扁平存时是 4 个元素）
       if (list.length === 4) continue;
       if (list.length === 8) {
-        // 出现 2 次：邻居对互为反向（a.prev === b.next 且 a.next === b.prev）= 共享链内部，安全
-        if (list[0] === list[6] && list[1] === list[7] && list[2] === list[4] && list[3] === list[5]) continue;
+        // 出现 2 次：邻居对**反向**（两侧环绕向相反）或**同向**（两侧环绕向相同）= 共享链内部，安全。
+        // 2026-12-14：旧版只认反向，实测 sample_land 39,585 个共享顶点因“两侧同向”被误钉死
+        // （cellprov_2 1006 点里 758 个被钉，拉普拉斯 40 根本推不动它）；放宽后真岔口只剩 598 个。
+        const rev = list[0] === list[6] && list[1] === list[7] && list[2] === list[4] && list[3] === list[5];
+        const same = list[0] === list[4] && list[1] === list[5] && list[2] === list[6] && list[3] === list[7];
+        if (rev || same) continue;
       }
       pins.add(`${x},${y}`);
     }
@@ -436,8 +440,11 @@ export function ringPinsOf(points) {
 }
 
 /** 有交点时：按交点把环拆成若干开口链，分别 Chaikin；无交点退回闭合 Chaikin */
-function smoothRingPinned(points, iters, pins) {
-  const base = collapseCollinearXY(dedupeRing(points));
+function smoothRingPinned(points, iters, pins, collapse = true) {
+  // 2026-12-14：`collapse:false` 用于“已经拉普拉斯平滑过”的环 —— 拉普拉斯把格点台阶磨成
+  // 2~3° 的小转角后，按**象限符号**塌共线会把整段弧塌成 1 世界单位一段的折线（实测 298 点 /
+  // 转角中位 39°），正好毁掉 proto4 的平滑度。原始格点环仍走默认的塌共线（点数 ×1/3）。
+  const base = collapse ? collapseCollinearXY(dedupeRing(points)) : dedupeRing(points);
   const n = base.length;
   if (n < 3) return base;
   if (!pins || !pins.size) return chaikinRing(base, iters);
@@ -474,14 +481,15 @@ function smoothRingPinned(points, iters, pins) {
 //    交点口径（2026-12-02）多一维 `pins`：同一份顶点在“有/无交点表”下结果不同，
 //    但一个顶点数组只属于一份 terrain，交点表引用稳定 → 两个槽就够了。
 const smoothCache = new WeakMap();
-export function smoothRing(points, iters = 2, pins = null) {
+export function smoothRing(points, iters = 2, pins = null, opts = {}) {
   if (!Array.isArray(points) || !points.length) return [];
-  const key = `${iters}|${pins ? 'p' : 'n'}`;
+  const collapse = !opts || opts.collapse !== false;
+  const key = `${iters}|${pins ? 'p' : 'n'}|${collapse ? 'c' : 'x'}`;
   let byIters = smoothCache.get(points);
   if (byIters && byIters[key]) return byIters[key];
   const out = pins
-    ? smoothRingPinned(points, iters, pins)
-    : chaikinRing(collapseCollinearXY(dedupeRing(points)), iters);
+    ? smoothRingPinned(points, iters, pins, collapse)
+    : chaikinRing(collapse ? collapseCollinearXY(dedupeRing(points)) : dedupeRing(points), iters);
   if (!byIters) { byIters = {}; smoothCache.set(points, byIters); }
   byIters[key] = out;
   return out;
@@ -648,9 +656,14 @@ export function ringPointsForRender(ring, pins) {
   //   拔针：Chaikin 会把零宽度尖刺磨成半圆鼓包（放大就是"乱刺"）；
   //   拉普拉斯：把 37°/132° 的高频抖动压到 10°/35°（邻居对称 → 共享边逐位相同，不开缝）；
   //   两者都不删共享链端点（pinSet）。
+  // 2026-12-14（proto4 复现）：拉普拉斯之后**不再塌共线**，Chaikin 只留 1 轮。
+  //   实测同一环：Laplacian 40 后转角中位 177.2°、点距 0.38；塌共线再 Chaikin 3 会变成
+  //   298 点 / 转角 140.6°（39° 偏折）—— 这就是“高倍省界还是折线”的根。proto4 用的是
+  //   1006 点环 → Laplacian 40 → Chaikin 3（8048 点）；产品用 1 轮把点数压在 ~2×（2012），
+  //   转角 179° 已与 3 轮无可见差异，同时不让 renderEdgeIndexFor 的边数翻 8 倍。
   const out = noSmooth
     ? smoothRing(ring.points, 3, pinSet)
-    : smoothRing(laplacianSmooth(needleCleaned(ring.points, pinSet), pinSet), 3, pinSet);
+    : smoothRing(laplacianSmooth(needleCleaned(ring.points, pinSet), pinSet), 1, pinSet, { collapse: false });
   renderRingCache.set(key, { pins: pinSet, noSmooth, out });
   return out;
 }

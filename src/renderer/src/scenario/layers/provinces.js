@@ -15,9 +15,10 @@
 //   timeline, eraIndex, date, diffMode, mode, isStriped(tl, k, id, at), polityColor(sc, owner),
 //   provinceBBox(rp), selectedProvince, multiSelect, mergeProvId
 
-import { buildPolityBandSegments } from '../polityBorders.js';
+import { buildPolityBorderChains } from '../polityBorders.js';
 import { landUnionFor } from '../landUnion.js';
 import { ringAreaCentroid } from '../../utils/polityLabels.js';
+import { mixCssColor } from '../../utils/eraTransition';
 
 /** 颜色是否不透明（半透明色描边会变成可见的深色轮廓线） */
 export function isOpaqueColor(col) {
@@ -394,19 +395,83 @@ function provinceCentroidOf(terrain, idx) {
 }
 
 /**
- * 国界“深色填充带”的压暗系数（multiply 灰）。
+ * 国界六线（2026-12-14，proto4 落产品）。
  *
- * 🔴 2026-12-10：旧写法把**国土色本身** ×0.95 当边界色描上去，看似“更深”，实际等于没变 ——
- *   省身是 35% alpha 的水洗（`wash`），国色满不透明地画上去只比水洗深一点点，
- *   浅色国土（黄/白/青）上肉眼看不出；用户的原话是“两种选一个还断断续续”“连结构都不会”。
- *   现在改成 **multiply 压暗**：不动色相、只把“当前那一侧的填色”压下去，
- *   与 EU4「国土色向国界变深」同构，任何底色/任何缩放都读得出，且两侧各自的颜色都在。
- * 190/255 ≈ ×0.745：参考 `refs/src/20261210-02-eu4-近档省名-围城.jpg` 量的带/填亮度比
- * （黄国 178/207 ≈ 0.86、红国 154/182 ≈ 0.85；我们的填色更亮，所以再压一档）。
- * 2026-12-10 第二轮：190 → **198（×0.776）**、缝宽 1.2 → 1.6px —— 第一版 8× 看带子偏“糊”，
- * 而参考的缝是**crisp** 的 1~1.5px；压暗略放松 + 缝加粗后，三线读起来才分得开。
+ * 用户 2026-12-13 / 12-14 两次认定的“最接近想要效果”的图 =
+ * `build/vector-band-proto/proto4-6.png`（配方：Laplacian 40 + Chaikin + **每侧两条线**：
+ * 外侧深色细线、内侧浅色宽带，中间一条缝）。原型的偏移符号把 A 侧颜色画到了 B 侧 ——
+ * 用户原话“只是国界颜色反了”。这里**按省形心定侧**：哪一侧的省在哪边，就用那一侧自己的色
+ * （浅色 = 填色向白 40%，深色 = 填色向黑 55%），不再依赖 a→b 方向。
+ *
+ * 几何口径：**先接链、再按整条链偏移**（不是逐边挪）—— 逐边偏移在放大下相邻短笔画叠不齐，
+ * 就是当年“蚂蚁排队 / 波浪带”。链两端各延 `ext`，让三叉口处三条链接上。
+ *
+ * 世界档按省屏幕尺寸收窄（proto4 的 11px 带在 fit 档会糊成粗环）。
  */
-const POLITY_BAND_MULTIPLY = 'rgb(198, 198, 198)';
+const POLITY_SEAM_COLOR = 'rgb(30, 41, 34)';
+const POLITY_LIGHT_MIX = 0.4;     // fill → white
+const POLITY_DARK_MIX = 0.55;     // fill → black
+const POLITY_BAND_REF_PX = 180;   // avgPx ≥ 180 → 全宽（区域档）；以下按比例收
+// 接链与定色只跟“地形 + 归属 + 时段”有关，跟相机无关 → 缓存；每帧只重算偏移路径。
+let _bandOwnerCache = { edges: null, terrain: null, key: '', owners: null };
+
+/** 开链逐顶点法向偏移（proto4 的 offset：相邻两点连线转 90°；端点用本段方向） */
+function offsetOpenPolyline(pts, d) {
+  const n = pts.length;
+  if (!(Math.abs(d) > 1e-9) || n < 2) return pts;
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = pts[Math.max(0, i - 1)], c = pts[Math.min(n - 1, i + 1)];
+    let dx = c.x - a.x, dy = c.y - a.y;
+    if (i === 0) { dx = pts[1].x - pts[0].x; dy = pts[1].y - pts[0].y; }
+    if (i === n - 1) { dx = pts[n - 1].x - pts[n - 2].x; dy = pts[n - 1].y - pts[n - 2].y; }
+    const l = Math.hypot(dx, dy) || 1;
+    out[i] = { x: pts[i].x + (-dy / l) * d, y: pts[i].y + (dx / l) * d };
+  }
+  return out;
+}
+
+/** 链两端各延长 ext（沿端点切线），让相邻链在三叉口接上、不留缺口 */
+function extendOpenChain(pts, ext) {
+  const n = pts.length;
+  if (!(ext > 0) || n < 2) return pts;
+  const d0x = pts[0].x - pts[1].x, d0y = pts[0].y - pts[1].y;
+  const l0 = Math.hypot(d0x, d0y) || 1;
+  const d1x = pts[n - 1].x - pts[n - 2].x, d1y = pts[n - 1].y - pts[n - 2].y;
+  const l1 = Math.hypot(d1x, d1y) || 1;
+  return [
+    { x: pts[0].x + (d0x / l0) * ext, y: pts[0].y + (d0y / l0) * ext },
+    ...pts,
+    { x: pts[n - 1].x + (d1x / l1) * ext, y: pts[n - 1].y + (d1y / l1) * ext },
+  ];
+}
+
+/** 往按颜色分组的 Path2D 里加一条折线（同色链合成一次 stroke） */
+function addChainToPath(path, pts) {
+  if (!pts || pts.length < 2) return;
+  path.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) path.lineTo(pts[i].x, pts[i].y);
+}
+
+/** 链的“内侧”法向符号：形心在 +法向那侧 → +1；取不到返回 0（退化，跳过） */
+function chainInwardSign(chain, list, terrain, owner, ownerOf) {
+  const n = chain.edgeIdxs.length;
+  for (const k of [n >> 1, 0, n - 1]) {
+    const e = list[chain.edgeIdxs[k]];
+    if (!e || !e.a || !e.b || !Array.isArray(e.provs)) continue;
+    let idx = -1;
+    for (const i of e.provs) if (ownerOf(i) === owner) { idx = i; break; }
+    if (idx < 0) continue;
+    const cc = provinceCentroidOf(terrain, idx);
+    if (!cc) continue;
+    const mx = (e.a.x + e.b.x) / 2, my = (e.a.y + e.b.y) / 2;
+    const dx = e.b.x - e.a.x, dy = e.b.y - e.a.y;
+    const l = Math.hypot(dx, dy) || 1;
+    const d = (cc.x - mx) * (-dy / l) + (cc.y - my) * (dx / l);
+    if (Math.abs(d) > 1e-9) return d > 0 ? 1 : -1;
+  }
+  return 0;
+}
 
 export function drawPolityBordersLayer(c, view) {
   if (!view.baseMap || !view.baseMap.terrain) return;
@@ -415,43 +480,90 @@ export function drawPolityBordersLayer(c, view) {
   if (!edges || !edges.length) return;
   // 必须与 `polityBorderEdges()` 建边时**同一个数组**：`e.provs` 是它的下标
   const terrain = typeof view.rawTerrain === 'function' ? view.rawTerrain() : view.baseMap.terrain;
-  // 2026-12-10 第二版（用户：“连结构都不会……参考图都喂到家门口的”）：
-  // 结构 = **两侧各自的深色填充带 + 中间一条深线**（red-deep | dark | blue-deep）。
-  //   ① 定侧不再看 a→b（见 `buildPolityBandSegments` 的注释：那是任意顺序，一半会跑到对方一侧）；
-  //   ② 深色带用 multiply 压暗**当前那一侧的填色**，而不是把国土色 ×0.95 盖上去
-  //      （水洗填色本来就浅，×0.95 肉眼不可见 —— 这才是“带子不见了”的真正原因）；
-  //   ③ 中线用 POLITY_BORDER_COLOR，1.6px。
-  const half = view.px(1.5);
-  const ext = view.px(0.9);
-  const segs = buildPolityBandSegments(edges, (i) => provinceCentroidOf(terrain, i), { offset: half, ext });
-  c.save();
-  c.lineCap = 'round';
-  c.lineJoin = 'round';
-  // 第一遍：两侧各一条深色填充带（**一条 Path2D 收全体**，一次 stroke —— 上千条边逐条描会掉帧）
-  // 2026-12-11：2.6 → **2.0px**。实测两张参考在**区域档**（1600×900 / 1920×1200）的国界横截面
-  //   只有 1~2px 的暗线（`build/look-eu4-probe` 逐像素扫描），而我们是「2.6 带 + 2×1.5 偏移 + 1.6 缝」
-  //   ≈ 5px 的暗条 —— 那才是“HOI4 式”。带/填亮度比（0.78）与两侧异号的结构不动，只收宽度。
-  if (segs.length) {
-    const band = new Path2D();
-    for (const s of segs) {
-      band.moveTo(s.a.x, s.a.y);
-      band.lineTo(s.b.x, s.b.y);
+  // 归属只查一次（原来每个边端点都调 ownerKeyOf → 9 万次 time-line 查询，实测 62ms）。
+  const ownerByIdx = new Array(terrain.length);
+  for (let i = 0; i < terrain.length; i++) {
+    ownerByIdx[i] = (typeof view.ownerKeyOf === 'function' ? String(view.ownerKeyOf(terrain[i]) || '') : '');
+  }
+  const ownerOf = (i) => ownerByIdx[i] || '';
+  const cacheKey = `${view.colorMode || ''}|${view.diffMode || ''}|${view.eraIndex == null ? '' : view.eraIndex}|${view.date || ''}`;
+  let owners = _bandOwnerCache.owners;
+  if (!(_bandOwnerCache.edges === edges && _bandOwnerCache.terrain === terrain && _bandOwnerCache.key === cacheKey)) {
+    // 2026-12-14：按**势力**分组（不是按无序边链）—— 三国交界的同一点上，某个势力只有两条边
+    // 经过它（X-Y、X-Z），按势力切断时它是 degree 2，链**连续穿过三叉口**；按无序边是 degree 3，
+    // 链会在三叉口断开，六线带就出现用户说的“断点/缺口”。
+    const byOwner = new Map();
+    for (const e of edges) {
+      const seen = new Set();
+      for (const idx of (e.provs || [])) {
+        const o = ownerOf(idx);
+        if (!o || seen.has(o)) continue;
+        seen.add(o);
+        let arr = byOwner.get(o);
+        if (!arr) { arr = []; byOwner.set(o, arr); }
+        arr.push(e);
+      }
     }
-    c.globalCompositeOperation = 'multiply';
-    c.strokeStyle = POLITY_BAND_MULTIPLY;
-    c.lineWidth = view.px(2.0);
-    c.stroke(band);
-    c.globalCompositeOperation = 'source-over';
+    owners = [];
+    for (const [owner, list] of byOwner) {
+      const chains = buildPolityBorderChains(list);
+      if (!chains.length) continue;
+      let col = null;
+      for (const e of list) {
+        for (const idx of (e.provs || [])) {
+          if (ownerOf(idx) !== owner) continue;
+          const rp = typeof view.rawProvOf === 'function' ? view.rawProvOf(terrain[idx]) : terrain[idx];
+          const cc = view.getProvinceColor(rp);
+          if (cc) { col = cc; break; }
+        }
+        if (col) break;
+      }
+      if (!col) continue;
+      owners.push({
+        owner, list, chains,
+        light: mixCssColor(col, '#ffffff', POLITY_LIGHT_MIX),
+        dark: mixCssColor(col, '#000000', POLITY_DARK_MIX),
+      });
+    }
+    _bandOwnerCache = { edges, terrain, key: cacheKey, owners };
   }
-  // 第二遍：中间压一条深色线（夹心的那根黑线）
-  c.strokeStyle = view.POLITY_BORDER_COLOR || 'rgba(20, 16, 12, 0.9)';
-  c.lineWidth = view.px(1.2);
-  c.beginPath();
-  for (const e of edges) {
-    c.moveTo(e.a.x, e.a.y);
-    c.lineTo(e.b.x, e.b.y);
+  if (!owners || !owners.length) return;
+  const weight = provinceBorderWeightFor(terrain, view.cameraScale);
+  const avgPx = Number(weight && weight.avgPx) || 0;
+  const bandScale = Math.max(0.28, Math.min(1, avgPx / POLITY_BAND_REF_PX));
+  const lightOff = view.px(2.6 * bandScale);
+  const lightW = view.px(3.2 * bandScale);
+  const darkOff = view.px(4.7 * bandScale);
+  const darkW = view.px(1.4 * bandScale);
+  const seamW = view.px(1.4 * bandScale);
+  const ext = view.px(0.9 * bandScale);
+  const lights = new Map(), darks = new Map();
+  const seam = new Path2D();
+  const bucket = (map, color) => {
+    let p = map.get(color);
+    if (!p) { p = new Path2D(); map.set(color, p); }
+    return p;
+  };
+  for (const o of owners) {
+    const lp = bucket(lights, o.light);
+    const dp = bucket(darks, o.dark);
+    for (const ch of o.chains) {
+      const sign = chainInwardSign(ch, o.list, terrain, o.owner, ownerOf);
+      if (!sign) continue;
+      const pts = extendOpenChain(ch.pts, ext);
+      addChainToPath(lp, offsetOpenPolyline(pts, sign * lightOff));
+      addChainToPath(dp, offsetOpenPolyline(pts, sign * darkOff));
+      addChainToPath(seam, ch.pts);
+    }
   }
-  c.stroke();
+  c.save();
+  c.lineCap = 'butt';
+  c.lineJoin = 'round';
+  for (const [color, path] of lights) { c.strokeStyle = color; c.lineWidth = lightW; c.stroke(path); }
+  for (const [color, path] of darks) { c.strokeStyle = color; c.lineWidth = darkW; c.stroke(path); }
+  c.strokeStyle = POLITY_SEAM_COLOR;
+  c.lineWidth = seamW;
+  c.stroke(seam);
   c.restore();
 }
 

@@ -15,51 +15,79 @@ function keyOf(p, eps) {
 }
 
 /**
+ * 边 → 连续折线 + **边下标序列**（2026-12-14，六线带要用“链两侧是谁的颜色”）。
+ *
+ * 与 `buildPolityBorderPolylines` 同一份接链逻辑；这里多记一份 `edgeIdxs`，供调用方
+ * 取链中段某条边、按两侧省形心定“哪一侧是哪个势力”（不靠 a→b 方向，那没有左右含义）。
+ *
  * @param {Array<{a:{x:number,y:number}, b:{x:number,y:number}}>} edges
  * @param {{eps?:number}} [opts]
- * @returns {Array<Array<{x:number,y:number}>>}
+ * @returns {Array<{pts:Array<{x:number,y:number}>, edgeIdxs:number[]}>}
  */
-export function buildPolityBorderPolylines(edges, { eps = 0.01 } = {}) {
+export function buildPolityBorderChains(edges, { eps = 0.01 } = {}) {
   const list = Array.isArray(edges) ? edges : [];
   if (!list.length) return [];
+  const n = list.length;
   const adj = new Map();
+  const ka = new Array(n), kb = new Array(n);
   const add = (k, i) => {
     const arr = adj.get(k);
     if (arr) arr.push(i); else adj.set(k, [i]);
   };
-  for (let i = 0; i < list.length; i++) {
+  for (let i = 0; i < n; i++) {
     const e = list[i];
-    if (!e || !e.a || !e.b) continue;
-    add(keyOf(e.a, eps), i);
-    add(keyOf(e.b, eps), i);
+    if (!e || !e.a || !e.b) { ka[i] = null; kb[i] = null; continue; }
+    // 2026-12-14：端点键只算一次（原来每步 extend 都重算，12 个势力 × 4.6 万条边实测 56ms）。
+    ka[i] = keyOf(e.a, eps); kb[i] = keyOf(e.b, eps);
+    add(ka[i], i);
+    add(kb[i], i);
   }
-  const used = new Uint8Array(list.length);
+  const used = new Uint8Array(n);
   const out = [];
-  const extend = (pts, atEnd) => {
+  const extend = (pts, edgeIdxs, atEnd) => {
     let guard = 0;
-    while (guard++ < list.length) {
+    while (guard++ < n) {
       const k = keyOf(atEnd ? pts[pts.length - 1] : pts[0], eps);
-      const cand = (adj.get(k) || []).filter((j) => !used[j]);
-      if (cand.length !== 1) break;          // 断头 / 岔口都停
-      const j = cand[0];
+      const arr = adj.get(k);
+      let j = -1, cnt = 0;
+      if (arr) {
+        // 不建新数组（原来 `.filter` 每步分配一个数组，热点就在这里）
+        for (let q = 0; q < arr.length; q++) {
+          if (used[arr[q]]) continue;
+          j = arr[q]; cnt++;
+          if (cnt > 1) break;
+        }
+      }
+      if (cnt !== 1) break;                  // 断头 / 岔口都停
       used[j] = 1;
       const e = list[j];
-      const other = keyOf(e.a, eps) === k ? e.b : e.a;
-      if (atEnd) pts.push({ x: other.x, y: other.y });
-      else pts.unshift({ x: other.x, y: other.y });
+      const other = ka[j] === k ? e.b : e.a;
+      if (atEnd) { pts.push({ x: other.x, y: other.y }); edgeIdxs.push(j); }
+      else { pts.unshift({ x: other.x, y: other.y }); edgeIdxs.unshift(j); }
     }
   };
-  for (let i = 0; i < list.length; i++) {
-    if (used[i]) continue;
+  for (let i = 0; i < n; i++) {
+    if (used[i] || !ka[i]) continue;
     const e = list[i];
-    if (!e || !e.a || !e.b) continue;
     used[i] = 1;
     const pts = [{ x: e.a.x, y: e.a.y }, { x: e.b.x, y: e.b.y }];
-    extend(pts, true);
-    extend(pts, false);
-    out.push(pts);
+    const edgeIdxs = [i];
+    extend(pts, edgeIdxs, true);
+    extend(pts, edgeIdxs, false);
+    out.push({ pts, edgeIdxs });
   }
   return out;
+}
+
+/**
+ * 边 → 连续折线（只要点）。
+ *
+ * @param {Array<{a:{x:number,y:number}, b:{x:number,y:number}}>} edges
+ * @param {{eps?:number}} [opts]
+ * @returns {Array<Array<{x:number,y:number}>>}
+ */
+export function buildPolityBorderPolylines(edges, opts) {
+  return buildPolityBorderChains(edges, opts).map((ch) => ch.pts);
 }
 
 /**
