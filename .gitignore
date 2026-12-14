@@ -133,6 +133,11 @@ build/ref/
 build/landmass_head.txt
 build/*.zip
 
+# 城市地图原型的施工件（2026-12-14）：截图/拼装片段是过程材料，只留原型与路线文档入库
+# 同 build/ 其它施工目录的口径：不删文件，只是不让它们进版本视野
+build/round-1214/
+prototype/*.png
+
 # N1 像素基线（drill_scenario_pixels.py 的产物：同机位截图 + 指纹，本地证据）
 build/pixel-baseline/
 

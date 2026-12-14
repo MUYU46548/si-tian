@@ -1,0 +1,1296 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>城市地图原型 · 必应画风</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#e8eaec;font-family:"Microsoft YaHei","PingFang SC",sans-serif}
+  #stage{position:relative;width:100vw;height:100vh;overflow:hidden;cursor:grab}
+  #stage.drag{cursor:grabbing}
+  canvas{position:absolute;left:0;top:0}
+  .bar{position:absolute;left:16px;top:16px;background:#fff;border-radius:6px;box-shadow:0 2px 10px #0002;padding:10px 14px;font-size:13px;z-index:5;color:#333}
+  .bar b{font-weight:500}
+  .bar span{color:#888;margin-left:10px}
+  .panel{position:absolute;left:16px;top:62px;background:#fff;border-radius:6px;box-shadow:0 2px 10px #0002;padding:10px 12px;font-size:12px;z-index:5;color:#444;min-width:196px}
+  .panel .row{display:flex;align-items:center;justify-content:space-between;margin:5px 0;gap:8px}
+  .panel label{font-size:12px;color:#666;white-space:nowrap}
+  .panel label b{font-weight:500;color:#2a7fb8}
+  .panel select,.panel input[type=text]{border:1px solid #ddd;border-radius:4px;padding:3px 6px;font-size:12px}
+  .panel input[type=range]{width:96px}
+  .panel button{border:1px solid #2a7fb8;background:#2a7fb8;color:#fff;border-radius:4px;padding:4px 8px;font-size:12px;cursor:pointer}
+  .hint{position:absolute;right:16px;bottom:16px;background:#fff;border-radius:6px;box-shadow:0 2px 10px #0002;padding:8px 12px;font-size:12px;color:#777;z-index:5}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="map"></canvas>
+  <div class="bar"><b id="title">江城 · 必应画风原型</b><span id="stat"></span></div>
+  <div class="panel">
+    <div class="row"><label>骨架</label><select id="skeleton"><option value="radial">放射+环</option><option value="grid">网格</option><option value="mixed">混合</option></select></div>
+    <div class="row"><label>弯曲度 <b id="vCurv">0.55</b></label><input id="curv" type="range" min="0" max="1" step="0.05" value="0.55"></div>
+    <div class="row"><label>密度 <b id="vDen">1.0</b></label><input id="den" type="range" min="0.5" max="2" step="0.1" value="1.0"></div>
+    <div class="row"><label>街区 <b id="vBlk">30</b></label><input id="blk" type="range" min="16" max="60" step="2" value="30"></div>
+    <div class="row"><label>种子</label><input id="seed" type="text" value="20261214" size="10"><button id="regen">重生成</button></div>
+  </div>
+  <div class="hint">拖动平移 · 滚轮缩放 · 改参数实时重生成</div>
+</div>
+<script>
+'use strict';
+// ═══════════════════════════════════════════════════════════════════════
+// 城市地图视觉原型：必应/高德画风。与司天完全独立，单文件可双击打开。
+// 山脉与江水按用户真实项目的样子做：山体晕渲 + 宽江 + 密集支流湖泊。
+// 街道网疏密不均、被江打断、有桥 —— 不像规整棋盘。
+// ═══════════════════════════════════════════════════════════════════════
+
+const BASE_W = 1600, BASE_H = 1100;
+const cv = document.getElementById('map');
+let ctx = cv.getContext('2d');       // 会被临时换成离屏画布的 context（见 bakeStatic）
+// 静态图层缓存：底图/郊野/街区/宗地/街道/水系/桥只画一次，缩放拖动只做一次 drawImage
+// （不缓存的话，7482 块宗地每帧重画 ≈ 150ms，拖动就成幻灯片）
+const BAKE_S = 2;
+let BAKE = null;
+let view = { x: 0, y: 0, k: 1 };
+// 视图提示（截图/排查用）：?z=2.5&cx=820&cy=520 放大到指定城心
+const VIEW_HINT = (() => {
+  const q = new URLSearchParams(location.search);
+  return { z: Number(q.get('z')) || 0, cx: Number(q.get('cx')) || 0, cy: Number(q.get('cy')) || 0 };
+})();
+
+// ── 确定性噪声（同 seed 同图） ──────────────────────────────────────
+let SEED = 20261214;
+// ── 可调参数（界面实时改） ─────────────────────────────────────────
+const CFG = {
+  skeleton: 'radial',   // radial 放射 / grid 网格 / mixed 混合
+  curvature: 0.55,      // 0 直 / 1 极弯（真实图里那种九曲路）
+  blockSize: 30,        // 支路网格斑块大小 px
+  density: 1.0,         // 街道密度倍率
+  seed: SEED,
+};
+function ihash(x, y, t) {
+  let h = (SEED ^ Math.imul(x | 0, 0x9e3779b1) ^ Math.imul(y | 0, 0x85ebca77) ^ Math.imul(t | 0, 0x27d4eb2f)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
+  h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function vnoise(x, y, t) {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  const tx = x - ix, ty = y - iy;
+  const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+  const a = ihash(ix, iy, t), b = ihash(ix + 1, iy, t);
+  const c = ihash(ix, iy + 1, t), d = ihash(ix + 1, iy + 1, t);
+  return (a + (b - a) * sx) + ((c + (d - c) * sx) - (a + (b - a) * sx)) * sy;
+}
+function fbm(x, y, t, oct = 4) {
+  let s = 0, a = 0.5, f = 1, sum = 0;
+  for (let i = 0; i < oct; i++) { s += a * vnoise(x * f, y * f, t + i); sum += a; a *= 0.5; f *= 2; }
+  return s / sum;
+}
+
+// ── 地形：山体在左上与上方，高度场 + 晕渲 ───────────────────────────
+function mountainMask(x, y) {
+  // 左上与顶部两片山，边界用噪声打碎
+  const n = fbm(x / 260, y / 260, 11, 3) - 0.5;
+  const d1 = Math.hypot((x - 60) / 1.0, (y - 40) / 0.75);
+  const d2 = Math.hypot((x - 980) / 1.2, (y + 220) / 0.5);
+  return Math.max(1 - d1 / 760, 1 - d2 / 620) + n * 0.55;
+}
+function heightAt(x, y) {
+  const m = Math.max(0, mountainMask(x, y));
+  return m * (0.55 + 0.45 * fbm(x / 90, y / 90, 21, 5));
+}
+
+// ── 水系：一条宽江蜿蜒 + 支流 + 湖泊（画布坐标） ───────────────────
+// 主江从左上入，绕城心，向右下出 —— 像长江大回弯
+const RIVER = [
+  [-60, 250], [140, 300], [330, 360], [470, 470], [560, 600],
+  [700, 690], [900, 720], [1080, 660], [1230, 560], [1420, 500], [1680, 470],
+];
+function catmull(pts, t) {
+  const n = pts.length - 1;
+  const i = Math.min(n - 1, Math.floor(t * n));
+  const u = t * n - i;
+  const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(n, i + 2)];
+  const f = (a, b, c, d) => 0.5 * ((2 * b) + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (-a + 3 * b - 3 * c + d) * u * u * u);
+  return [f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])];
+}
+const RIVER_SAMPLES = (() => {
+  const out = [];
+  for (let i = 0; i <= 260; i++) out.push(catmull(RIVER, i / 260));
+  return out;
+})();
+function riverWidth(i) { // 越往下游越宽，中段最宽（江面开阔）
+  const t = i / (RIVER_SAMPLES.length - 1);
+  return 46 + 44 * Math.sin(Math.PI * Math.min(1, t * 1.15)) + 16 * vnoise(t * 8, 0, 31);
+}
+function nearRiver(x, y) {
+  let best = 1e9, bi = 0;
+  for (let i = 0; i < RIVER_SAMPLES.length; i++) {
+    const p = RIVER_SAMPLES[i];
+    const d = (p[0] - x) ** 2 + (p[1] - y) ** 2;
+    if (d < best) { best = d; bi = i; }
+  }
+  return { d: Math.sqrt(best), i: bi, half: riverWidth(bi) / 2 };
+}
+const TRIBUTARIES = [
+  [[120, 60], [180, 180], [300, 250], [360, 355]],
+  [[820, 80], [800, 220], [690, 380], [610, 555]],
+  [[1180, 1080], [1140, 900], [1120, 740], [1080, 660]],
+  [[1480, 900], [1380, 780], [1310, 640], [1240, 560]],
+  [[380, 1080], [420, 900], [470, 720], [520, 600]],
+];
+const LAKES = [
+  { x: 260, y: 500, r: 46 }, { x: 300, y: 540, r: 30 },
+  { x: 980, y: 300, r: 40 }, { x: 1040, y: 340, r: 26 },
+  { x: 760, y: 880, r: 52 }, { x: 830, y: 920, r: 34 },
+  { x: 1320, y: 780, r: 38 }, { x: 180, y: 820, r: 30 },
+];
+
+// ── 城区范围：沿江两岸，中心密外围疏 ────────────────────────────────
+const CITY = [820, 560];
+const CITY_R = 520;
+function urbanAt(x, y) {
+  // 沿江拉长的城形 + 更强的低频缺口（城市不是圆饼，是贴着河的几块连片）
+  const dx = (x - CITY[0]) / 1.18, dy = (y - CITY[1]) / 0.92;
+  const r = Math.hypot(dx, dy);
+  const edge = fbm(x / 260, y / 260, 41, 3) - 0.5;
+  const lobe = fbm(x / 520, y / 520, 42, 2) - 0.5;
+  const mountain = Math.max(0, mountainMask(x, y));
+  const u = 1 - r / CITY_R + edge * 0.55 + lobe * 0.32 - mountain * 0.5;
+  return Math.max(0, Math.min(1, u * 2.4));
+}
+
+// ── 站点 + Voronoi 街区：街道 = 单元边界，天然连通围合 ──────────────
+// 抄源 cartographer-src：geom.ts:84 clipHalf / geom.ts:409 voronoiNb / tensor.ts:501 cellSites
+// 关键认知：道路不是"画出来的线"，是"街区之间的缝"。Voronoi 边界天然构成连通路网。
+
+const lerpP = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+function dedupe(poly, eps = 1e-6) {
+  const out = [];
+  for (const p of poly) {
+    const q = out[out.length - 1];
+    if (!q || Math.abs(q[0] - p[0]) > eps || Math.abs(q[1] - p[1]) > eps) out.push(p);
+  }
+  while (out.length > 1 && Math.abs(out[0][0] - out[out.length - 1][0]) <= eps
+    && Math.abs(out[0][1] - out[out.length - 1][1]) <= eps) out.pop();
+  return out;
+}
+/** geom.ts:84-102 clipHalf */
+function clipHalf(poly, o, n) {
+  const out = [];
+  const len = poly.length;
+  if (!len) return out;
+  const side = (p) => (p[0] - o[0]) * n[0] + (p[1] - o[1]) * n[1];
+  let prev = poly[len - 1], sp = side(prev);
+  for (let i = 0; i < len; i++) {
+    const cur = poly[i], sc = side(cur);
+    if (sc <= 0) {
+      if (sp > 0) out.push(lerpP(prev, cur, sp / (sp - sc)));
+      out.push(cur);
+    } else if (sp <= 0) out.push(lerpP(prev, cur, sp / (sp - sc)));
+    prev = cur; sp = sc;
+  }
+  return dedupe(out);
+}
+
+// 片区疏密：低频噪声决定哪片密哪片疏
+function areaDensity(x, y) { return 0.45 + fbm(x / 230, y / 230, 77, 3) * 1.15; }
+
+
+/** geom.ts:409-477 voronoiNb（带空间网格加速） */
+function voronoi(sites, bounds) {
+  const [x0, y0, x1, y1] = bounds;
+  const box = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  const n = sites.length;
+  const G = Math.max(1, Math.sqrt((x1 - x0) * (y1 - y0) / Math.max(1, n)) * 1.2);
+  const GW = Math.max(1, Math.ceil((x1 - x0) / G)), GH = Math.max(1, Math.ceil((y1 - y0) / G));
+  const grid = Array.from({ length: GW * GH }, () => []);
+  const cellOf = (q) => [clamp01(Math.floor((q[0] - x0) / G), 0, GW - 1), clamp01(Math.floor((q[1] - y0) / G), 0, GH - 1)];
+  function clamp01(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+  sites.forEach((q, i) => { const [gx, gy] = cellOf(q); grid[gy * GW + gx].push(i); });
+  const cells = [];
+  const maxRing = Math.max(GW, GH);
+  for (let i = 0; i < n; i++) {
+    const s = sites[i];
+    const [gx, gy] = cellOf(s);
+    let cell = box;
+    for (let ring = 0; ring <= maxRing; ring++) {
+      if (ring > 1) {
+        let far = 0;
+        for (const p of cell) far = Math.max(far, (p[0] - s[0]) ** 2 + (p[1] - s[1]) ** 2);
+        if (((ring - 1) * G) / 2 > Math.sqrt(far)) break;
+      }
+      const cand = [];
+      for (let yy = gy - ring; yy <= gy + ring; yy++) {
+        if (yy < 0 || yy >= GH) continue;
+        for (let xx = gx - ring; xx <= gx + ring; xx++) {
+          if (xx < 0 || xx >= GW) continue;
+          if (Math.max(Math.abs(xx - gx), Math.abs(yy - gy)) !== ring) continue;
+          for (const j of grid[yy * GW + xx]) if (j !== i) cand.push(j);
+        }
+      }
+      cand.sort((a, b) => ((sites[a][0] - s[0]) ** 2 + (sites[a][1] - s[1]) ** 2) - ((sites[b][0] - s[0]) ** 2 + (sites[b][1] - s[1]) ** 2));
+      for (const j of cand) {
+        const t = sites[j];
+        const ws = s[2] || 0, wt = t[2] || 0;
+        // power diagram：平分点从几何中点沿 (t-s) 方向推 (wt-ws)/(2|t-s|)
+        // 权重大的站点吃掉更多空间 → 街区大小差几十倍，破蜂巢
+        const dx = t[0] - s[0], dy = t[1] - s[1];
+        const d2 = dx * dx + dy * dy || 1;
+        // 加权平分点：m = (s+t)/2 + (ws-wt)/(2 d²) · (s-t)
+        // 站点 s 权重大 → 平分线朝 t 方向移 → s 吃掉更大单元
+        const f = (ws - wt) / (2 * d2);
+        const m = [(s[0] + t[0]) / 2 - dx * f, (s[1] + t[1]) / 2 - dy * f];
+        cell = clipHalf(cell, m, [dx, dy]);
+        if (cell.length < 3) break;
+      }
+      if (cell.length < 3) break;
+    }
+    cells.push(cell);
+  }
+  return cells;
+}
+
+// ═══ 街道：张量场 + 等距流线（抄源 cartographer-src/src/settlement/tensor.ts，MIT）═══
+// 为什么换掉"抖动站点 + Voronoi"：那样压出来的街区是等边五边形、路口都是三岔（Y 口）；
+// 真实城市的街区是"两条平行街之间的一条长条"，路口是四岔。张量场给每个点一个走向，
+// 沿走向积分出两族互相垂直的流线 —— 街就是这两族线，街区就是线之间的格子，形状天然是四边形。
+const STEP = 5;                 // 流线积分步长（px）
+const GRAIN0 = 0.42;            // 底向（弧度）
+
+/** 点的空间哈希：每个点记着它属于哪条线（separation 检查用） */
+class PtHash {
+  constructor(cs) { this.cs = cs; this.m = new Map(); }
+  key(i, j) { return j * 100003 + i; }
+  add(x, y, id) {
+    const k = this.key(Math.floor(x / this.cs), Math.floor(y / this.cs));
+    let a = this.m.get(k); if (!a) this.m.set(k, (a = []));
+    a.push(x, y, id);
+  }
+  scan(x, y, r, self, visit) {
+    const n = Math.ceil(r / this.cs);
+    const ci = Math.floor(x / this.cs), cj = Math.floor(y / this.cs);
+    for (let j = cj - n; j <= cj + n; j++) for (let i = ci - n; i <= ci + n; i++) {
+      const a = this.m.get(this.key(i, j)); if (!a) continue;
+      for (let t = 0; t < a.length; t += 3) {
+        if (a[t + 2] === self) continue;
+        const dx = a[t] - x, dy = a[t + 1] - y;
+        if (visit(dx * dx + dy * dy, a, t)) return;
+      }
+    }
+  }
+  near(x, y, r, self = -1) {
+    const r2 = r * r; let hit = false;
+    this.scan(x, y, r, self, (d) => (hit = d < r2));
+    return hit;
+  }
+  nearest(x, y, r, self = -1) {
+    let best = -1, bd = r * r;
+    this.scan(x, y, r, self, (d, a, t) => { if (d < bd) { bd = d; best = a[t + 2]; } });
+    return best;
+  }
+  nearestPoint(x, y, r, self = -1) {
+    let best = null, bd = r * r;
+    this.scan(x, y, r, self, (d, a, t) => { if (d < bd) { bd = d; best = [a[t], a[t + 1]]; } });
+    return best;
+  }
+}
+function blurArr(a, W, H, r, pass) {
+  const tmp = new Float32Array(a.length);
+  for (let p = 0; p < pass; p++) {
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      let s = 0, n = 0;
+      for (let dj = -r; dj <= r; dj++) {
+        const jj = j + dj; if (jj < 0 || jj >= H) continue;
+        for (let di = -r; di <= r; di++) {
+          const ii = i + di; if (ii < 0 || ii >= W) continue;
+          s += a[jj * W + ii]; n++;
+        }
+      }
+      tmp[j * W + i] = s / n;
+    }
+    a.set(tmp);
+  }
+}
+/** 走向场：底向缓慢摆动 + 老城环向 + 顺江岸，按倍角加权重后取半角 */
+let FIELD = null;
+function buildField() {
+  const C = 8;
+  const W = Math.ceil(BASE_W / C) + 2, H = Math.ceil(BASE_H / C) + 2;
+  const fx = new Float32Array(W * H), fy = new Float32Array(W * H);
+  const ringW = CFG.skeleton === 'grid' ? 0.25 : 2.0;   // 网格骨架：环向压到很低
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const x = (i - 0.5) * C, y = (j - 0.5) * C;
+    let sx = 0, sy = 0;
+    const add = (w, th) => { sx += w * Math.cos(2 * th); sy += w * Math.sin(2 * th); };
+    // 1) 底向：低频摆动（曲度越大摆得越凶）
+    add(0.6 + 0.5 * CFG.curvature,
+      GRAIN0 + (fbm(x / 420, y / 420, 701, 3) - 0.5) * (0.45 + 1.0 * CFG.curvature));
+    // 2) 老城环向：越靠城心越强 → 街巷绕老城走，横街成辐条
+    const dx = x - CITY[0], dy = y - CITY[1], r = Math.hypot(dx, dy) || 1;
+    if (r < CITY_R * 1.2) add(ringW * Math.exp(-r / (CITY_R * 0.58)), Math.atan2(dy, dx) + Math.PI / 2);
+    // 3) 顺江：近岸的街跟着河走
+    const nr = nearRiver(x, y);
+    if (nr.d < 220) {
+      const a = RIVER_SAMPLES[Math.max(0, nr.i - 3)];
+      const b = RIVER_SAMPLES[Math.min(RIVER_SAMPLES.length - 1, nr.i + 3)];
+      add(2.6 * Math.exp(-nr.d / 130), Math.atan2(b[1] - a[1], b[0] - a[0]));
+    }
+    fx[j * W + i] = sx; fy[j * W + i] = sy;
+  }
+  blurArr(fx, W, H, 2, 3); blurArr(fy, W, H, 2, 3);   // 抹平碎走向，流线才长得长、拐得缓
+  FIELD = { C, W, H, fx, fy };
+}
+function fieldDir(x, y) {
+  if (!FIELD) buildField();
+  const { C, W, H, fx, fy } = FIELD;
+  const gx = Math.max(0, Math.min(W - 1.001, x / C + 0.5));
+  const gy = Math.max(0, Math.min(H - 1.001, y / C + 0.5));
+  const i = gx | 0, j = gy | 0, tx = gx - i, ty = gy - j;
+  const k = j * W + i;
+  const c = (fx[k] * (1 - tx) + fx[k + 1] * tx) * (1 - ty) + (fx[k + W] * (1 - tx) + fx[k + W + 1] * tx) * ty;
+  const s = (fy[k] * (1 - tx) + fy[k + 1] * tx) * (1 - ty) + (fy[k + W] * (1 - tx) + fy[k + W + 1] * tx) * ty;
+  return 0.5 * Math.atan2(s, c);
+}
+
+/** 能不能在这里铺街：城区内、不在江面、不出画 */
+function openAt(x, y) {
+  if (x < -8 || x > BASE_W + 8 || y < -8 || y > BASE_H + 8) return false;
+  if (urbanAt(x, y) < 0.115) return false;
+  const nr = nearRiver(x, y);
+  return nr.d > nr.half + 4;
+}
+
+/** Jobard–Lefer 等距流线：种子由近城心到远依次试，离同族的线不到 sep 就跳过 */
+function traceStreamlines(family, sepOf, hash) {
+  const lines = [], seeds = [], G = 22;
+  for (let y = -G; y < BASE_H + G; y += G) for (let x = -G; x < BASE_W + G; x += G) {
+    seeds.push([x + ihash(x | 0, y | 0, 711) * G, y + ihash(x | 0, y | 0, 712) * G]);
+  }
+  seeds.sort((a, b) => Math.hypot(a[0] - CITY[0], a[1] - CITY[1]) - Math.hypot(b[0] - CITY[0], b[1] - CITY[1]));
+  const dirAt = (x, y, px, py) => {
+    const a = fieldDir(x, y) + (family ? Math.PI / 2 : 0);
+    let dx = Math.cos(a), dy = Math.sin(a);
+    if (dx * px + dy * py < 0) { dx = -dx; dy = -dy; }
+    return [dx, dy];
+  };
+  for (const [sx, sy] of seeds) {
+    if (!openAt(sx, sy)) continue;
+    const sep = sepOf(sx, sy);
+    if (hash.near(sx, sy, sep * 0.9)) continue;
+    const id = lines.length, halves = [];
+    for (const sg of [1, -1]) {
+      const a0 = fieldDir(sx, sy) + (family ? Math.PI / 2 : 0);
+      let px = Math.cos(a0) * sg, py = Math.sin(a0) * sg;
+      let x = sx, y = sy;
+      const seg = [];
+      for (let st = 0; st < 700; st++) {
+        const [dx, dy] = dirAt(x, y, px, py);
+        const [dx2, dy2] = dirAt(x + dx * STEP / 2, y + dy * STEP / 2, dx, dy);
+        if (dx2 * px + dy2 * py < 0.82) break;                  // 急拐/掉头（场的奇点）
+        const nx2 = x + dx2 * STEP, ny2 = y + dy2 * STEP;
+        if (!openAt(nx2, ny2)) break;                           // 出城 / 入江
+        if (hash.near(nx2, ny2, sepOf(nx2, ny2) * 0.55, id)) break;   // 离同族的线太近
+        seg.push([nx2, ny2]);
+        x = nx2; y = ny2; px = dx2; py = dy2;
+        if (seg.length > 50 && Math.hypot(nx2 - sx, ny2 - sy) < STEP * 1.6) break;
+      }
+      halves.push(seg);
+    }
+    const pts = [...halves[1].reverse(), [sx, sy], ...halves[0]];
+    if (pts.length * STEP < sep * 1.8) continue;
+    lines.push(pts);
+    for (const p of pts) hash.add(p[0], p[1], id);
+  }
+  return lines;
+}
+
+/** 街区站点：沿主线按副线交点切段，段中点向两侧量到邻线的一半放站点 → Voronoi 边界贴着流线 */
+function cellSites(majors, minors, along) {
+  const hash = new PtHash(8), cross = new PtHash(6), out = [];
+  majors.forEach((l, k) => { for (const p of l) hash.add(p[0], p[1], k); });
+  minors.forEach((l, k) => { for (const p of l) cross.add(p[0], p[1], k); });
+  majors.forEach((pts, k) => {
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const L = cum[cum.length - 1];
+    const cuts = [0];
+    let last = -1;
+    for (let i = 0; i < pts.length; i++) {
+      const id = cross.nearest(pts[i][0], pts[i][1], STEP * 0.9);
+      if (id < 0 || id === last) continue;
+      last = id;
+      // merge：少数横街跳过 → 街区有长有短（不是一片等长的格子）
+      if (ihash(Math.round(pts[i][0]), Math.round(pts[i][1]), 731) < 0.10) continue;
+      cuts.push(cum[i]);
+    }
+    cuts.push(L);
+    const mids = [];
+    for (let i = 0; i + 1 < cuts.length; i++) {
+      const a = cuts[i], b = cuts[i + 1];
+      if (b - a < along * 0.35) continue;
+      const n = Math.max(1, Math.round((b - a) / (along * 1.5)));
+      for (let t = 0; t < n; t++) mids.push(a + ((b - a) * (t + 0.5)) / n);
+    }
+    let j = 0;
+    for (const sm of mids) {
+      while (j + 2 < cum.length && cum[j + 1] < sm) j++;
+      const a = pts[j], b = pts[j + 1] || pts[j];
+      const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (d < 1e-6) continue;
+      const t = (sm - cum[j]) / d;
+      const qx = a[0] + (b[0] - a[0]) * t, qy = a[1] + (b[1] - a[1]) * t;
+      const nx = -(b[1] - a[1]) / d, ny = (b[0] - a[0]) / d;
+      // 往一侧量到邻线（或水边）为止，取一半放站点
+      let gap = along;
+      for (let s = 4; s <= along * 1.4; s += 3) {
+        const mx = qx + nx * s, my = qy + ny * s;
+        if (!openAt(mx, my) || hash.near(mx, my, 4, k)) { gap = s; break; }
+      }
+      out.push([qx + nx * gap / 2, qy + ny * gap / 2]);
+      out.push([qx - nx * gap / 2, qy - ny * gap / 2]);
+    }
+  });
+  return out;
+}
+
+/** 街的端头往前接上去（丁字口）：流线离别的线还有半距就停了，不接就成了断头路 */
+function joinEnds(lines, others, reach) {
+  const hash = new PtHash(6);
+  others.forEach((l, k) => { for (const p of l) hash.add(p[0], p[1], -2 - k); });
+  for (const l of lines) {
+    if (l.length < 4) continue;
+    for (const head of [true, false]) {
+      const e = head ? l[0] : l[l.length - 1];
+      const p = head ? l[2] : l[l.length - 3];
+      const d = Math.hypot(e[0] - p[0], e[1] - p[1]);
+      if (d < 1e-6) continue;
+      const ux = (e[0] - p[0]) / d, uy = (e[1] - p[1]) / d;
+      for (let s = 2; s <= reach; s += 2) {
+        const mx = e[0] + ux * s, my = e[1] + uy * s;
+        const hit = hash.nearestPoint(mx, my, 3.5);
+        if (hit) { head ? l.unshift(hit) : l.push(hit); break; }
+        if (!openAt(mx, my)) break;
+      }
+    }
+  }
+}
+
+function buildCity() {
+  buildField();
+  const dense = CFG.density;
+  // 街距随片区疏密浮动：同一座城里有的片区细密、有的粗疏
+  const grain = (x, y) => 0.10 + 0.95 * areaDensity(x, y);   // 均值≈1：疏密浮动但整体不过密
+  const sepMajor = (x, y) => 27 / (dense * grain(x, y));
+  const sepMinor = (x, y) => 45 / (dense * grain(x, y));
+  const major = traceStreamlines(0, sepMajor, new PtHash(Math.max(12, sepMajor(CITY[0], CITY[1]) * 0.5)));
+  const minor = traceStreamlines(1, sepMinor, new PtHash(Math.max(12, sepMinor(CITY[0], CITY[1]) * 0.5)));
+  joinEnds(minor, major, 24);
+  // 主干：单独积一遍"疏间距、长距离"的流线 —— 真实主干是**贯穿全城的一条路**，
+  // 不是从支路里随机挑几段画粗（那样主干到处断头，一眼假）。
+  const sepTrunk = (x, y) => 132 / (dense * grain(x, y) * 0.92);
+  const trunkA = traceStreamlines(0, sepTrunk, new PtHash(80));
+  const trunkB = traceStreamlines(1, (x, y) => sepTrunk(x, y) * 1.35, new PtHash(110));
+  const sites = cellSites(major, minor, CFG.blockSize / dense);   // 街区滑块：块长（横街的疏密）
+  const cells = voronoi(sites, [0, 0, BASE_W, BASE_H]);
+  BRIDGES = pairBridges([...major, ...minor, ...trunkA]);
+  // 主干 = 贯通线 + 少数最长的支路（保证边上区域也有干道，不留空档）
+  const longest = [...major, ...minor].slice().sort((a, b) => b.length - a.length).slice(0, 8);
+  const arterials = [...trunkA, ...trunkB, ...longest];
+  const country = buildCountry();
+  const labels = buildLabels(cells);
+  return { sites, cells, major, minor, arterials, country, labels };
+}
+let CITY_DATA = { sites: [], cells: [], major: [], minor: [], arterials: [], country: null, labels: null };
+let PARCEL_DEBUG = 0;
+let LAST_BUILD_MS = 0;
+function regenCity() { const t0 = performance.now(); CITY_DATA = buildCity(); LAST_BUILD_MS = Math.round(performance.now() - t0); BAKE = null; render(); }
+
+// ── 官道/驿路：绕城走（过境大道不该横穿城心） ────────────────────────
+const HIGHWAYS = [
+  { pts: [[-40, 150], [300, 195], [700, 250], [1050, 252], [1380, 220], [1660, 180]], label: '官道', at: [240, 190] },
+  { pts: [[170, 1140], [250, 880], [300, 620], [400, 380], [520, 150], [600, -40]], label: '驿路', at: [292, 640] },
+];
+/** 江上某处的点、法向与江宽（标注渡口/江名用） */
+function riverFrame(t) {
+  const i = Math.max(1, Math.min(RIVER_SAMPLES.length - 2, Math.round(t * (RIVER_SAMPLES.length - 1))));
+  const p = RIVER_SAMPLES[i], a = RIVER_SAMPLES[i - 1], b = RIVER_SAMPLES[i + 1];
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+  return { p, n: [-dy / L, dx / L], w: riverWidth(i) };
+}
+// ── 桥：接在"跨江断头的街"上 —— 街在两岸各断一头，配成一对就是一座桥 ────
+// 桥跟街对齐才像真桥（垂直于江心随便放一根，看着就是根白棍子横在水上）。
+let BRIDGES = [];
+function pairBridges(lines) {
+  const ends = [];
+  for (const l of lines) {
+    if (l.length < 3) continue;
+    for (const e of [l[0], l[l.length - 1]]) {
+      const nr = nearRiver(e[0], e[1]);
+      if (nr.d < nr.half + 12) ends.push(e);
+    }
+  }
+  const pairs = [];
+  for (let i = 0; i < ends.length; i++) for (let j = i + 1; j < ends.length; j++) {
+    const a = ends[i], b = ends[j];
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (d < 24 || d > 240) continue;
+    const mid = nearRiver((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+    if (mid.d > 16) continue;                    // 中点得压着江心，才算跨江
+    pairs.push([d, a, b]);
+  }
+  pairs.sort((p, q) => p[0] - q[0]);
+  const used = [], out = [];
+  for (const [d, a, b] of pairs) {
+    if (out.length >= 6) break;
+    if (used.some((u) => Math.hypot(u[0] - a[0], u[1] - a[1]) < 70)) continue;
+    if (used.some((u) => Math.hypot(u[0] - b[0], u[1] - b[1]) < 70)) continue;
+    used.push(a, b);
+    out.push([a, b]);
+  }
+  return out;
+}
+
+// ═══ 城外郊野（抄源 cartographer-src/src/settlement/outer.ts: farm / wild / vegetation，MIT）═══
+// 规则照抄过来的部分：
+// ① 杜能圈——城边是菜园果园、往外是大条田、再远牧场与荒地；
+// ② 顺水——河漫滩低平处是草甸/水田；
+// ③ 成片同向——一片地里的条田共用一个垄向（缓坡沿等高线，平地按 500px 的方向场）；
+// ④ 林地按坡度与噪声成片，不零散。
+// 配色取 OSM Carto 的 landuse 习惯（farmland #eef0d5 / meadow #dde9c9 / forest #c9dfb2），不自己发明。
+const FIELD_COLOR = {
+  crop: ['#efeec7', '#e4e5b4', '#f6f4d8', '#dbdfae'],
+  meadow: ['#d7e4b4', '#cbdbab'],
+  pasture: ['#e3ecbd', '#d6e2ae'],
+  orchard: ['#d4e3b3', '#c9dba6'],
+  garden: ['#e9edc6', '#dfe6b8'],
+  paddy: ['#d5e5bb', '#c9dcad'],
+  forest: ['#c3dcab', '#b7d39f'],
+  scrub: ['#e2e6d1', '#dadfc8'],
+};
+const FIELD_KIND_ZH = { crop: '条田', meadow: '草甸', pasture: '牧场', orchard: '果园', garden: '菜园', paddy: '水田', forest: '林地', scrub: '荒地' };
+
+/** 凸多边形按过 o 点、法向 n 的直线切成两半（clipHalf 已在上面） */
+function splitByLine(poly, o, n) {
+  return [clipHalf(poly, o, n), clipHalf(poly, o, [-n[0], -n[1]])];
+}
+/** 沿 ang 方向切成宽约 w 的条带（条带长边顺 ang），jitter(k) 让分界错落 → 条田 */
+function bands(poly, ang, w, jitter) {
+  const n = [-Math.sin(ang), Math.cos(ang)];
+  let lo = Infinity, hi = -Infinity;
+  for (const q of poly) { const t = q[0] * n[0] + q[1] * n[1]; lo = Math.min(lo, t); hi = Math.max(hi, t); }
+  const k = Math.max(1, Math.round((hi - lo) / w));
+  const out = [];
+  let rest = poly;
+  for (let i = 1; i < k && rest.length >= 3; i++) {
+    const t = lo + ((hi - lo) * i) / k + jitter(i) * w * 0.32;
+    const [a, b] = splitByLine(rest, [n[0] * t, n[1] * t], n);
+    if (a.length >= 3) out.push(a);
+    rest = b;
+  }
+  if (rest.length >= 3) out.push(rest);
+  return out;
+}
+/** 垄向：坡上沿等高线（排水），平地按 500px 的方向场 */
+function furlongAngle(x, y) {
+  const gx = heightAt(x + 6, y) - heightAt(x - 6, y);
+  const gy = heightAt(x, y + 6) - heightAt(x, y - 6);
+  if (Math.hypot(gx, gy) > 0.02) return Math.atan2(gy, gx) + Math.PI / 2;
+  return GRAIN0 + (fbm(x / 500, y / 500, 811, 2) - 0.5) * 0.9;
+}
+
+/** 城外片区：粗站点剖分，每片定一种用地，条田再切条带 */
+function buildCountry() {
+  const sites = [];
+  const G = 78;
+  for (let y = -G; y < BASE_H + G; y += G) for (let x = -G; x < BASE_W + G; x += G) {
+    const px = x + ihash(x | 0, y | 0, 821) * G, py = y + ihash(x | 0, y | 0, 822) * G;
+    if (px < -60 || px > BASE_W + 60 || py < -60 || py > BASE_H + 60) continue;
+    if (urbanAt(px, py) > 0.30) continue;                 // 城内不铺农田（跨界的单元会被城区盖住）
+    const nr = nearRiver(px, py);
+    if (nr.d < nr.half + 8) continue;                     // 江里不要
+    sites.push([px, py]);
+  }
+  const cells = voronoi(sites, [0, 0, BASE_W, BASE_H]);
+  const blocks = [], lanes = [], hamlets = [];
+  let i = 0;
+  for (const poly of cells) {
+    if (poly.length < 3) continue;
+    const cx = poly.reduce((s, p) => s + p[0], 0) / poly.length;
+    const cy = poly.reduce((s, p) => s + p[1], 0) / poly.length;
+    if (urbanAt(cx, cy) > 0.26) continue;
+    const nr = nearRiver(cx, cy);
+    if (nr.d < nr.half + 4) continue;
+    let span = 0;
+    for (const p of poly) span = Math.max(span, Math.abs(p[0] - cx), Math.abs(p[1] - cy));
+    if (span > 95) continue;                               // 画幅边上的巨大单元不铺
+    const ring = Math.hypot(cx - CITY[0], cy - CITY[1]) / CITY_R;
+    const h = heightAt(cx, cy);
+    const riverside = nr.d < nr.half + 120;
+    const r = ihash(i++, 3, 831);
+    let kind;
+    if (h > 0.26 || r < 0.12) kind = 'forest';             // 山上与零散林地
+    else if (riverside) kind = r < 0.55 ? 'meadow' : 'paddy';
+    else if (ring < 1.25) kind = r < 0.42 ? 'garden' : r < 0.72 ? 'orchard' : 'pasture';
+    else if (ring < 2.3) kind = r < 0.68 ? 'crop' : r < 0.86 ? 'pasture' : 'orchard';
+    else kind = r < 0.26 ? 'crop' : r < 0.58 ? 'pasture' : r < 0.82 ? 'scrub' : 'forest';
+    const ang = furlongAngle(cx, cy);
+    const tone = ihash(i, 5, 832);
+    blocks.push({ poly, kind, ang, tone, cx, cy, ring });
+    // 条田：沿垄向切成窄条（宽度随离城距离变大，跟 fieldSize 一个道理）
+    if (kind === 'crop' || kind === 'paddy' || kind === 'garden') {
+      const w = (kind === 'garden' ? 18 : 26) * (1 + Math.min(1.4, (ring - 1) * 0.5));
+      const strips = bands(poly, ang, w, (k) => ihash(i, k, 833) - 0.5);
+      for (let s = 0; s < strips.length; s++) {
+        blocks[blocks.length - 1].strips = blocks[blocks.length - 1].strips || [];
+        blocks[blocks.length - 1].strips.push({ poly: strips[s], tone: ihash(i, s + 40, 834) });
+      }
+    }
+    // 村落：城外中圈，一片地一个（只在开阔地上，林地/江边不放）
+    if (ring > 1.05 && ring < 2.5 && kind !== 'forest' && kind !== 'paddy' && ihash(i, 7, 835) < 0.22) {
+      const laneAng = ang + Math.PI / 2 * (ihash(i, 9, 836) < 0.5 ? 1 : -1);
+      const len = 26 + ihash(i, 11, 837) * 26;
+      const lane = [];
+      for (let s = 0; s <= 4; s++) {
+        const tt = s / 4 - 0.5;
+        lane.push([cx + Math.cos(laneAng) * len * tt, cy + Math.sin(laneAng) * len * tt]);
+      }
+      const houses = [];
+      const nh = 3 + Math.floor(ihash(i, 13, 838) * 5);
+      for (let k = 0; k < nh; k++) {
+        const tt = (k + 0.5) / nh - 0.5;
+        const along = laneAng, side = ihash(i, k + 20, 839) < 0.5 ? 1 : -1;
+        const hx = cx + Math.cos(along) * len * tt + Math.cos(laneAng + Math.PI / 2) * side * 8;
+        const hy = cy + Math.sin(along) * len * tt + Math.sin(laneAng + Math.PI / 2) * side * 8;
+        houses.push([hx, hy, 8 + ihash(i, k + 30, 840) * 5, 6 + ihash(i, k + 41, 841) * 4, laneAng]);
+      }
+      hamlets.push({ x: cx, y: cy, houses });
+      lanes.push(lane);
+      // 郊野路：从村口朝城心方向走，接到城区边缘
+      const toCity = Math.atan2(CITY[1] - cy, CITY[0] - cx);
+      const road = [];
+      for (let s = 0; s <= 10; s++) {
+        const tt = s / 10;
+        const wob = (ihash(i, s + 50, 842) - 0.5) * 7;
+        const px = cx + Math.cos(toCity) * 96 * tt + Math.cos(toCity + Math.PI / 2) * wob;
+        const py = cy + Math.sin(toCity) * 96 * tt + Math.sin(toCity + Math.PI / 2) * wob;
+        road.push([px, py]);
+        if (urbanAt(px, py) > 0.22) break;
+      }
+      if (road.length > 3) lanes.push(road);
+    }
+  }
+  return { blocks, lanes, hamlets };
+}
+
+// ── 绘制 ────────────────────────────────────────────────────────────
+// 配色向真实网络地图靠：地浅灰、街区白、道路白+灰描边（路要"亮"出来，不是画灰线）
+const PAL = {
+  land: '#e3e7e2',
+  urbanTint: 'rgba(243,242,237,',
+  block: ['#f0efe9', '#f3f2ec', '#edecE6', '#f4f3ed'],
+  park: '#d5e6c3',
+  water: '#b2dcf1', waterEdge: '#8ac6e4', waterInner: '#cbe9f8',
+  roadCase: '#d5d9dc', road: '#ffffff',
+  artCase: '#c8d0d6',
+};
+function drawBase() {
+  ctx.fillStyle = PAL.land;
+  ctx.fillRect(0, 0, BASE_W, BASE_H);
+  // 建成区底（比外围略亮，边缘按 urbanAt 淡出，避免硬边）
+  for (let y = 0; y < BASE_H; y += 8) for (let x = 0; x < BASE_W; x += 8) {
+    const u = urbanAt(x, y);
+    if (u > 0.14) {
+      ctx.fillStyle = PAL.urbanTint + Math.min(0.62, (u - 0.14) * 1.1) + ')';
+      ctx.fillRect(x, y, 9, 9);
+    }
+  }
+}
+function drawTerrain() {
+  const step = 4;
+  for (let y = 0; y < BASE_H; y += step) for (let x = 0; x < BASE_W; x += step) {
+    const h = heightAt(x, y);
+    if (h < 0.05) continue;
+    // 晕渲：左上光照
+    const gx = heightAt(x + 6, y) - heightAt(x - 6, y);
+    const gy = heightAt(x, y + 6) - heightAt(x, y - 6);
+    const shade = Math.max(-1, Math.min(1, (-gx * 0.7 - gy * 0.7) * 14));
+    const r = Math.round(202 - h * 30 + shade * 22);
+    const g = Math.round(212 - h * 26 + shade * 24);
+    const b = Math.round(196 - h * 26 + shade * 18);
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
+    ctx.fillRect(x, y, step + 1, step + 1);
+  }
+}
+function drawGreen() {
+  // 城外林地/郊野绿地（城内公园由"公园街区"表达：整块地被涂绿，不会被街道切开）
+  for (let i = 0; i < 30; i++) {
+    const x = 120 + ihash(i, 0, 61) * (BASE_W - 240);
+    const y = 120 + ihash(i, 1, 61) * (BASE_H - 240);
+    if (urbanAt(x, y) > 0.16) continue;
+    const r = 24 + ihash(i, 2, 61) * 62;
+    ctx.beginPath();
+    for (let a = 0; a < 12; a++) {
+      const th = a / 12 * Math.PI * 2;
+      const rr = r * (0.65 + 0.5 * ihash(i, a, 62));
+      const px = x + Math.cos(th) * rr, py = y + Math.sin(th) * rr * 0.7;
+      a ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = PAL.park;
+    ctx.fill();
+  }
+}
+function riverPath() {
+  ctx.beginPath();
+  for (let i = 0; i < RIVER_SAMPLES.length; i++) {
+    const p = RIVER_SAMPLES[i];
+    const w = riverWidth(i);
+    const a = RIVER_SAMPLES[Math.max(0, i - 1)], b = RIVER_SAMPLES[Math.min(RIVER_SAMPLES.length - 1, i + 1)];
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+    const nx = -dy / L * w / 2, ny = dx / L * w / 2;
+    i ? ctx.lineTo(p[0] + nx, p[1] + ny) : ctx.moveTo(p[0] + nx, p[1] + ny);
+  }
+  for (let i = RIVER_SAMPLES.length - 1; i >= 0; i--) {
+    const p = RIVER_SAMPLES[i];
+    const w = riverWidth(i);
+    const a = RIVER_SAMPLES[Math.max(0, i - 1)], b = RIVER_SAMPLES[Math.min(RIVER_SAMPLES.length - 1, i + 1)];
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+    ctx.lineTo(p[0] + dy / L * w / 2, p[1] - dx / L * w / 2);
+  }
+  ctx.closePath();
+}
+/** Chaikin 圆角：折线拐点各切一刀，支流不再有硬拐 */
+function chaikin(pts, iter) {
+  let p = pts;
+  for (let it = 0; it < iter; it++) {
+    const q = [p[0]];
+    for (let i = 0; i + 1 < p.length; i++) {
+      const a = p[i], b = p[i + 1];
+      q.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25]);
+      q.push([a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
+    }
+    q.push(p[p.length - 1]);
+    p = q;
+  }
+  return p;
+}
+function smoothPath(pts, n) {
+  const out = [];
+  for (let i = 0; i <= n; i++) out.push(catmull(pts, i / n));
+  return out;
+}
+/** 变宽度折线：支流越接近江口越宽，避免"一根等粗的直线" */
+function strokeTapered(samples, w0, w1, color) {
+  ctx.strokeStyle = color; ctx.lineCap = 'round';
+  for (let i = 0; i + 1 < samples.length; i++) {
+    const t = i / (samples.length - 1);
+    ctx.lineWidth = w0 + (w1 - w0) * t;
+    ctx.beginPath();
+    ctx.moveTo(samples[i][0], samples[i][1]);
+    ctx.lineTo(samples[i + 1][0], samples[i + 1][1]);
+    ctx.stroke();
+  }
+}
+function drawWater() {
+  // 支流：平滑 + 渐变宽度
+  for (const t of TRIBUTARIES) {
+    const s = chaikin(smoothPath(t, 46), 2);
+    strokeTapered(s, 2.2, 7.5, PAL.waterEdge);
+    strokeTapered(s, 1.2, 6.0, PAL.water);
+  }
+  // 湖泊
+  for (const l of LAKES) {
+    ctx.beginPath();
+    for (let a = 0; a < 30; a++) {
+      const th = a / 30 * Math.PI * 2;
+      const rr = l.r * (0.80 + 0.26 * (0.55 * ihash(l.x | 0, a >> 1, 71) + 0.45 * Math.sin(th * 2 + l.y)));
+      const px = l.x + Math.cos(th) * rr, py = l.y + Math.sin(th) * rr * 0.8;
+      a ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = PAL.water; ctx.fill();
+    ctx.strokeStyle = PAL.waterEdge; ctx.lineWidth = 1.2; ctx.stroke();
+  }
+  // 主江
+  riverPath();
+  ctx.fillStyle = PAL.water; ctx.fill();
+  ctx.strokeStyle = PAL.waterEdge; ctx.lineWidth = 2.4; ctx.stroke();
+  // 江心一道更亮的窄带：水面不是一块平色
+  ctx.save();
+  riverPath(); ctx.clip();
+  ctx.globalAlpha = 0.22;
+  ctx.strokeStyle = PAL.waterInner; ctx.lineWidth = 30; ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let i = 0; i < RIVER_SAMPLES.length; i += 6) {
+    const p = RIVER_SAMPLES[i];
+    i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+// ═══ 宗地细分（抄源 Vanegas 2012 "Procedural Generation of Parcels" / cartographer-src wards.ts subdivide）═══
+// 做法：街区先内缩留路面 → 每条临街边切一条进深 D 的"前缘条带"（宗地沿街排）→
+// 条带按沿街方向切成宽 5~9px 的小宗地 → 剩下的内院再对半切 1~2 次（院落/后进）。
+// 这样放大后看到的是"一栋栋沿街排列的宅基地"，而不是一块暗面加几个随机方块。
+function polyArea(poly) {
+  let a = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i], q = poly[(i + 1) % poly.length];
+    a += p[0] * q[1] - q[0] * p[1];
+  }
+  return Math.abs(a) / 2;
+}
+/** 凸多边形向内平移 d（逐边半平面裁剪） */
+function insetConvex(poly, cx, cy, d) {
+  let out = poly.slice();
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    let nx = -(b[1] - a[1]), ny = b[0] - a[0];
+    const L = Math.hypot(nx, ny) || 1;
+    nx /= L; ny /= L;
+    if ((cx - a[0]) * nx + (cy - a[1]) * ny > 0) { nx = -nx; ny = -ny; }   // n 朝外
+    // 内缩线：a - n·d；保留 (p-o)·n <= 0 的一侧 = 内缩后的地块
+    out = clipHalf(out, [a[0] - nx * d, a[1] - ny * d], [nx, ny]);
+    if (out.length < 3) return [];
+  }
+  return out;
+}
+function longestEdge(poly) {
+  let bi = 0, bl = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (d > bl) { bl = d; bi = i; }
+  }
+  return { i: bi, len: bl };
+}
+/** 一个街区切成宗地（结果缓存在 cell.parcels 上，拖动/缩放不重算） */
+function parcelsOf(cell, cx, cy, seed) {
+  const core = insetConvex(cell, cx, cy, 2.4);
+  if (core.length < 3 || polyArea(core) < 20) return [];
+  let w = 0, h = 0;
+  {
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const p of core) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+    w = x1 - x0; h = y1 - y0;
+  }
+  // 进深：地块太窄时按窄边收，免得条带吃掉整块
+  const depth = Math.max(6, Math.min(13, Math.min(w, h) * 0.36));
+  const out = [];
+  let rest = core;
+  const edges = core.length;
+  for (let e = 0; e < edges && rest.length >= 3; e++) {
+    const a = core[e], b = core[(e + 1) % edges];
+    let nx = -(b[1] - a[1]), ny = b[0] - a[0];
+    const L = Math.hypot(nx, ny) || 1;
+    nx /= L; ny /= L;
+    if ((cx - a[0]) * nx + (cy - a[1]) * ny > 0) { nx = -nx; ny = -ny; }   // n 朝外
+    const o = [a[0] - nx * depth, a[1] - ny * depth];
+    const strip = clipHalf(rest, o, [-nx, -ny]);   // 靠这条街的一条（进深 = depth）
+    rest = clipHalf(rest, o, [nx, ny]);            // 剩下的内院
+    if (strip.length < 3) continue;
+    // 沿街切成小宗地（临街宽度 5~9px，地块越长切得越松）
+    const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    const lotW = 5.5 + ihash(e, seed, 901) * 3.5;
+    // 切口要垂直于临街边：bands 的"条"顺着它的 ang 方向延长，所以这里传 ang + 90°，
+    // 切出来才是"面宽 5~9px、进深 = 条带深度"的宅基地（传 ang 会顺着街切成一条条长带）
+    const lots = bands(strip, ang + Math.PI / 2, lotW, (k) => (ihash(k, seed + e, 902) - 0.5) * 0.7);
+    for (const lot of lots) if (lot.length >= 3 && polyArea(lot) > 10) out.push(lot);
+  }
+  // 内院：对半切 1~2 次（后进/天井）
+  if (rest.length >= 3 && polyArea(rest) > 45) {
+    const nSplit = polyArea(rest) > 700 ? 2 : 1;
+    let r = rest;
+    for (let s = 0; s < nSplit && r.length >= 3; s++) {
+      const le = longestEdge(r);
+      const a = r[le.i], b = r[(le.i + 1) % r.length];
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      const n = [-Math.sin(ang), Math.cos(ang)];
+      const rc = r.reduce((acc, p) => [acc[0] + p[0] / r.length, acc[1] + p[1] / r.length], [0, 0]);
+      const jit = (ihash(s, seed, 903) - 0.5) * Math.min(6, le.len * 0.2);
+      const [p1, p2] = splitByLine(r, [rc[0] + n[0] * jit, rc[1] + n[1] * jit], n);
+      if (p1.length >= 3 && polyArea(p1) > 15) out.push(p1);
+      r = p2;
+    }
+    if (r.length >= 3 && polyArea(r) > 15) out.push(r);
+  }
+  return out;
+}
+
+function drawBlocks() {
+  // 街区面：真实必应在这个缩放级别只有灰白街区 + 细路网。
+  let wi = 0;
+  for (const cell of CITY_DATA.cells) {
+    if (cell.length < 3) continue;
+    const cx = cell.reduce((s, p) => s + p[0], 0) / cell.length;
+    const cy = cell.reduce((s, p) => s + p[1], 0) / cell.length;
+    if (urbanAt(cx, cy) < 0.14) continue;         // 城外不铺面
+    // 巨大单元（稀疏区）不铺面：否则城区边上会冒出整片"飞地"
+    let span = 0, edgeOk = true;
+    for (const p of cell) {
+      span = Math.max(span, Math.abs(p[0] - cx), Math.abs(p[1] - cy));
+      if (urbanAt(p[0], p[1]) < 0.10) edgeOk = false;
+    }
+    if (span > 92 || !edgeOk) continue;
+    const nr = nearRiver(cx, cy);
+    if (nr.d < nr.half) continue;
+    const u = ihash(wi++, 0, 301);
+    const park = u < 0.08;
+    ctx.beginPath();
+    cell.forEach((p, k) => k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+    ctx.closePath();
+    ctx.fillStyle = park ? PAL.park : PAL.block[(u * 40 | 0) % 4];
+    ctx.fill();
+    // 宗地：沿街切的宅基地（缓存在 cell 上，拖动不重算）
+    if (!park && urbanAt(cx, cy) > 0.20) {
+      if (!cell.parcels) { cell.parcels = parcelsOf(cell, cx, cy, wi); PARCEL_DEBUG += cell.parcels.length; }
+      for (const lot of cell.parcels) {
+        const t = ihash(Math.round(lot[0][0]), Math.round(lot[0][1]), 311);
+        // 每块缩 0.93：缝里露出街区底色 → 宗地分界（比描边干净，也不会把小块描成黑点）
+        let lx = 0, ly = 0;
+        for (const p of lot) { lx += p[0] / lot.length; ly += p[1] / lot.length; }
+        ctx.beginPath();
+        lot.forEach((p, k) => {
+          const x = lx + (p[0] - lx) * 0.93, y = ly + (p[1] - ly) * 0.93;
+          k ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+        });
+        ctx.closePath();
+        ctx.fillStyle = t < 0.34 ? '#ebe9e3' : t < 0.68 ? '#e8e6e0' : '#eeecE6';
+        ctx.fill();
+      }
+    }
+  }
+}
+/** 把折线按江、按城区边界裁剪成段：水上不画（桥另画）、城外不画（不留白刺） */
+function landSegments(points, width = 0, minUrban = 0) {
+  const out = [];
+  let cur = [];
+  const inWater = (p) => {
+    const nr = nearRiver(p[0], p[1]);
+    if (nr.d < nr.half + width * 0.3) return true;
+    return minUrban > 0 && urbanAt(p[0], p[1]) < minUrban;
+  };
+  // 逐段采样：控制点稀疏时，两端在陆地但中间穿江 —— 必须细分才能抓到
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i], b = points[i + 1];
+    const dist = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const steps = Math.max(1, Math.ceil(dist / 6));
+    for (let k = 0; k < steps; k++) {
+      const t = k / steps;
+      const p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      if (inWater(p)) { if (cur.length > 1) out.push(cur); cur = []; }
+      else cur.push(p);
+    }
+  }
+  const last = points[points.length - 1];
+  if (!inWater(last)) cur.push(last);
+  if (cur.length > 1) out.push(cur);
+  return out;
+}
+function strokePolylines(segs, color, width) {
+  ctx.strokeStyle = color; ctx.lineWidth = width;
+  for (const seg of segs) {
+    ctx.beginPath(); ctx.moveTo(seg[0][0], seg[0][1]);
+    for (let i = 1; i < seg.length; i++) ctx.lineTo(seg[i][0], seg[i][1]);
+    ctx.stroke();
+  }
+}
+/** 滨江路：沿两岸偏移出来的continuous道路，只画在城区段 —— 有江的城市必有这条路 */
+function drawRiverside() {
+  for (const side of [1, -1]) {
+    const samples = [];
+    for (let i = 0; i < RIVER_SAMPLES.length; i += 2) {
+      const p = RIVER_SAMPLES[i];
+      const a = RIVER_SAMPLES[Math.max(0, i - 1)], b = RIVER_SAMPLES[Math.min(RIVER_SAMPLES.length - 1, i + 1)];
+      const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+      const off = riverWidth(i) / 2 + 12;
+      const x = p[0] - dy / L * off * side, y = p[1] + dx / L * off * side;
+      samples.push(urbanAt(x, y) > 0.18 ? [x, y] : null);
+    }
+    // 断开城区外
+    let run = [];
+    const flush = () => { if (run.length > 3) {
+      strokePolylines([run], PAL.artCase, 5.6);
+      strokePolylines([run], PAL.road, 4.0);
+    } run = []; };
+    for (const s of samples) { if (s) run.push(s); else flush(); }
+    flush();
+  }
+}
+function drawStreets() {
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const segsOf = (lines) => {
+    const out = [];
+    for (const l of lines) for (const seg of landSegments(l, 0, 0.19)) out.push(seg);
+    return out;
+  };
+  // 1) 主干：从两族街里挑出来的宽路（同一个走向体系里画粗一点，不是另画一套骨架）
+  const artSegs = segsOf(CITY_DATA.arterials);
+  strokePolylines(artSegs, PAL.artCase, 9.2);
+  strokePolylines(artSegs, PAL.road, 6.6);
+  // 2) 主走向的街（密）
+  const majSegs = segsOf(CITY_DATA.major);
+  strokePolylines(majSegs, PAL.roadCase, 3.9);
+  strokePolylines(majSegs, PAL.road, 2.8);
+  // 3) 副走向的街（疏，街区因此是长条）
+  const minSegs = segsOf(CITY_DATA.minor);
+  strokePolylines(minSegs, PAL.roadCase, 3.4);
+  strokePolylines(minSegs, PAL.road, 2.3);
+  // 4) 滨江路
+  drawRiverside();
+  // 5) 高速：绕城，过江时按桥连续画（高速桥是实桥，不该断）
+  for (const h of HIGHWAYS) {          // 官道/驿路：土黄细线，不是现代高速的橙黄粗带
+    strokePolylines([h.pts], '#d6c39c', 6.6);
+    strokePolylines([h.pts], '#f1e2c0', 4.0);
+  }
+  // 6) 滨江路已画，桥在 drawBridges() 里单独画（要压在水面之上）
+}
+/** 桥：按江法向跨在两岸之间，压在水面之上，两端接到滨江路 */
+function drawBridges() {
+  for (const b of BRIDGES) {
+    ctx.beginPath(); ctx.moveTo(b[0][0], b[0][1]); ctx.lineTo(b[1][0], b[1][1]);
+    ctx.strokeStyle = '#9dadba'; ctx.lineWidth = 8.6; ctx.stroke();
+    ctx.strokeStyle = '#fdfcf7'; ctx.lineWidth = 5.2; ctx.stroke();
+  }
+}
+/** 城外郊野：地块底色 → 条田 → 林地树点/果园行 → 郊野路 → 村舍 */
+function drawCountryside() {
+  const C = CITY_DATA.country;
+  if (!C) return;
+  ctx.globalAlpha = 0.93;      // 田色压一点透明度，跟底下的土地混，别像水彩块
+  const fillPoly = (poly, color) => {
+    ctx.beginPath();
+    poly.forEach((p, k) => k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  };
+  for (const b of C.blocks) {
+    const pal = FIELD_COLOR[b.kind];
+    fillPoly(b.poly, pal[0]);
+    if (b.strips) {
+      // 条田：每条缩一点，缝里露出片底色 → 田埂
+      for (const s of b.strips) {
+        const c = s.poly.reduce((a, p) => [a[0] + p[0] / s.poly.length, a[1] + p[1] / s.poly.length], [0, 0]);
+        fillPoly(s.poly.map((p) => [c[0] + (p[0] - c[0]) * 0.93, c[1] + (p[1] - c[1]) * 0.93]),
+          pal[(s.tone * 40 | 0) % pal.length]);
+      }
+    }
+    if (b.kind === 'forest') {
+      ctx.save();
+      ctx.beginPath();
+      b.poly.forEach((p, k) => k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+      ctx.closePath(); ctx.clip();
+      const n = 34;
+      for (let k = 0; k < n; k++) {
+        const px = b.cx + (ihash(k, b.cx | 0, 851) - 0.5) * 220;
+        const py = b.cy + (ihash(k, b.cy | 0, 852) - 0.5) * 220;
+        ctx.beginPath();
+        ctx.arc(px, py, 2.4 + ihash(k, 3, 853) * 1.8, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(150,182,124,0.55)';
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    if (b.kind === 'orchard') {
+      ctx.save();
+      ctx.beginPath();
+      b.poly.forEach((p, k) => k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+      ctx.closePath(); ctx.clip();
+      ctx.strokeStyle = 'rgba(170,196,142,0.55)'; ctx.lineWidth = 1.1;
+      const nx = -Math.sin(b.ang), ny = Math.cos(b.ang);
+      for (let t = -120; t <= 120; t += 8) {
+        ctx.beginPath();
+        ctx.moveTo(b.cx + nx * t - Math.cos(b.ang) * 130, b.cy + ny * t - Math.sin(b.ang) * 130);
+        ctx.lineTo(b.cx + nx * t + Math.cos(b.ang) * 130, b.cy + ny * t + Math.sin(b.ang) * 130);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+  // 郊野路：土路，比城内街道细、偏暖
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const lane of C.lanes) {
+    ctx.beginPath();
+    lane.forEach((p, k) => k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+    ctx.strokeStyle = '#cfc7b2'; ctx.lineWidth = 4.4; ctx.stroke();
+    ctx.strokeStyle = '#fdfcf6'; ctx.lineWidth = 2.4; ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  // 村舍
+  for (const hm of C.hamlets) {
+    for (const [x, y, w, h, ang] of hm.houses) {
+      ctx.save();
+      ctx.translate(x, y); ctx.rotate(ang);
+      ctx.fillStyle = '#efe9da'; ctx.fillRect(-w / 2, -h / 2, w, h);
+      ctx.strokeStyle = '#a89f8a'; ctx.lineWidth = 1; ctx.strokeRect(-w / 2, -h / 2, w, h);
+      ctx.restore();
+    }
+  }
+}
+
+// ── 地名（前现代语义）：城名/坊名/衙署市集等地名随种子生成 ──────────────
+// 视觉语言继续借必应/OSM（配色、线宽、label 光晕），但**内容必须是司天的世界观**：
+// 坊、衙署、文庙、渡口、官道 —— 不是"XX区 / 中央商圈 / 高铁站 / G42"。
+const NAME_A = ['临', '清', '望', '安', '长', '永', '宁', '太', '景', '文', '武', '德', '仁', '义', '礼', '春', '秋', '沧', '白', '青', '金', '玉', '南', '北', '东', '西', '新', '古'];
+const NAME_B = ['安', '宁', '和', '兴', '隆', '泰', '丰', '乐', '寿', '昌', '盛', '华', '锦', '瑞', '祥', '阳', '川', '州'];
+const nameAt = (i) => NAME_A[(ihash(i, 1, 972) * NAME_A.length) | 0] + NAME_B[(ihash(i, 2, 973) * NAME_B.length) | 0];
+
+/** 标注锚点：从真实街区里挑（跟着城形走，不是硬编码坐标），保证互相隔开 */
+function labelAnchors(cells, n, minSep, rMin, rMax, salt) {
+  const pool = [];
+  for (const cell of cells) {
+    if (cell.length < 3) continue;
+    const cx = cell.reduce((s, p) => s + p[0], 0) / cell.length;
+    const cy = cell.reduce((s, p) => s + p[1], 0) / cell.length;
+    const r = Math.hypot(cx - CITY[0], cy - CITY[1]);
+    if (r < rMin || r > rMax) continue;
+    if (urbanAt(cx, cy) < 0.45) continue;
+    const nr = nearRiver(cx, cy);
+    if (nr.d < nr.half + 6) continue;
+    pool.push([ihash(cx | 0, cy | 0, salt), cx, cy]);
+  }
+  pool.sort((a, b) => a[0] - b[0]);
+  const out = [];
+  for (const [, x, y] of pool) {
+    if (out.length >= n) break;
+    if (out.some(([ox, oy]) => Math.hypot(ox - x, oy - y) < minSep)) continue;
+    out.push([x, y]);
+  }
+  return out;
+}
+function buildLabels(cells) {
+  const wards = labelAnchors(cells, 7, 150, 140, CITY_R * 1.0, 981).map(([x, y], i) => [nameAt(i + 11) + '坊', x, y]);
+  const pois = [];
+  const coreA = labelAnchors(cells, 3, 150, 40, 230, 983);
+  const poiName = ['衙署', '文庙', '市集'];
+  const poiColor = ['#8a6a3a', '#8a6a3f', '#a05a7a'];
+  coreA.forEach(([x, y], i) => pois.push([poiName[i], x, y, poiColor[i]]));
+  // 江上的两个点：渡口、码头（按江水法向偏移到岸上）
+  const f1 = riverFrame(0.33), f2 = riverFrame(0.66);
+  if (f1) pois.push(['渡口', f1.p[0] + f1.n[0] * (f1.w / 2 + 12), f1.p[1] + f1.n[1] * (f1.w / 2 + 12), '#3f78a0']);
+  if (f2) pois.push(['码头', f2.p[0] - f2.n[0] * (f2.w / 2 + 12), f2.p[1] - f2.n[1] * (f2.w / 2 + 12), '#3f78a0']);
+  // 江名：沿江走向
+  const fr = riverFrame(0.47);
+  const ang = fr ? Math.atan2(fr.n[1], fr.n[0]) + Math.PI / 2 : 0;
+  return {
+    city: nameAt(1),
+    wards, pois,
+    river: { name: nameAt(2) + '江', x: fr ? fr.p[0] : 700, y: fr ? fr.p[1] + 6 : 600, ang },
+    creek: { name: nameAt(3) + '溪', x: 360, y: 300 },
+  };
+}
+
+function drawLabels() {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const label = (text, x, y, size, color, weight = 400, halo = true) => {
+    ctx.font = `${weight} ${size}px "Microsoft YaHei",sans-serif`;
+    if (halo) { ctx.strokeStyle = '#ffffffcc'; ctx.lineWidth = 3; ctx.strokeText(text, x, y); }
+    ctx.fillStyle = color; ctx.fillText(text, x, y);
+  };
+  const L = CITY_DATA.labels;
+  if (!L) return;
+  // 城名
+  label(L.city, CITY[0] - 40, CITY[1] - 120, 26, '#3a3a3a', 500);
+  // 坊
+  for (const [t, x, y] of L.wards) label(t, x, y, 14, '#585349', 400);
+  // 衙署/文庙/市集/渡口/码头
+  for (const [t, x, y, c] of L.pois) {
+    ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2);
+    ctx.fillStyle = c; ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.8; ctx.stroke();
+    label(t, x, y - 16, 12, '#4f4a41', 400);
+  }
+  // 水名
+  ctx.save(); ctx.translate(L.river.x, L.river.y); ctx.rotate(L.river.ang);
+  label(L.river.name, 0, 0, 19, '#2f7ea3', 500, true); ctx.restore();
+  label(L.creek.name, L.creek.x, L.creek.y, 13, '#3f86a8');
+  // 官道（土黄细线，不再画高速编号盾牌）
+  for (const h of HIGHWAYS) label(h.label, h.at[0], h.at[1] - 10, 11, '#8d6f3c', 400);
+}
+
+/** 把静态图层烘一张 2 倍图（换 ctx 到离屏画布，draw* 全部照旧） */
+function bakeStatic() {
+  const t0 = performance.now();
+  const c = document.createElement('canvas');
+  c.width = Math.round(BASE_W * BAKE_S);
+  c.height = Math.round(BASE_H * BAKE_S);
+  const g = c.getContext('2d');
+  const real = ctx;
+  ctx = g;
+  ctx.setTransform(BAKE_S, 0, 0, BAKE_S, 0, 0);
+  drawBase();
+  drawTerrain();
+  drawCountryside();
+  drawBlocks();
+  drawStreets();
+  drawWater();      // 水压在路上：湖、支流不会被白线穿过
+  drawBridges();
+  ctx = real;
+  BAKE = c;
+  BAKE_MS = Math.round(performance.now() - t0);
+}
+let BAKE_MS = 0;
+function render() {
+  if (!CITY_DATA.cells.length) { const t0 = performance.now(); CITY_DATA = buildCity(); LAST_BUILD_MS = Math.round(performance.now() - t0); BAKE = null; }
+  const tR = performance.now();
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = BASE_W * dpr; cv.height = BASE_H * dpr;
+  ctx.setTransform(dpr * view.k, 0, 0, dpr * view.k, view.x * dpr, view.y * dpr);
+  if (!BAKE) bakeStatic();
+  ctx.drawImage(BAKE, 0, 0, BASE_W, BASE_H);
+  drawLabels();
+  document.getElementById('stat').textContent = `街区 ${CITY_DATA.cells.length} · 主街 ${CITY_DATA.major.length} · 副街 ${CITY_DATA.minor.length} · 主干 ${CITY_DATA.arterials.length} · 田 ${CITY_DATA.country ? CITY_DATA.country.blocks.length : 0} · 村 ${CITY_DATA.country ? CITY_DATA.country.hamlets.length : 0} · 生成 ${LAST_BUILD_MS}ms · 烘焙 ${BAKE_MS}ms · 帧 ${Math.round(performance.now() - tR)}ms · 宗地 ${PARCEL_DEBUG}`;
+}
+function fit() {
+  const s = document.getElementById('stage');
+  const base = Math.min(s.clientWidth / BASE_W, s.clientHeight / BASE_H) * 1.02;
+  if (VIEW_HINT.z > 0) {          // 截图模式：放大并居中到指定点
+    view.k = base * VIEW_HINT.z;
+    const cx = VIEW_HINT.cx || CITY[0], cy = VIEW_HINT.cy || CITY[1];
+    view.x = s.clientWidth / 2 - cx * view.k;
+    view.y = s.clientHeight / 2 - cy * view.k;
+  } else {
+    view.k = base;
+    view.x = (s.clientWidth - BASE_W * view.k) / 2;
+    view.y = (s.clientHeight - BASE_H * view.k) / 2;
+  }
+  render();
+}
+let drag = null;
+const stage = document.getElementById('stage');
+stage.addEventListener('mousedown', (e) => { drag = { x: e.clientX - view.x, y: e.clientY - view.y }; stage.classList.add('drag'); });
+window.addEventListener('mousemove', (e) => { if (!drag) return; view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; render(); });
+window.addEventListener('mouseup', () => { drag = null; stage.classList.remove('drag'); });
+stage.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const f = e.deltaY < 0 ? 1.1 : 0.9;
+  const mx = e.clientX, my = e.clientY;
+  view.x = mx - (mx - view.x) * f;
+  view.y = my - (my - view.y) * f;
+  view.k *= f; render();
+}, { passive: false });
+window.addEventListener('resize', fit);
+function regen() { regenCity(); }
+document.getElementById('skeleton').addEventListener('change', (e) => { CFG.skeleton = e.target.value; regen(); });
+document.getElementById('curv').addEventListener('input', (e) => { CFG.curvature = Number(e.target.value); document.getElementById('vCurv').textContent = CFG.curvature.toFixed(2); regen(); });
+document.getElementById('den').addEventListener('input', (e) => { CFG.density = Number(e.target.value); document.getElementById('vDen').textContent = CFG.density.toFixed(1); regen(); });
+document.getElementById('blk').addEventListener('input', (e) => { CFG.blockSize = Number(e.target.value); document.getElementById('vBlk').textContent = CFG.blockSize; regen(); });
+document.getElementById('regen').addEventListener('click', () => { SEED = Number(document.getElementById('seed').value) || SEED; regen(); });
+(function readUrl() {
+  const q = new URLSearchParams(location.search);
+  const apply = (id, key, cast, label) => {
+    const v = q.get(key); if (v == null) return;
+    const el = document.getElementById(id);
+    el.value = v; el.dispatchEvent(new Event(label));
+  };
+  if (q.get('skel')) apply('skeleton', 'skel', String, 'change');
+  if (q.get('curv')) apply('curv', 'curv', Number, 'input');
+  if (q.get('den')) apply('den', 'den', Number, 'input');
+  if (q.get('blk')) apply('blk', 'blk', Number, 'input');
+  if (q.get('seed')) { document.getElementById('seed').value = q.get('seed'); document.getElementById('regen').click(); }
+})();
+fit();
+</script>
+</body>
+</html>
