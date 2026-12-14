@@ -11,7 +11,7 @@ import { extractIsoLines } from '../../utils/contour';
 import { pickRiverMouthEnd, riverWidthFactors } from '../../utils/riverRender';
 import { provinceRings } from '../../utils/provinceShape';
 import { smoothPolyline } from '../../utils/riverTrace';
-import { hasSeaProvinces, buildLandSeaCoastLines, buildLandUnionCoastLines } from '../coastFromProvinces';
+import { hasSeaProvinces, buildLandSeaCoastLines, buildLandUnionCoastLines, mergeCoastLines } from '../coastFromProvinces';
 // B3（2026-11-05）：并省冲突的裁决判据与 store 共用同一个纯函数（不各写一套）
 import { unresolvedConflicts } from '../../utils/basemapIdentity';
 import { toRaw } from 'vue';
@@ -111,11 +111,11 @@ function getSeaDetail() {
   let coastsFromProvinces = false;
   let coastsSource = 'none';
   if (hasSeaProvinces(terrain)) {
-    for (const ln of buildLandSeaCoastLines(terrain)) coasts.push(ln);
+    for (const ln of mergeCoastLines(buildLandSeaCoastLines(terrain))) coasts.push(ln);
     coastsFromProvinces = coasts.length > 0;
     if (coastsFromProvinces) coastsSource = 'land-sea';
   } else if (terrain.length >= 2) {
-    for (const ln of buildLandUnionCoastLines(terrain)) coasts.push(ln);
+    for (const ln of mergeCoastLines(buildLandUnionCoastLines(terrain))) coasts.push(ln);
     coastsFromProvinces = coasts.length > 0;
     if (coastsFromProvinces) coastsSource = 'land-union';
   }

@@ -118,3 +118,54 @@ export function buildLandUnionCoastLines(provinces) {
   if (!edges.length) return [];
   return buildPolityBorderPolylines(edges);
 }
+
+const _pt = (p) => (Array.isArray(p) ? { x: Number(p[0]), y: Number(p[1]) } : { x: Number(p.x), y: Number(p.y) });
+const _unit = (x, y) => { const l = Math.hypot(x, y) || 1; return { x: x / l, y: y / l }; };
+
+/**
+ * 海岸链在断头处合并（2026-12-14）：`buildLandUnionCoastLines` 按 degree-2 接链，
+ * 陆地并集在**省交界**处是 degree 3/4 → 链断开；6px 浅海带逐链描边时各自收圆头，
+ * 放大后就是用户说的“条带断裂 / 直角拐弯”。这里按端点 + **最小转角**（>110° 不回折）
+ * 把同一条海岸的链接回去；闭合环/小岛（首尾同点）原样保留。
+ *
+ * 纯函数；`unit/test_coast_from_provinces.js` c10 守。
+ */
+export function mergeCoastLines(lines) {
+  const list = (Array.isArray(lines) ? lines : [])
+    .filter((l) => Array.isArray(l) && l.length >= 2)
+    .map((l) => l.map(_pt));
+  const closed = (l) => l.length >= 3 && Math.hypot(l[0].x - l[l.length - 1].x, l[0].y - l[l.length - 1].y) <= 0.05;
+  let changed = true;
+  while (changed) {
+    changed = false;
+    let best = null;
+    for (let i = 0; i < list.length; i++) {
+      if (closed(list[i])) continue;
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i], b = list[j];
+        if (closed(b)) continue;
+        for (const [ea, eb] of [[1, 0], [1, 1], [0, 0], [0, 1]]) {
+          const pa = ea ? a[a.length - 1] : a[0];
+          const pb = eb ? b[b.length - 1] : b[0];
+          if (!(Math.hypot(pa.x - pb.x, pa.y - pb.y) <= 0.05)) continue;
+          const aPrev = ea ? a[a.length - 2] : a[1];
+          const bNext = eb ? b[b.length - 2] : b[1];
+          const u = _unit(pa.x - aPrev.x, pa.y - aPrev.y);
+          const v = _unit(bNext.x - pb.x, bNext.y - pb.y);
+          const turn = Math.acos(Math.max(-1, Math.min(1, u.x * v.x + u.y * v.y))) * 180 / Math.PI;
+          if (turn > 110) continue;
+          if (!best || turn < best.turn) best = { i, j, ea, eb, turn };
+        }
+      }
+    }
+    if (!best) break;
+    const { i, j, ea, eb } = best;
+    const a = list[i], b = list[j];
+    const apts = ea ? a : a.slice().reverse();
+    const bpts = eb ? b.slice().reverse() : b;
+    const merged = apts.concat(bpts.slice(1));
+    list.splice(j, 1); list.splice(i, 1); list.push(merged);
+    changed = true;
+  }
+  return list;
+}

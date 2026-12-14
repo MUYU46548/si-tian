@@ -91,7 +91,7 @@ function islandTerrain() {
 
 async function main() {
   const { hasSeaProvinces, buildLandSeaCoastEdges, buildLandSeaCoastLines,
-    buildLandUnionCoastEdges, buildLandUnionCoastLines } = await loadModule();
+    buildLandUnionCoastEdges, buildLandUnionCoastLines, mergeCoastLines } = await loadModule();
 
   check('c1 识别：有海省 → true；全陆地 → false', () => {
     assert(hasSeaProvinces(quadTerrain()) === true, '四象限里有 2 个海省，应识别为 true');
@@ -201,6 +201,20 @@ async function main() {
     assert(lines.length === 1, `应接成 1 条闭合链，实际 ${lines.length}`);
     assert(lines[0].length === 5, `链应有 5 点（4 边 + 回到起点），实际 ${lines[0].length}`);
     return `4 边 / 1 链 / 5 点（海省 0 条）`;
+  });
+
+  check('c10 海岸断头：90° 接上、180° 回折不接、闭环不动', () => {
+    const A = [{ x: 0, y: 0 }, { x: 10, y: 0 }];
+    const B = [{ x: 10, y: 0 }, { x: 10, y: 10 }];
+    const ok = mergeCoastLines([A, B]);
+    assert(ok.length === 1 && ok[0].length === 3, `90° 应接成 1 条 3 点链，实际 ${ok.length} 条`);
+    const C = [{ x: 10, y: 0 }, { x: 0, y: 0 }];
+    const cusp = mergeCoastLines([A, C]);
+    assert(cusp.length === 2, `180° 回折不该接，实际 ${cusp.length} 条`);
+    const loop = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 5, y: 10 }, { x: 0, y: 0 }];
+    const same = mergeCoastLines([loop, B]);
+    assert(same.length === 2, `闭环不该被拆/接，实际 ${same.length} 条`);
+    return `90°→1 / 180°→2 / 闭环→2`;
   });
 
   const bad = results.filter((r) => !r.ok);
