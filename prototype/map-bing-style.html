@@ -1296,7 +1296,7 @@ function drawBlocks() {
           k ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
         });
         ctx.closePath();
-        ctx.fillStyle = '#eae8e2';
+        ctx.fillStyle = '#e7e4dd';
         ctx.fill();
       }
     }
@@ -1445,18 +1445,34 @@ function cleanNetwork(groups) {
     });
   }
 }
+/** 顺城街：贴城墙内侧一圈（墙画在它上面压住外墙脚）。
+ *  没有它，街网停在 urbanAt 0.19、城墙在 0.115 —— 墙里就会留一条 16px 的秃带，城像"挂在画框里"。 */
+function wallSideStreet() {
+  const W = CITY_DATA.wall;
+  if (!W || !W.loop.length) return [];
+  const inner = offsetLoop(W.loop, -8.5);      // 负 = 朝城心
+  const out = [];
+  let cur = [];
+  for (let i = 0; i < inner.length; i++) {
+    const ok = W.solid[i] && urbanAt(inner[i][0], inner[i][1]) > 0.13;
+    if (ok) cur.push(inner[i]);
+    else { if (cur.length > 2) out.push(cur); cur = []; }
+  }
+  if (cur.length > 2) out.push(cur);
+  return out;
+}
 function drawStreets() {
   // 方头 + 圆接：圆头的端点会让每条街看起来像一根塑料管（断头处尤其脏）
   ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
   const runsOf = (lines, min) => {
     const out = [];
-    for (const l of lines) for (const seg of landSegments(l, 0, 0.19)) out.push(seg);
+    for (const l of lines) for (const seg of landSegments(l, 0, 0.14)) out.push(seg);
     return trimRuns(out, min);
   };
   // 三档先各自剪裁，再一起清路网（跨等级也要能接上）
   const groups = [
     { cls: 'trunk', runs: runsOf(CITY_DATA.arterials, 16) },
-    { cls: 'major', runs: runsOf(CITY_DATA.major, 12) },
+    { cls: 'major', runs: [...runsOf(CITY_DATA.major, 12), ...trimRuns(wallSideStreet(), 12)] },
     { cls: 'minor', runs: runsOf(CITY_DATA.minor, 12) },
   ];
   cleanNetwork(groups);
