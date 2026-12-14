@@ -52,8 +52,8 @@ function el() {
 const byId = (id) => { if (!els.has(id)) els.set(id, el()); return els.get(id); };
 
 /** 跑一遍原型，拿到内部数据 */
-export function load({ seed = 20261214, skel = 'radial', curv = '', den = '', blk = '' } = {}) {
-  const q = `?seed=${seed}&skel=${skel}${curv ? `&curv=${curv}` : ''}${den ? `&den=${den}` : ''}${blk ? `&blk=${blk}` : ''}`;
+export function load({ seed = 20261214, skel = 'radial', curv = '', den = '', blk = '', era = '' } = {}) {
+  const q = `?seed=${seed}&skel=${skel}${curv ? `&curv=${curv}` : ''}${den ? `&den=${den}` : ''}${blk ? `&blk=${blk}` : ''}${era ? `&era=${era}` : ''}`;
   const code = baseCode + '\n;globalThis.__P = { CITY_DATA, CITY, nearRiver, urbanAt, WALL, VIEW_HINT, LAKES, waterDist, landSegments, trimRuns: typeof trimRuns === \"undefined\" ? null : trimRuns, ROAD: typeof ROAD === \"undefined\" ? null : ROAD, cleanNetwork: typeof cleanNetwork === \"undefined\" ? null : cleanNetwork, wallSideStreet: typeof wallSideStreet === \"undefined\" ? null : wallSideStreet };';
   const sandbox = {
     console,
@@ -77,9 +77,13 @@ const R = (p) => `[${p.map((v) => Math.round(v)).join(',')}]`;
 export function measure(P) {
   const W = P.CITY_DATA.wall;
   const WD = (p) => P.waterDist(p);
-  const m = { gates: W.gates.length, towers: W.towers.length, moatRuns: W.moat.length, verts: W.loop.length, wetSolid: 0, dryGap: 0, moutMax: 0, moatBridge: 0, outCells: 0, drawn: 0, gatesNoBridge: 0, wetList: [], dryList: [] };
+  const m = { era: W.era, thick: W.thick, moatKind: W.moatKind, solidRatio: 0, gates: W.gates.length, towers: W.towers.length, moatRuns: W.moat.length, verts: W.loop.length, wetSolid: 0, dryGap: 0, moutMax: 0, moatBridge: 0, outCells: 0, drawn: 0, gatesNoBridge: 0, wetList: [], dryList: [] };
+  let solidLen = 0, totalLen = 0;
   for (let i = 0; i < W.loop.length; i++) {
     const a = W.loop[i], b = W.loop[(i + 1) % W.loop.length];
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    totalLen += L;
+    if (W.solid[i]) solidLen += L;
     const n = 6;
     let wet = 0;
     for (let k = 0; k <= n; k++) if (WD([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]) < 1.5) wet++;
@@ -87,7 +91,8 @@ export function measure(P) {
     if (W.solid[i] && wet > n / 2 && D(a, b) > 6) { m.wetSolid++; m.wetList.push(`#${i} ${R(a)}→${R(b)} 湿${wet}/7 长${D(a, b).toFixed(0)}`); }
     if (!W.solid[i] && wet === 0) { m.dryGap++; m.dryList.push(`#${i} ${R(a)}→${R(b)} 长${D(a, b).toFixed(0)}`); }
   }
-  for (const r of W.moat) m.moutMax = Math.max(m.moutMax, WD(r[0]), WD(r[r.length - 1]));
+  m.solidRatio = totalLen ? solidLen / totalLen : 0;
+  if (W.moatKind === 'water') for (const r of W.moat) m.moutMax = Math.max(m.moutMax, WD(r[0]), WD(r[r.length - 1]));
   for (const g of W.gates) if (!g.bridge) m.gatesNoBridge++;
   const inside = (p) => {
     let c = false;
@@ -138,7 +143,7 @@ function streetStats(P, cls, lines, min) {
 }
 
 if (args.includes('--streets')) {
-  const { P } = load({ seed: Number(opt('seed', 20261214)), skel: opt('skel', 'radial') });
+  const { P } = load({ seed: Number(opt('seed', 20261214)), skel: opt('skel', 'radial'), era: opt('era', '') });
   const build = () => {
     const out = [];
     const push = (cls, lines, min) => {
@@ -221,8 +226,28 @@ if (args.includes('--streets')) {
   process.exit(0);
 }
 
+if (args.includes('--eras')) {
+  // 时代闸门：每档只判它该成立的（干壕不挖进水里、残城必然有断口）
+  const want = {
+    stone: (m) => m.moatKind === 'water' && m.solidRatio > 0.85 && m.gates >= 4 && m.wetSolid === 0 && m.dryGap === 0 && m.gatesNoBridge === 0,
+    earth: (m) => m.moatKind === 'dry' && m.thick >= 8 && m.gates <= 3 && m.wetSolid === 0 && m.dryGap === 0,
+    ruin: (m) => m.moatKind === 'water' && m.solidRatio > 0.22 && m.solidRatio < 0.62 && m.gates <= 3 && m.wetSolid === 0,
+  };
+  let bad = 0;
+  console.log('时代  完整度 墙厚 城门 敌台 壕(种类/段) 墙在水上 门无桥 判定');
+  for (const era of ['stone', 'earth', 'ruin']) {
+    const { P } = load({ era });
+    const m = measure(P);
+    const ok = want[era](m);
+    if (!ok) bad++;
+    console.log(`${era.padEnd(5)} ${(m.solidRatio * 100).toFixed(0).padStart(4)}% ${String(m.thick).padStart(5)} ${String(m.gates).padStart(4)} ${String(m.towers).padStart(4)} ${(m.moatKind + '/' + m.moatRuns).padStart(9)} ${String(m.wetSolid).padStart(7)} ${String(m.gatesNoBridge).padStart(6)} ${ok ? '✓' : '✗ 不达标'}`);
+  }
+  console.log(bad ? `\n${bad} 档不达标` : '\n三档全部达标');
+  process.exit(bad ? 1 : 0);
+}
+
 if (args.includes('--json')) {
-  const { P } = load({ seed: Number(opt('seed', 20261214)), skel: opt('skel', 'radial') });
+  const { P } = load({ seed: Number(opt('seed', 20261214)), skel: opt('skel', 'radial'), era: opt('era', '') });
   const m = measure(P);
   process.stdout.write(JSON.stringify({ seed: Number(opt('seed', 20261214)), skel: opt('skel', 'radial'), cells: P.CITY_DATA.cells.length, m }) + '\n');
   process.exit(0);
@@ -247,10 +272,10 @@ if (args.includes('--sweep')) {
   process.exit(bad ? 1 : 0);
 }
 
-const { P } = load({ seed: Number(opt('seed', 20261214)), skel: opt('skel', 'radial'), curv: opt('curv', ''), den: opt('den', ''), blk: opt('blk', '') });
+const { P } = load({ seed: Number(opt('seed', 20261214)), skel: opt('skel', 'radial'), curv: opt('curv', ''), den: opt('den', ''), blk: opt('blk', ''), era: opt('era', '') });
 const W = P.CITY_DATA.wall;
 const m = measure(P);
-console.log(`街区 ${P.CITY_DATA.cells.length} | 城门 ${m.gates} 敌台 ${m.towers} 壕 ${m.moatRuns}段 | 墙顶点 ${m.verts} moatD ${W.moatD.toFixed(2)}`);
+console.log(`时代 ${m.era} | 街区 ${P.CITY_DATA.cells.length} | 城门 ${m.gates} 敌台 ${m.towers} 壕 ${m.moatRuns}段(${m.moatKind}) | 墙厚 ${m.thick} 完整度 ${(m.solidRatio * 100).toFixed(0)}% | 墙顶点 ${m.verts} moatD ${W.moatD.toFixed(2)}`);
 console.log(`墙段在水上 ${m.wetSolid} · 断口不在水上 ${m.dryGap} · 门无桥 ${m.gatesNoBridge} · 画出街区 ${m.drawn} 墙外 ${m.outCells}`);
 for (const s of m.wetList) console.log('  ✗ 墙在水上 ' + s);
 for (const s of m.dryList) console.log('  ✗ 断口在陆上 ' + s);
