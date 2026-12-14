@@ -1,0 +1,54 @@
+﻿# 抄源登记处（SOURCES）
+
+> **规矩（2026-12-11 用户拍板）**：任何“要抄的东西”必须先在这里登记一行 ——
+> 竞品产品、官方文档、教程、参考图、素材包，都算。
+> **没登记 = 不存在**：下一轮的人（或下一个我）找不到它，就等于这一轮没喂过。
+>
+> 与 `MANIFEST.md` 的分工：
+> - **本文件** = 台账：**抄源是谁、在哪、给了什么、吸没吸收**（产品/文档层面）。
+> - **MANIFEST.md** = 逐张图的**口径**：要抄的具体事实（数字/色值/画法）+ 判据。
+> 新抄源一律先在本文件加一行，再把图/链接喂进 MANIFEST 对应小节。
+
+## 一、已登记的抄源
+
+| # | 抄源 | 类型 | 在哪 | 抄它什么 | 吸收状态 |
+|---|---|---|---|---|---|
+| 1 | **Europa Universalis IV（EU4）** | 游戏（竞品） | 图：`refs/src/20261027-08/09`、`20261129-01~03`、`20261202-01/02`、`20261210-01~04`、`20261211-01/02`、`20261214-01（平原/草原·超平坦）`、`f38df6c8…`、`e146868…`、`cb29fac…`、`e191007…`、`d55eccc…`、`c6ab2ff…`、`v2-c042…`、`res_7690…`、`ss_4d65…`、`90634c6…`、`2773b00…`<br>文档：[Map modding](https://eu4.paradoxwikis.com/Map_modding)<br>教程：[EU4 全架空地图制作教程](https://www.bilibili.com/opus/972941471336366081) | 政治图配色/地形透出、国界三线夹心、省名与国名三档、海面平涂、标签沿形 | 🟡 大量已吸收（见 MANIFEST §四/§六/§八/§九）；**地形起伏的资产管线未做**（本文件 §三） |
+| 2 | **Stellaris（群星）** | 游戏（竞品） | 图：`refs/src/星域视图1~6`、`星链接线1~3`、`cdc2745b1e`、`d132f186e8`、`OIP.webp` | 星域=暗底+极细亮边、航道单色青、帝名小字、边界粗细随缩放分档 | 🟡 部分吸收（见 MANIFEST §〇/§7.5） |
+| 3 | **Azgaar / FMG** | 生成器（对标物） | 图：`refs/src/099f3d53…png`（世界总览） | 生物群系高饱和、经纬网、山用阴影线符号、海一整片青绿 | ⏳ 未吸收（MANIFEST §7.3 已登记） |
+| 4 | **地理图册（分层设色）** | 纸质/出版地图 | 图：`refs/src/v2-77de83…`、`河流1~4`、`局部行政图参考.jpeg` | 分层设色（0-200 绿/500 黄/1000 橙/2000 棕/4000 深棕/冰盖白）、河树枝状锐角汇入、300 碎片国样本 | ⏳ 未吸收 |
+| 5 | **SP-1025** | **自家旧原型**（已删除） | 原图已被用户删除（2026-11-01） | 曾用于星域/恒星系观感；事实已内化进代码 | ✅ 已内化（MANIFEST §二，原图不依赖） |
+| 6 | **Cartographer**（Jannchie/cartographer） | 生成器（对标物） | 代码：https://github.com/Jannchie/cartographer ；在线版：https://jannchie.github.io/cartographer/ ；MIT | 聚落生成：张量场流线街道网（等高线/河岸/海岸/环路/基础方向按倍角权重混合）+ 宗地细分（Vanegas 2012：沿街切前缘条带再垂直切地块）+ **人口滑块连续生长且已建建筑不动** + 四文化形态（西方有机港镇/中国里坊/日本城下町/伊斯兰麦地那）+ 地块 hover 详情与职业人口统计 + SVG/PNG 导出 | 🟡 部分吸收（2026-12-14）：**张量场 + Jobard–Lefer 等距流线 + cellSites 已落** `prototype/map-bing-style.html`（`buildField` / `traceStreamlines` / `cellSites` / `joinEnds` / `pairBridges`）+ **`outer.ts` 的 farm/wild/vegetation 郊野规则**（`buildCountry`：杜能圈用地、条田垄向、林地点树、村落与郊野路）+ **`wards.ts` 的 subdivide 宗地细分**（`parcelsOf`：前缘条带 + 垂直切块 + 内院二分），街区由等边五边形蜂窝改为四边形长条、再切到 7482 块沿街宅基地；人口连续生长、四文化形态、hover 人口统计**未做**；**`src/settlement/walls.ts` 城郭已吸收（2026-12-14 第二轮）**：`buildWall`（进出水断成 solid / 干道交点设门 / 断口两端塔 + 角塔 + 沿墙补塔）+ `moatOf`（外侧等距偏移、临水段不挖、两头 `toWater` 挖进水里、门外架桥）+ `insetLoop`/`simplifyLoop`/`cleanLoop`；**瓮城 `barbican`、棱堡 `bastioned`、城门外接路 `routeGate`/`connectGates` 未抄** |
+
+| 7 | **Watabou MFCG**（Medieval Fantasy City Generator） | 生成器（对标物） | https://watabou.github.io/city.html | 城形 warp 笔刷（改城形而不动街坊）、街区水平（这个量级的地图一张该有多少个街区）、SVG/PNG/JSON 导出、JSON→City Viewer 的 3D | ⏳ 未吸收（2026-12-14 登记；只作水平尺，不急抄） |
+| 8 | **Magna Urbis** | 生成器（对标物，AGPL-3.0） | https://github.com/dunkean/magna-urbis ；https://osm-apps.org/?app=1945111793 | 全链 terrain→river→road→street→roof 的分层与数据形状、2D/3D 双出、导入 OSM/Watabou/Azgaar 的接口 | ⏳ 未吸收（2026-10 起的新项目，与司天城市地图定位最像，**下一篇应先读它的分层**） |
+| 9 | **Chen 2008 / Vanegas 2012**（论文） | 论文 | https://www2.cs.uh.edu/~chengu/Publications/streetModeling/street_sig08.pdf ；Vanegas 2012 Parcels | 张量场超流线的参数（线距随片区、0.55sep 停线、merge 合并比例）；宗地：沿街切前缘条带（进深=宅深）再垂直切面宽，过长过碎再递归 | 🟡 部分吸收：流线 → `map-bing-style.html: traceStreamlines`；宗地 → `parcelsOf`；**尽端巷/胡同（blindAlleys）未做** |
+| 10 | **OSM Carto** | 样式（观感抄源） | https://github.com/OpenStreetMap/OpenStreetMap-Carto（landuse 配色表） | farmland `#eef0d5` / meadow `#cdebb0` / forest `#add19e` 的 landuse 习惯；道路按等级分线宽；label 带白色光晕 | 🟡 部分吸收：`FIELD_COLOR`（农田/林地/牧场）+ `PAL.road/roadCase`；**道路等级线宽表与 label 避让未按规范做** |
+
+## 二、**未登记 / 我没有资料**（用户提过，但我这边零记录）
+
+| 名称 | 用户提到的形式 | 我掌握的信息 | 需要什么 |
+|---|---|---|---|
+| **星源** | 竞品（2026-12-11 用户点名） | ❌ **无**：记忆库 494 条 0 命中、卡列表 0 命中、`refs/src` 48 个文件 0 匹配、仓库 grep 0 | 产品名全称 / 官网或安装包 / 截图 / 它做对了什么 |
+| **PLANETFORGE** | 竞品（同上） | ❌ **无**（同上三条都查过） | 同上 |
+
+> 写在这里而不是删掉：**“用户提过、我没有资料”是必须留痕的状态**，
+> 否则下一轮又会有人以为“没人提过”。
+
+## 三、已知缺口（抄源方向，不是缺图）
+
+1. **EU4 的地形资产管线**：`heightmap.bmp`（→3D 网格）+ `terrain.bmp`/`terrain.txt`（地形类别贴图）
+   + `world_normal.bmp`（法线光照）+ `colormap_season.dds`。我们只有格级坡向，**没有法线图与逐像素光照**。
+   判据：陆地高频能量 HF 3.2 → ≥6.5（EU4 实测 3.13~8.34，1444 欧洲图 7.14）。
+2. **EU4 的地形类别贴图**本身（grassland/forest/desert/mountain 各一套）：属于**素材**，
+   我们没有对应资产，只有一条纸色色带。r11 实测：换色带无效（HF +0.1），所以先补分辨率与光照。
+
+## 四、怎么加一行（照抄）
+
+```md
+| N | **产品/文档名** | 游戏/生成器/文档/图册 | 图：`refs/src/xxx`；链接：URL | 抄它的①②③（具体到“字号/色值/画法”） | ⏳ 未吸收 / 🟡 部分 / ✅ 已吸收（落到 文件:函数 或 用例名） |
+```
+
+- 「吸收状态」落到**代码位置或用例名**才算数；落不到就写 `⏳ 未吸收`。
+- 图删了**行不删**，标 `🔻原图已删`（同 MANIFEST 的规矩）。
+
