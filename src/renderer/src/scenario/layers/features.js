@@ -25,7 +25,9 @@ import {
   collapseReversedRiverPoints, offsetPolyline, offsetPolylineVariable, riverSelGapForWidth,
 } from '../../utils/riverRender';
 import { weldRiverJunctions, snapRiverTails } from '../../utils/fmg/rivers';
-import { clipPolylineToCoast, MOUTH_OVERSHOOT, MOUTH_PULLBACK } from '../../utils/coastline';
+import {
+  clipPolylineToCoast, splitPolylineAtWater, MOUTH_OVERSHOOT, MOUTH_PULLBACK,
+} from '../../utils/coastline';
 import { smoothControlPoints, riverPassesLod, riverLongEnough, polylineWorldLength } from '../../utils/riverPolish';
 
 /** 本图河曲线缓存（键 = 底图 rivers 数组引用；焊接/接尾巴与相机无关） */
@@ -186,6 +188,7 @@ export function drawRiverPathsLayer(c, view) {
     const coastMask = (typeof view.getLandMask === 'function') ? view.getLandMask() : null;
     let coastClipped = 0;
     let coastDroppedKept = 0;
+    let coastCut = 0;
     for (const r of list) {
       const path = view.riverNodesForRender(r);
       if (path.length < 2) continue;
@@ -197,6 +200,7 @@ export function drawRiverPathsLayer(c, view) {
       const polished = control.length >= 3 ? smoothControlPoints(control) : control;
       let curve = polished.length >= 3 ? catmullRomPoints(polished, 6) : polished;
       // 平滑之后再裁：Catmull-Rom 本身会把链尾拖出岸外一小段（旧注释已记过这笔）。
+      let pieces = null;
       if (coastMask && curve.length >= 2) {
         // 2026-12-03（用户：「河流过穿入海」）：裁到岸线之后还要**往陆侧回缩半个线宽**——
         // 描边是 `lineCap:'round'`，端点会再往外画 6 世界单位（最粗河宽 12）≈ 10px。
@@ -209,6 +213,30 @@ export function drawRiverPathsLayer(c, view) {
         });
         if (res.dropped) coastDroppedKept++;          // 整条都在水里：宁可画着让它可选中/可删，也不静默消失
         else if (res.trimmed) { curve = res.points; coastClipped++; }
+        // 2026-12-14（用户：「湖里有河流穿过是什么鬼……哪怕是里海也不该有河流从中间穿过」）：
+        // 旧口径**只裁两端、中段一律保留**（注释写“那是湖”）。但这份数据里没有湖对象
+        // （300 省全是 land；landFeatures 洪泛只剩 4 个 ≤15 格的边角洼），画面上那片水就是海。
+        // 现在中段也切：连续水段 ≥ max(3, 1.5×河宽) 世界单位才切 —— 贴着岸擦一下不算。
+        if (!res.dropped) {
+          const minRun = Math.max(3, halfW * 3);
+          const pullBack = Math.max(MOUTH_PULLBACK, halfW);
+          const parts = splitPolylineAtWater(curve, coastMask.lookup, { minRun, pullBack });
+          if (parts.length > 1) {
+            coastCut += parts.length - 1;
+            pieces = parts;
+          } else if (parts.length === 1) {
+            curve = parts[0];
+          }
+        }
+      }
+      if (pieces) {
+        // 被水面切开的每一段各画各的（河口/过水口都已按 pullBack 回缩）
+        for (const pc of pieces) {
+          if (pc.length >= 2) {
+            built.push({ r, curve: pc, discharge: Number(r && (r.discharge || r.width)) || 0 });
+          }
+        }
+        continue;
       }
       built.push({ r, curve, discharge: Number(r && (r.discharge || r.width)) || 0 });
     }
@@ -240,7 +268,8 @@ export function drawRiverPathsLayer(c, view) {
     const ms = (typeof performance !== "undefined" ? performance.now() : 0) - t0;
     if (typeof window !== 'undefined') {
       window.__RIVER_DRAW__ = {
-        jobs: items.length, cuts, coastClipped, coastDroppedKept, ms: Math.round(ms * 10) / 10,
+        jobs: items.length, cuts, coastClipped, coastDroppedKept, coastCut,
+        ms: Math.round(ms * 10) / 10,
         ver: riverCurveCache.ver, at: Date.now(),
       };
       // 排障口（`window.__SITIAN_DUMP_RIVERS__ = true` 才录）：把**真正要描的折线**吐出来

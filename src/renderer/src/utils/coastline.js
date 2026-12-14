@@ -238,6 +238,77 @@ export function clipPolylineToCoast(points, isLand, opts = {}) {
 }
 
 /**
+ * 把折线在**水面上**切开（中段也算）—— 河不能横穿海/湖。
+ *
+ * 🔴 2026-12-14（用户：「湖里有河流穿过是什么鬼……哪怕是里海也不该有河流从中间穿过」）：
+ *    旧口径 `clipPolylineToCoast` **只裁两端、中段一律保留**（当时的注释写“那是湖”）。
+ *    但真实数据里根本没有湖对象：`terrain` 300 个省全是 `kind:'land'`；`landFeatures` 洪泛后
+ *    封闭水洼只剩 4 处、最大 15 格（≈32×12 世界单位）。画面上那片水就是**海**——
+ *    河横穿海面是错的，所以中段也要切。
+ *
+ * 口径：
+ *   · **只切“真过水”**：连续水段的世界长度 ≥ `minRun` 才切；贴着岸线擦一下（掩膜边界抖动、
+ *     河口那一两格）不切 —— 否则会出现“河凭空断一节”的另一种毛病；
+ *   · 切点两侧都按 `pullBack` 往陆侧回缩（与河口同一口径：描边是 round cap，端点会再多画半个线宽）；
+ *   · 返回**多段**折线（空数组 = 整条都在水里）；调用方逐段描。
+ *
+ * @param {Array<{x:number,y:number}>} points
+ * @param {(x:number,y:number)=>boolean} isLand
+ * @param {{minRun?:number, pullBack?:number}} [opts] 世界单位
+ * @returns {Array<Array<{x:number,y:number}>>}
+ */
+export function splitPolylineAtWater(points, isLand, opts = {}) {
+  const src = Array.isArray(points) ? points : [];
+  const minRun = Number.isFinite(opts.minRun) ? Math.max(0, Number(opts.minRun)) : 0;
+  const pullBack = Number.isFinite(opts.pullBack) ? Math.max(0, Number(opts.pullBack)) : 0;
+  if (!src.length) return [];
+  const landAt = (p) => {
+    try { return !!isLand(p.x, p.y); } catch (_) { return true; }   // 判定抛错 → 当陆地（与上面同口径）
+  };
+  const backOff = (from, to) => {
+    if (!(pullBack > 0)) return to;
+    const dx = to.x - from.x, dy = to.y - from.y;
+    const d = Math.hypot(dx, dy);
+    if (!(d > 1e-9)) return to;
+    const k = Math.min(1, pullBack / d);
+    return { x: to.x - dx * k, y: to.y - dy * k };
+  };
+  const out = [];
+  let piece = [];
+  let i = 0;
+  while (i < src.length) {
+    const p = src[i];
+    if (landAt(p)) { piece.push(p); i++; continue; }
+    // 连续水段 [i..j]
+    let j = i;
+    while (j + 1 < src.length && !landAt(src[j + 1])) j++;
+    let runLen = 0;
+    for (let k = i; k <= j; k++) {
+      const a = k > 0 ? src[k - 1] : src[k];
+      runLen += Math.hypot(src[k].x - a.x, src[k].y - a.y);
+    }
+    if (runLen < minRun) {
+      // 只是擦了一下（掩膜抖动/河口一格）：按原样接着走，不切
+      for (let k = i; k <= j; k++) piece.push(src[k]);
+      i = j + 1;
+      continue;
+    }
+    const prev = i > 0 ? src[i - 1] : null;
+    const next = j + 1 < src.length ? src[j + 1] : null;
+    if (piece.length) {
+      if (prev) piece.push(backOff(prev, crossingPoint(prev, src[i], landAt)));
+      if (piece.length >= 2) out.push(piece);
+      piece = [];
+    }
+    // `crossingPoint(a, b, landAt)` 约定 **a=陆、b=水**（lo 端必须是陆），出口要把参数倒过来传
+    if (next) piece.push(backOff(next, crossingPoint(next, src[j], landAt)));
+    i = j + 1;
+  }
+  if (piece.length >= 2) out.push(piece);
+  return out;
+}
+
+/**
  * 求出 a（陆）→ b（水）之间**岸线上那一点**。
  *
  * 🔴 两个容易踩的细节（都是实测出来的）：

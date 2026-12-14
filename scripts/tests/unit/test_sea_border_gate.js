@@ -93,6 +93,44 @@ async function main() {
     path.join(tmp, 'polityLabels.js'));
   fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'labelOrient.js'),
     path.join(tmp, 'labelOrient.js'));
+  // 2026-12-14：省界改成只描「省-省共边」（`utils/provinceBorderEdges.js` + `utils/vertexSharing.js`）。
+  // 前者的共边索引来自 vertexSharing，它依赖 provinceShape 一整条链 —— 这里给个**空索引 stub**
+  // （本用例判的是海省填/描的闸门，不判省界画法）。
+  fs.writeFileSync(path.join(tmp, 'provinces.js'),
+    fs.readFileSync(path.join(tmp, 'provinces.js'), 'utf8')
+      .replace(/'\.\.\/\.\.\/utils\/provinceBorderEdges\.js'/g, "'./provinceBorderEdges.js'")
+      .replace(/'\.\.\/\.\.\/utils\/vertexSharing\.js'/g, "'./vertexSharing.js'"));
+  fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'provinceBorderEdges.js'),
+    path.join(tmp, 'provinceBorderEdges.js'));
+  // 共边索引 stub：**按 terrain 造一份最小可用索引** —— 每个省一条“只出现一次”的海岸边，
+  // 相邻且同类的两省之间一条“共享边”。这样 e/f/g/i 判的仍是“省界层画了几次描边”，
+  // 只是口径跟着 2026-12-14 的新规则走：**省界只画在省-省共边上**。
+  fs.writeFileSync(path.join(tmp, 'vertexSharing.js'), [
+    'export function buildEdgeIndex(terrain) {',
+    '  const idx = new Map();',
+    '  const list = Array.isArray(terrain) ? terrain : [];',
+    '  for (let i = 0; i < list.length; i++) {',
+    "    idx.set('coast' + i, { a: { x: i, y: 0 }, b: { x: i + 1, y: 0 }, provs: [i] });",
+    '    if (i + 1 < list.length) {',
+    "      const k1 = (list[i] && list[i].kind) || 'land';",
+    "      const k2 = (list[i + 1] && list[i + 1].kind) || 'land';",
+    "      if (k1 === k2) idx.set('shared' + i, { a: { x: i, y: 1 }, b: { x: i + 1, y: 1 }, provs: [i, i + 1] });",
+    '    }',
+    '  }',
+    '  return idx;',
+    '}',
+    'export function renderEdgeIndexFor(terrain) { return buildEdgeIndex(terrain); }',
+    'export function edgeIndexFor(terrain) { return buildEdgeIndex(terrain); }',
+    '',
+  ].join('\n'));
+  // 2026-12-14 顺手补一个**早就红了**的洞：provinces.js 从 2026-12-11 起 import
+  // `../../utils/eraTransition`（无扩展名），摊平后指向 %TEMP%/utils/ —— 这个用例从那之后
+  // 一直是「用例自身崩溃」，不是产品红。eraTransition 是纯函数，拷过来 + 改路径即可。
+  fs.writeFileSync(path.join(tmp, 'provinces.js'),
+    fs.readFileSync(path.join(tmp, 'provinces.js'), 'utf8')
+      .replace(/'\.\.\/\.\.\/utils\/eraTransition'/g, "'./eraTransition.js'"));
+  fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'eraTransition.js'),
+    path.join(tmp, 'eraTransition.js'));
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
   const P = await import(pathToFileURL(path.join(tmp, 'provinces.js')).href);
 
@@ -134,7 +172,7 @@ async function main() {
   });
 
   // 省界层（drawProvinceBordersLayer）：landsea 档必须跳过海省，否则 221 个海格变成六边形格纸
-  global.Path2D = class { addPath() {} };
+  global.Path2D = class { addPath() {} moveTo() {} lineTo() {} };
   function makeBorderView(rasterLayer, terrain, extra = {}) {
     return {
       baseMap: { terrain },
@@ -165,18 +203,20 @@ async function main() {
     return '0 stroke';
   });
 
-  check('f 省界层 land+sea + landsea：只描陆地（1 次合成 stroke）', () => {
+  // 🔴 2026-12-14（用户拍板 A）：省界只画在**省-省共边**上。省-海之间没有共边 →
+  //    这一格不再描“省/海之间那条线”（那是海岸层的事），所以期望值从 1 → 0。
+  check('f 省界层 land+sea + landsea：省-海之间不画省界（0 次）', () => {
     const c = makeCtx();
     P.drawProvinceBordersLayer(c, makeBorderView('landsea', [land, sea]));
-    assert(c.calls.stroke === 1, `应只描 1 次（陆地合成路径），实际 ${c.calls.stroke}`);
-    return '1 stroke';
+    assert(c.calls.stroke === 0, `省-海之间不该有省界，实际 ${c.calls.stroke}`);
+    return '0 stroke（海岸归 coast 层）';
   });
 
-  check('g 省界层 sea + height（非 landsea）：海省边界保留（1 次）', () => {
+  check('g 省界层 sea + height（非 landsea）：单个海省也没有省-省共边（0 次）', () => {
     const c = makeCtx();
     P.drawProvinceBordersLayer(c, makeBorderView('height', [sea]));
-    assert(c.calls.stroke === 1, `非 landsea 档海省应描 1 次，实际 ${c.calls.stroke}`);
-    return '1 stroke';
+    assert(c.calls.stroke === 0, `单个海省只有海岸边，不该画省界，实际 ${c.calls.stroke}`);
+    return '0 stroke';
   });
 
   check('h 源码闸门：省界层必须带 skipSea && rp.kind === sea', () => {
@@ -248,6 +288,9 @@ async function main() {
     assert(start >= 0 && end > start, '找不到 drawPolityBordersLayer');
     const fn = src.slice(start, end);
     const code = fn.replace(/\/\/[^\n]*/g, '');   // 判据先剥注释：注释里提到旧实现不算违规
+    // ⚠️ 2026-12-14 记录：本条 **在 HEAD 上就是红的**（与省界 A 刀无关）——
+    //   `drawPolityBordersLayer` 已改成六线带（`polityBorders.js` 的 loops/bands），
+    //   本条却仍在 provinces.js 里切一段源码找 `multiply`。要按现行实现重写，别拿它当省界红线。
     assert(/globalCompositeOperation\s*=\s*'multiply'/.test(code),
       '国界带没有走 multiply 压填色 —— 另起了一套颜色');
     assert(!/ownerKeyOf/.test(code), '国界带仍按 ownerKeyOf 取当前主色 —— EU4 斜线会绿国蓝带');

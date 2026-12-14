@@ -15,10 +15,12 @@
 //   timeline, eraIndex, date, diffMode, mode, isStriped(tl, k, id, at), polityColor(sc, owner),
 //   provinceBBox(rp), selectedProvince, multiSelect, mergeProvId
 
-import { buildPolityOwnerLoops } from '../polityBorders.js';
+import { buildPolityOwnerLoops, buildPolityBorderChains } from '../polityBorders.js';
 import { landUnionFor } from '../landUnion.js';
 import { ringAreaCentroid } from '../../utils/polityLabels.js';
 import { mixCssColor } from '../../utils/eraTransition';
+import { renderEdgeIndexFor } from '../../utils/vertexSharing.js';
+import { pickProvinceBorderEdges } from '../../utils/provinceBorderEdges.js';
 
 /** 颜色是否不透明（半透明色描边会变成可见的深色轮廓线） */
 export function isOpaqueColor(col) {
@@ -863,7 +865,19 @@ export function drawProvinceBordersLayer(c, view) {
   //    1~3px 的尖刺，放大 6 倍就是一圈"针"。改成 `round` 后尖刺消失、转角变圆（EU4 也是圆角）。
   c.lineJoin = 'round';
   c.lineCap = 'round';
-  if (canBatch) {
+  // 🔴 2026-12-14（用户：「省份和海岸（湖泊）交接的边是不是还有些奇怪？」）：
+  //    旧实现把**每个省多边形的整圈**描一遍 —— 海岸线/湖岸于是也被当成“省界”描了一条
+  //    （EU4 里海陆边是海岸层的事，省界只出现在省与省之间；那条深线还会一半压在水里）。
+  //    现在只用**省-省共边**：`renderEdgeIndexFor` 是国界用的同一份共边索引（端点取
+  //    `ringPointsForRender`，与填色同一条几何），出现一次就是海岸/湖岸，直接跳过。
+  //    Alt 直线是临时对照（共边索引走平滑环），那条路保留旧的整圈描法。
+  const useShared = canBatch && !view.altStraight;
+  if (useShared) {
+    const shared = sharedProvinceBorderPath(terrain, skipSea);
+    // 一条省-省共边都没有（只有海省 / 只有海岸）时**不要空描一次** —— 空 Path2D 的 stroke
+    // 也是一次原生调用，用例与像素都可能因此变（`test_sea_border_gate` e）。
+    if (shared.path && shared.edges > 0) c.stroke(shared.path);
+  } else if (canBatch) {
     const all = new Path2D();
     let any = false;
     for (const prov of terrain) {
@@ -888,6 +902,35 @@ export function drawProvinceBordersLayer(c, view) {
   }
   c.restore();
   }
+}
+
+/**
+ * **省-省共边**的合并路径（世界坐标，与相机无关，按 terrain 引用缓存）。
+ *
+ * 判据：`renderEdgeIndexFor` 里 `provs.length >= 2` 的边 = 两个省共享 → 省界；
+ * 只出现一次 = 海岸线/湖岸 → 不描（留给 `coast.js` 的海岸层）。
+ * 海域省（`kind:'sea'`）的边照旧按 `skipSea` 处理：landsea 档整层不画海省边。
+ */
+let _provBorderSharedCache = { terrain: null, skipSea: null, noSmooth: null, path: null, edges: 0, chains: 0 };
+function sharedProvinceBorderPath(terrain, skipSea) {
+  const noSmooth = (typeof window !== 'undefined' && !!window.__RING_NO_SMOOTH__) ? 1 : 0;
+  const hit = _provBorderSharedCache;
+  if (hit.terrain === terrain && hit.skipSea === skipSea && hit.noSmooth === noSmooth) return hit;
+  const index = renderEdgeIndexFor(terrain);
+  const edges = pickProvinceBorderEdges(index, terrain, { skipSea });
+  const path = (typeof Path2D === 'function') ? new Path2D() : null;
+  let chains = 0;
+  if (path) {
+    for (const ch of buildPolityBorderChains(edges)) {
+      const pts = ch && ch.pts;
+      if (!pts || pts.length < 2) continue;
+      path.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) path.lineTo(pts[i].x, pts[i].y);
+      chains += 1;
+    }
+  }
+  _provBorderSharedCache = { terrain, skipSea, noSmooth, path, edges: edges.length, chains };
+  return _provBorderSharedCache;
 }
 
 /**
