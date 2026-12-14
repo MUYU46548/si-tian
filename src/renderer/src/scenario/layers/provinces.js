@@ -15,7 +15,7 @@
 //   timeline, eraIndex, date, diffMode, mode, isStriped(tl, k, id, at), polityColor(sc, owner),
 //   provinceBBox(rp), selectedProvince, multiSelect, mergeProvId
 
-import { buildPolityBorderChains } from '../polityBorders.js';
+import { buildPolityOwnerLoops } from '../polityBorders.js';
 import { landUnionFor } from '../landUnion.js';
 import { ringAreaCentroid } from '../../utils/polityLabels.js';
 import { mixCssColor } from '../../utils/eraTransition';
@@ -467,10 +467,11 @@ function extendOpenChain(pts, ext) {
 }
 
 /** 往按颜色分组的 Path2D 里加一条折线（同色链合成一次 stroke） */
-function addChainToPath(path, pts) {
+function addChainToPath(path, pts, close = false) {
   if (!pts || pts.length < 2) return;
   path.moveTo(pts[0].x, pts[0].y);
   for (let i = 1; i < pts.length; i++) path.lineTo(pts[i].x, pts[i].y);
+  if (close) path.closePath();
 }
 
 /** 等弧长重采样（开链；端点保留）—— 平滑前把 0.2 单位/点的密点压到 0.4，转角尺度才够 */
@@ -528,72 +529,76 @@ function smoothOpenChain(pts) {
   return out;
 }
 
-const unit = (x, y) => { const l = Math.hypot(x, y) || 1; return { x: x / l, y: y / l }; };
-
-/**
- * 同势力的链在断头处合并（三国以上交界的 degree>2 断点）。
- *
- * 2026-12-14：按**最小转角**配对（转角 > 110° 视为回折，不接），而不是按端点就近——
- * 四省交界处两条链的端点重合，若本势力占对角两格，硬接会折返、把带子画到邻居身上。
- * 调用前链已归一为“本势力在左侧”（sign=+1），所以合并后仍用 +偏移。
- */
-function mergeChains(chains) {
-  const list = chains.filter((c) => c && c.pts && c.pts.length >= 2)
-    .map((c) => ({ pts: c.pts.slice(), edgeIdxs: (c.edgeIdxs || []).slice() }));
-  let changed = true;
-  while (changed) {
-    changed = false;
-    let best = null;
-    for (let i = 0; i < list.length; i++) {
-      for (let j = i + 1; j < list.length; j++) {
-        const a = list[i], b = list[j];
-        for (const [ea, eb] of [[1, 0], [1, 1], [0, 0], [0, 1]]) {
-          const pa = ea ? a.pts[a.pts.length - 1] : a.pts[0];
-          const pb = eb ? b.pts[b.pts.length - 1] : b.pts[0];
-          if (Math.hypot(pa.x - pb.x, pa.y - pb.y) > 0.05) continue;
-          const aPrev = ea ? a.pts[a.pts.length - 2] : a.pts[1];
-          const bNext = eb ? b.pts[b.pts.length - 2] : b.pts[1];
-          const u = unit(pa.x - aPrev.x, pa.y - aPrev.y);       // 进入交点的方向
-          const v = unit(bNext.x - pb.x, bNext.y - pb.y);       // 从交点离开的方向
-          const cos = Math.max(-1, Math.min(1, u.x * v.x + u.y * v.y));
-          const turn = Math.acos(cos) * 180 / Math.PI;
-          if (turn > 110) continue;
-          if (!best || turn < best.turn) best = { i, j, ea, eb, turn };
-        }
-      }
-    }
-    if (!best) break;
-    const { i, j, ea, eb } = best;
-    const a = list[i], b = list[j];
-    const apts = ea ? a.pts : a.pts.slice().reverse();
-    const bpts = eb ? b.pts.slice().reverse() : b.pts;
-    const aids = ea ? a.edgeIdxs : a.edgeIdxs.slice().reverse();
-    const bids = eb ? b.edgeIdxs.slice().reverse() : b.edgeIdxs;
-    const merged = { pts: apts.concat(bpts.slice(1)), edgeIdxs: aids.concat(bids) };
-    list.splice(j, 1); list.splice(i, 1); list.push(merged);
-    changed = true;
+/** 闭合环重采样（不含重复的收尾点；最后一段回到起点） */
+function resampleClosedChain(pts, step) {
+  const n = pts.length;
+  if (n < 3 || !(step > 0)) return pts;
+  const segs = new Array(n);
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    segs[i] = Math.hypot(b.x - a.x, b.y - a.y);
+    total += segs[i];
   }
-  return list;
+  if (!(total > 0)) return pts;
+  const count = Math.max(3, Math.round(total / step));
+  const out = [];
+  let seg = 0, acc = 0;
+  for (let k = 0; k < count; k++) {
+    const s = (k * total) / count;
+    while (seg < n - 1 && acc + segs[seg] < s) { acc += segs[seg]; seg++; }
+    const a = pts[seg], b = pts[(seg + 1) % n];
+    const l = segs[seg] || 1;
+    const t = (s - acc) / l;
+    out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  }
+  return out;
 }
 
-/** 链的“内侧”法向符号：形心在 +法向那侧 → +1；取不到返回 0（退化，跳过） */
-function chainInwardSign(chain, list, terrain, owner, ownerOf) {
-  const n = chain.edgeIdxs.length;
-  for (const k of [n >> 1, 0, n - 1]) {
-    const e = list[chain.edgeIdxs[k]];
-    if (!e || !e.a || !e.b || !Array.isArray(e.provs)) continue;
-    let idx = -1;
-    for (const i of e.provs) if (ownerOf(i) === owner) { idx = i; break; }
-    if (idx < 0) continue;
-    const cc = provinceCentroidOf(terrain, idx);
-    if (!cc) continue;
-    const mx = (e.a.x + e.b.x) / 2, my = (e.a.y + e.b.y) / 2;
-    const dx = e.b.x - e.a.x, dy = e.b.y - e.a.y;
-    const l = Math.hypot(dx, dy) || 1;
-    const d = (cc.x - mx) * (-dy / l) + (cc.y - my) * (dx / l);
-    if (Math.abs(d) > 1e-9) return d > 0 ? 1 : -1;
+/** 闭合环平滑（拉普拉斯 + Chaikin 都按环回绕；首尾不再钉死） */
+function smoothClosedChain(pts) {
+  let cur = resampleClosedChain(pts, 0.4);
+  if (cur.length < 3) return cur;
+  for (let pass = 0; pass < 6; pass++) {
+    const n = cur.length;
+    if (n < 3) break;
+    const out = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = cur[(i - 1 + n) % n], b = cur[i], c = cur[(i + 1) % n];
+      out[i] = { x: b.x * 0.5 + (a.x + c.x) * 0.25, y: b.y * 0.5 + (a.y + c.y) * 0.25 };
+    }
+    cur = out;
   }
-  return 0;
+  const n = cur.length;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const a = cur[i], b = cur[(i + 1) % n];
+    out.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 });
+    out.push({ x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 });
+  }
+  return out;
+}
+
+/** 闭合环逐顶点法向偏移（斜接；环回绕） */
+function offsetClosedPolyline(pts, d) {
+  const n = pts.length;
+  if (!(Math.abs(d) > 1e-9) || n < 3) return pts;
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const prev = pts[(i - 1 + n) % n], p = pts[i], next = pts[(i + 1) % n];
+    const d1x = p.x - prev.x, d1y = p.y - prev.y;
+    const d2x = next.x - p.x, d2y = next.y - p.y;
+    const l1 = Math.hypot(d1x, d1y) || 1, l2 = Math.hypot(d2x, d2y) || 1;
+    const a = { x: -d1y / l1, y: d1x / l1 }, b = { x: -d2y / l2, y: d2x / l2 };
+    let mx = a.x + b.x, my = a.y + b.y;
+    const ml = Math.hypot(mx, my);
+    if (!(ml > 1e-6)) { out[i] = { x: p.x + a.x * d, y: p.y + a.y * d }; continue; }
+    mx /= ml; my /= ml;
+    const cos = Math.max(-1, Math.min(1, a.x * mx + a.y * my));
+    const scale = Math.min(4, 1 / Math.max(0.25, Math.abs(cos)));
+    out[i] = { x: p.x + mx * d * scale, y: p.y + my * d * scale };
+  }
+  return out;
 }
 
 export function drawPolityBordersLayer(c, view) {
@@ -628,9 +633,43 @@ export function drawPolityBordersLayer(c, view) {
       }
     }
     owners = [];
+    // 边的 a→b 是 `buildEdgeIndex` 里**第一个省**的环方向（第一个写入者），不是左右含义；
+    // 但“第一省的内侧”由它自己的环朝向决定：CCW → 左侧，CW → 右侧；另一侧省相反。
+    // 这比“省形心”稳：凹省/细长省的形心可能落在边界另一侧，逐边定侧会翻，链就断了。
+    const ringSide = new Map();
+    const orientationOf = (idx) => {
+      let v = ringSide.get(idx);
+      if (v !== undefined) return v;
+      const p = terrain[idx];
+      const pts = p && Array.isArray(p.points) ? p.points : null;
+      let area = 0;
+      if (pts && pts.length >= 3) {
+        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+          area += pts[j].x * pts[i].y - pts[i].x * pts[j].y;
+        }
+      }
+      v = area > 0 ? 1 : area < 0 ? -1 : 0;
+      ringSide.set(idx, v);
+      return v;
+    };
+    const sideOfEdge = (e, ownerIdx) => {
+      const first = (e.provs || [])[0];
+      if (first == null) return 0;
+      const fs = orientationOf(first);
+      if (!fs) return 0;
+      return ownerIdx === first ? fs : -fs;
+    };
     for (const [owner, list] of byOwner) {
-      const chains = buildPolityBorderChains(list);
-      if (!chains.length) continue;
+      const loops = buildPolityOwnerLoops(list, owner, {
+        ownerOf,
+        centroidOf: (i) => provinceCentroidOf(terrain, i),
+        sideOfEdge,
+      });
+      if (!loops.length) continue;
+      // 平滑与相机无关：在缓存里做一次；每帧只做偏移/描边（2026-12-14 实测：不缓存时 19.3ms）。
+      for (const lp of loops) {
+        lp.smooth = lp.closed ? smoothClosedChain(lp.pts.slice(0, -1)) : smoothOpenChain(lp.pts);
+      }
       let col = null;
       for (const e of list) {
         for (const idx of (e.provs || [])) {
@@ -643,7 +682,7 @@ export function drawPolityBordersLayer(c, view) {
       }
       if (!col) continue;
       owners.push({
-        owner, list, chains,
+        owner, list, loops,
         light: mixCssColor(col, '#ffffff', POLITY_LIGHT_MIX),
         dark: mixCssColor(col, '#000000', POLITY_DARK_MIX),
       });
@@ -660,44 +699,52 @@ export function drawPolityBordersLayer(c, view) {
   const darkW = view.px(1.4 * bandScale);
   const seamW = view.px(1.4 * bandScale);
   const ext = view.px(0.9 * bandScale);
-  const lights = new Map(), darks = new Map();
-  const seam = new Path2D();
-  const bucket = (map, color) => {
-    let p = map.get(color);
-    if (!p) { p = new Path2D(); map.set(color, p); }
-    return p;
-  };
-  for (const o of owners) {
-    const lp = bucket(lights, o.light);
-    const dp = bucket(darks, o.dark);
-    // 先把每条链归一为“本势力在左侧”（sign=+1），再按最小转角合并断头；
-    // 这样偏移方向只有一个：+法向 = 本势力内侧，不会把一半带子画到邻居身上。
-    const oriented = [];
-    for (const ch of o.chains) {
-      const sign = chainInwardSign(ch, o.list, terrain, o.owner, ownerOf);
-      if (!sign) continue;
-      oriented.push(sign > 0
-        ? { pts: ch.pts.slice(), edgeIdxs: (ch.edgeIdxs || []).slice() }
-        : { pts: ch.pts.slice().reverse(), edgeIdxs: (ch.edgeIdxs || []).slice().reverse() });
+  // 偏移/缝路径只跟**世界宽度**有关（平移不变）→ 按宽度签名缓存；平移时只做 stroke。
+  const offsetKey = `${lightOff.toFixed(4)}|${darkOff.toFixed(4)}|${lightW.toFixed(4)}|${darkW.toFixed(4)}|${seamW.toFixed(4)}|${ext.toFixed(4)}`;
+  let bandPaths = _bandOwnerCache.offsetKey === offsetKey ? _bandOwnerCache.offsetData : null;
+  if (!bandPaths) {
+    const lights = new Map(), darks = new Map();
+    const seam = new Path2D();
+    const bucket = (map, color) => {
+      let p = map.get(color);
+      if (!p) { p = new Path2D(); map.set(color, p); }
+      return p;
+    };
+    for (const o of owners) {
+      const lp = bucket(lights, o.light);
+      const dp = bucket(darks, o.dark);
+      // `buildPolityOwnerLoops` 已按“本势力在左”定向并做面遍历；+法向就是本势力内侧。
+      for (const loop of o.loops) {
+        if (loop.closed) {
+          const smooth = loop.smooth;
+          if (!smooth || smooth.length < 2) continue;
+          addChainToPath(lp, offsetClosedPolyline(smooth, lightOff), true);
+          addChainToPath(dp, offsetClosedPolyline(smooth, darkOff), true);
+          addChainToPath(seam, smooth, true);
+        } else {
+          const smooth = loop.smooth;
+          if (!smooth || smooth.length < 2) continue;
+          const pts = extendOpenChain(smooth, ext);
+          addChainToPath(lp, offsetOpenPolyline(pts, lightOff));
+          addChainToPath(dp, offsetOpenPolyline(pts, darkOff));
+          addChainToPath(seam, smooth);
+        }
+      }
     }
-    for (const ch of mergeChains(oriented)) {
-      const smooth = smoothOpenChain(ch.pts);
-      const pts = extendOpenChain(smooth, ext);
-      addChainToPath(lp, offsetOpenPolyline(pts, lightOff));
-      addChainToPath(dp, offsetOpenPolyline(pts, darkOff));
-      addChainToPath(seam, smooth);
-    }
+    bandPaths = { lights, darks, seam };
+    _bandOwnerCache.offsetKey = offsetKey;
+    _bandOwnerCache.offsetData = bandPaths;
   }
   c.save();
   // 2026-12-14：0 度断头用圆头（butt 时两条链在省交界会留一个楔形缺口 —— 用户看到的“条带断裂”）。
   // 圆头只在链端多出半个带宽，不会串到对面；海岸端也跟着收圆，不再有硬切。
   c.lineCap = 'round';
   c.lineJoin = 'round';
-  for (const [color, path] of lights) { c.strokeStyle = color; c.lineWidth = lightW; c.stroke(path); }
-  for (const [color, path] of darks) { c.strokeStyle = color; c.lineWidth = darkW; c.stroke(path); }
+  for (const [color, path] of bandPaths.lights) { c.strokeStyle = color; c.lineWidth = lightW; c.stroke(path); }
+  for (const [color, path] of bandPaths.darks) { c.strokeStyle = color; c.lineWidth = darkW; c.stroke(path); }
   c.strokeStyle = POLITY_SEAM_COLOR;
   c.lineWidth = seamW;
-  c.stroke(seam);
+  c.stroke(bandPaths.seam);
   c.restore();
 }
 

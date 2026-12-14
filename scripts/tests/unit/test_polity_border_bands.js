@@ -134,6 +134,91 @@ async function main() {
     return 'ok';
   });
 
+  // ── 2026-12-14：按势力定向边 + 面遍历（3/4/5 叉、闭合环、坐标错位） ──
+  const mkEdge = (ax, ay, bx, by, provs) => ({ a: { x: ax, y: ay }, b: { x: bx, y: by }, provs });
+  const ctxFor = (owners, cents) => ({ ownerOf: (i) => owners[i], centroidOf: (i) => cents[i] });
+  const loopKey = (loops) => loops.map((l) => l.edgeIdxs.slice().sort((a, b) => a - b).join(',')).sort().join('|');
+
+  check('b7 三叉：每个势力一条弧，穿过交点不断', () => {
+    const edges = [
+      mkEdge(0, 0, 0, 10, [0, 1]),
+      mkEdge(0, 0, -8.66025, -5, [1, 2]),
+      mkEdge(0, 0, 8.66025, -5, [2, 0]),
+    ];
+    const ctx = ctxFor(['A', 'B', 'C'], [{ x: 8, y: 8 }, { x: -8, y: 8 }, { x: 0, y: -10 }]);
+    const a = M.buildPolityOwnerLoops(edges, 'A', ctx);
+    assert(a.length === 1 && !a[0].closed && a[0].pts.length === 3, `A 应 1 条 3 点开弧，实测 ${a.length}/${a[0] && a[0].pts.length}`);
+    assert(loopKey(a) === '0,2', `A 应穿 e0+e2，实测 ${loopKey(a)}`);
+    assert(loopKey(M.buildPolityOwnerLoops(edges, 'B', ctx)) === '0,1', 'B 应穿 e0+e1');
+    assert(loopKey(M.buildPolityOwnerLoops(edges, 'C', ctx)) === '1,2', 'C 应穿 e1+e2');
+    return 'A:0,2 / B:0,1 / C:1,2';
+  });
+
+  check('b8 四叉：A 占对角两格 → 两条弧，不串成一条', () => {
+    const edges = [
+      mkEdge(0, 0, 0, 10, [0, 1]),
+      mkEdge(0, 0, -10, 0, [1, 2]),
+      mkEdge(0, 0, 0, -10, [2, 3]),
+      mkEdge(0, 0, 10, 0, [3, 0]),
+    ];
+    const ctx = ctxFor(['A', 'B', 'A', 'C'], [{ x: 7, y: 7 }, { x: -7, y: 7 }, { x: -7, y: -7 }, { x: 7, y: -7 }]);
+    const a = M.buildPolityOwnerLoops(edges, 'A', ctx);
+    assert(a.length === 2, `A 应 2 条弧（对角两个扇区），实测 ${a.length}`);
+    assert(loopKey(a) === '0,3|1,2', `A 弧配对错：${loopKey(a)}`);
+    const b = M.buildPolityOwnerLoops(edges, 'B', ctx);
+    assert(b.length === 1 && loopKey(b) === '0,1', `B 应一条 0,1 弧，实测 ${loopKey(b)}`);
+    return `A:${loopKey(a)} / B:${loopKey(b)}`;
+  });
+
+  check('b9 五叉：五个势力各一条弧，全部穿过交点', () => {
+    const N = 5;
+    const edges = [], cents = [], owners = [];
+    for (let k = 0; k < N; k++) {
+      const ang = Math.PI / 2 + (k * 2 * Math.PI) / N;
+      edges.push(mkEdge(0, 0, Math.cos(ang) * 10, Math.sin(ang) * 10, [k, (k + 1) % N]));
+      // prov k 夹在 edge k-1 与 edge k 之间 → 扇区中线是 k-0.5，不是 k+0.5
+      const mid = Math.PI / 2 + ((k - 0.5) * 2 * Math.PI) / N;
+      cents.push({ x: Math.cos(mid) * 7, y: Math.sin(mid) * 7 });
+      owners.push('O' + k);
+    }
+    const ctx = { ownerOf: (i) => owners[i], centroidOf: (i) => cents[i] };
+    for (let k = 0; k < N; k++) {
+      const l = M.buildPolityOwnerLoops(edges, 'O' + k, ctx);
+      assert(l.length === 1 && !l[0].closed && l[0].pts.length === 3, `O${k} 应 1 条 3 点弧，实测 ${l.length}/${l[0] && l[0].pts.length}`);
+    }
+    return '5 条弧';
+  });
+
+  check('b10 闭合环：四边围成方块 → 一条闭合环（首尾同点）', () => {
+    const edges = [
+      mkEdge(0, 0, 10, 0, [0, 1]),
+      mkEdge(10, 0, 10, 10, [0, 2]),
+      mkEdge(10, 10, 0, 10, [0, 3]),
+      mkEdge(0, 10, 0, 0, [0, 4]),
+    ];
+    const ctx = ctxFor(['A', 'B', 'B', 'B', 'B'], [{ x: 5, y: 5 }, { x: 5, y: -5 }, { x: 15, y: 5 }, { x: 5, y: 15 }, { x: -5, y: 5 }]);
+    const a = M.buildPolityOwnerLoops(edges, 'A', ctx);
+    assert(a.length === 1 && a[0].closed, `A 应一条闭合环，实测 ${a.length}/${a[0] && a[0].closed}`);
+    assert(a[0].pts.length === 5, `闭环应 5 点（首尾同点），实测 ${a[0].pts.length}`);
+    const f = a[0].pts[0], l = a[0].pts[a[0].pts.length - 1];
+    assert(Math.hypot(f.x - l.x, f.y - l.y) < 1e-6, '闭环首尾应同点');
+    const b = M.buildPolityOwnerLoops(edges, 'B', ctx);
+    assert(b.length === 1 && b[0].closed, `B 应一条闭合环，实测 ${b.length}`);
+    return 'A/B 各 1 闭环，5 点';
+  });
+
+  check('b11 0.3 坐标错位：tol 聚类后三叉仍连成一条弧', () => {
+    const edges = [
+      mkEdge(0, 0, 0, 10, [0, 1]),
+      mkEdge(0.3, 0.2, -8.66025, -5, [1, 2]),
+      mkEdge(0, 0, 8.66025, -5, [2, 0]),
+    ];
+    const ctx = ctxFor(['A', 'B', 'C'], [{ x: 8, y: 8 }, { x: -8, y: 8 }, { x: 0, y: -10 }]);
+    const a = M.buildPolityOwnerLoops(edges, 'A', ctx);
+    assert(a.length === 1 && a[0].pts.length === 3, `聚类后 A 应 1 条 3 点弧，实测 ${a.length}/${a[0] && a[0].pts.length}`);
+    return 'tol=0.75 合并 0.36 错位';
+  });
+
   const failed = results.filter(r => !r.ok);
   for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.name}${r.detail ? '  —— ' + r.detail : ''}`);
   console.log(`\n=== 国界双色带 ${results.length - failed.length}/${results.length} 通过 ===`);
