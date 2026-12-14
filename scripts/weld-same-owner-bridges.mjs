@@ -35,6 +35,7 @@ const minLen = Number(arg('min-len', '0.5'));
 const maxLen = Number(arg('max-len', '4'));
 const tolEdge = Number(arg('tol-edge', '0.25'));
 const tolContact = Number(arg('tol-contact', '0.1'));
+const includeSameThird = has('include-same-third');
 
 // ── 定向模式：直接给两个 pinch 端点（渲染空间坐标），把两端的原始顶点焊成一个四叉点 ──
 const pinch1 = arg('pinch1', '').split(',').map(Number);
@@ -249,6 +250,8 @@ for (const [own, list] of groups) {
   }
 }
 
+// 升序（2026-12-14 实测：这一序能焊上 121/141，把 115/141 留作单独处理；
+// 反过来是 115/141 焊上、121/141 失败。两条共享 141，批量只能焊其中一条）
 bridges.sort((a, b) => a.len - b.len);
 const safe = bridges.filter((b) => !b.sameThird);
 console.log(`项目：${project}`);
@@ -262,10 +265,10 @@ if (!bridges.length) {
   process.exit(0);
 }
 
-// 只焊“两端第三省不同”的（同一第三省会在该省环上出现两个同位点，先不自动焊）
-const toWeld = safe;
+// 默认只焊“两端第三省不同”的；--include-same-third 才把同一第三省的也焊（副本试焊用）
+const toWeld = includeSameThird ? bridges : safe;
 if (!toWeld.length) {
-  console.log('没有可安全自动焊的桥（全部是同一第三省，需人工看）。');
+  console.log(includeSameThird ? '没有可焊的桥。' : '没有可安全自动焊的桥（全部是同一第三省，需人工看；副本试焊加 --include-same-third）。');
   process.exit(0);
 }
 
