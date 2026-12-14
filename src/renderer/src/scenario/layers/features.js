@@ -187,7 +187,7 @@ export function drawRiverPathsLayer(c, view) {
     //    这里与导入河/手画河**共用同一个** `clipPolylineToCoast` + `MOUTH_OVERSHOOT`，不另写一份。
     const coastMask = (typeof view.getLandMask === 'function') ? view.getLandMask() : null;
     let coastClipped = 0;
-    let coastDroppedKept = 0;
+    let coastDropped = 0;
     let coastCut = 0;
     for (const r of list) {
       const path = view.riverNodesForRender(r);
@@ -211,8 +211,11 @@ export function drawRiverPathsLayer(c, view) {
           keepOvershoot: MOUTH_OVERSHOOT,
           pullBack: Math.max(MOUTH_PULLBACK, halfW),
         });
-        if (res.dropped) coastDroppedKept++;          // 整条都在水里：宁可画着让它可选中/可删，也不静默消失
-        else if (res.trimmed) { curve = res.points; coastClipped++; }
+        // 🔴 2026-12-14（用户：「生成在海里的河不该出现」）：**整条都在水里的河不画**。
+        // 旧口径是“宁可画着让它可选中/可删，也不静默消失”—— 结果就是 314% 上一条河躺在海里。
+        // 数据侧的根因（生成器产出海里河）另卡；渲染这一层先做到“看不见”。
+        if (res.dropped) { coastDropped++; continue; }
+        if (res.trimmed) { curve = res.points; coastClipped++; }
         // 2026-12-14（用户：「湖里有河流穿过是什么鬼……哪怕是里海也不该有河流从中间穿过」）：
         // 旧口径**只裁两端、中段一律保留**（注释写“那是湖”）。但这份数据里没有湖对象
         // （300 省全是 land；landFeatures 洪泛只剩 4 个 ≤15 格的边角洼），画面上那片水就是海。
@@ -268,7 +271,7 @@ export function drawRiverPathsLayer(c, view) {
     const ms = (typeof performance !== "undefined" ? performance.now() : 0) - t0;
     if (typeof window !== 'undefined') {
       window.__RIVER_DRAW__ = {
-        jobs: items.length, cuts, coastClipped, coastDroppedKept, coastCut,
+        jobs: items.length, cuts, coastClipped, coastDropped, coastCut,
         ms: Math.round(ms * 10) / 10,
         ver: riverCurveCache.ver, at: Date.now(),
       };
