@@ -310,8 +310,10 @@ function ringCentroid2(pts) {
  * @param {Function} measure 量字
  * @param {Array<Array<[number,number]>>|null} ringsOverride 用这组环代替原始领土环
  *        （给“领土被视口裁过”的可见部分用）
+ * @param {number} scale 相机缩放：`measure` 给的是**屏幕 px**，环给的是**世界坐标** ——
+ *        文字盒必须先除回世界单位再比对（2026-12-14 修，见函数体注释）
  */
-function labelBoxInsideTerritory(p, measure, ringsOverride = null) {
+function labelBoxInsideTerritory(p, measure, ringsOverride = null, scale = 1) {
   let rings = ringsOverride;
   if (!rings) {
     const raw = areaLabelRings(p);
@@ -334,8 +336,16 @@ function labelBoxInsideTerritory(p, measure, ringsOverride = null) {
   }
   if (!flats.length) return false;
   const m = measure(String(p.text || ''), p) || {};
-  const w = Math.max(0, Number(m.w) || 0);
-  const h = Math.max(0, Number(m.h) || 0);
+  // 🔴 2026-12-14（用户 314% 批注 #1-#4「字太小」/ #5「没字」的根因）：
+  //   `measure` 返回的是**屏幕 px**（标签 lockScreenSize，字号就是屏幕字号），而 `rings`
+  //   与世界落点 `p.wx/wy` 都是**世界坐标** —— 旧实现把屏幕 px 直接当世界单位比，等于要求
+  //   文字盒按 `scale` 倍变大：314% 时严 3.14 倍，10px 的字仍判“放不进”→ 先缩到 13px
+  //   （字变小）再整条丢（没字）。实测（`build/_fit_unit.py`，同机位 314%）：野丘/凤堰/
+  //   竹南峰 现状最大可放 13px，除回世界后 40px 直接放得下；江洲/沙集/赤城 现状 0（丢），
+  //   修正后 22~34px 能放。缩小/丢字都是这一处混用单位造成的。
+  const s = Number(scale) > 0 ? Number(scale) : 1;
+  const w = Math.max(0, Number(m.w) || 0) / s;
+  const h = Math.max(0, Number(m.h) || 0) / s;
   if (!(w > 0) || !(h > 0)) return false;
   const cx = Number(p.wx) || 0;
   const cy = Number(p.wy) || 0;
@@ -756,8 +766,8 @@ export function createLabelLayers() {
           // 但验收场景 261% 的省厚最大只有 209px，不能动 —— 所以只在省厚 >250px 时才开始放大
           // （小省仍是 30 小字，像 EU4 的层次；大省才长到 64）。验收场景全部 ≤209 → 逐字节不变。
           {
-            const thin = Math.min(30, provT * 0.45);
-            provFs = Math.max(13, provT > 250 ? Math.min(64, 30 + (provT - 250) * 0.3) : thin);
+            const thin = Math.min(40, provT * 0.55);
+            provFs = Math.max(13, provT > 250 ? Math.min(64, 40 + (provT - 250) * 0.3) : thin);
           }
           style = { ...PROVINCE_LABEL_STYLE, fontSize: provFs };
         }
@@ -1286,14 +1296,14 @@ export function createLabelLayers() {
         const fitAt = (wx, wy) => {
           const base = { ...p, wx, wy };
           let b = drawnLabelBox(view, base, scale, measure);
-          if (b && labelBoxInsideTerritory(base, measure, visRings)) {
+          if (b && labelBoxInsideTerritory(base, measure, visRings, scale)) {
             return { wx, wy, fs: fs0, box: b };
           }
           let fs = Math.floor(fs0 * 0.9);
           while (fs >= fsMin) {
             const q = { ...base, style: { ...p.style, fontSize: fs } };
             b = drawnLabelBox(view, q, scale, measure);
-            if (b && labelBoxInsideTerritory(q, measure, visRings)) {
+            if (b && labelBoxInsideTerritory(q, measure, visRings, scale)) {
               return { wx, wy, fs, box: b };
             }
             fs = Math.floor(fs * 0.9);
@@ -1369,7 +1379,7 @@ export function createLabelLayers() {
           const q = fs === fs0 ? p : { ...p, style: { ...p.style, fontSize: fs } };
           const b = drawnLabelBox(view, q, scale, measure);
           if (!b) continue;
-          if (canShrink && !labelBoxInsideTerritory(q, measure, q.fitRings)) continue;
+          if (canShrink && !labelBoxInsideTerritory(q, measure, q.fitRings, scale)) continue;
           if (taken.some((t) => rectsOverlap(b, t, 0))) continue;
           if (fs !== fs0) {
             p.fs0 = p.fs0 || fs0;
@@ -1428,7 +1438,7 @@ export function createLabelLayers() {
             // 落点是否在画布内；文字盒是否全在自己的领土里（面状标签、非沿脊线排字）
             anchorIn: (sx >= -2 && sx <= W + 2 && sy >= -2 && sy <= H + 2),
             polyOk: (box && isAreaLabel(p) && !(Array.isArray(p.spine) && p.spine.length >= 3))
-              ? labelBoxInsideTerritory(p, measure) : null,
+              ? labelBoxInsideTerritory(p, measure, null, scale) : null,
             dx: cx - sx, dy: cy - sy,
           };
         });
