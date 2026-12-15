@@ -44,7 +44,11 @@ export function growProvinces(cells, terrain, o = {}) {
   const cost = { ...DEFAULT_GROW_COST, ...(o.cost || {}) };
 
   const landIdx = [];
-  for (let i = 0; i < n; i++) if (terrain.land[i] === 1) landIdx.push(i);
+  // 2026-12-15（用户：「即便是湖也应该留湖本身的水段」）：**湖格不归省** —— 与海同一档：
+  //   种子不落在湖上、扩张不穿湖（旧口径只靠 `lakeCost` 让湖“很贵”，湖还是被某个省吃进去 → 题图
+  //   上的湖被省填色盖住、河又照旧画过去，等于“湖不存在”）。湖格留 -1，省环里自然多出洞
+  //   （主环 + extraRings，绕向相反，nonzero 填色就是洞）。
+  for (let i = 0; i < n; i++) if (terrain.land[i] === 1 && !terrain.lake[i]) landIdx.push(i);
   if (landIdx.length < want) {
     throw new Error(`growProvinces: 陆地格 ${landIdx.length} 少于省数 ${want}，加大 cells 密度或减省`);
   }
@@ -129,6 +133,11 @@ export function growProvinces(cells, terrain, o = {}) {
     heap.push(0, c);
   }
   const hNorm = (i) => terrain.h[i] / 100;
+  const stepCostOf = (j) => cost.base
+    + hNorm(j) * cost.heightWeight
+    + terrain.slope[j] * cost.slopeWeight
+    + (terrain.lake[j] ? cost.lakeCost : 0)
+    + (terrain.river[j] ? cost.riverCost : 0);
   while (heap.pop()) {
     const d = heap.lastKey;
     const c = heap.lastValue;
@@ -138,17 +147,72 @@ export function growProvinces(cells, terrain, o = {}) {
     const nb = cells.neighbors[c];
     for (let k = 0; k < nb.length; k++) {
       const j = nb[k];
-      if (terrain.land[j] !== 1) continue;        // 不跨海
-      const step = cost.base
-        + hNorm(j) * cost.heightWeight
-        + terrain.slope[j] * cost.slopeWeight
-        + (terrain.lake[j] ? cost.lakeCost : 0)
-        + (terrain.river[j] ? cost.riverCost : 0);
-      const nd = d + step;
+      if (terrain.land[j] !== 1 || terrain.lake[j]) continue;        // 不跨海，也不进湖
+      const nd = d + stepCostOf(j);
       if (nd < dist[j] - 1e-9) {
         dist[j] = nd;
         labels[j] = lab;
         heap.push(nd, j);
+      }
+    }
+  }
+
+  // ── 2b. 没有种子的陆块（孤岛）补种子（2026-12-15 对账发现）───────────────────
+  // 多源 Dijkstra 只从种子往外长：一块陆地和大陆不相邻、又没被抽样选中 → 整块 labels 永远是 -1。
+  // 实测 `验收-20261205.sitian`：23,912 格里 114 个陆格分 3 个孤岛（最大 42 格）没有省，
+  // 于是高度图说“陆”、画面上是海（没有省填色），河网还在上面长河（river_gen_818 那种“海里的河”）。
+  // 口径：**陆地必有主** —— 每个没主的连通陆块拾最低的一格当种子，再按同一代价长满这块。
+  let islandProvinces = 0;
+  for (let pass = 0; pass < 64; pass++) {
+    let anyLeft = false;
+    for (let i = 0; i < n; i++) {
+      if (terrain.land[i] === 1 && !terrain.lake[i] && labels[i] < 0) { anyLeft = true; break; }
+    }
+    if (!anyLeft) break;
+    for (let i = 0; i < n; i++) {
+      if (terrain.land[i] !== 1 || terrain.lake[i] || labels[i] >= 0) continue;
+      // BFS 拿这块未分配陆格，挑最低的一格当种子（与“低地宜居”同一取向）
+      const comp = [];
+      const stack = [i];
+      const seen = new Set([i]);
+      while (stack.length) {
+        const c = stack.pop();
+        comp.push(c);
+        const nb = cells.neighbors[c];
+        for (let k = 0; k < nb.length; k++) {
+          const j = nb[k];
+          if (terrain.land[j] !== 1 || terrain.lake[j] || labels[j] >= 0 || seen.has(j)) continue;
+          seen.add(j);
+          stack.push(j);
+        }
+      }
+      let best = comp[0];
+      for (let k = 1; k < comp.length; k++) {
+        if (terrain.h[comp[k]] < terrain.h[best]) best = comp[k];
+      }
+      const lab = seeds.length;
+      seeds.push(best);
+      islandProvinces++;
+      labels[best] = lab;
+      dist[best] = 0;
+      heap.push(0, best);
+      // 这块与大陆不连通 → 直接从种子长满它（不会抢到别省的格子）
+      while (heap.pop()) {
+        const d = heap.lastKey;
+        const c = heap.lastValue;
+        if (d > dist[c] + 1e-9) continue;
+        if (labels[c] !== lab) continue;
+        const nb = cells.neighbors[c];
+        for (let k = 0; k < nb.length; k++) {
+          const j = nb[k];
+          if (terrain.land[j] !== 1 || terrain.lake[j] || labels[j] >= 0) continue;
+          const nd = d + stepCostOf(j);
+          if (nd < dist[j] - 1e-9) {
+            dist[j] = nd;
+            labels[j] = lab;
+            heap.push(nd, j);
+          }
+        }
       }
     }
   }
@@ -204,6 +268,7 @@ export function growProvinces(cells, terrain, o = {}) {
       landCells: landIdx.length,
       assigned,
       unassignedLand: landIdx.length - assigned,
+      islandProvinces,
       minSize: Number.isFinite(minSize) ? minSize : 0,
       maxSize,
       meanSize: used ? assigned / used : 0,

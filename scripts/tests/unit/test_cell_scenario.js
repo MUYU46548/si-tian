@@ -59,7 +59,9 @@ const ringArea = (pts) => {
 async function main() {
   fs.mkdirSync(path.join(TMP, 'provinceGen'), { recursive: true });
   fs.mkdirSync(path.join(TMP, 'fmg'), { recursive: true });
-  for (const f of ['cells.js', 'heap.js', 'terrain.js', 'provinces.js', 'borders.js', 'polities.js', 'scenario.js']) {
+  // 2026-12-15 修 fixture：`terrain.js` 现在 import './genDefaults.js'（生成参数表），名单漏了它
+  // → 用例从那天起就「模块找不到」自己崩溃（不是产品红）。
+  for (const f of ['cells.js', 'heap.js', 'genDefaults.js', 'terrain.js', 'provinces.js', 'borders.js', 'polities.js', 'scenario.js']) {
     fs.copyFileSync(path.join(SRC, 'provinceGen', f), path.join(TMP, 'provinceGen', f));
   }
   fs.copyFileSync(path.join(SRC, 'fmg', 'lattice.js'), path.join(TMP, 'fmg', 'lattice.js'));
