@@ -1293,10 +1293,33 @@ export function createLabelLayers() {
           }
           if (!visRings.length) return null;      // 领土完全不在视口里 → 不画
         }
+        // 2026-12-15（卡 #3 川川 13px / #6 茶崖 无字）：**可诊断**——上一轮加兜底时读不到
+        // “fit 试了哪些点、每个点缩到几号字、为什么不算”，只能猜，结果整版回滚。
+        // 这里把每一次 fitAt 的输入/结果记进 `window.__SITIAN_LABEL_FITDBG__[text]`（只在排障口开时）。
+        const dbgOn = (typeof window !== 'undefined' && window.__SITIAN_LABEL_FITDBG__) ? window.__SITIAN_LABEL_FITDBG__ : null;
+        const dbgTgt = (typeof window !== 'undefined' && window.__SITIAN_LABEL_FITDBG_TARGETS__) || null;
+        const wantDbg = !!dbgOn && (!Array.isArray(dbgTgt) || dbgTgt.indexOf(String(p.text || '')) >= 0);
+        const dbg = wantDbg ? {
+          text: String(p.text || ''), kind: p.kind, fs0, lines: Array.isArray(p.lines) ? p.lines.length : 0,
+          rotate: Number(p.rotate) || 0, orig: [Number(p.wx) || 0, Number(p.wy) || 0],
+          rings: visRings ? visRings.length : 0, ringBBox: null, tries: [], result: null,
+        } : null;
+        if (dbg && visRings) {
+          let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+          for (const r of visRings) for (const q of r) {
+            if (q[0] < bx0) bx0 = q[0];
+            if (q[0] > bx1) bx1 = q[0];
+            if (q[1] < by0) by0 = q[1];
+            if (q[1] > by1) by1 = q[1];
+          }
+          dbg.ringBBox = [Math.round(bx0), Math.round(by0), Math.round(bx1), Math.round(by1)];
+          dbgOn[String(p.text || '')] = dbg;
+        }
         const fitAt = (wx, wy) => {
           const base = { ...p, wx, wy };
           let b = drawnLabelBox(view, base, scale, measure);
           if (b && labelBoxInsideTerritory(base, measure, visRings, scale)) {
+            if (dbg) dbg.tries.push({ x: Math.round(wx), y: Math.round(wy), fs: fs0 });
             return { wx, wy, fs: fs0, box: b };
           }
           let fs = Math.floor(fs0 * 0.9);
@@ -1304,11 +1327,22 @@ export function createLabelLayers() {
             const q = { ...base, style: { ...p.style, fontSize: fs } };
             b = drawnLabelBox(view, q, scale, measure);
             if (b && labelBoxInsideTerritory(q, measure, visRings, scale)) {
+              if (dbg) dbg.tries.push({ x: Math.round(wx), y: Math.round(wy), fs });
               return { wx, wy, fs, box: b };
             }
             fs = Math.floor(fs * 0.9);
           }
+          if (dbg) dbg.tries.push({ x: Math.round(wx), y: Math.round(wy), fs: 0 });
           return null;
+        };
+        /** 在 (wx,wy) 这个点、fs 这个字号放得下吗（网格兜底用；返回盒或 null） */
+        const fitFs = (wx, wy, fs) => {
+          const q = fs === fs0
+            ? { ...p, wx, wy }
+            : { ...p, wx, wy, style: { ...p.style, fontSize: fs } };
+          const b = drawnLabelBox(view, q, scale, measure);
+          if (!b) return null;
+          return labelBoxInsideTerritory(q, measure, visRings, scale) ? b : null;
         };
         // ① 先试原地（领土里算出来的落点）
         let hit = fitAt(Number(p.wx) || 0, Number(p.wy) || 0);
@@ -1321,7 +1355,81 @@ export function createLabelLayers() {
           }
           if (best) hit = fitAt(best.cx, best.cy);
         }
+        // ③ 2026-12-15（卡 #3 川川 13px / #6 茶崖 无字）：**网格找点**兜底。
+        //    #3/#6 都是“只露一条边”的省：可见环只有 76×9.8 / 25×10 世界单位（314% 下 31px 高），
+        //    原地和形心这两个定点都不是“塞得下字”的位置，于是 fit 一路缩到 13px / 直接丢。
+        //    这里在可见环 bbox 内撒网格（只取环内点），每个点**二分找最大能放的字号**，
+        //    取“字号最大、同字号离形心最近”的那个；只有比现有结果**更大**才采用。
+        //    （不动格子外的任何东西；没有更大的位置 → 原样保留。）
+        const curFs0 = hit ? hit.fs : 0;
+        if (curFs0 < fs0 && visRings && visRings.length && p.kind === 'province') {
+          const lo = Math.max(fsMin, curFs0 + 1);
+          const grid = [];
+          let bestRing = null, bestArea = -1;
+          for (const ring of visRings) {
+            const c = ringCentroid2(ring);
+            if (c.area > bestArea) { bestArea = c.area; bestRing = ring; }
+          }
+          const cen = bestRing ? ringCentroid2(bestRing) : null;
+          if (bestRing && lo <= fs0) {
+            let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+            for (const q of bestRing) {
+              if (q[0] < bx0) bx0 = q[0];
+              if (q[0] > bx1) bx1 = q[0];
+              if (q[1] < by0) by0 = q[1];
+              if (q[1] > by1) by1 = q[1];
+            }
+            const flat = [];
+            for (const q of bestRing) flat.push(q[0], q[1]);
+            const NX = 10, NY = 10;
+            let best = null;
+            // 找点 + 二分字号（网格点 → 局部再细一档：窄条里差 0.5 个单位就多一号字）
+            const probePoint = (x, y) => {
+              if (!pointInRingFlat(x, y, flat)) return null;
+              grid.push([Math.round(x), Math.round(y)]);
+              if (!fitFs(x, y, lo)) return null;         // 下界都放不进 → 跳过这个点
+              let a = lo, b = fs0, bestFs = lo;
+              while (a <= b) {
+                const mid = (a + b) >> 1;
+                if (fitFs(x, y, mid)) { bestFs = mid; a = mid + 1; } else b = mid - 1;
+              }
+              const d = cen ? ((x - cen.cx) * (x - cen.cx) + (y - cen.cy) * (y - cen.cy)) : 0;
+              return { x, y, fs: bestFs, d };
+            };
+            const consider = (r) => {
+              if (!r) return;
+              if (!best || r.fs > best.fs || (r.fs === best.fs && r.d < best.d)) best = r;
+            };
+            for (let i = 0; i < NX; i++) {
+              for (let j = 0; j < NY; j++) {
+                consider(probePoint(bx0 + (bx1 - bx0) * (i + 0.5) / NX,
+                  by0 + (by1 - by0) * (j + 0.5) / NY));
+              }
+            }
+            if (best) {
+              // 局部细化：在最好的点周围 ±1 格再撒 9×9（网格步长就是上面那格的尺寸）
+              const sx = (bx1 - bx0) / NX, sy = (by1 - by0) / NY;
+              const cx0 = best.x, cy0 = best.y;
+              for (let i = -4; i <= 4; i++) {
+                for (let j = -4; j <= 4; j++) {
+                  if (!i && !j) continue;
+                  consider(probePoint(cx0 + sx * i / 4, cy0 + sy * j / 4));
+                }
+              }
+            }
+            if (dbg) dbg.grid = { n: grid.length, best: best ? { x: Math.round(best.x), y: Math.round(best.y), fs: best.fs } : null };
+            if (best && best.fs > curFs0) {
+              const q = best.fs === fs0 ? { ...p, wx: best.x, wy: best.y } : { ...p, wx: best.x, wy: best.y, style: { ...p.style, fontSize: best.fs } };
+              const b = drawnLabelBox(view, q, scale, measure);
+              if (b && labelBoxInsideTerritory(q, measure, visRings, scale)) {
+                hit = { wx: best.x, wy: best.y, fs: best.fs, box: b };
+                if (dbg) dbg.tries.push({ x: Math.round(best.x), y: Math.round(best.y), fs: best.fs, grid: true });
+              }
+            }
+          }
+        }
         if (!hit) return null;
+        if (dbg) dbg.result = { x: Math.round(hit.wx), y: Math.round(hit.wy), fs: hit.fs };
         if (hit.wx !== (Number(p.wx) || 0) || hit.wy !== (Number(p.wy) || 0)) {
           p.wx = hit.wx;
           p.wy = hit.wy;
