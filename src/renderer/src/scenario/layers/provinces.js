@@ -18,7 +18,7 @@
 import { buildPolityOwnerLoops, buildPolityBorderChains } from '../polityBorders.js';
 import { landUnionFor } from '../landUnion.js';
 import { ringAreaCentroid } from '../../utils/polityLabels.js';
-import { mixCssColor } from '../../utils/eraTransition';
+import { mixCssColor } from '../../utils/colorMix';
 import { renderEdgeIndexFor, edgeIndexFor } from '../../utils/vertexSharing.js';
 import { provinceRings, ringPointsForRender } from '../../utils/provinceShape.js';
 import { pickProvinceBorderEdges } from '../../utils/provinceBorderEdges.js';

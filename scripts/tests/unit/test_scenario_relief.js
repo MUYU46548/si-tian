@@ -85,12 +85,14 @@ async function main() {
       // eraTransition（无扩展名）/ vertexSharing / provinceBorderEdges / provinceShape /
       // borderChainToCoast。按 test_sea_border_gate.js 的同一口径摊平。
       .replace(/'\.\.\/\.\.\/utils\/eraTransition'/g, "'../utils/eraTransition.js'")
+      // 2026-12-15：颜色混合挪到中性的 colorMix.js（层不该认识“过渡”）
+      .replace(/'\.\.\/\.\.\/utils\/colorMix'/g, "'../utils/colorMix.js'")
       .replace(/'\.\.\/\.\.\/utils\/vertexSharing\.js'/g, "'../utils/vertexSharing.js'")
       .replace(/'\.\.\/\.\.\/utils\/provinceBorderEdges\.js'/g, "'../utils/provinceBorderEdges.js'")
       .replace(/'\.\.\/\.\.\/utils\/provinceShape\.js'/g, "'../utils/provinceShape.js'")
       .replace(/'\.\.\/\.\.\/utils\/borderChainToCoast\.js'/g, "'../utils/borderChainToCoast.js'"));
   fs.mkdirSync(path.join(tmp, 'utils'), { recursive: true });
-  for (const f of ['polityLabels.js', 'labelOrient.js', 'eraTransition.js', 'vertexSharing.js',
+  for (const f of ['polityLabels.js', 'labelOrient.js', 'eraTransition.js', 'colorMix.js', 'vertexSharing.js',
     'provinceBorderEdges.js', 'borderChainToCoast.js']) {
     fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', f), path.join(tmp, 'utils', f));
   }

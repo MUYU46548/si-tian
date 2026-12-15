@@ -101,14 +101,25 @@ export function buildEdgeIndex(provinces, { quantum = VERTEX_QUANTUM, render = f
       const pts = (render ? (ringPointsForRender(ring) || (ring && ring.points)) : (ring && ring.points)) || [];
       const n = pts.length;
       if (n < 3) continue;
+      // 2026-12-15（性能）：每点只算一次坐标与量化键（旧实现每条边重算两端 → 2n 次模板串）；
+      // 开图段 CPU 里 `vertexSharing.js:97` 的匿名循环实测 150ms（232k 边 / 300 省）。
+      const xs = new Float64Array(n), ys = new Float64Array(n);
+      const ks = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const x = px(pts[i]);
+        const y = py(pts[i]);
+        xs[i] = x;
+        ys[i] = y;
+        ks[i] = vertexKey(x, y, quantum);
+      }
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
-        const ax = px(pts[i]), ay = py(pts[i]);
-        const bx = px(pts[j]), by = py(pts[j]);
-        const ka = vertexKey(ax, ay, quantum);
-        const kb = vertexKey(bx, by, quantum);
+        const ax = xs[i], ay = ys[i];
+        const bx = xs[j], by = ys[j];
+        const ka = ks[i];
+        const kb = ks[j];
         if (!ka || !kb || ka === kb) continue;
-        const key = ka < kb ? `${ka}~${kb}` : `${kb}~${ka}`;
+        const key = ka < kb ? ka + '~' + kb : kb + '~' + ka;
         let e = index.get(key);
         if (!e) { e = { a: { x: ax, y: ay }, b: { x: bx, y: by }, provs: [] }; index.set(key, e); }
         if (!e.provs.includes(provIdx)) e.provs.push(provIdx);

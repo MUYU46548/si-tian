@@ -42,7 +42,14 @@ function read(rel) {
 }
 
 async function loadUtil() {
-  const src = read('src/renderer/src/utils/eraTransition.js');
+  // 2026-12-15：`eraTransition` 把颜色混合转出到 `colorMix.js`（层不该认识“过渡”这个名，
+  // 见本文件 d2）；data: URL 不解析相对 import，这里先把 colorMix 也转成 data URL 再注入。
+  const colorSrc = read('src/renderer/src/utils/colorMix.js');
+  // encodeURIComponent 不转单引号/括号 —— 注入单引号字符串前把 ' 也转掉
+  const colorUrl = 'data:text/javascript;charset=utf-8,'
+    + encodeURIComponent(colorSrc).replace(/'/g, '%27');
+  const src = read('src/renderer/src/utils/eraTransition.js')
+    .replace("from './colorMix'", `from '${colorUrl}'`);
   const url = 'data:text/javascript;charset=utf-8,' + encodeURIComponent(src);
   return import(url);
 }

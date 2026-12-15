@@ -148,6 +148,13 @@ async function main() {
       .replace(/'\.\.\/\.\.\/utils\/eraTransition'/g, "'./eraTransition.js'"));
   fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'eraTransition.js'),
     path.join(tmp, 'eraTransition.js'));
+  // 2026-12-15：颜色混合从 eraTransition 挪到中性的 `utils/colorMix.js`（层不该认识“过渡”），
+  // provinces.js 现在 import 的是 `../../utils/colorMix`（同样无扩展名）。
+  fs.writeFileSync(path.join(tmp, 'provinces.js'),
+    fs.readFileSync(path.join(tmp, 'provinces.js'), 'utf8')
+      .replace(/'\.\.\/\.\.\/utils\/colorMix'/g, "'./colorMix.js'"));
+  fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'colorMix.js'),
+    path.join(tmp, 'colorMix.js'));
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
   const P = await import(pathToFileURL(path.join(tmp, 'provinces.js')).href);
 

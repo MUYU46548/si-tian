@@ -1,4 +1,4 @@
-import { mixCssColor } from './eraTransition';
+import { mixCssColor } from './colorMix';
 
 /**
  * 剧本地图的**配色单一来源**（2026-10-01）。
