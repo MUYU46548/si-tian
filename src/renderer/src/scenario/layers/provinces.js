@@ -19,8 +19,10 @@ import { buildPolityOwnerLoops, buildPolityBorderChains } from '../polityBorders
 import { landUnionFor } from '../landUnion.js';
 import { ringAreaCentroid } from '../../utils/polityLabels.js';
 import { mixCssColor } from '../../utils/eraTransition';
-import { renderEdgeIndexFor } from '../../utils/vertexSharing.js';
+import { renderEdgeIndexFor, edgeIndexFor } from '../../utils/vertexSharing.js';
+import { provinceRings, ringPointsForRender } from '../../utils/provinceShape.js';
 import { pickProvinceBorderEdges } from '../../utils/provinceBorderEdges.js';
+import { extendChainEndsToCoast } from '../../utils/borderChainToCoast.js';
 
 /** 颜色是否不透明（半透明色描边会变成可见的深色轮廓线） */
 export function isOpaqueColor(col) {
@@ -910,8 +912,14 @@ export function drawProvinceBordersLayer(c, view) {
  * 判据：`renderEdgeIndexFor` 里 `provs.length >= 2` 的边 = 两个省共享 → 省界；
  * 只出现一次 = 海岸线/湖岸 → 不描（留给 `coast.js` 的海岸层）。
  * 海域省（`kind:'sea'`）的边照旧按 `skipSea` 处理：landsea 档整层不画海省边。
+ *
+ * 2026-12-15（用户：「省份和海岸交接的边还有些奇怪」的续作：**省界到岸处是断头**）：
+ * 渲染环是逐环独立平滑的，相邻两省在共享边末端会漂 0.01~0.5 世界单位 → 按 1e-3 量化的
+ * 共边索引在末端「认不出是共边」，那一段被当成海岸跳过 → 省界线在内陆就断了。
+ * 现在把每条链的**开链端点**沿所属省的渲染环补到「原始索引里的海岸边 / 另一条链」为止
+ * （`utils/borderChainToCoast.js`，只补画、不动几何与填充）。
  */
-let _provBorderSharedCache = { terrain: null, skipSea: null, noSmooth: null, path: null, edges: 0, chains: 0 };
+let _provBorderSharedCache = { terrain: null, skipSea: null, noSmooth: null, path: null, edges: 0, chains: 0, ext: 0 };
 function sharedProvinceBorderPath(terrain, skipSea) {
   const noSmooth = (typeof window !== 'undefined' && !!window.__RING_NO_SMOOTH__) ? 1 : 0;
   const hit = _provBorderSharedCache;
@@ -920,8 +928,26 @@ function sharedProvinceBorderPath(terrain, skipSea) {
   const edges = pickProvinceBorderEdges(index, terrain, { skipSea });
   const path = (typeof Path2D === 'function') ? new Path2D() : null;
   let chains = 0;
+  let ext = 0;
   if (path) {
-    for (const ch of buildPolityBorderChains(edges)) {
+    // 补到岸 / 接到邻链：走的是**填色同一串渲染环顶点**（`ringPointsForRender`），
+    // 判「到岸」用**原始共边索引**（原始格点逐位相同，拓扑准，不受平滑漂移影响）。
+    const rings = [];
+    const rawRings = [];
+    for (const p of terrain) {
+      const rs = [], rr = [];
+      for (const r of provinceRings(p)) {
+        rs.push(ringPointsForRender(r) || []);
+        rr.push((r && r.points) || []);
+      }
+      rings.push(rs);
+      rawRings.push(rr);
+    }
+    const extended = extendChainEndsToCoast(buildPolityBorderChains(edges), {
+      rings, rawRings, rawIndex: edgeIndexFor(terrain),
+    });
+    ext = extended.extendedEnds;
+    for (const ch of extended.chains) {
       const pts = ch && ch.pts;
       if (!pts || pts.length < 2) continue;
       path.moveTo(pts[0].x, pts[0].y);
@@ -929,7 +955,7 @@ function sharedProvinceBorderPath(terrain, skipSea) {
       chains += 1;
     }
   }
-  _provBorderSharedCache = { terrain, skipSea, noSmooth, path, edges: edges.length, chains };
+  _provBorderSharedCache = { terrain, skipSea, noSmooth, path, edges: edges.length, chains, ext };
   return _provBorderSharedCache;
 }
 

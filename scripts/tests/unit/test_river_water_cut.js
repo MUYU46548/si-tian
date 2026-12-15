@@ -86,7 +86,7 @@ async function main() {
     return '调用 + coastCut 诊断都在';
   });
 
-  check('⑥ 整条在水里的河不画（用户 2026-12-14：「生成在海里的河不该出现」）', () => {
+  check('⑥ 整条在水里的河不画（用户 2026-12-14：“生成在海里的河不该出现”）', () => {
     const src = read(FEATURES);
     assert(/if\s*\(\s*res\.dropped\s*\)\s*\{\s*coastDropped\+\+;\s*continue;/.test(src),
       'features.js 里 dropped（整条在水里）没有 continue —— 那条河会照旧画在海面上');

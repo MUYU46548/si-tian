@@ -102,6 +102,23 @@ async function main() {
       .replace(/'\.\.\/\.\.\/utils\/vertexSharing\.js'/g, "'./vertexSharing.js'"));
   fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'provinceBorderEdges.js'),
     path.join(tmp, 'provinceBorderEdges.js'));
+  // 2026-12-15：省界链“到岸收口”（`borderChainToCoast.js`）+ `provinceShape` 的两个查询。
+  // 本 fixture 的省没有 points/rings → provinceShape 给最小 stub 就够（判的是省界层的描边次数）。
+  fs.writeFileSync(path.join(tmp, 'provinces.js'),
+    fs.readFileSync(path.join(tmp, 'provinces.js'), 'utf8')
+      .replace(/'\.\.\/\.\.\/utils\/provinceShape\.js'/g, "'./provinceShape.js'")
+      .replace(/'\.\.\/\.\.\/utils\/borderChainToCoast\.js'/g, "'./borderChainToCoast.js'"));
+  fs.writeFileSync(path.join(tmp, 'provinceShape.js'), [
+    'export function provinceRings(prov) {',
+    '  if (!prov) return [];',
+    '  if (Array.isArray(prov.rings) && prov.rings.length) return prov.rings;',
+    '  return Array.isArray(prov.points) && prov.points.length >= 3 ? [{ points: prov.points }] : [];',
+    '}',
+    'export function ringPointsForRender(ring) { return ring && Array.isArray(ring.points) ? ring.points : []; }',
+    '',
+  ].join('\n'));
+  fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'borderChainToCoast.js'),
+    path.join(tmp, 'borderChainToCoast.js'));
   // 共边索引 stub：**按 terrain 造一份最小可用索引** —— 每个省一条“只出现一次”的海岸边，
   // 相邻且同类的两省之间一条“共享边”。这样 e/f/g/i 判的仍是“省界层画了几次描边”，
   // 只是口径跟着 2026-12-14 的新规则走：**省界只画在省-省共边上**。
@@ -278,9 +295,12 @@ async function main() {
 
   // 2026-12-13 用户实测：EU4 斜线模式下，绿国（旧主）的国界带被画成蓝色（当前主）。
   // 2026-12-13 晚：国界从「像素材质」改回**矢量三线**（用户：「像素铅笔」「EU4 放大都清」）。
-  // 判据不变的是**同源**：带色必须来自底下那份填色本身，不许另起一套取色。
-  //   矢量实现的同源方式是 multiply 压当前那一侧的填色 → 必须出现 multiply，
-  //   且不许再出现 polityColor / ownerKeyOf 这类「第二取色口」。
+  // 2026-12-14：三线带又升级成**六线带**（`buildPolityOwnerLoops` 面遍历 + 亮/暗/缝三条 +
+  //   两侧各一份偏移），`provinces.js` 里已经**没有** multiply / 像素材质了。
+  // 判据只留**同源**这一条：带色必须取自底下那份填色（`getProvinceColor`），
+  //   再 `mixCssColor` 出亮/暗线；不许另起 `polityColor` 这类「第二取色口」。
+  //   （2026-12-14 记录：旧版还要求 `multiply` 与「不许出现 ownerKeyOf」——
+  //    前者是已下线的像素材质口径、后者现在是**分组**要用的归属（不是取色），都已删除。）
   check('k 国界带取色必须与省填色同源（EU4 斜线不许绿国蓝带）', () => {
     const src = fs.readFileSync(SRC, 'utf8').replace(/\r\n/g, '\n');
     const start = src.indexOf('export function drawPolityBordersLayer');
@@ -288,14 +308,14 @@ async function main() {
     assert(start >= 0 && end > start, '找不到 drawPolityBordersLayer');
     const fn = src.slice(start, end);
     const code = fn.replace(/\/\/[^\n]*/g, '');   // 判据先剥注释：注释里提到旧实现不算违规
-    // ⚠️ 2026-12-14 记录：本条 **在 HEAD 上就是红的**（与省界 A 刀无关）——
-    //   `drawPolityBordersLayer` 已改成六线带（`polityBorders.js` 的 loops/bands），
-    //   本条却仍在 provinces.js 里切一段源码找 `multiply`。要按现行实现重写，别拿它当省界红线。
-    assert(/globalCompositeOperation\s*=\s*'multiply'/.test(code),
-      '国界带没有走 multiply 压填色 —— 另起了一套颜色');
-    assert(!/ownerKeyOf/.test(code), '国界带仍按 ownerKeyOf 取当前主色 —— EU4 斜线会绿国蓝带');
+    assert(/view\.getProvinceColor\s*\(/.test(code),
+      '国界带没有从省填色取色（getProvinceColor）—— 另起了一套颜色');
+    assert(/mixCssColor\(\s*col\s*,\s*'#ffffff'/.test(code),
+      '亮线不是从填色 mix 出来的（mixCssColor(col, #ffffff)）');
+    assert(/mixCssColor\(\s*col\s*,\s*'#000000'/.test(code),
+      '暗线不是从填色 mix 出来的（mixCssColor(col, #000000)）');
     assert(!/view\.polityColor/.test(code), '国界带另起 polityColor 取色 —— 与填色双源');
-    return '同源（multiply 填色）';
+    return '同源（getProvinceColor → mixCssColor）';
   });
 
   // 2026-12-13 用户实测：选中高亮在国界线处断开（画在材质之前）+ 锐角扎刺（miter）。

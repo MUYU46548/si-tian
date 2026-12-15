@@ -80,12 +80,35 @@ async function main() {
   const provCopy = path.join(tmp, 'layers', 'provinces.js');
   fs.writeFileSync(provCopy,
     fs.readFileSync(provCopy, 'utf8')
-      .replace(/'\.\.\/\.\.\/utils\/polityLabels\.js'/g, "'../utils/polityLabels.js'"));
+      .replace(/'\.\.\/\.\.\/utils\/polityLabels\.js'/g, "'../utils/polityLabels.js'")
+      // 2026-12-15 补 fixture（这条自 2026-12-11 起就是红的）：provinces.js 现在还 import
+      // eraTransition（无扩展名）/ vertexSharing / provinceBorderEdges / provinceShape /
+      // borderChainToCoast。按 test_sea_border_gate.js 的同一口径摊平。
+      .replace(/'\.\.\/\.\.\/utils\/eraTransition'/g, "'../utils/eraTransition.js'")
+      .replace(/'\.\.\/\.\.\/utils\/vertexSharing\.js'/g, "'../utils/vertexSharing.js'")
+      .replace(/'\.\.\/\.\.\/utils\/provinceBorderEdges\.js'/g, "'../utils/provinceBorderEdges.js'")
+      .replace(/'\.\.\/\.\.\/utils\/provinceShape\.js'/g, "'../utils/provinceShape.js'")
+      .replace(/'\.\.\/\.\.\/utils\/borderChainToCoast\.js'/g, "'../utils/borderChainToCoast.js'"));
   fs.mkdirSync(path.join(tmp, 'utils'), { recursive: true });
-  fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'polityLabels.js'),
-    path.join(tmp, 'utils', 'polityLabels.js'));
-  fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'labelOrient.js'),
-    path.join(tmp, 'utils', 'labelOrient.js'));
+  for (const f of ['polityLabels.js', 'labelOrient.js', 'eraTransition.js', 'vertexSharing.js',
+    'provinceBorderEdges.js', 'borderChainToCoast.js']) {
+    fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', f), path.join(tmp, 'utils', f));
+  }
+  // vertexSharing 里的 `./provinceShape` 没带扩展名（给 Vite 吃的）—— Node 端补成 .js
+  const vsCopy = path.join(tmp, 'utils', 'vertexSharing.js');
+  fs.writeFileSync(vsCopy, fs.readFileSync(vsCopy, 'utf8')
+    .replace(/'\.\/provinceShape'/g, "'./provinceShape.js'"));
+  // provinceShape 只被 vertexSharing / provinces 用来取渲染环；本用例判浮雕层的调用顺序，
+  // 不需要真的平滑 —— 给最小 stub（省没有 points/rings → 都返回空）。
+  fs.writeFileSync(path.join(tmp, 'utils', 'provinceShape.js'), [
+    'export function provinceRings(prov) {',
+    '  if (!prov) return [];',
+    '  if (Array.isArray(prov.rings) && prov.rings.length) return prov.rings;',
+    '  return Array.isArray(prov.points) && prov.points.length >= 3 ? [{ points: prov.points }] : [];',
+    '}',
+    'export function ringPointsForRender(ring) { return ring && Array.isArray(ring.points) ? ring.points : []; }',
+    '',
+  ].join('\n'));
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
   const B = await import(pathToFileURL(path.join(tmp, 'layers', 'background.js')).href);
   const P = await import(pathToFileURL(path.join(tmp, 'layers', 'provinces.js')).href);

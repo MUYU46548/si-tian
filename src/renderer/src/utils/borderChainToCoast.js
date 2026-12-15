@@ -1,0 +1,213 @@
+// utils/borderChainToCoast.js — 省界链「收口」（2026-12-15，纯几何、Node 可测）
+//
+// ── 病根（2026-12-15 量出来的，别凭印象改）──────────────────────────────────
+// 省界现在只描「省-省共边」（`utils/provinceBorderEdges.js`），共边来自
+// `renderEdgeIndexFor` —— 它按 **1e-3 量化** 把两条边的端点认成同一条边。
+// 但渲染环是**逐环独立平滑**的（`provinceShape.ringPointsForRender`：拔针 → 拉普拉斯 40
+// → Chaikin 1）：相邻两省在同一条共享边上，末端附近的顶点会漂 0.01~0.5 世界单位
+// （一侧要拐进自己的海岸、另一侧的上下文不同）。量化键对不上 → 那一段被判成
+// 「只属于一个省」的边（= 海岸）→ **省界线在内陆就断了**。
+//
+// `验收-20261205.sitian / sample_land / 300 省` 实测：
+//   · 省界开链端点 **2448** 个，**没有一个**落在原始海岸线上（p10 6.1 世界单位）；
+//     2341 个离岸 > 4 世界单位（314% 下 ≈60px 的断头）。
+//   · 渲染索引里 130,141 条「单省边」中，58,567 条（45%）能在 0.25 内配上
+//     另一个省的近邻平行边 —— 它们本来是省界。
+//
+// ── 处置（只补画，不动几何 / 不动平滑 / 不动填充）───────────────────────────
+// 对每条共边链的**开链端点**：沿它所属省的**渲染环**往前走，遇到下面任一条件就收：
+//   ① 走到「原始共边索引里的海岸边」（`provs.length === 1`）= 到岸收口；
+//   ② 走到另一条省界链已有的顶点（`networkKeys`）= 接到现有网络，不再重复描。
+// 走的是**填色用的同一串渲染顶点** → 补出来的线必然贴在填色边上；判到岸用的是
+// **原始共边索引**（原始格点逐位相同，拓扑准）→ 不受平滑漂移影响。
+//
+// ⚠️ 不在这里做「按距离焊接」：实测那样只能盖住 45% 的断头，而且会把窄省
+//    （<0.5 世界单位）的边界误并。这一层的判据只有一条：**走到岸 / 接到网就停**。
+// ⚠️ 内陆地界的链端没有海岸可到 → 由条件② 保证它接到下一条链，不会绕整圈。
+//
+// 纯函数：不 import 任何模块、不碰 DOM / canvas / store，入参都是普通数组与 Map。
+
+function keyOf(p, q) {
+  return `${Math.round(p.x / q)}|${Math.round(p.y / q)}`;
+}
+function dist(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+/** 一个环的**原始弧**空间索引（按弧中点分格）——渲染点找最近的原始弧，不看方向、不靠顺序 */
+function makeArcGrid(rawPts) {
+  const CELL = 1.5;
+  const cells = new Map();
+  const n = rawPts.length;
+  for (let i = 0; i < n; i++) {
+    const a = rawPts[i], b = rawPts[(i + 1) % n];
+    const k = `${Math.floor((a.x + b.x) / 2 / CELL)}|${Math.floor((a.y + b.y) / 2 / CELL)}`;
+    let arr = cells.get(k);
+    if (!arr) { arr = []; cells.set(k, arr); }
+    arr.push(i);
+  }
+  return {
+    at(p) {
+      const gx = Math.floor(p.x / CELL), gy = Math.floor(p.y / CELL);
+      let best = -1, bd = Infinity;
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        const arr = cells.get(`${gx + dx}|${gy + dy}`);
+        if (!arr) continue;
+        for (const i of arr) {
+          const a = rawPts[i], b = rawPts[(i + 1) % n];
+          const vx = b.x - a.x, vy = b.y - a.y;
+          const L2 = vx * vx + vy * vy;
+          let t = L2 > 0 ? ((p.x - a.x) * vx + (p.y - a.y) * vy) / L2 : 0;
+          t = Math.max(0, Math.min(1, t));
+          const d = Math.hypot(p.x - (a.x + vx * t), p.y - (a.y + vy * t));
+          if (d < bd) { bd = d; best = i; }
+        }
+      }
+      return best >= 0 ? { a: rawPts[best], b: rawPts[(best + 1) % n] } : null;
+    },
+  };
+}
+
+/**
+ * 省界链「到岸 / 接到网络」收口。
+ *
+ * @param {Array<{pts:Array<{x:number,y:number}>}>} chains `buildPolityBorderChains()` 的结果（只读）
+ * @param {{
+ *   rings: Array<Array<Array<{x:number,y:number}>>>,    // 每省 → 每环 → **渲染**顶点（填色同一串）
+ *   rawRings: Array<Array<Array<{x:number,y:number}>>>, // 每省 → 每环 → **原始**顶点
+ *   rawIndex: Map<string,{a:object,b:object,provs:number[]}>, // `buildEdgeIndex(terrain,{render:false})`
+ *   maxWorld?: number,        // 单端最多补多长（世界单位，默认 120）
+ *   maxFraction?: number,     // 单端最多走环长的几成（默认 0.34，防绕整圈）
+ *   quint?: number,           // 端点/网络顶点量化（默认 1e-2，与接链口径一致）
+ * }} ctx
+ * @returns {{ chains: Array<{pts:Array, extStart:number, extEnd:number}>,
+ *             extendedEnds:number, addedPoints:number, coastStops:number, weldStops:number }}
+ */
+export function extendChainEndsToCoast(chains, ctx) {
+  const list = Array.isArray(chains) ? chains : [];
+  const rings = (ctx && ctx.rings) || [];
+  const rawRings = (ctx && ctx.rawRings) || [];
+  const rawIndex = (ctx && ctx.rawIndex) || new Map();
+  const q = Number(ctx && ctx.quint) > 0 ? Number(ctx.quint) : 1e-2;
+  const maxWorld = Number(ctx && ctx.maxWorld) > 0 ? Number(ctx.maxWorld) : 120;
+  const maxFraction = Number(ctx && ctx.maxFraction) > 0 ? Number(ctx.maxFraction) : 0.34;
+  const empty = { chains: list.map((c) => ({ pts: (c && c.pts) || [], extStart: 0, extEnd: 0 })),
+    extendedEnds: 0, addedPoints: 0, coastStops: 0, weldStops: 0 };
+  if (!list.length || !rawIndex.size) return empty;
+
+  // ① 网络顶点：所有链上出现过的点（= 已经画了的省界网络）
+  const network = new Set();
+  for (const ch of list) {
+    const pts = ch && ch.pts;
+    if (!pts) continue;
+    for (const p of pts) network.add(keyOf(p, q));
+  }
+  // ② 开链端点：只出现一次（交叉口被两条链共用的点不补）
+  const endCount = new Map();
+  for (const ch of list) {
+    const pts = ch && ch.pts;
+    if (!pts || pts.length < 2) continue;
+    for (const p of [pts[0], pts[pts.length - 1]]) {
+      const k = keyOf(p, q);
+      endCount.set(k, (endCount.get(k) || 0) + 1);
+    }
+  }
+  // ③ 端点 → (省, 环, 下标)；只建被用到的那些
+  const wanted = new Set();
+  for (const [k, n] of endCount) if (n === 1) wanted.add(k);
+  const vindex = new Map();
+  for (let pi = 0; pi < rings.length && wanted.size; pi++) {
+    const provRings = rings[pi];
+    if (!provRings) continue;
+    for (let ri = 0; ri < provRings.length; ri++) {
+      const pts = provRings[ri];
+      if (!pts) continue;
+      for (let i = 0; i < pts.length; i++) {
+        const k = keyOf(pts[i], q);
+        if (!wanted.has(k)) continue;
+        let arr = vindex.get(k);
+        if (!arr) { arr = []; vindex.set(k, arr); }
+        arr.push({ pi, ri, i });
+      }
+    }
+  }
+  const arcGrids = new Map();       // `${pi}|${ri}` → makeArcGrid 结果（懒建）
+  const arcGridFor = (pi, ri) => {
+    const kk = pi + '|' + ri;
+    let g = arcGrids.get(kk);
+    if (!g) {
+      const raw = (rawRings[pi] || [])[ri];
+      if (!raw || raw.length < 3) { g = null; } else { g = makeArcGrid(raw); }
+      arcGrids.set(kk, g);
+    }
+    return g;
+  };
+
+  let extendedEnds = 0, addedPoints = 0, coastStops = 0, weldStops = 0;
+
+  const extendOne = (pts, atStart) => {
+    const end = atStart ? pts[0] : pts[pts.length - 1];
+    const near = atStart ? pts[1] : pts[pts.length - 2];
+    // 链自己的几个端部顶点不算“网络”（否则一动就撞到自己身上，永远补不出去）
+    const own = new Set([
+      keyOf(pts[0], q), keyOf(pts[1], q),
+      keyOf(pts[pts.length - 1], q), keyOf(pts[pts.length - 2], q),
+    ]);
+    const hits = vindex.get(keyOf(end, q)) || [];
+    for (const hit of hits) {
+      const ring = (rings[hit.pi] || [])[hit.ri];
+      if (!ring || ring.length < 4) continue;
+      const grid = arcGridFor(hit.pi, hit.ri);
+      if (!grid) continue;
+      const n = ring.length;
+      // 方向：沿着环走，第一步不能是链上的邻点（那是在往回描）
+      const fwd = ring[(hit.i + 1) % n];
+      const back = ring[(hit.i - 1 + n) % n];
+      const dir = dist(fwd, near) <= dist(back, near) ? -1 : 1;
+      const capSteps = Math.min(n - 1, Math.max(8, Math.floor(n * maxFraction)));
+      const add = [];
+      let walked = 0, stopKind = 0;
+      for (let step = 1; step <= capSteps; step++) {
+        const idx = ((hit.i + dir * step) % n + n) % n;
+        const p = ring[idx];
+        walked += (step === 1) ? dist(p, end) : dist(p, ring[((hit.i + dir * (step - 1)) % n + n) % n]);
+        if (walked > maxWorld) break;
+        add.push(p);
+        const pk = keyOf(p, q);
+        // ① 接到已有省界网络（另一条链的顶点）= 收口，不再重复描
+        if (network.has(pk) && !own.has(pk)) { stopKind = 2; break; }
+        // ② 到海岸（原始拓扑判定）
+        const arc = grid.at(p);
+        if (arc) {
+          const meta = rawIndex.get(`${keyOf(arc.a, 1e-3)}~${keyOf(arc.b, 1e-3)}`) ||
+                       rawIndex.get(`${keyOf(arc.b, 1e-3)}~${keyOf(arc.a, 1e-3)}`);
+          if (meta && Array.isArray(meta.provs) && meta.provs.length === 1) { stopKind = 1; break; }
+        }
+      }
+      if (!stopKind || !add.length) continue;
+      if (dist(add[add.length - 1], end) < 1e-3) continue;   // 原地打转，宁可不补
+      if (stopKind === 1) coastStops += 1; else weldStops += 1;
+      return add;
+    }
+    return null;
+  };
+
+  const out = [];
+  for (const ch of list) {
+    const pts = ch && ch.pts;
+    if (!pts || pts.length < 2) { out.push({ pts: pts || [], extStart: 0, extEnd: 0 }); continue; }
+    const head = extendOne(pts, true);
+    const tail = extendOne(pts, false);
+    let merged = pts;
+    if (head && head.length) {
+      merged = head.slice().reverse().concat(merged);
+      addedPoints += head.length; extendedEnds += 1;
+    }
+    if (tail && tail.length) {
+      merged = merged.concat(tail);
+      addedPoints += tail.length; extendedEnds += 1;
+    }
+    out.push({ pts: merged, extStart: head ? head.length : 0, extEnd: tail ? tail.length : 0 });
+  }
+  return { chains: out, extendedEnds, addedPoints, coastStops, weldStops };
+}
