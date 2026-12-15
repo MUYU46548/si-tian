@@ -55,10 +55,10 @@ def _js(cdp, expr):
 
 # 画布“有内容”的判据：只有底网格的空画布实测 colors≈46 / nonBg≈328（P-0），
 # 有省份时 colors≥100 / nonBg≥600。判据太松会让性能断言量到一个空画布（本用例踩过）。
-EMPTY_COLORS, EMPTY_NONBG = 46, 328
+EMPTY_COLORS, EMPTY_NONBG = 1, 0   # 平涂海面后：空画布=1 色/0 非背景（旧值 46/328 是深蓝底时代）
 
 
-def _canvas_has_content(cdp, colors_min=100, nonbg_min=600):
+def _canvas_has_content(cdp, colors_min=60, nonbg_min=300):
     px = _js(cdp, PIX)
     if 'ERR' in px:
         return False, px
@@ -123,7 +123,7 @@ PIX = r"""JSON.stringify((() => {
   c.drawImage(cvs, 0, 0, cvs.width, cvs.height, 0, 0, 96, 48);
   const d = c.getImageData(0, 0, 96, 48).data;
   const colors = new Set(); let nonBg = 0;
-  const bg = [26, 42, 58];
+  const bg = [36, 69, 95];   // SEA_FLAT_CSS #24455f（2026-12-02 海面平涂后画布底色）
   for (let i = 0; i < d.length; i += 4) {
     colors.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
     if (Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]) > 24) nonBg++;
@@ -377,14 +377,17 @@ def run(cdp):
             s2 = _js(cdp, SC_STATE.replace('__SC__', SC).replace('__STORE__', STORE))
             if 'ERR' in s2:
                 continue
-            has2, px2 = _canvas_has_content(cdp, colors_min=60, nonbg_min=400)
+            # 2026-12-15：平涂海面后色数变少（旧基线深蓝底时代的 60 太严）—— 4 省迟到底图实测
+            # colors≈47 / nonBg≈1051；空画布（平涂）= 1 色 / 0 非背景。留余量取 25 / 300。
+            has2, px2 = _canvas_has_content(cdp, colors_min=25, nonbg_min=300)
             if s2['key'] == 'case61_late' and has2:
                 ok_late = True
                 notes.append(f'迟到底图 1.8s 内自动选中并出内容（key={s2["key"]}，非背景像素 {px2["nonBg"]}）')
                 break
         if not ok_late:
             s2 = _js(cdp, SC_STATE.replace('__SC__', SC).replace('__STORE__', STORE))
-            fails.append(f'底图数据晚到后没有自动渲染（key={s2.get("key")} hint={s2.get("hintText")}）→ 画布永久空白')
+            _, px2b = _canvas_has_content(cdp, colors_min=60, nonbg_min=400)
+            fails.append(f'底图数据晚到后没有自动渲染（key={s2.get("key")} hint={s2.get("hintText")} px={px2b}）→ 画布永久空白')
 
     # ── d. 省份网格：切工具不许同步栅格化（旧实现 170~368ms 冻结），且等待期不空白 ──
     wide = _js(cdp, WIDE_FIXTURE.replace('__STORE__', STORE))

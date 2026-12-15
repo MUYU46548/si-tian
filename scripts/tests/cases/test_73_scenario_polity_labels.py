@@ -302,9 +302,15 @@ JS = r"""(async () => {
   ck('f2 放大档是**逐省**命名（换到第二省会画它自己的名字）',
      has(texts2, '赤谷省') && !has(texts2, '青原省'), texts2.slice(0, 12));
 
+  window.__SITIAN_LABEL_PLAN_DUMP__ = true;
   setTier(0.8, 460, 220);
   texts = record(() => pm.render());
-  ck('f2 中档画出了势力**全名**', has(texts, '甲午王朝') && has(texts, '乙卯王朝'), texts.slice(0, 12));
+  const planMid = pm.getLabelPlan ? pm.getLabelPlan() : [];
+  ck('f2 中档画出了势力**全名**', has(texts, '甲午王朝') && has(texts, '乙卯王朝'),
+     [texts.slice(0, 12), 'kinds=' + planMid.map((p) => p.kind).join(','),
+      'fin=' + JSON.stringify(planMid.map((p) => [p.kind, p.text, p.forced, p.style && p.style.fontSize])),
+      'dropped=' + JSON.stringify(window.__SITIAN_LABEL_DROPPED__ || null),
+      'block=' + JSON.stringify(window.__SITIAN_LABEL_BLOCKDBG__ || null)]);
   ck('f2 ★ 中档**不该**画省名（与放大档正好相反）',
      !has(texts, '青原省') && !has(texts, '白川县'), null);
 

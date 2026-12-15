@@ -142,6 +142,11 @@ def run(cdp):
         const lm = await import('/src/utils/labelZoom.js');
         return {
           ratio, scale: SM.cameraScale, kinds,
+          planRaw: plan.map((p) => ({ k: p.kind, t: String(p.text || ''), f: !!p.forced, fs: p.style && p.style.fontSize })),
+          dropped: window.__SITIAN_LABEL_DROPPED__ || null,
+          riverdbg: window.__SITIAN_LABEL_RIVERDBG__ || null,
+          fitdbg: (window.__SITIAN_LABEL_FITDBG__ || {})['甲国'] || null,
+          blockdbg: window.__SITIAN_LABEL_BLOCKDBG__ || null,
           appRatio: SM.mapVisibleRatio ? SM.mapVisibleRatio() : null,
           detail, caps: lm.detailCaps(detail), fontScale: SM.labelScaleNow ? SM.labelScaleNow() : null,
           showProvinceNames: !!SM.showProvinceNames, showPolityLabels: !!SM.showPolityLabels,
@@ -156,7 +161,10 @@ def run(cdp):
         };
       };
 
+      window.__SITIAN_LABEL_PLAN_DUMP__ = true;
       const far = await snapshot(3.0);
+      window.__SITIAN_LABEL_FITDBG__ = {};
+      window.__SITIAN_LABEL_FITDBG_TARGETS__ = ['甲国'];
       const mid = await snapshot(1.0);
       // 2026-10-27：势力名改成 EU4 式大字后，会盖住同一形心附近的河名/省名（产品上是对的：
       // 国家名优先级最高）。本用例测的是“档位 → 该出哪几层”，所以从 near 档起**关掉
@@ -199,7 +207,7 @@ def run(cdp):
     if mid.get('detail') != 'mid':
         fails.append(f"ratio 1.0 应为 mid 档（实测 {mid.get('detail')}，appRatio={mid.get('appRatio')}）")
     if int(mid.get('nPolity') or 0) < 1:
-        fails.append(f"mid 档应有势力名：{mid.get('kinds')}")
+        fails.append(f"mid 档应有势力名：{mid.get('kinds')} dropped={mid.get('dropped')} planRaw={mid.get('planRaw')} blockdbg={mid.get('blockdbg')}")
     if int(mid.get('nRiver') or 0) != 0:
         fails.append(f"mid 档（整图可见）不该标河名：{mid.get('kinds')}")
     if int(mid.get('terrainPx') or 0) < 20:
@@ -209,9 +217,9 @@ def run(cdp):
     if near.get('detail') != 'near':
         fails.append(f"ratio 0.5 应为 near 档（实测 {near.get('detail')}，appRatio={near.get('appRatio')}）")
     if int(near.get('nCapital') or 0) < 1:
-        fails.append(f"near 档应出首都名：{near.get('kinds')}")
+        fails.append(f"near 档应出首都名：{near.get('kinds')} dropped={near.get('dropped')}")
     if int(near.get('nRiver') or 0) < 1:
-        fails.append(f"near 档应出河名：{near.get('kinds')}")
+        fails.append(f"near 档应出河名：{near.get('kinds')} dropped={near.get('dropped')} riverdbg={near.get('riverdbg')}")
     if int(near.get('nProvince') or 0) != 0:
         fails.append(f"near 档还不该出省名（那是 close 档）：{near.get('kinds')}")
 

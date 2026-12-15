@@ -129,11 +129,16 @@ def run(cdp):
         offHasCapital: svgOff.indexOf('>首都甲<') >= 0,
         offHasRiver: svgOff.indexOf('>大河<') >= 0 || svgOff.indexOf('>大<') >= 0,
         planKinds,
+        dbg: window.__SITIAN_LABEL_BURGDBG__ || null,
+        dropped: window.__SITIAN_LABEL_DROPPED__ || null,
+        diag2: window.__SITIAN_LABEL_DIAG2__ || null,
         diag: {
           place: !!SM.showPlaceNames, burgs: !!SM.showBurgs,
           nBurgs: ((SM.baseMap && SM.baseMap.burgs) || []).length,
           nRivers: ((SM.baseMap && SM.baseMap.rivers) || []).length,
           scale: SM.cameraScale,
+          detail: (typeof SM.makeLayerView === 'function') ? SM.makeLayerView().labelDetail() : null,
+          ratio: (typeof SM.mapVisibleRatio === 'function') ? SM.mapVisibleRatio() : null,
         },
       });
     })()"""
@@ -174,7 +179,8 @@ def run(cdp):
     kinds = out.get('planKinds') or []
     for k in ('capital', 'polity'):
         if k not in kinds:
-            fails.append(f'画布标签排布里没有 {k}（kinds={kinds}, diag={out.get("diag")}）')
+            d2 = out.get('diag2') or {}
+            fails.append(f'画布标签排布里没有 {k}（kinds={kinds}, diag={out.get("diag")}, dbg={out.get("dbg")}, dropped={out.get("dropped")}, ui={d2.get("ui")}, placed={d2.get("placed")}）')
     # 位置：城镇名贴着自己的点（河名的位置校验在上面的逐字断言里）。
     # ⚠️ 2026-10-26 起落点由**避让排布**决定（右侧优先，放不下换左/上/下），
     #    不再是固定的 y+10 —— 所以判据从"精确坐标"改成"离锚点足够近"；

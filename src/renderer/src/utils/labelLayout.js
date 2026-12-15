@@ -118,14 +118,14 @@ export function layoutLabels(candidates, opts = {}) {
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) out.push(i + ',' + j);
     return out;
   };
-  const addBox = (b, isObstacle, softObstacle) => {
+  const addBox = (b, isObstacle, softObstacle, tag, softReserve) => {
     for (const k of cellsOf(b)) {
       let arr = grid.get(k);
       if (!arr) { arr = []; grid.set(k, arr); }
-      arr.push({ b, obs: !!isObstacle, soft: !!softObstacle });
+      arr.push({ b, obs: !!isObstacle, soft: !!softObstacle, tag: tag || '', softReserve: !!softReserve });
     }
   };
-  const blocked = (b, ignoreSoft) => {
+  const blockedBy = (b, ignoreSoft, ignoreReserve) => {
     for (const k of cellsOf(b)) {
       const arr = grid.get(k);
       if (!arr) continue;
@@ -135,16 +135,19 @@ export function layoutLabels(candidates, opts = {}) {
         // 2026-10-27：城镇圆点是"软障碍"——势力名/省名这种面状大字本来就该盖住城市点；
         // 地形注记走廊是"硬保留区"，任何标签都得让开。
         if (e.obs && e.soft && ignoreSoft) continue;
-        if (rectsOverlap(b, e.b, e.obs ? 0 : pad)) return true;
+        // 2026-12-15：标了 `ignoreTerrainReserve` 的候选（国名）可压过**软保留区**（地形注记走廊）；
+        // 省名/城镇名/河名照旧让开（`test_162` 守：省名不许压在走廊上）。
+        if (ignoreReserve && e.softReserve) continue;
+        if (rectsOverlap(b, e.b, e.obs ? 0 : pad)) return e;
       }
     }
-    return false;
+    return null;
   };
 
   // 障碍物先占位（它们不参与输出，但会挡标签）
   for (const c of src) {
     if (!Array.isArray(c.obstacles)) continue;
-    for (const o of c.obstacles) if (o) addBox(o, true, true);
+    for (const o of c.obstacles) if (o) addBox(o, true, true, 'dot');
   }
 
   // 外部保留区（2026-10-27）：**不是候选标签、但也不许被压住**的东西 ——
@@ -154,7 +157,10 @@ export function layoutLabels(candidates, opts = {}) {
     if (!o) continue;
     const x0 = Number(o.x0), y0 = Number(o.y0), x1 = Number(o.x1), y1 = Number(o.y1);
     if (![x0, y0, x1, y1].every(Number.isFinite)) continue;
-    addBox({ x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1) }, true);
+    // 保留区默认是硬障碍；`softForArea` 的（地形注记走廊）= 软障碍，只挡非面状小标签，
+    // 国名/省名（候选带 `ignoreSoftObstacles`）可以压过去（2026-12-15，见 labels.js 注释）。
+    addBox({ x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1) },
+      true, false, 'reserve', !!o.softForArea);
   }
 
   const order = src.map((c, i) => ({ c, i }))
@@ -200,8 +206,12 @@ export function layoutLabels(candidates, opts = {}) {
         || box.y1 < bounds.minY || box.y0 > bounds.maxY)) {
         continue;
       }
-      if (blocked(box, c.ignoreSoftObstacles)) continue;
-      addBox(box, false);
+      const hitBy = blockedBy(box, c.ignoreSoftObstacles, c.ignoreTerrainReserve);
+      if (hitBy) {
+        if (typeof opts.onBlocked === 'function') opts.onBlocked(c, box, hitBy, p);
+        continue;
+      }
+      addBox(box, false, false, 'label');
       out.push({ ...c, cx, cy, w, h, box, place: p });
       break;
     }

@@ -793,9 +793,12 @@ export function createLabelLayers() {
           // “梅瓦尔”约 60px = 3.1% —— 字号随国土屏上尺寸变化，大国就是大字。
           // 旧上限 52（1080 的 4.8%）把大国的字压成小字；上限提到 68（6.3%），保留 byArea/byFit 约束。
           const baseCap = Math.max(18, Math.min(86, W * 0.08));
-          const bigCap = Math.min(260, Math.max(baseCap, W * 0.18));
-          const grow = Math.min(1, Math.max(0, (Math.sqrt(Math.max(1, areaPx)) - 300) / 220));
-          const cap = baseCap + (bigCap - baseCap) * grow;
+          // 2026-12-15（回归红 test_149/159/73 的根因）：2026-12-13 `3ff8968` 落盘时混进来的
+          //   `bigCap`（W*0.18=194px，随面积再放大到 260）违背 2026-12-10 定的「国名上限 86px」：
+          //   巨省夹具里“甲国”变成 395×255px（[312,115,768,370]），撞上地形注记硬保留区
+          //   [484,168,596,194] 被 layout 整条丢掉（test_159 mid）；同样挡住首都名（test_149）、
+          //   两势力名互压丢一个（test_73）。恢复 86 上限 —— 面积仍按 byArea/byFit 增长，封顶 86。
+          const cap = baseCap;
           const byArea = Math.max(16, Math.min(cap, Math.sqrt(Math.max(1, areaPx)) * 0.30));
           // 馃敶 2026-11-28锛氳繕瑕?*鏀惧緱涓?* 鈥斺€?瀛楀 鈮?棰嗗湡灞忓箷鐩村緞鐨?90%锛?
           //    鍚﹀垯闈㈢Н缁欑殑澶у瓧鍙蜂細鎾戝嚭鐪佺晫銆佸帇浣忛偦鍥藉悕锛?000 鐪佸疄娴嬫埅鍥撅級
@@ -825,6 +828,18 @@ export function createLabelLayers() {
             axis: lb.axis,
             elongation: lb.elongation,
           });
+          // 2026-12-15（回归红 test_73 f2「甲午王朝」被左侧面板的硬保留区 [6,6,250,439] 整条拦掉）：
+          //   国名先试正中；放不下时给几个**同字号的小步挪位**（左右/上下各一档），让 layout 能绕开
+          //   面板与地形保留区而不是整条丢。挪完仍要过 fitArea 的「字盒 9 点在自己领土里」。
+          if (!provPlacements) {
+            const fsz = Number(style.fontSize) || 20;
+            provPlacements = [
+              { dx: 0, dy: 0 },
+              { dx: fsz * 1.6, dy: 0 }, { dx: -fsz * 1.6, dy: 0 },
+              { dx: fsz * 2.6, dy: 0 }, { dx: -fsz * 2.6, dy: 0 },
+              { dx: 0, dy: fsz * 1.4 }, { dx: 0, dy: -fsz * 1.4 },
+            ];
+          }
         } else if (lb.kind === 'province') {
           const chars = Array.from(String(lb.text || ''));
           const textW = estimateTextWidth(lb.text, provFs);
@@ -970,6 +985,8 @@ export function createLabelLayers() {
           rings: lb.rings || null,
           // 鍔垮姏鍚?鐪佸悕鏄?*闈㈢姸澶у瓧**锛氬煄甯傚渾鐐逛笉璇ユ妸瀹冩尅鎺夛紙EU4 閲屽浗鍚嶇洿鎺ュ帇鍦ㄥ煄甯備笂锛?
           ignoreSoftObstacles: true,
+          // 2026-12-15：国名可压过**软**保留区（地形注记走廊；省名/城镇名/河名照旧让开 —— test_162 守）
+          ignoreTerrainReserve: lb.kind === 'polity',
           // 2026-11-29锛氳惤鐐圭敱 bestBoxAnchor 閫夛紱鍙︾粰鍑犱釜楠岃繃鍦ㄧ渷鍐呯殑灏忔鎸綅锛堥槻鎾炰涪锛?
           placements: provPlacements,
         });
@@ -985,8 +1002,17 @@ export function createLabelLayers() {
       }
     }
     // 鈶?鍩庨晣鍚嶏紙鍦嗙偣鍙充晶浼樺厛锛屾斁涓嶄笅鎹㈠乏/涓?涓嬶紱鍦嗙偣鏈韩鏄殰纰嶇墿锛?
+    if (typeof window !== 'undefined') {
+      window.__SITIAN_LABEL_BURGDBG__ = {
+        capsBurgs: caps.burgs, showPlaceNames: !!view.showPlaceNames, showBurgs: !!view.showBurgs,
+        burgsLen: burgsRef ? burgsRef.length : 0,
+      };
+    }
     if (caps.burgs >= 0 && view.showPlaceNames && view.showBurgs && burgsRef && burgsRef.length) {
       for (const lb of collectBurgLabels(burgsRef, { tier: caps.burgs, rect: worldRect })) {
+        if (typeof window !== 'undefined') {
+          window.__SITIAN_LABEL_BURGDBG__.collected = (window.__SITIAN_LABEL_BURGDBG__.collected || 0) + 1;
+        }
         const sp = toScreen(lb.x, lb.y);
         const r = (lb.capital ? 5.5 : 2.5) * 1.4;   // 灞忓箷鍍忕礌锛氬渾鐐?鏄熸爣鍗婂緞 + 浣欓噺
         cands.push({
@@ -1006,8 +1032,17 @@ export function createLabelLayers() {
     }
 
     // 鈶?娌冲悕锛堣创娌充笂鏂癸紝鍏舵涓嬫柟 鈥斺€?娌冲悕鍘嬫渤鏄渶闅捐鐨勪竴绉嶏級
+    if (typeof window !== 'undefined') {
+      window.__SITIAN_LABEL_RIVERDBG__ = {
+        capsRivers: caps.rivers, showPlaceNames: !!view.showPlaceNames,
+        showRiverBase: !!view.showRiverBase, riversLen: riversRef ? riversRef.length : 0,
+      };
+    }
     if (caps.rivers >= 0 && view.showPlaceNames && view.showRiverBase && riversRef && riversRef.length) {
       for (const lb of collectRiverLabels(riversRef, { tier: caps.rivers, rect: worldRect })) {
+        if (typeof window !== 'undefined') {
+          window.__SITIAN_LABEL_RIVERDBG__.collected = (window.__SITIAN_LABEL_RIVERDBG__.collected || 0) + 1;
+        }
         const sp = toScreen(lb.x, lb.y);
         cands.push({
           id: 'river:' + lb.id,
@@ -1030,8 +1065,12 @@ export function createLabelLayers() {
     // 2026-11-29锛?.2脳 涓㈠瓧锛夛細杈圭紭鐪佸彧闇蹭竴鍗婃椂鏍囩涓績鍙兘钀藉湪 6px 鍐呰竟璺濆 鈫?
     // 鏃?bounds 浼氭妸瀹冩暣鏉′涪锛涙斁瀹?80px锛屽厑璁哥敾鍒板睆骞曞锛坈anvas 鑷繁瑁侊級銆?
     const bounds = { minX: -80, minY: -80, maxX: W + 80, maxY: H + 80 };
+    // 2026-12-15（回归红 test_159/73）：地形注记走廊对大标签是**软**保留区 ——
+    // 国名/省名（`ignoreSoftObstacles`）可以压过山系名（国名优先级最高，EU4 里国名压在一切上面）；
+    // 城镇名/河名照旧让开。面板（uiOccluders）仍是硬保留区，不会被压（12-07 修过的“字排在面板下”）。
     const reserve = (view.showTerrainNames && caps.terrainNames)
       ? terrainReserveBoxes(view, scaleStyle(terrainLabelTextStyle(), fontScale), toScreen)
+        .map((b) => ({ ...b, softForArea: true }))
       : [];
     // 馃敶 2026-12-07锛堢敤鎴凤細銆屽乏鏍忔尅浣忎簡涓€澶х墖锛屾牴鏈涓嶆竻銆嶏級锛?
     // 娴湪鐢诲竷涓婄殑 UI 闈㈡澘锛堛€屽巻鍙插墽鏈€嶅乏鏍忥級浼?*鐩栦綇**搴曚笅鐨勭渷鍚?鈥斺€?鎺掑竷鏃朵笉鐭ラ亾瀹冨湪閭ｅ効锛?
@@ -1063,7 +1102,19 @@ export function createLabelLayers() {
     const labelPad = (typeof window !== 'undefined' && Number.isFinite(window.__SITIAN_LABEL_PAD__))
       ? Math.max(0, Number(window.__SITIAN_LABEL_PAD__))
       : 4;
-    const placed0 = layoutLabels(cands, { measure, bounds, pad: labelPad, reserve });
+    const blockDbg = (typeof window !== 'undefined' && window.__SITIAN_LABEL_PLAN_DUMP__) ? [] : null;
+    if (blockDbg) window.__SITIAN_LABEL_BLOCKDBG__ = blockDbg;
+    const placed0 = layoutLabels(cands, {
+      measure, bounds, pad: labelPad, reserve,
+      onBlocked: blockDbg ? (c, box, e, pidx) => {
+        const rb = (b) => b ? [Math.round(b.x0), Math.round(b.y0), Math.round(b.x1), Math.round(b.y1)] : null;
+        blockDbg.push({
+          kind: c.kind, text: String(c.text || '').slice(0, 10),
+          fs: Number(c.style && c.style.fontSize) || 0, try: pidx,
+          box: rb(box), blocker: { tag: e.tag, obs: e.obs, soft: e.soft, box: rb(e.b) },
+        });
+      } : undefined,
+    });
     const layout0Ms = (typeof performance !== 'undefined' ? performance.now() : 0) - tLayout0;
     let placedAll = placed0;
     let remaining = cands.filter((c) => c.kind === 'province' && !placed0.some((p) => p.id === c.id));
@@ -1234,6 +1285,25 @@ export function createLabelLayers() {
       rings: p.rings || null,
     }));
     plan.push(...forced);
+    if (typeof window !== 'undefined') {
+      // 2026-12-15（排障）：候选里有、但最终 plan 里没有的（按 kind|text 比对）——
+      // 非省候选（capital/town/river/polity）被 layout 丢掉时没有任何记录，只能靠这个查。
+      const keptSig = new Set(plan.map((p) => String(p.kind) + '|' + String(p.text)));
+      const droppedCands = [];
+      for (const c of cands) {
+        const sig = String(c.kind) + '|' + String(c.text);
+        if (keptSig.has(sig)) continue;
+        droppedCands.push({ kind: c.kind, id: c.id, text: String(c.text || '').slice(0, 12),
+          x: Math.round(c.x), y: Math.round(c.y), fs: Number(c.style && c.style.fontSize) || 0 });
+      }
+      window.__SITIAN_LABEL_DROPPED__ = droppedCands;
+      window.__SITIAN_LABEL_DIAG2__ = {
+        ui: uiBoxes.map((b) => [Math.round(b.x0), Math.round(b.y0), Math.round(b.x1), Math.round(b.y1)]),
+        reserve: reserve.length,
+        placed: placedFinal.map((p) => ({ kind: p.kind, text: String(p.text || '').slice(0, 12),
+          box: p.box ? [Math.round(p.box.x0), Math.round(p.box.y0), Math.round(p.box.x1), Math.round(p.box.y1)] : null })),
+      };
+    }
     // 2026-12-11：手工标签覆盖优先 —— 用户拖过的位置/角度直接落位，跳过自动收口（用户说了算）。
     if (userOverrides) {
       for (const p of plan) {
@@ -1508,12 +1578,25 @@ export function createLabelLayers() {
         const fs0 = Number(p.style && p.style.fontSize) || 12;
         const canShrink = isAreaLabel(p) && Array.isArray(p.fitRings);
         const fsMin = canShrink ? Math.max(10, Math.ceil(fs0 * 0.25)) : fs0;
+        // 🔴 2026-12-15（回归红 test_159 near 档「河名整层消失」的根因）：
+        //   `drawnLabelBox` 对 `kind === 'river'` **恒返回 null**（河名沿河逐字排，没有矩形盒、
+        //   不参与碰撞）；而这道 12-11 的收口把 `!b` 当「放不下」`continue` → 河名永远进不了
+        //   `keptSet` → 最后 `plan = kept` 把整层河名静默丢掉。这里按设计保留：无盒的河名直接收。
+        if (p.kind === 'river') { keptSet.add(p); continue; }
         for (let fs = fs0; fs >= fsMin; fs = Math.floor(fs * 0.9)) {
           const q = fs === fs0 ? p : { ...p, style: { ...p.style, fontSize: fs } };
           const b = drawnLabelBox(view, q, scale, measure);
           if (!b) continue;
           if (canShrink && !labelBoxInsideTerritory(q, measure, q.fitRings, scale)) continue;
-          if (taken.some((t) => rectsOverlap(b, t, 0))) continue;
+          if (taken.some((t) => rectsOverlap(b, t, 0))) {
+            if (droppedDiag) {
+              const hb = taken.find((t) => rectsOverlap(b, t, 0));
+              const rb = (x) => x ? [Math.round(x.x0), Math.round(x.y0), Math.round(x.x1), Math.round(x.y1)] : null;
+              droppedDiag.push({ text: String(p.text || '').slice(0, 12), kind: p.kind, why: 'overlap', fs,
+                box: rb(b), by: rb(hb) });
+            }
+            continue;
+          }
           if (fs !== fs0) {
             p.fs0 = p.fs0 || fs0;
             p.style = { ...p.style, fontSize: fs };
