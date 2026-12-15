@@ -66,6 +66,36 @@ async function main() {
     return '1 条';
   });
 
+  // 2026-12-15 第二步：中段过水也在落库前切开（与渲染层同一份 splitPolylineAtWater）
+  const bandLand = (x) => !(x >= 40 && x <= 60);          // 40..60 是一条“水带”
+  const crossRiver = river('cross1', [[10, 10], [30, 10], [50, 10], [70, 10], [90, 10]]);
+
+  check('⑤ 中段过水的河落库时切成两段（数据侧也切，导出/搜索不再看到横穿）', () => {
+    const out = R.toStoredRivers({ rivers: [crossRiver] }, { isLand: bandLand, midWaterMinRun: 3 });
+    assert(out.length === 2, `应切成 2 段，实际 ${out.length} 段`);
+    const ids = out.map((r) => r.id).sort();
+    assert(ids[0] === 'river_gen_cross1_p1' && ids[1] === 'river_gen_cross1_p2',
+      `分段 id 不对：${ids.join(',')}`);
+    for (const r of out) {
+      for (const p of r.points) assert(bandLand(p.x), `切完仍有水里的点 x=${p.x}`);
+    }
+    return '2 段（_p1 / _p2），无水里点';
+  });
+
+  check('⑥ 负向控制：midWaterMinRun 调到比整条河长 → 不切（证明 ⑤ 是阈值在起作用）', () => {
+    const out = R.toStoredRivers({ rivers: [crossRiver] }, { isLand: bandLand, midWaterMinRun: 1000 });
+    assert(out.length === 1, `阈值极大时不该切，实际 ${out.length} 段`);
+    return '1 段';
+  });
+
+  check('⑦ 擦岸（水段 < minRun）不切 → 仍是一条', () => {
+    const narrow = (x) => !(x >= 49.5 && x <= 50.5);      // 只有 1 宽的水缝（点距 1，量得 2 世界单位 < minRun 3）
+    const graze = river('graze1', [[10, 10], [40, 10], [49, 10], [50, 10], [51, 10], [60, 10], [90, 10]]);
+    const out = R.toStoredRivers({ rivers: [graze] }, { isLand: narrow, midWaterMinRun: 3 });
+    assert(out.length === 1, `擦岸不该切，实际 ${out.length} 段`);
+    return '1 段';
+  });
+
   const failed = results.filter((r) => !r.ok);
   for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.name}${r.detail ? '  —— ' + r.detail : ''}`);
   console.log(`\n=== 落库河不得整条在海里 ${results.length - failed.length}/${results.length} 通过 ===`);

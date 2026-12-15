@@ -29,7 +29,7 @@
 // 本模块仍是**纯函数**（零 DOM / 零 Vue），可直接在 Node 里跑（`test_fmg_rivers.js`）。
 
 // 洼地填平（上游 `resolveDepressions` 的同一件事）：仓内唯一实现，别另写一份 priority-flood。
-import { clipPolylinesToCoast, MOUTH_OVERSHOOT } from '../coastline.js';
+import { clipPolylinesToCoast, splitPolylineAtWater, MOUTH_OVERSHOOT, MOUTH_PULLBACK } from '../coastline.js';
 import { fillDepressions } from '../terrainSynthesis.js';
 
 /** 8 邻域（dx, dy, 距离权重） */
@@ -151,6 +151,27 @@ export function toStoredRivers(network, opts = {}) {
       for (let i = 0; i < pts.length; i++) if (landAt(pts[i])) return true;
       return false;
     });
+    // 🔴 2026-12-15 第二步（用户：「即便是湖也应该留湖本身的水段，而不是又来两套几何」）：
+    //    **中段过水**也在落库前切开 —— 之前只有渲染层（`features.js`）切，数据里还是一整条，
+    //    导出/搜索的消费者看到的河仍横穿水面。口径与渲染层同一份 `splitPolylineAtWater`；
+    //    这里用固定 `minRun = 3` 世界单位（生成侧的 `width` 是 FMG 相对量纲，拿不到显示宽度），
+    //    切点按 `round` 量化，避免落库出现一长串小数。
+    const minRun = Number.isFinite(opts.midWaterMinRun) ? Math.max(0, Number(opts.midWaterMinRun)) : 3;
+    // 回缩与河口同一口径（`MOUTH_PULLBACK`）：切点落在岸线外侧一点点，描边的圆头才不悬在水上
+    const pullBack = Number.isFinite(opts.midWaterPullBack) ? Math.max(0, Number(opts.midWaterPullBack)) : MOUTH_PULLBACK;
+    const split = [];
+    for (const r of list) {
+      const parts = splitPolylineAtWater(r.points || [], opts.isLand, { minRun, pullBack });
+      if (parts.length <= 1) { split.push(r); continue; }
+      for (let k = 0; k < parts.length; k++) {
+        split.push({
+          ...r,
+          id: `${r.id}_p${k + 1}`,
+          points: parts[k].map((p) => ({ x: q(p.x), y: q(p.y) })),
+        });
+      }
+    }
+    list = split;
   }
 
   return list.map((r) => ({
