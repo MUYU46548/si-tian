@@ -248,6 +248,12 @@ def main():
             raise RuntimeError('Edge CDP 启动超时')
 
         cdp = CDP()
+        # 2026-12-15：首帧那一段是真的会卡十几秒（用户「进剧本十几秒」）—— CDP 读超时太短会把
+        # “卡住了”报成探针崩溃。给足 180s，先拿到数再说。
+        try:
+            cdp.ws.settimeout(180)
+        except Exception:                                      # noqa: BLE001
+            pass
         cdp.send('Page.enable')
         cdp.navigate()
         wait_for(cdp, "!!document.querySelector('.app-layout')", timeout=90, desc='首次导航')

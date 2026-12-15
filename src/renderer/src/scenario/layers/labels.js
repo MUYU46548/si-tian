@@ -1277,6 +1277,8 @@ export function createLabelLayers() {
       // 放不进就缩字，缩到下限还放不进才不画）。**不夹回画布、不搬到画布边上**。
       // 领土被视口裁掉一部分时，落点取“可见那块领土”的形心（不是整个领土的形心、更不是
       // 视口中心）—— 字永远在**看得见的那块自己的地**里。
+      // 2026-12-15：网格兜底的预算（每次 plan 最多 8 个标签；全图缩放时绝大多数被 bbox 上限挡掉）
+      let gridBudget = 8;
       const fitArea = (p) => {
         const fs0 = Number(p.style && p.style.fontSize) || 12;
         const fsMin = Math.max(10, Math.ceil(fs0 * 0.25));
@@ -1362,7 +1364,30 @@ export function createLabelLayers() {
         //    取“字号最大、同字号离形心最近”的那个；只有比现有结果**更大**才采用。
         //    （不动格子外的任何东西；没有更大的位置 → 原样保留。）
         const curFs0 = hit ? hit.fs : 0;
-        if (curFs0 < fs0 && visRings && visRings.length && p.kind === 'province') {
+        // ⚠️ 2026-12-15（性能）：网格搜索只给“值得”的标签跑 —— 全图缩放时 300 个省都会
+        //    curFs<fs0，若逐个 100+80 个点二分，开图会卡到超时（scale probe 实测卡死）。
+        //    ① 先用**可见环 bbox 反推字号上限**（文本盒在 bbox 里最多能放多大），上限 ≤ 现结果就不跑；
+        //    ② 每次 plan 最多跑 `GRID_BUDGET` 个（按 plan 顺序先到先得）。
+        let gridDo = false;
+        if (curFs0 < fs0 && visRings && visRings.length && p.kind === 'province' && gridBudget > 0) {
+          let gx0 = Infinity, gy0 = Infinity, gx1 = -Infinity, gy1 = -Infinity;
+          for (const ring of visRings) for (const q of ring) {
+            if (q[0] < gx0) gx0 = q[0];
+            if (q[0] > gx1) gx1 = q[0];
+            if (q[1] < gy0) gy0 = q[1];
+            if (q[1] > gy1) gy1 = q[1];
+          }
+          const m0 = measure(String(p.text || ''), p) || {};
+          const w0 = Math.max(1, Number(m0.w) || 0), h0 = Math.max(1, Number(m0.h) || 0);
+          const rot0 = Number(p.rotate) || 0;
+          const co0 = Math.abs(Math.cos(rot0)), si0 = Math.abs(Math.sin(rot0));
+          const boxW0 = w0 * co0 + h0 * si0, boxH0 = w0 * si0 + h0 * co0;
+          const bboxCap = Math.floor(fs0 * Math.min(
+            ((gx1 - gx0) * scale) / boxW0, ((gy1 - gy0) * scale) / boxH0));
+          gridDo = bboxCap > curFs0;
+        }
+        if (gridDo) {
+          gridBudget -= 1;
           const lo = Math.max(fsMin, curFs0 + 1);
           const grid = [];
           let bestRing = null, bestArea = -1;

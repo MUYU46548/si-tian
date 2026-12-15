@@ -134,38 +134,69 @@ export function mergeCoastLines(lines) {
   const list = (Array.isArray(lines) ? lines : [])
     .filter((l) => Array.isArray(l) && l.length >= 2)
     .map((l) => l.map(_pt));
-  const closed = (l) => l.length >= 3 && Math.hypot(l[0].x - l[l.length - 1].x, l[0].y - l[l.length - 1].y) <= 0.05;
-  let changed = true;
-  while (changed) {
-    changed = false;
-    let best = null;
-    for (let i = 0; i < list.length; i++) {
-      if (closed(list[i])) continue;
-      for (let j = i + 1; j < list.length; j++) {
-        const a = list[i], b = list[j];
-        if (closed(b)) continue;
-        for (const [ea, eb] of [[1, 0], [1, 1], [0, 0], [0, 1]]) {
-          const pa = ea ? a[a.length - 1] : a[0];
-          const pb = eb ? b[b.length - 1] : b[0];
-          if (!(Math.hypot(pa.x - pb.x, pa.y - pb.y) <= 0.05)) continue;
-          const aPrev = ea ? a[a.length - 2] : a[1];
-          const bNext = eb ? b[b.length - 2] : b[1];
-          const u = _unit(pa.x - aPrev.x, pa.y - aPrev.y);
-          const v = _unit(bNext.x - pb.x, bNext.y - pb.y);
-          const turn = Math.acos(Math.max(-1, Math.min(1, u.x * v.x + u.y * v.y))) * 180 / Math.PI;
-          if (turn > 110) continue;
-          if (!best || turn < best.turn) best = { i, j, ea, eb, turn };
+  const EPS = 0.05;
+  const closedOf = (l) => l.length >= 3 && Math.hypot(l[0].x - l[l.length - 1].x, l[0].y - l[l.length - 1].y) <= EPS;
+  const done = [];
+  let open = [];
+  for (const l of list) { if (closedOf(l)) done.push(l); else open.push(l); }
+  // 🔴 2026-12-15（性能）：旧实现是 O(n³)—— `while(changed)` 每轮只合并**一对**，内层对 n 条链
+  //    两两试 4 个端点组合；本项目（300 省 / 无海省，走 buildLandUnionCoastLines）实测 **10,249 条
+  //    海岸链** → CPU 采样 29.6 s 里有 **21.3 s** 在 `mergeCoastLines`/`closed`（coastFromProvinces.js:133/137），
+  //    开图要卡半分钟。改成**端点哈希索引 + 一轮并行合并**（每轮 O(n)，轮数 ≈ log n）：
+  //    端点按 0.05 量化成群 → 只在同点候选里算转角（≤110°）→ 按转角升序贪心配对（与原实现
+  //    “全局最小转角优先”同一取向）→ 合并；闭环进 done，其余进下一轮。
+  for (let round = 0; round < 64 && open.length > 1; round++) {
+    const idx = new Map();
+    for (let ci = 0; ci < open.length; ci++) {
+      const l = open[ci];
+      for (const side of [0, 1]) {
+        const p = side ? l[l.length - 1] : l[0];
+        const k = Math.round(p.x / EPS) + '|' + Math.round(p.y / EPS);
+        let a = idx.get(k);
+        if (!a) { a = []; idx.set(k, a); }
+        a.push({ ci, side });
+      }
+    }
+    const turnAt = (a, sa, b, sb) => {
+      const pa = sa ? a[a.length - 1] : a[0];
+      const pb = sb ? b[b.length - 1] : b[0];
+      if (Math.hypot(pa.x - pb.x, pa.y - pb.y) > EPS) return -1;
+      const aPrev = sa ? a[a.length - 2] : a[1];
+      const bNext = sb ? b[b.length - 2] : b[1];
+      const u = _unit(pa.x - aPrev.x, pa.y - aPrev.y);
+      const v = _unit(bNext.x - pb.x, bNext.y - pb.y);
+      const turn = Math.acos(Math.max(-1, Math.min(1, u.x * v.x + u.y * v.y))) * 180 / Math.PI;
+      return turn <= 110 ? turn : -1;
+    };
+    const pairs = [];
+    for (const arr of idx.values()) {
+      if (arr.length < 2) continue;
+      for (let x = 0; x < arr.length; x++) {
+        for (let y = x + 1; y < arr.length; y++) {
+          const e = arr[x], f = arr[y];
+          if (e.ci === f.ci) continue;
+          const turn = turnAt(open[e.ci], e.side, open[f.ci], f.side);
+          if (turn < 0) continue;
+          pairs.push({ i: e.ci, sa: e.side, j: f.ci, sb: f.side, turn });
         }
       }
     }
-    if (!best) break;
-    const { i, j, ea, eb } = best;
-    const a = list[i], b = list[j];
-    const apts = ea ? a : a.slice().reverse();
-    const bpts = eb ? b.slice().reverse() : b;
-    const merged = apts.concat(bpts.slice(1));
-    list.splice(j, 1); list.splice(i, 1); list.push(merged);
-    changed = true;
+    if (!pairs.length) break;
+    pairs.sort((a, b) => a.turn - b.turn);
+    const used = new Uint8Array(open.length);
+    const next = [];
+    for (const p of pairs) {
+      if (used[p.i] || used[p.j]) continue;
+      used[p.i] = 1; used[p.j] = 1;
+      const a = open[p.i], b = open[p.j];
+      const apts = p.sa ? a : a.slice().reverse();
+      const bpts = p.sb ? b.slice().reverse() : b;
+      const merged = apts.concat(bpts.slice(1));
+      if (closedOf(merged)) done.push(merged); else next.push(merged);
+    }
+    for (let i = 0; i < open.length; i++) if (!used[i]) next.push(open[i]);
+    if (next.length === open.length) break;      // 保险：没进展就停
+    open = next;
   }
-  return list;
+  return done.concat(open);
 }

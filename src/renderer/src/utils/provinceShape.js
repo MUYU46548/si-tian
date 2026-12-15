@@ -587,18 +587,40 @@ const laplacianCache = new WeakMap();
 function laplacianSmooth(points, pins) {
   const hit = laplacianCache.get(points);
   if (hit && hit.pins === (pins || null)) return hit.out;
+  // 🔴 2026-12-15（性能）：40 趟 × 24 万点，旧写法每点每趟都 `vertexKeyOf(q)`（模板串）+ 新建 {x,y}
+  //    → 开图 CPU 采样里 laplacianSmooth 占 **1.2 s**（21.8%，仅次于 mergeCoastLines）。
+  //    改成：订子掩码只算一次（订子位置不动、键不会变）+ Float64 坐标数组就地迭代，
+  //    最后再落成 {x,y}；订子点仍返回**原对象**（保留 id/control 句柄）。
   let cur = points;
-  for (let pass = 0; pass < LAPLACIAN_PASSES; pass++) {
-    const n = cur.length;
-    if (n < 5) break;
-    const out = new Array(n);
-    for (let i = 0; i < n; i++) {
-      const q = cur[i];
-      if (pins && typeof pins.has === 'function' && pins.has(vertexKeyOf(q))) { out[i] = q; continue; }
-      const a = cur[(i - 1 + n) % n], b = cur[(i + 1) % n];
-      const x = px(q) * (1 - LAPLACIAN_LAMBDA) + (px(a) + px(b)) * 0.5 * LAPLACIAN_LAMBDA;
-      const y = py(q) * (1 - LAPLACIAN_LAMBDA) + (py(a) + py(b)) * 0.5 * LAPLACIAN_LAMBDA;
-      out[i] = { x, y };
+  const n0 = points.length;
+  if (n0 >= 5 && LAPLACIAN_PASSES > 0) {
+    let pinMask = null;
+    if (pins && typeof pins.has === 'function') {
+      pinMask = new Uint8Array(n0);
+      let anyPin = false;
+      for (let i = 0; i < n0; i++) {
+        if (pins.has(vertexKeyOf(points[i]))) { pinMask[i] = 1; anyPin = true; }
+      }
+      if (!anyPin) pinMask = null;
+    }
+    const xs = new Float64Array(n0), ys = new Float64Array(n0);
+    const bx = new Float64Array(n0), by = new Float64Array(n0);
+    for (let i = 0; i < n0; i++) { xs[i] = px(points[i]); ys[i] = py(points[i]); }
+    const lam = LAPLACIAN_LAMBDA;
+    for (let pass = 0; pass < LAPLACIAN_PASSES; pass++) {
+      for (let i = 0; i < n0; i++) {
+        if (pinMask && pinMask[i]) { bx[i] = xs[i]; by[i] = ys[i]; continue; }
+        const a = i === 0 ? n0 - 1 : i - 1;
+        const b = i === n0 - 1 ? 0 : i + 1;
+        bx[i] = xs[i] * (1 - lam) + (xs[a] + xs[b]) * 0.5 * lam;
+        by[i] = ys[i] * (1 - lam) + (ys[a] + ys[b]) * 0.5 * lam;
+      }
+      xs.set(bx);
+      ys.set(by);
+    }
+    const out = new Array(n0);
+    for (let i = 0; i < n0; i++) {
+      out[i] = (pinMask && pinMask[i]) ? points[i] : { x: xs[i], y: ys[i] };
     }
     cur = out;
   }
