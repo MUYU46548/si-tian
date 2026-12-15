@@ -3,6 +3,8 @@
 > 写给下一个接手的人/AI。读完这份就该能改、能验、不踩已知坑。
 > 落盘日期 2026-12-14（第一版 `5814c29`；同日第二轮加城郭），文件 **1744 行**。
 > **2026-12-15 补 P0 形状调优**：`--grain` 形状读数脚本 + 站点去重 + 场/街距/块长重调（§5 / §6 6.22~6.25）。
+> **2026-12-15 补 P1 城郊过渡**：`buildSuburb`/`drawSuburb`（城门外关厢：沿街铺面 + 细碎院落；残城缺口溢出街区 + 遗址公园 + 碑）+
+> 读数脚本 `probe_city_proto.mjs --suburb`（§5 / §6.26）。
 > **行号会随改动漂移**，按函数名检索，别按行号定位。
 
 ---
@@ -45,6 +47,9 @@
   `node scripts/tests/tools/probe_city_proto.mjs`（把脚本跑在假 DOM 上，不起浏览器、秒级，直接读几何）。
   `--sweep` = 5 seed × 3 骨架，闸门：墙段在水上 0 / 断口不在水上 0 / 护城河断头离水 ≤2 / 门都有桥 / 墙外街区 ≤3。
   `--json` 给脚本用。**别用"我觉得像"下结论**（判据可复验）。
+- **P1 城郊过渡读数（2026-12-15 新增）**：`node scripts/tests/tools/probe_city_proto.mjs --suburb [--era stone|earth|ruin] [--seed N] [--json] [--gate]`
+  → 关厢簇数 / 沿街铺面 / 院内细碎地块 / 溢出街区 / 遗址公园 / 碑 · **墙外 200px 细地块覆盖率** ·
+  残城**缺口内建成率**；`--gate` 不达标退 1（stone/earth 要关厢≥1 簇且覆盖率>0；ruin 要覆盖率>0、缺口建成率>0、遗址公园≥1）。
 - **P0 形状读数（2026-12-15 新增）**：`node scripts/tests/tools/probe_city_proto.mjs --grain`
   （可加 `--json` / `--seed N --skel r|grid|mixed --curv C --den D --blk B` / `--file <html>` 测副本）：
   输出 街区四边率 / 长宽比中位（p25/p75）+ 均面积短长边 / 同心偏置 / 四岔口率（三岔/多岔）/
@@ -94,6 +99,7 @@ CFG / SEED
 | 时代 | `CFG.era` `ERA` `eraNow` `WALL_PAL` `wallPal` `MOAT_PAL` | 墙形制/壕种类/门数/街宽倍率/完整度（`ERA` 是唯一来源） |
 | 城郭 | `urbanWallLoop` `simplifyLoop` `tidyLoop` `offsetLoop` `densifyWall` `wallDry` `wallGates` `wallTowers` `wallMoat` `moatToWater` `buildWall` | 墙基线（射线+滞回）→ 简化/整理 → 进出水断成 `solid` → 门（官道穿墙 + 主干贴墙）→ 角塔/沿墙补塔 → 护城河沿外侧偏移并挖进水里 |
 | 城郭绘制 | `drawWall` `drawMoat` `rectAt` `strokeOne` `WALL` `WALL_PAL` | 两遍描（外描边+石色）+ 敌台圆点 + 门洞方墩/穿门路/跨壕桥 |
+| 城郊过渡（P1） | `buildSuburb` `drawSuburb` `pointInPoly` | 城门外关厢（关厢路 + 沿街铺面 + 后排细碎院落）；残城拆墙缺口溢出街区 + 遗址公园 + 碑（`CITY_DATA.suburb`，在郊野后 / 城内街区前画） |
 | 道路 | `ROAD` `drawRoad` `trimRuns` `cleanNetwork` `drawStreets` `drawBridges` | 等级宽度表（唯一来源）→ 剪裁到城区（0.14）→ 并断头/删残段 → 按等级描 → 桥 |
 | 顺城街 | `wallSideStreet` | 沿城墙内侧偏移 8.5px 的一圈；不画就会有 16px 秃带（街网停在 0.19、墙在 0.115） |
 | 底图 | `drawBase` | 有城郭时城区底按**墙内平涂**；无墙才按 `urbanAt` 渐变 |
@@ -133,6 +139,17 @@ CFG / SEED
 | `stone` 砖石城 | 4.6 | 93% | 8 | 27 | 水壕 3 段 | 1.0 |
 | `earth` 土城 | 8.6（夯土+木栅） | 93% | 3 | 28 | **干壕** 4 段 | 0.82（窄巷） |
 | `ruin` 残城 | 3.4 | 38% | 3 | 16 | 水壕 5 段（随墙断） | 1.0 |
+
+P1 城郊过渡读数（`probe_city_proto.mjs --suburb`，默认 seed；括号 = 5 seed 范围）：
+
+| 档 | 关厢簇 / 沿街铺面 / 院落 | 溢出街区 / 遗址公园 / 碑 | 墙外 200px 细地块覆盖率 | 残城缺口建成率 |
+|---|---|---|---|---|
+| `stone` | 7 / 85 / 28（7~8 簇，覆盖 1.54~2.41%） | 0 / 0 / 0 | **1.75%** | — |
+| `earth` | 3 / 33 / 9 | 0 / 0 / 0 | **0.62%** | — |
+| `ruin` | 2 / 29 / 7（0~3 簇，覆盖 2.83~6.05%） | 8 / 1 / 1 | **3.64%** | **63.5%**（63.5~80.1%，12 段） |
+
+> seed 33 的 ruin **陆门 0 道**（门全被残墙断口过滤）→ 关厢 0 簇属正常，判据只看覆盖/缺口/公园。
+> 生成 221→222ms / 烘焙 127→130ms（P1 只多一层静态小地块，帧 0ms 不变）。
 
 这些数字在状态栏直接打出来。**帧耗时涨到几十 ms 就是烘焙失效了**（有人把地物画回了 `render()`）。
 换 seed/骨架这些数字当然会变；要看"有没有改坏"用探针（`--sweep` / `--eras` / `--streets` 的闸门），不要死记数字。
@@ -247,6 +264,15 @@ CFG / SEED
 ⚠️ 改这组数后**必须重跑 `--sweep`（城郭五闸门）与 `--eras`**：干道（arterials）由场/流线决定，城门/敌台/护城河跟着变
 （P0 后 15 组仍全达标；stone 敌台 27 / ruin 敌台 16）。
 
+**6.26 P1 城郊过渡（关厢 / 残城缺口）几个坑**
+- `ERA[x]` 没有 `era` 字段（只有 `name/thick/...`）：`eraNow().era` 恒 undefined → 时代判断会静默走错分支（关厢 hash / 残城溢出全不生效）。用 `wall.era`（buildWall 返回值里就是 CFG.era）。
+- `moatD/moatW` 在 **wall** 上不在 gate 上：`g.moatD` 是 undefined → 起点 NaN → 整条关厢路一根都不长（全 0 簇）。
+- ruin 可能是 **0 道陆门**（`--era ruin` 的 solidify 过滤会清掉门，seed 33 实测 gates 0）：P1 判据里"关厢≥1 簇"只约束 stone/earth，ruin 看缺口建成率 + 遗址公园。
+- 关厢方向别只用墙外法向：贴门那条路的方向（`g.ang` 朝外 ×0.7 + `g.n`×0.5 归一）才对——"沿出城的路长出关厢"。
+- 高度上限放宽到 `heightAt < 0.32`：0.2 会把靠山的北门关厢整片挡掉（seed 101）。
+- 残城哪些非实心段是"拆掉的墙"、哪些是水口：按段中点 `waterDist > 5` 且外侧也不贴水来分；溢出的每块宽度 15~23px（~18px 一切），最长一段中间 3~4 块改遗址公园（宽 30）+ 碑（`旧城垣`，`labels.relics`）。
+- 探针覆盖率的坑：① 缺口内建成率**不能**拿 `CITY_DATA.cells` 全集判（未筛的 Voronoi 单元铺满城外，恒 100%）——必须照 `drawBlocks` 口径筛画出来的街区；② `waterDist` 每点扫 260 段，覆盖率采样上万点必须按 8px 格缓存，否则一次读数 +10s。
+
 ## 7. 抄源映射（改算法前先看这里，别自己发明）
 
 | 本文件 | 上游（`E:/CODE/CangKu/Temp/cartographer-src`，MIT） | 台账 |
@@ -258,6 +284,7 @@ CFG / SEED
 | `urbanWallLoop` `simplifyLoop` `tidyLoop` `offsetLoop` `densifyWall` `wallGates` `wallTowers` | `src/settlement/walls.ts`：`wallFromLoop`（进出水断成 solid / 干道交点设门 / 断口两端塔 + 角塔 + 沿墙补塔）+ `insetLoop`/`simplifyLoop`/`cleanLoop`/`bastioned` | #6 |
 | `wallMoat` `moatToWater` | 同上 `moatOf`：外侧等距偏移、临水段不挖、两头 `toWater` 挖进水里、门外架桥 | #6 |
 | `buildCountry` / `furlongAngle` | `src/settlement/outer.ts` farm / wild / vegetation | #6 |
+| `buildSuburb`（关厢/沿路细碎地块） | `src/settlement/generate.ts`：城门外沿路长关厢（`suburb`，2018 行附近 `pa.type='suburb'` / 2162 行 `case 'suburb'`） | #6 |
 | `FIELD_COLOR` / `PAL` | OSM Carto 的 landuse 配色与道路描边习惯 | #10 |
 
 **没抄的部分（有明确上游先例）**：瓮城 `barbican`（方形/半圆外堡，外门错位内门）、棱堡 `bastioned`、
@@ -283,14 +310,16 @@ CFG / SEED
 > 四条硬指标（2026-12-15 **已做**）：`probe_city_proto.mjs --grain` 出 四岔口率 / 街区四边率 / 宗地沿街率 / 主街连续度
 > + 长宽比中位 + 同心偏置；P0 调参后读数见 §5。
 
-1. **P1 城郊过渡带**：城区直接贴农田，缺半城市化的细碎地块（墙外 200px 细地块覆盖率、沿街铺面、关厢）。
-2. **P2 时代收尾**：`open` 开城档、时代联动词表（衙署↔市政厅）与街网形态（土城尽端巷、近代林荫道）；
-   残城缺口被街区吃 + 遗址公园/碑。（顺带：土城真实夯土层/木栅细节）
-3. **P3 细节**：水系地理形态（汊道/湿地/江心洲）、label 避让、路口渠化、城郭细项（瓮城/马面/水门体量/桥栏桥名）。
-4. **街区几何层（P0 遗留）**：街区四边率结构性 ~8%（§6.23）——要"方正街区/高四边率"需换几何（街区=路网面，或对齐站点行），
-   不是场/街距参数能解；不阻塞 P1/P2，但别在调参上继续磨四边率。
-5. **语义可配置**：`NAME_A/NAME_B` 与 POI 词表现硬编码前现代，应按「世界观/时代 → 词表」抽配置。
-6. **P4 接线**（观感稳定后再做）：生成器进产品 `cityPlan.js` + px→米（§8）。
+> P1 城郊过渡（2026-12-15 **已做**）：`buildSuburb`/`drawSuburb` + `probe_city_proto.mjs --suburb` 读数（§5 / §6.26）。
+> 已覆盖：城门外关厢（沿出城路一条关厢路、两侧沿街铺面、后排细碎院落）、残城拆墙缺口溢出街区 + 遗址公园 + 碑（`旧城垣`）。
+
+1. **P2 时代收尾**：`open` 开城档、时代联动词表（衙署↔市政厅）与街网形态（土城尽端巷、近代林荫道）；（顺带土城夯土层/木栅细节）
+   残城还可加：缺口处"关厢/铺面"随时代变成近代街（属 P2 词表/街网项）；关厢命名（东关/西关）。
+2. **P3 细节**：水系地理形态（汊道/湿地/江心洲）、label 避让、路口渠化、城郭细项（瓮城/马面/水门体量/桥栏桥名）。
+3. **街区几何层（P0 遗留）**：街区四边率结构性 ~8%（§6.23）——要"方正街区/高四边率"需换几何（街区=路网面，或对齐站点行），
+   不是场/街距参数能解；不阻塞 P2，但别在调参上继续磨四边率。
+4. **语义可配置**：`NAME_A/NAME_B` 与 POI 词表现硬编码前现代，应按「世界观/时代 → 词表」抽配置。
+5. **P4 接线**（观感稳定后再做）：生成器进产品 `cityPlan.js` + px→米（§8）。
 
 ## 10. 不许做的事
 

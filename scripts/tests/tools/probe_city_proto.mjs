@@ -6,6 +6,8 @@
 //   node scripts/tests/tools/probe_city_proto.mjs --seed 7 --skel grid
 //   node scripts/tests/tools/probe_city_proto.mjs --grain [--json] [--seed N --skel r --curv C --den D --blk B --file P]
 //                                                                 # 街网形状读数（P0）：四岔口率/街区四边率/宗地沿街率/主街连续度/长宽比/同心偏置
+//   node scripts/tests/tools/probe_city_proto.mjs --suburb [--era stone|earth|ruin] [--json] [--gate]
+//                                                                 # P1 城郊过渡读数：关厢/墙外200px细地块覆盖率/残城缺口建成率
 //   node scripts/tests/tools/probe_city_proto.mjs --sweep         # 多 seed × 三骨架，只出结论行
 //   node scripts/tests/tools/probe_city_proto.mjs --streets | --eras
 //
@@ -440,6 +442,113 @@ function grainStats(P) {
   };
 }
 
+// ── --suburb：P1 城郊过渡读数 ────────────────────────────────────────────
+//   墙外 200px 内"细地块覆盖率" = 城墙外 (2,200]px 的陆地采样点落在关厢细地块/溢出街区/遗址公园里的比例
+//   残城缺口内建成率 = 非实心、不贴水的墙段外侧 2~18px 带内采样点被街区（城内街区或溢出街区）覆盖的比例
+function pointInPolyP(poly, x, y) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if ((a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
+  }
+  return c;
+}
+function makePolyIndex(polys) {
+  const arr = [];
+  for (const p of polys) {
+    if (!p || p.length < 3) continue;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const q of p) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
+    arr.push({ p, x0, y0, x1, y1 });
+  }
+  return (x, y) => {
+    for (const it of arr) if (x >= it.x0 && x <= it.x1 && y >= it.y0 && y <= it.y1 && pointInPolyP(it.p, x, y)) return true;
+    return false;
+  };
+}
+function suburbStats(P) {
+  const W = P.CITY_DATA.wall;
+  const S = P.CITY_DATA.suburb || { blocks: [], lots: [], lanes: [], parks: [], steles: [], stats: {} };
+  const st = S.stats || {};
+  const built = makePolyIndex([...S.blocks.map((b) => b.poly), ...S.lots, ...S.parks.map((p) => p.poly)]);
+  const wcache = new Map();     // 水面判定按 8px 格缓存（waterDist 每次 260 点扫描，采样上万次太慢）
+  const wd = (x, y) => {
+    const k = ((x / 8) | 0) * 8192 + ((y / 8) | 0);
+    let v = wcache.get(k);
+    if (v === undefined) { v = P.waterDist([x, y]); wcache.set(k, v); }
+    return v;
+  };
+  const loop = W.loop, n = loop.length;
+  let cx = 0, cy = 0;
+  for (const q of loop) { cx += q[0] / n; cy += q[1] / n; }
+  let w0 = 1e9, w1 = 1e9, w2 = -1e9, w3 = -1e9;
+  for (const q of loop) { w0 = Math.min(w0, q[0]); w1 = Math.min(w1, q[1]); w2 = Math.max(w2, q[0]); w3 = Math.max(w3, q[1]); }
+  let total = 0, hit = 0;
+  for (let y = w1 - 200; y <= w3 + 200; y += 5) for (let x = w0 - 200; x <= w2 + 200; x += 5) {
+    let bd = 1e9;
+    for (let i = 0; i < n && bd > 2; i++) {
+      const d = segDist([x, y], loop[i], loop[(i + 1) % n]);
+      if (d < bd) bd = d;
+    }
+    if (bd <= 2 || bd > 200) continue;
+    if (pointInPolyP(loop, x, y)) continue;
+    if (wd(x, y) < 1.5) continue;
+    total++;
+    if (built(x, y)) hit++;
+  }
+  let gapN = 0, gapTotal = 0, gapHit = 0;
+  if (W.era === 'ruin') {
+    // 与 drawBlocks 同口径的"画出来的城内街区"（不拿未筛的 Voronoi 单元——那会盖满城郊）
+    const drawnCells = [];
+    for (const cell of P.CITY_DATA.cells) {
+      if (cell.length < 3) continue;
+      let sx = 0, sy = 0;
+      for (const p of cell) { sx += p[0]; sy += p[1]; }
+      const cx = sx / cell.length, cy = sy / cell.length;
+      if (P.urbanAt(cx, cy) < 0.14) continue;
+      let span = 0, edgeOk = true;
+      for (const p of cell) {
+        span = Math.max(span, Math.abs(p[0] - cx), Math.abs(p[1] - cy));
+        if (P.urbanAt(p[0], p[1]) < 0.10) edgeOk = false;
+      }
+      if (span > 92 || !edgeOk) continue;
+      const nr = P.nearRiver(cx, cy);
+      if (nr.d < nr.half) continue;
+      drawnCells.push(cell);
+    }
+    const cellIdx = makePolyIndex(drawnCells);
+    const anyBuilt = (x, y) => built(x, y) || cellIdx(x, y);
+    for (let i = 0; i < n; i++) {
+      if (W.solid[i]) continue;
+      const a = loop[i], b = loop[(i + 1) % n];
+      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      if (wd(mx, my) < 5) continue;
+      gapN++;
+      const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+      let nx = -dy / L, ny = dx / L;
+      if (nx * (mx - cx) + ny * (my - cy) < 0) { nx = -nx; ny = -ny; }
+      const steps = Math.max(1, Math.round(L / 4));
+      for (let k = 0; k < steps; k++) {
+        const t = (k + 0.5) / steps;
+        const px = a[0] + dx * t, py = a[1] + dy * t;
+        for (let dd = 2; dd <= 18; dd += 4) {
+          const qx = px + nx * dd, qy = py + ny * dd;
+          if (wd(qx, qy) < 1) continue;
+          gapTotal++;
+          if (anyBuilt(qx, qy)) gapHit++;
+        }
+      }
+    }
+  }
+  return {
+    era: W.era,
+    clusters: st.clusters || 0, lots: st.lots || 0, innerBlocks: (st.blocks || 0) - (st.gapBlocks || 0), gapBlocks: st.gapBlocks || 0,
+    lanes: S.lanes.length, parks: S.parks.length, steles: S.steles.length,
+    bandCover: total ? hit / total : 0, bandSamples: total,
+    gapRuns: gapN, gapCover: gapTotal ? gapHit / gapTotal : 0, gapSamples: gapTotal,
+  };
+}
+
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(`--${k}`); return i >= 0 ? args[i + 1] : d; };
 
@@ -566,6 +675,20 @@ if (args.includes('--eras')) {
   }
   console.log(bad ? `\n${bad} 档不达标` : '\n三档全部达标');
   process.exit(bad ? 1 : 0);
+}
+
+if (args.includes('--suburb')) {
+  const o = { seed: Number(opt('seed', 20261214)), skel: opt('skel', 'radial'), era: opt('era', '') };
+  const { P } = load(o);
+  const s = suburbStats(P);
+  if (args.includes('--json')) { process.stdout.write(JSON.stringify(s) + '\n'); process.exit(0); }
+  console.log(`时代 ${s.era} | 关厢 ${s.clusters} 簇（沿街铺面 ${s.lots} · 院落 ${s.innerBlocks} · 路 ${s.lanes} 条）| 溢出街区 ${s.gapBlocks} · 遗址公园 ${s.parks} · 碑 ${s.steles}`);
+  console.log(`墙外 200px 细地块覆盖率 ${(s.bandCover * 100).toFixed(2)}%（陆地采样 ${s.bandSamples} 点，水上已剔）`);
+  if (s.era === 'ruin') console.log(`残城缺口 ${s.gapRuns} 段 | 缺口内建成率 ${(s.gapCover * 100).toFixed(1)}%（采样 ${s.gapSamples} 点）| 遗址公园 ${s.parks} 处 · 碑 ${s.steles} 块`);
+  else console.log('（非残城时代：无缺口判据）');
+  const ok = (s.era === 'ruin' || s.clusters > 0) && s.bandCover > 0 && (s.era !== 'ruin' || (s.gapCover > 0 && s.parks > 0));
+  console.log(ok ? (s.era === 'ruin' ? 'P1 判据达标（残城：覆盖率>0 · 缺口建成率>0 · 遗址公园≥1）' : 'P1 判据达标（关厢≥1 簇 · 覆盖率>0）') : 'P1 判据不达标');
+  process.exit(args.includes('--gate') && !ok ? 1 : 0);
 }
 
 if (args.includes('--grain')) {
