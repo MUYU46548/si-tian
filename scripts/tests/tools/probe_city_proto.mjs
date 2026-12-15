@@ -120,6 +120,16 @@ export function measure(P) {
     m.drawn++;
     if (!inside([cx, cy])) m.outCells++;
   }
+  // 尽端巷（土城）：巷子总长 / 街网总长
+  const bl = P.CITY_DATA.blind || [];
+  let blindLen = 0;
+  for (const l of bl) for (let i = 1; i < l.length; i++) blindLen += Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]);
+  let streetLen = 0;
+  for (const arr of [P.CITY_DATA.major, P.CITY_DATA.minor, P.CITY_DATA.arterials]) {
+    for (const l of arr) for (let i = 1; i < l.length; i++) streetLen += Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]);
+  }
+  m.blindN = bl.length;
+  m.blindRatio = streetLen ? blindLen / streetLen : 0;
   return m;
 }
 
@@ -658,22 +668,43 @@ if (args.includes('--streets')) {
 }
 
 if (args.includes('--eras')) {
-  // 时代闸门：每档只判它该成立的（干壕不挖进水里、残城必然有断口）
+  // 时代闸门：每档只判它该成立的（干壕不挖进水里、残城必然有断口、开城无墙只留环路、词表随时代切换）
+  const VOCAB = {
+    stone: { pois: ['衙署', '文庙', '市集'], ward: '坊' },
+    earth: { pois: ['衙署', '文庙', '市集'], ward: '坊' },
+    ruin: { pois: ['衙署', '文庙', '市集'], ward: '坊' },
+    open: { pois: ['市政厅', '学堂', '市场'], ward: '街' },
+  };
+  const vocabOf = (P) => {
+    const L = P.CITY_DATA.labels;
+    const names = L.pois.map((p) => p[0]);
+    const ward = (L.wards[0] || [''])[0].slice(-1);
+    return { names, ward, text: names.slice(0, 3).join('/') + '·' + ward };
+  };
+  const vocabOk = (P, era) => {
+    const v = VOCAB[era];
+    const w = vocabOf(P);
+    return v.pois.every((n) => w.names.includes(n)) && w.ward === v.ward;
+  };
   const want = {
-    stone: (m) => m.moatKind === 'water' && m.solidRatio > 0.85 && m.gates >= 4 && m.wetSolid === 0 && m.dryGap === 0 && m.gatesNoBridge === 0,
-    earth: (m) => m.moatKind === 'dry' && m.thick >= 8 && m.gates <= 3 && m.wetSolid === 0 && m.dryGap === 0,
-    ruin: (m) => m.moatKind === 'water' && m.solidRatio > 0.22 && m.solidRatio < 0.62 && m.gates <= 3 && m.wetSolid === 0,
+    stone: (m, P) => m.moatKind === 'water' && m.solidRatio > 0.85 && m.gates >= 4 && m.wetSolid === 0 && m.dryGap === 0 && m.gatesNoBridge === 0 && vocabOk(P, 'stone'),
+    earth: (m, P) => m.moatKind === 'dry' && m.thick >= 8 && m.gates <= 3 && m.wetSolid === 0 && m.dryGap === 0 && m.blindRatio > 0.01 && vocabOk(P, 'earth'),
+    ruin: (m, P) => m.moatKind === 'water' && m.solidRatio > 0.22 && m.solidRatio < 0.62 && m.gates <= 3 && m.wetSolid === 0 && vocabOk(P, 'ruin'),
+    open: (m, P) => m.solidRatio === 0 && m.moatRuns === 0 && m.gates >= 4 && m.towers === 0 && m.wetSolid === 0 && vocabOk(P, 'open'),
   };
   let bad = 0;
-  console.log('时代  完整度 墙厚 城门 敌台 壕(种类/段) 墙在水上 门无桥 判定');
-  for (const era of ['stone', 'earth', 'ruin']) {
+  const blind = {};
+  console.log('时代  完整度 墙厚 城门 敌台 壕(种类/段) 墙在水上 门无桥 尽端巷% 词表                 判定');
+  for (const era of ['stone', 'earth', 'ruin', 'open']) {
     const { P } = load({ era });
     const m = measure(P);
-    const ok = want[era](m);
+    blind[era] = m.blindRatio;
+    const ok = want[era](m, P);
     if (!ok) bad++;
-    console.log(`${era.padEnd(5)} ${(m.solidRatio * 100).toFixed(0).padStart(4)}% ${String(m.thick).padStart(5)} ${String(m.gates).padStart(4)} ${String(m.towers).padStart(4)} ${(m.moatKind + '/' + m.moatRuns).padStart(9)} ${String(m.wetSolid).padStart(7)} ${String(m.gatesNoBridge).padStart(6)} ${ok ? '✓' : '✗ 不达标'}`);
+    console.log(`${era.padEnd(5)} ${(m.solidRatio * 100).toFixed(0).padStart(4)}% ${String(m.thick).padStart(5)} ${String(m.gates).padStart(4)} ${String(m.towers).padStart(4)} ${(m.moatKind + '/' + m.moatRuns).padStart(9)} ${String(m.wetSolid).padStart(7)} ${String(m.gatesNoBridge).padStart(6)} ${(m.blindRatio * 100).toFixed(1).padStart(6)}% ${vocabOf(P).text.padEnd(20)} ${ok ? '✓' : '✗ 不达标'}`);
   }
-  console.log(bad ? `\n${bad} 档不达标` : '\n三档全部达标');
+  if (!(blind.earth > blind.stone)) { bad++; console.log(`  ✗ 土城尽端巷比例(${(blind.earth * 100).toFixed(1)}%) 未大于 砖石城(${(blind.stone * 100).toFixed(1)}%)`); }
+  console.log(bad ? `\n${bad} 项不达标` : '\n四档全部达标（尽端巷 土城 > 砖石城 ✓）');
   process.exit(bad ? 1 : 0);
 }
 

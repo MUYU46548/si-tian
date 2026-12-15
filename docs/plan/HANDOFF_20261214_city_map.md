@@ -5,6 +5,8 @@
 > **2026-12-15 补 P0 形状调优**：`--grain` 形状读数脚本 + 站点去重 + 场/街距/块长重调（§5 / §6 6.22~6.25）。
 > **2026-12-15 补 P1 城郊过渡**：`buildSuburb`/`drawSuburb`（城门外关厢：沿街铺面 + 细碎院落；残城缺口溢出街区 + 遗址公园 + 碑）+
 > 读数脚本 `probe_city_proto.mjs --suburb`（§5 / §6.26）。
+> **2026-12-15 补 P2 时代收尾**：`open` 开城档（无城/环城林荫道/旧城门地名）、`ERA_WORDS` 词表随时代、土城尽端巷（上游 `blindAlleys` 移植）；
+> `--eras` 扩成四档闸门（open + 词表 + 尽端巷比例）（§5 / §6.27）。
 > **行号会随改动漂移**，按函数名检索，别按行号定位。
 
 ---
@@ -31,7 +33,7 @@
 - URL 参数（截图/排查用，不影响手工操作）：
   - `?skel=radial|grid|mixed` 骨架
   - `?curv=0..1` 弯曲度、`?den=0.5..2` 密度、`?blk=16..60` 街区长度
-  - `?era=stone|earth|ruin` 时代（砖石城 / 土城 / 残城；面板第二行也能切）
+  - `?era=stone|earth|ruin|open` 时代（砖石城 / 土城 / 残城 / 开城；面板第二行也能切）
   - `?seed=数字` 换一座城
   - `?z=2.6&cx=880&cy=430` 放大到指定城心（**必须走 `VIEW_HINT`**，见 §6.5）
 - 无头截图（Edge，**每次必须给独立的 `--user-data-dir`**，否则会复用旧实例截出旧图）：
@@ -96,11 +98,11 @@ CFG / SEED
 | 宗地 | `parcelsOf` | 内缩 → 每条临街边切前缘条带 → 垂直切面宽 → 内院二分 |
 | 郊野 | `buildCountry` `furlongAngle` `FIELD_COLOR` | 杜能圈用地/条田/林地/村落/郊野路 |
 | 桥 | `pairBridges` `riverFrame` | 跨江断头街配对成桥 |
-| 时代 | `CFG.era` `ERA` `eraNow` `WALL_PAL` `wallPal` `MOAT_PAL` | 墙形制/壕种类/门数/街宽倍率/完整度（`ERA` 是唯一来源） |
+| 时代 | `CFG.era` `ERA` `eraNow` `ERA_WORDS` `eraWords` `WALL_PAL` `wallPal` `MOAT_PAL` | 墙形制/壕种类/门数/街宽倍率/完整度/开城拆墙（`ERA` 唯一来源）；`ERA_WORDS` = 词表（POI 名/坊-街后缀/官道-公路名） |
 | 城郭 | `urbanWallLoop` `simplifyLoop` `tidyLoop` `offsetLoop` `densifyWall` `wallDry` `wallGates` `wallTowers` `wallMoat` `moatToWater` `buildWall` | 墙基线（射线+滞回）→ 简化/整理 → 进出水断成 `solid` → 门（官道穿墙 + 主干贴墙）→ 角塔/沿墙补塔 → 护城河沿外侧偏移并挖进水里 |
 | 城郭绘制 | `drawWall` `drawMoat` `rectAt` `strokeOne` `WALL` `WALL_PAL` | 两遍描（外描边+石色）+ 敌台圆点 + 门洞方墩/穿门路/跨壕桥 |
 | 城郊过渡（P1） | `buildSuburb` `drawSuburb` `pointInPoly` | 城门外关厢（关厢路 + 沿街铺面 + 后排细碎院落）；残城拆墙缺口溢出街区 + 遗址公园 + 碑（`CITY_DATA.suburb`，在郊野后 / 城内街区前画） |
-| 道路 | `ROAD` `drawRoad` `trimRuns` `cleanNetwork` `drawStreets` `drawBridges` | 等级宽度表（唯一来源）→ 剪裁到城区（0.14）→ 并断头/删残段 → 按等级描 → 桥 |
+| 道路 | `ROAD` `drawRoad` `trimRuns` `cleanNetwork` `drawStreets` `drawBridges` `blindAlleys` | 等级宽度表（唯一来源，含 `alley` 尽端巷）→ 剪裁到城区（0.14）→ 并断头/删残段 → 按等级描 → 桥；土城尽端巷单独剪裁绘制、不进 cleanNetwork |
 | 顺城街 | `wallSideStreet` | 沿城墙内侧偏移 8.5px 的一圈；不画就会有 16px 秃带（街网停在 0.19、墙在 0.115） |
 | 底图 | `drawBase` | 有城郭时城区底按**墙内平涂**；无墙才按 `urbanAt` 渐变 |
 | 标注 | `NAME_A/NAME_B` `nameAt` `labelAnchors` `buildLabels` `drawLabels` | 地名生成 + 从真实街区取锚点 + 门名按方位（东南/西北…），同名回退 `nameAt+门` |
@@ -132,13 +134,17 @@ CFG / SEED
 | 宗地沿街率 ≤5px | 83.6% | **91.3%**（90.6~92.5%） | 宗地顶点到路网 ≤5px；距路分布 ≤1/≤3/≤8/>8 = 35.4/19.0/5.3/3.4% |
 | 同心偏置 | 0.707 | **0.689**（0.621~0.689） | 倍角 \|cos 2(街向−绕城切向)\| 里程加权；各向同性基准 0.637 → 1=同心圈。降幅小但观感差别大（见 6.24） |
 
-时代三档（判据 `probe_city_proto.mjs --eras`，同一 seed）：
+时代四档（判据 `probe_city_proto.mjs --eras`，同一 seed；`--eras` 输出还带 尽端巷% 与 词表 两列）：
 
-| 档 | 墙厚 | 完整度 | 城门 | 敌台 | 壕 | 街宽 |
-|---|---|---|---|---|---|---|
-| `stone` 砖石城 | 4.6 | 93% | 8 | 27 | 水壕 3 段 | 1.0 |
-| `earth` 土城 | 8.6（夯土+木栅） | 93% | 3 | 28 | **干壕** 4 段 | 0.82（窄巷） |
-| `ruin` 残城 | 3.4 | 38% | 3 | 16 | 水壕 5 段（随墙断） | 1.0 |
+| 档 | 墙厚 | 完整度 | 城门 | 敌台 | 壕 | 街宽 | 尽端巷% | 词表（POI · 坊/街 · 官道名） |
+|---|---|---|---|---|---|---|---|---|
+| `stone` 砖石城 | 4.6 | 93% | 8 | 27 | 水壕 3 段 | 1.0 | 0.0% | 衙署/文庙/市集 · 坊 · 官道/驿路 |
+| `earth` 土城 | 8.6（夯土+木栅） | 93% | 3 | 28 | **干壕** 4 段 | 0.82（窄巷） | **3.8%**（157 条） | 同上 |
+| `ruin` 残城 | 3.4 | 38% | 3 | 16 | 水壕 5 段（随墙断） | 1.0 | 0.0% | 同上 |
+| `open` 开城 | 0（无墙） | 0% | 8（仅地名） | 0 | 无（**环城林荫道**） | 1.15 | 0.0% | **市政厅/学堂/市场 · 街 · 公路/大道** |
+
+> `open` 判据：solid 全灭（无墙无塔无壕）· 旧城门≥4 个仍作地名 · 词表切换（POI/街/公路）· 环城路两侧行道树；
+> 土城尽端巷 3.8% > 砖石城 0%（`--eras` 里交叉判）。earth 因抽掉 42% 副街改巷，街区数 408（grain：四边 10.5% / 长宽比 2.10）。
 
 P1 城郊过渡读数（`probe_city_proto.mjs --suburb`，默认 seed；括号 = 5 seed 范围）：
 
@@ -273,12 +279,21 @@ P1 城郊过渡读数（`probe_city_proto.mjs --suburb`，默认 seed；括号 =
 - 残城哪些非实心段是"拆掉的墙"、哪些是水口：按段中点 `waterDist > 5` 且外侧也不贴水来分；溢出的每块宽度 15~23px（~18px 一切），最长一段中间 3~4 块改遗址公园（宽 30）+ 碑（`旧城垣`，`labels.relics`）。
 - 探针覆盖率的坑：① 缺口内建成率**不能**拿 `CITY_DATA.cells` 全集判（未筛的 Voronoi 单元铺满城外，恒 100%）——必须照 `drawBlocks` 口径筛画出来的街区；② `waterDist` 每点扫 260 段，覆盖率采样上万点必须按 8px 格缓存，否则一次读数 +10s。
 
+**6.27 P2 时代收尾的坑**
+- `open` 拆墙顺序：`wallGates` 的候选要落在**实心段**上（`.filter` 查 `solid`）——所以必须先按常规算完 gates、splice 进 loop、拿完 `gateIdx`，**最后**再把 `solid` 全置 false（`E.teardown`）。先灭 solid 会把门全过滤掉 → 城门地名/关厢全丢。
+- `open` 时 `E.moat=0`：`wallMoat` 直接 `[]`（否则 `moatD` 只有 4.5 也会画一圈壕）；moat 为空 → `g.bridge` 判定自动 false。
+- `drawWall` 对 `open` 要**早退**画林荫道（环路 3.6px + 两侧 7px 间隔的树点）：不早退会拿 `thick=0` 去描墙（1.3px 边+负宽面线）并照画门墩。
+- 土城尽端巷三条边界：① 被抽走的副街**不进 `cellSites`**（巷子在街坊里面，不切地块）；② 巷子**不进 `cleanNetwork`**（<64px 残段会被删、26px 内断头会被接到别路上 → 全变通街）；单独 `runsOf(blind, 8)` + `drawRoad('alley')`；③ `blindAlleys` 的"路口"用 `PtHash.nearest(…,5)`（原型流线点距 5px，上游 4px 会漏）。
+- 词表切两处：`buildLabels`（POI 名、坊/街后缀）与 `drawLabels`（官道→公路/大道的 index 映射）；`labels.pois` 名字可直接给探针判词表。
+- 探针 `--eras` 现在四档：`open` 判 `solidRatio===0 && moatRuns===0 && gates>=4 && towers===0 && wetSolid===0 && vocabOk`；`earth` 判 `blindRatio>0.01`；末尾交叉判 `blind.earth > blind.stone`。
+
 ## 7. 抄源映射（改算法前先看这里，别自己发明）
 
 | 本文件 | 上游（`E:/CODE/CangKu/Temp/cartographer-src`，MIT） | 台账 |
 |---|---|---|
 | `buildField` / `fieldDir` | `src/settlement/tensor.ts` buildField（倍角场 + 模糊 + 双线性；干道走廊 = 其 road term `traits.road·exp(-d/reach)` 沿路方向） | SOURCES #6/#9 |
 | `traceStreamlines` | 同上 traceStreamlines（Jobard–Lefer，0.55·sep 停线） | #6/#9 |
+| `blindAlleys`（土城尽端巷） | `src/settlement/tensor.ts` blindAlleys + `generate.ts` 2022-2051（按 traits.blind 抽副街、巷子不切街坊、宽度 0.6×） | #6 |
 | `cellSites` | `src/settlement/tensor.ts` cellSites（沿主线切段、段中点向两侧量半格）+ `outer.ts makeSites` 的 `ok(q, s*0.75)` 站点最小间距去重 | #6 |
 | `parcelsOf` | `src/settlement/wards.ts` subdivide + Vanegas 2012 宗地 | #9 |
 | `urbanWallLoop` `simplifyLoop` `tidyLoop` `offsetLoop` `densifyWall` `wallGates` `wallTowers` | `src/settlement/walls.ts`：`wallFromLoop`（进出水断成 solid / 干道交点设门 / 断口两端塔 + 角塔 + 沿墙补塔）+ `insetLoop`/`simplifyLoop`/`cleanLoop`/`bastioned` | #6 |
@@ -312,14 +327,14 @@ P1 城郊过渡读数（`probe_city_proto.mjs --suburb`，默认 seed；括号 =
 
 > P1 城郊过渡（2026-12-15 **已做**）：`buildSuburb`/`drawSuburb` + `probe_city_proto.mjs --suburb` 读数（§5 / §6.26）。
 > 已覆盖：城门外关厢（沿出城路一条关厢路、两侧沿街铺面、后排细碎院落）、残城拆墙缺口溢出街区 + 遗址公园 + 碑（`旧城垣`）。
+> P2 时代收尾（2026-12-15 **已做**）：`open` 开城档（无墙 / 环城林荫道 / 旧城门地名）、`ERA_WORDS` 词表（POI·坊/街·官道/公路）、土城尽端巷（`blindAlleys`，3.8%）；`--eras` 四档闸门（§5 / §6.27）。
 
-1. **P2 时代收尾**：`open` 开城档、时代联动词表（衙署↔市政厅）与街网形态（土城尽端巷、近代林荫道）；（顺带土城夯土层/木栅细节）
-   残城还可加：缺口处"关厢/铺面"随时代变成近代街（属 P2 词表/街网项）；关厢命名（东关/西关）。
-2. **P3 细节**：水系地理形态（汊道/湿地/江心洲）、label 避让、路口渠化、城郭细项（瓮城/马面/水门体量/桥栏桥名）。
-3. **街区几何层（P0 遗留）**：街区四边率结构性 ~8%（§6.23）——要"方正街区/高四边率"需换几何（街区=路网面，或对齐站点行），
-   不是场/街距参数能解；不阻塞 P2，但别在调参上继续磨四边率。
-4. **语义可配置**：`NAME_A/NAME_B` 与 POI 词表现硬编码前现代，应按「世界观/时代 → 词表」抽配置。
-5. **P4 接线**（观感稳定后再做）：生成器进产品 `cityPlan.js` + px→米（§8）。
+1. **P3 细节**：水系地理形态（汊道/湿地/江心洲）、label 避让、路口渠化、城郭细项（瓮城/马面/水门体量/桥栏桥名）；
+   顺带小项：关厢命名（东关/西关）、土城夯土层/木栅细节、open 的街道名与现代地标（词表目前到 POI/街/路名三级）。
+2. **街区几何层（P0 遗留）**：街区四边率结构性 ~8%（§6.23）——要"方正街区/高四边率"需换几何（街区=路网面，或对齐站点行），
+   不是场/街距参数能解；不阻塞 P3，但别在调参上继续磨四边率。
+3. **语义可配置**：`ERA_WORDS` 已按时代切 POI/坊街/路名；`NAME_A/NAME_B`（城/坊/江名用字）仍硬编码前现代，纯「世界观→词表」配置未做。
+4. **P4 接线**（观感稳定后再做）：生成器进产品 `cityPlan.js` + px→米（§8）。
 
 ## 10. 不许做的事
 
