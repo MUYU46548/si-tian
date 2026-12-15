@@ -4,7 +4,10 @@
 // 用法：
 //   node scripts/tests/tools/probe_city_proto.mjs                 # 默认 seed 的明细
 //   node scripts/tests/tools/probe_city_proto.mjs --seed 7 --skel grid
+//   node scripts/tests/tools/probe_city_proto.mjs --grain [--json] [--seed N --skel r --curv C --den D --blk B --file P]
+//                                                                 # 街网形状读数（P0）：四岔口率/街区四边率/宗地沿街率/主街连续度/长宽比/同心偏置
 //   node scripts/tests/tools/probe_city_proto.mjs --sweep         # 多 seed × 三骨架，只出结论行
+//   node scripts/tests/tools/probe_city_proto.mjs --streets | --eras
 //
 // 判据（--sweep 每行都要成立）：
 //   墙段在水上 = 0        —— 城墙不许架在水面
@@ -54,7 +57,7 @@ const byId = (id) => { if (!els.has(id)) els.set(id, el()); return els.get(id); 
 /** 跑一遍原型，拿到内部数据 */
 export function load({ seed = 20261214, skel = 'radial', curv = '', den = '', blk = '', era = '' } = {}) {
   const q = `?seed=${seed}&skel=${skel}${curv ? `&curv=${curv}` : ''}${den ? `&den=${den}` : ''}${blk ? `&blk=${blk}` : ''}${era ? `&era=${era}` : ''}`;
-  const code = baseCode + '\n;globalThis.__P = { CITY_DATA, CITY, nearRiver, urbanAt, WALL, VIEW_HINT, LAKES, waterDist, landSegments, trimRuns: typeof trimRuns === \"undefined\" ? null : trimRuns, ROAD: typeof ROAD === \"undefined\" ? null : ROAD, cleanNetwork: typeof cleanNetwork === \"undefined\" ? null : cleanNetwork, wallSideStreet: typeof wallSideStreet === \"undefined\" ? null : wallSideStreet };';
+  const code = baseCode + '\n;globalThis.__P = { CITY_DATA, CITY, nearRiver, urbanAt, WALL, VIEW_HINT, LAKES, waterDist, landSegments, trimRuns: typeof trimRuns === \"undefined\" ? null : trimRuns, ROAD: typeof ROAD === \"undefined\" ? null : ROAD, cleanNetwork: typeof cleanNetwork === \"undefined\" ? null : cleanNetwork, wallSideStreet: typeof wallSideStreet === \"undefined\" ? null : wallSideStreet, parcelsOf: typeof parcelsOf === \"undefined\" ? null : parcelsOf, ihash: typeof ihash === \"undefined\" ? null : ihash, CFG: typeof CFG === \"undefined\" ? null : CFG };';
   const sandbox = {
     console,
     Math, Date, Number, String, Object, Array, Float32Array, Uint8Array, Uint8ClampedArray, Map, Set, JSON, isNaN,
@@ -116,6 +119,325 @@ export function measure(P) {
     if (!inside([cx, cy])) m.outCells++;
   }
   return m;
+}
+
+// ── --grain：街网形状读数（P0）──────────────────────────────────────────
+// 四条硬指标 + 街区长宽比：
+//   四岔口率     = 度数 4 的路口 / 所有路口(度≥3)        —— 越像网格越高
+//   街区四边率   = 4 边街区 / 画出来的街区               —— Voronoi 单元越方正越高
+//   宗地沿街率   = 有顶点贴着路网的宗地 / 全部宗地       —— 沿街切出来的宅基地比例
+//   主街连续度   = 主干/主街在路口有正对直行臂的臂占比   —— 主街被截断就越低
+//   街区长宽比   = 最小外接矩形长/宽的中位数（目标 2~4） —— 弧条/长条越大越长
+const D2 = (ax, ay, bx, by) => (ax - bx) ** 2 + (ay - by) ** 2;
+
+function aspectOf(poly) {
+  let best = 1e9, ratio = 1;
+  const n = poly.length;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i], b = poly[(i + 1) % n];
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
+    if (L < 1e-6) continue;
+    const ux = dx / L, uy = dy / L;
+    let minU = 1e9, maxU = -1e9, minV = 1e9, maxV = -1e9;
+    for (const p of poly) {
+      const u = p[0] * ux + p[1] * uy, v = -p[0] * uy + p[1] * ux;
+      if (u < minU) minU = u; if (u > maxU) maxU = u;
+      if (v < minV) minV = v; if (v > maxV) maxV = v;
+    }
+    const w = maxU - minU, h = maxV - minV;
+    if (w * h < best) { best = w * h; ratio = Math.max(w, h) / Math.max(1e-6, Math.min(w, h)); }
+  }
+  return ratio;
+}
+
+/** 与 drawBlocks 同口径筛"画出来的街区"（含 wi 序号，宗地 seed 用） */
+function drawnCellsOf(P) {
+  const out = [];
+  let wi = 0;
+  for (const cell of P.CITY_DATA.cells) {
+    if (cell.length < 3) continue;
+    let sx = 0, sy = 0;
+    for (const p of cell) { sx += p[0]; sy += p[1]; }
+    const cx = sx / cell.length, cy = sy / cell.length;
+    if (P.urbanAt(cx, cy) < 0.14) continue;
+    let span = 0, edgeOk = true;
+    for (const p of cell) {
+      span = Math.max(span, Math.abs(p[0] - cx), Math.abs(p[1] - cy));
+      if (P.urbanAt(p[0], p[1]) < 0.10) edgeOk = false;
+    }
+    if (span > 92 || !edgeOk) continue;
+    const nr = P.nearRiver(cx, cy);
+    if (nr.d < nr.half) continue;
+    out.push({ cell, cx, cy, idx: wi++ });
+  }
+  return out;
+}
+
+/** 与 drawStreets 同口径的路网：trunk / major(含顺城街) / minor → 剪裁 → 清路网 */
+function streetGroups(P) {
+  const runsOf = (lines, min) => {
+    const out = [];
+    for (const l of lines) for (const seg of P.landSegments(l, 0, 0.14)) out.push(seg);
+    return P.trimRuns(out, min);
+  };
+  const groups = [
+    { cls: 'trunk', runs: runsOf(P.CITY_DATA.arterials, 16) },
+    { cls: 'major', runs: [...runsOf(P.CITY_DATA.major, 12), ...(P.wallSideStreet ? P.trimRuns(P.wallSideStreet(), 12) : [])] },
+    { cls: 'minor', runs: runsOf(P.CITY_DATA.minor, 12) },
+  ];
+  if (P.cleanNetwork) P.cleanNetwork(groups);
+  return groups;
+}
+
+/** 路网线段索引（16px 格），给"宗地到最近路"当量尺 */
+function roadIndex(groups) {
+  const segs = [];
+  for (const g of groups) for (const r of g.runs) for (let k = 0; k + 1 < r.length; k++) segs.push([r[k], r[k + 1]]);
+  const CELL = 16, grid = new Map();
+  segs.forEach(([a, b], idx) => {
+    const x0 = Math.floor(Math.min(a[0], b[0]) / CELL), x1 = Math.floor(Math.max(a[0], b[0]) / CELL);
+    const y0 = Math.floor(Math.min(a[1], b[1]) / CELL), y1 = Math.floor(Math.max(a[1], b[1]) / CELL);
+    for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) {
+      const kk = `${gx},${gy}`; let arr = grid.get(kk); if (!arr) grid.set(kk, (arr = [])); arr.push(idx);
+    }
+  });
+  return (x, y) => {
+    let bd = 1e9;
+    const gx = Math.floor(x / CELL), gy = Math.floor(y / CELL);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      for (const idx of grid.get(`${gx + dx},${gy + dy}`) || []) {
+        const [a, b] = segs[idx];
+        const d = segDist([x, y], a, b);
+        if (d < bd) bd = d;
+      }
+    }
+    return bd;
+  };
+}
+
+/** 路口度数 + 主街直行贯通 */
+function junctionStats(groups) {
+  const runs = [];
+  groups.forEach((g) => g.runs.forEach((r) => runs.push({ r, cls: g.cls })));
+  const segs = [];
+  runs.forEach((ru, ri) => {
+    for (let k = 0; k + 1 < ru.r.length; k++) segs.push({ ri, a: ru.r[k], b: ru.r[k + 1] });
+  });
+  const CELL = 16, grid = new Map();
+  const bucketOf = (a, b) => {
+    const x0 = Math.floor(Math.min(a[0], b[0]) / CELL), x1 = Math.floor(Math.max(a[0], b[0]) / CELL);
+    const y0 = Math.floor(Math.min(a[1], b[1]) / CELL), y1 = Math.floor(Math.max(a[1], b[1]) / CELL);
+    const out = [];
+    for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) out.push(`${gx},${gy}`);
+    return out;
+  };
+  segs.forEach((s, idx) => {
+    for (const kk of bucketOf(s.a, s.b)) {
+      let arr = grid.get(kk); if (!arr) grid.set(kk, (arr = [])); arr.push(idx);
+    }
+  });
+  const contacts = [];
+  // ① 异 run 线段相交
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    const cand = new Set();
+    for (const kk of bucketOf(s.a, s.b)) {
+      for (const j of grid.get(kk) || []) if (j > i && segs[j].ri !== s.ri) cand.add(j);
+    }
+    if (!cand.size) continue;
+    const rx = s.b[0] - s.a[0], ry = s.b[1] - s.a[1];
+    for (const j of cand) {
+      const t = segs[j];
+      const sx = t.b[0] - t.a[0], sy = t.b[1] - t.a[1];
+      const den = rx * sy - ry * sx;
+      if (Math.abs(den) < 1e-9) continue;
+      const qx = t.a[0] - s.a[0], qy = t.a[1] - s.a[1];
+      const u = (qx * sy - qy * sx) / den;
+      const v = (qx * ry - qy * rx) / den;
+      if (u < -1e-6 || u > 1 + 1e-6 || v < -1e-6 || v > 1 + 1e-6) continue;
+      contacts.push({ x: s.a[0] + rx * u, y: s.a[1] + ry * u, r: [s.ri, t.ri] });
+    }
+  }
+  // ② 端点贴到别的 run（≤2.6px）→ T 字口
+  for (let ri = 0; ri < runs.length; ri++) {
+    const r = runs[ri].r;
+    for (const p of [r[0], r[r.length - 1]]) {
+      const gx = Math.floor(p[0] / CELL), gy = Math.floor(p[1] / CELL);
+      let hit = null, bd = 2.6;
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        for (const idx of grid.get(`${gx + dx},${gy + dy}`) || []) {
+          const s = segs[idx]; if (s.ri === ri) continue;
+          const d = segDist(p, s.a, s.b);
+          if (d < bd) { bd = d; hit = s; }
+        }
+      }
+      if (hit) {
+        const rx = hit.b[0] - hit.a[0], ry = hit.b[1] - hit.a[1];
+        const L = rx * rx + ry * ry || 1;
+        const t = ((p[0] - hit.a[0]) * rx + (p[1] - hit.a[1]) * ry) / L;
+        const tc = t < 0 ? 0 : t > 1 ? 1 : t;
+        contacts.push({ x: hit.a[0] + rx * tc, y: hit.a[1] + ry * tc, r: [ri, hit.ri] });
+      }
+    }
+  }
+  // 并簇：5px 内的接触点 = 同一路口
+  const used = new Array(contacts.length).fill(false);
+  const nodes = [];
+  for (let i = 0; i < contacts.length; i++) {
+    if (used[i]) continue;
+    const q = [contacts[i]]; used[i] = true;
+    for (let h = 0; h < q.length; h++) {
+      for (let j = 0; j < contacts.length; j++) {
+        if (used[j]) continue;
+        if (D2(q[h].x, q[h].y, contacts[j].x, contacts[j].y) <= 25) { used[j] = true; q.push(contacts[j]); }
+      }
+    }
+    let cx = 0, cy = 0; const rs = new Set();
+    for (const c of q) { cx += c.x; cy += c.y; c.r.forEach((ri) => rs.add(ri)); }
+    nodes.push({ x: cx / q.length, y: cy / q.length, rs: [...rs] });
+  }
+  // 每个路口数臂：每条 run 在簇内取点，向簇外 9px 取方向
+  const out = { j3: 0, j4: 0, j5: 0, junctions: 0, majorArms: 0, majorThrough: 0, majorDeadEnds: 0 };
+  const ARM_IN = 8.5 ** 2, ARM_OUT = 9;
+  for (const nd of nodes) {
+    const arms = [];
+    for (const ri of nd.rs) {
+      const r = runs[ri].r;
+      let i0 = -1, i1 = -1;
+      for (let i = 0; i < r.length; i++) {
+        if (D2(r[i][0], r[i][1], nd.x, nd.y) <= ARM_IN) { if (i0 < 0) i0 = i; i1 = i; }
+      }
+      if (i0 < 0) continue;
+      const side = (from, step) => {
+        for (let i = from, c = 0; i >= 0 && i < r.length && c < 8; i += step, c++) {
+          const dx = r[i][0] - nd.x, dy = r[i][1] - nd.y;
+          if (Math.hypot(dx, dy) >= ARM_OUT) return Math.atan2(dy, dx);
+        }
+        return null;
+      };
+      const aL = side(i0 - 1, -1), aR = side(i1 + 1, 1);
+      if (aL !== null) arms.push({ ang: aL, ri, cls: runs[ri].cls });
+      if (aR !== null) arms.push({ ang: aR, ri, cls: runs[ri].cls });
+    }
+    // 合臂：不同 run 且方向差 < 23° 的算同一条臂（主干压在主街上那种重复线）
+    const cl = [];
+    for (const a of arms) {
+      let hit = null;
+      for (const c of cl) {
+        const df = Math.abs(Math.atan2(Math.sin(a.ang - c.ang), Math.cos(a.ang - c.ang)));
+        if (df < 0.4 && !c.rs.has(a.ri)) { hit = c; break; }
+      }
+      if (hit) {
+        hit.rs.add(a.ri); hit.cls.push(a.cls);
+        hit.sx += Math.cos(a.ang); hit.sy += Math.sin(a.ang);
+        hit.ang = Math.atan2(hit.sy, hit.sx);
+      } else {
+        cl.push({ ang: a.ang, sx: Math.cos(a.ang), sy: Math.sin(a.ang), rs: new Set([a.ri]), cls: [a.cls] });
+      }
+    }
+    const deg = cl.length;
+    if (deg < 3) continue;
+    out.junctions++;
+    if (deg === 3) out.j3++; else if (deg === 4) out.j4++; else out.j5++;
+    const isMain = (c) => c.cls.some((x) => x === 'major' || x === 'trunk');
+    for (const c of cl) {
+      if (!isMain(c)) continue;
+      out.majorArms++;
+      const opp = c.ang + Math.PI;
+      const has = cl.some((o) => o !== c && isMain(o)
+        && Math.abs(Math.atan2(Math.sin(o.ang - opp), Math.cos(o.ang - opp))) < 0.61);
+      if (has) out.majorThrough++;
+    }
+  }
+  // 主街悬空端点：主干/主街的 run 端点不在别的路上、且仍在城区内（不是被城市边界剪掉的）
+  for (let ri = 0; ri < runs.length; ri++) {
+    if (runs[ri].cls !== 'major' && runs[ri].cls !== 'trunk') continue;
+    const r = runs[ri].r;
+    for (const p of [r[0], r[r.length - 1]]) {
+      const gx = Math.floor(p[0] / CELL), gy = Math.floor(p[1] / CELL);
+      let bd = 1e9;
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        for (const idx of grid.get(`${gx + dx},${gy + dy}`) || []) {
+          const s = segs[idx]; if (s.ri === ri) continue;
+          bd = Math.min(bd, segDist(p, s.a, s.b));
+        }
+      }
+      if (bd > 2.6 && P_urbanAtRef(p[0], p[1]) > 0.175) out.majorDeadEnds++;
+    }
+  }
+  return out;
+}
+let P_urbanAtRef = () => 0;
+
+function grainStats(P) {
+  P_urbanAtRef = P.urbanAt;
+  const groups = streetGroups(P);
+  const drawn = drawnCellsOf(P);
+  // 街区
+  const ratios = [];
+  let quad = 0, sides = 0;
+  for (const d of drawn) {
+    const n = d.cell.length;
+    sides += n;
+    if (n === 4) quad++;
+    ratios.push(aspectOf(d.cell));
+  }
+  ratios.sort((a, b) => a - b);
+  const pct = (q) => (ratios.length ? ratios[Math.min(ratios.length - 1, Math.floor(ratios.length * q))] : 0);
+  const median = ratios.length ? ratios[ratios.length >> 1] : 0;
+  // 宗地沿街
+  const distRoad = roadIndex(groups);
+  const hist = [0, 0, 0, 0, 0, 0], cuts = [1, 2, 3, 5, 8];
+  let parcels = 0, pCells = 0;
+  for (const d of drawn) {
+    const u = P.ihash(d.idx, 0, 301);
+    if (u < 0.08) continue;                       // 公园街区不切宗地（照 drawBlocks）
+    if (P.urbanAt(d.cx, d.cy) <= 0.20) continue;
+    if (!d.cell.parcels) d.cell.parcels = P.parcelsOf(d.cell, d.cx, d.cy, d.idx + 1);
+    pCells++;
+    for (const lot of d.cell.parcels) {
+      parcels++;
+      let dmin = 1e9;
+      for (const p of lot) { const dd = distRoad(p[0], p[1]); if (dd < dmin) dmin = dd; }
+      let bi = 5;
+      for (let k = 0; k < cuts.length; k++) if (dmin <= cuts[k]) { bi = k; break; }
+      hist[bi]++;
+    }
+  }
+  const front = (thr) => { const k = cuts.indexOf(thr); return hist.slice(0, k + 1).reduce((a, b) => a + b, 0) / (parcels || 1); };
+  // 同心偏置：按里程加权 |cos(2·(街向 − 绕城切向))| —— 环向/径向两族在同心骨架下都是 ±1（均值→1），
+  // 各向同性 / 不随方位旋转的局部网格均值→0.5。高值 = 洋葱圈/扇形骨架
+  let ringS = 0, ringL = 0;
+  for (const g of groups) for (const r of g.runs) for (let k = 0; k + 1 < r.length; k++) {
+    const a = r[k], b = r[k + 1];
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (L < 1e-6) continue;
+    const mx = (a[0] + b[0]) / 2 - P.CITY[0], my = (a[1] + b[1]) / 2 - P.CITY[1];
+    const tang = Math.atan2(mx, -my);          // 切向（+90°，xy 下顺时针无关）
+    const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    ringS += L * Math.abs(Math.cos(2 * (ang - tang)));
+    ringL += L;
+  }
+  // 街区面积（长/短边 = √(面积×/÷ 长宽比)）
+  let areaMed = 0;
+  if (drawn.length) {
+    const areas = drawn.map((d) => {
+      const c = d.cell; let s = 0;
+      for (let i = 0; i < c.length; i++) { const a = c[i], b = c[(i + 1) % c.length]; s += a[0] * b[1] - b[0] * a[1]; }
+      return Math.abs(s) / 2;
+    }).sort((a, b) => a - b);
+    areaMed = areas[areas.length >> 1];
+  }
+  const j = junctionStats(groups);
+  return {
+    drawn: drawn.length, quadRate: quad / (drawn.length || 1), meanSides: sides / (drawn.length || 1),
+    ratio: { median, p25: pct(0.25), p75: pct(0.75) },
+    areaMed, ringBias: ringL ? ringS / ringL : 0,
+    parcels, pCells,
+    front: { f1: front(1), f2: front(2), f3: front(3), f5: front(5), f8: front(8) },
+    frontHist: hist,
+    j: { ...j, fourRate: j.j4 / (j.junctions || 1), threeRate: j.j3 / (j.junctions || 1), multiRate: j.j5 / (j.junctions || 1), contRate: j.majorThrough / (j.majorArms || 1) },
+  };
 }
 
 const args = process.argv.slice(2);
@@ -244,6 +566,25 @@ if (args.includes('--eras')) {
   }
   console.log(bad ? `\n${bad} 档不达标` : '\n三档全部达标');
   process.exit(bad ? 1 : 0);
+}
+
+if (args.includes('--grain')) {
+  const o = { seed: Number(opt('seed', 20261214)), skel: opt('skel', 'radial'), curv: opt('curv', ''), den: opt('den', ''), blk: opt('blk', ''), era: opt('era', '') };
+  const { P } = load(o);
+  const g = grainStats(P);
+  const cfg = P.CFG || {};
+  if (args.includes('--json')) {
+    process.stdout.write(JSON.stringify({ seed: o.seed, skel: o.skel, cfg: { curvature: cfg.curvature, density: cfg.density, blockSize: cfg.blockSize, era: cfg.era }, g }) + '\n');
+    process.exit(0);
+  }
+  console.log(`=== 街网形状 | seed=${o.seed} skel=${o.skel} curv=${cfg.curvature} den=${cfg.density} blk=${cfg.blockSize} era=${cfg.era} ===`);
+  console.log(`街区 ${String(g.drawn).padStart(4)} | 四边 ${(g.quadRate * 100).toFixed(1)}% | 均边 ${g.meanSides.toFixed(2)} | 长宽比 中位 ${g.ratio.median.toFixed(2)} (p25 ${g.ratio.p25.toFixed(2)} / p75 ${g.ratio.p75.toFixed(2)}) | 均面积中位 ${Math.round(g.areaMed)}px² (短边≈${Math.sqrt(g.areaMed / Math.max(1, g.ratio.median)).toFixed(0)} 长边≈${Math.sqrt(g.areaMed * Math.max(1, g.ratio.median)).toFixed(0)})`);
+  console.log(`同心偏置 ${g.ringBias.toFixed(3)}（0.637=各向同性/不随方位旋转的局部网格 → 1=同心洋葱圈）`);
+  console.log(`路口 ${String(g.j.junctions).padStart(4)} | 四岔 ${(g.j.fourRate * 100).toFixed(1)}% | 三岔 ${(g.j.threeRate * 100).toFixed(1)}% | 多岔 ${(g.j.multiRate * 100).toFixed(1)}% (3/4/5+: ${g.j.j3}/${g.j.j4}/${g.j.j5})`);
+  console.log(`主街 贯通臂 ${(g.j.contRate * 100).toFixed(1)}% (臂 ${g.j.majorArms}) | 悬空端点 ${g.j.majorDeadEnds}`);
+  console.log(`宗地 ${String(g.parcels).padStart(4)} (${g.pCells} 街区) | 沿街 ≤3px ${(g.front.f3 * 100).toFixed(1)}% · ≤5px ${(g.front.f5 * 100).toFixed(1)}% · ≤8px ${(g.front.f8 * 100).toFixed(1)}%`);
+  console.log(`  距路分布 ≤1/≤2/≤3/≤5/≤8/>8 px: ${g.frontHist.map((n) => (n / (g.parcels || 1) * 100).toFixed(1)).join(' / ')}`);
+  process.exit(0);
 }
 
 if (args.includes('--json')) {

@@ -28,9 +28,9 @@
   <div class="panel">
     <div class="row"><label>骨架</label><select id="skeleton"><option value="radial">放射+环</option><option value="grid">网格</option><option value="mixed">混合</option></select></div>
     <div class="row"><label>时代</label><select id="era"><option value="stone">砖石城</option><option value="earth">土城</option><option value="ruin">残城</option></select></div>
-    <div class="row"><label>弯曲度 <b id="vCurv">0.55</b></label><input id="curv" type="range" min="0" max="1" step="0.05" value="0.55"></div>
+    <div class="row"><label>弯曲度 <b id="vCurv">0.35</b></label><input id="curv" type="range" min="0" max="1" step="0.05" value="0.35"></div>
     <div class="row"><label>密度 <b id="vDen">1.0</b></label><input id="den" type="range" min="0.5" max="2" step="0.1" value="1.0"></div>
-    <div class="row"><label>街区 <b id="vBlk">30</b></label><input id="blk" type="range" min="16" max="60" step="2" value="30"></div>
+    <div class="row"><label>街区 <b id="vBlk">48</b></label><input id="blk" type="range" min="16" max="60" step="2" value="48"></div>
     <div class="row"><label>种子</label><input id="seed" type="text" value="20261214" size="10"><button id="regen">重生成</button></div>
   </div>
   <div class="hint">拖动平移 · 滚轮缩放 · 改参数实时重生成</div>
@@ -62,8 +62,8 @@ let SEED = 20261214;
 // ── 可调参数（界面实时改） ─────────────────────────────────────────
 const CFG = {
   skeleton: 'radial',   // radial 放射 / grid 网格 / mixed 混合
-  curvature: 0.55,      // 0 直 / 1 极弯（真实图里那种九曲路）
-  blockSize: 30,        // 支路网格斑块大小 px
+  curvature: 0.35,      // 0 直 / 1 极弯（0.55 曾让全城缓慢转成绕心大弧；0.35 = 片区微弯）
+  blockSize: 48,        // 支路网格斑块大小 px（P0 后 48：5 seed 街区长宽比中位 2.02~2.30）
   density: 1.0,         // 街道密度倍率
   era: 'stone',         // 时代：stone 砖石 / earth 土城（木栅+干壕+少门）/ ruin 残城（墙断成段）
   seed: SEED,
@@ -320,23 +320,33 @@ function buildField() {
   const W = Math.ceil(BASE_W / C) + 2, H = Math.ceil(BASE_H / C) + 2;
   const fx = new Float32Array(W * H), fy = new Float32Array(W * H);
   const ringW = CFG.skeleton === 'grid' ? 0.25 : 2.0;   // 网格骨架：环向压到很低
+  const guideSegs = [];   // 干道走廊引导（官道/驿路）：近路一两排街顺路走
+  for (const h of HIGHWAYS) for (let i = 0; i + 1 < h.pts.length; i++) guideSegs.push([h.pts[i], h.pts[i + 1]]);
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const x = (i - 0.5) * C, y = (j - 0.5) * C;
     let sx = 0, sy = 0;
     const add = (w, th) => { sx += w * Math.cos(2 * th); sy += w * Math.sin(2 * th); };
-    // 1) 底向：低频摆动（曲度越大摆得越凶）
+    // 1) 底向：慢摆动（整城大弧，压小）+ 片区朝向（中频转向：几十条街一片、片与片方向不同）
     add(0.6 + 0.5 * CFG.curvature,
-      GRAIN0 + (fbm(x / 420, y / 420, 701, 3) - 0.5) * (0.45 + 1.0 * CFG.curvature));
-    // 2) 老城环向：越靠城心越强 → 街巷绕老城走，横街成辐条
+      GRAIN0 + (fbm(x / 420, y / 420, 701, 3) - 0.5) * (0.15 + 0.5 * CFG.curvature)
+      + (fbm(x / 230, y / 230, 703, 3) - 0.5) * (1.6 * CFG.curvature));
+    // 2) 老城环向：只在老城核里（reach 0.18·CITY_R ≈ 94px，一两圈）；原 exp(-r/0.58·CITY_R) 覆盖整城 → 满城洋葱圈
     const dx = x - CITY[0], dy = y - CITY[1], r = Math.hypot(dx, dy) || 1;
-    if (r < CITY_R * 1.2) add(ringW * Math.exp(-r / (CITY_R * 0.58)), Math.atan2(dy, dx) + Math.PI / 2);
-    // 3) 顺江：近岸的街跟着河走
+    if (r < CITY_R * 1.2) add(ringW * Math.exp(-r / (CITY_R * 0.18)), Math.atan2(dy, dx) + Math.PI / 2);
+    // 3) 顺江：只有紧贴江岸的一两排街顺岸（decay 55px）；之前 130px 让全城都沿江弯成绕城同心弧
     const nr = nearRiver(x, y);
-    if (nr.d < 220) {
+    if (nr.d < 160) {
       const a = RIVER_SAMPLES[Math.max(0, nr.i - 3)];
       const b = RIVER_SAMPLES[Math.min(RIVER_SAMPLES.length - 1, nr.i + 3)];
-      add(2.6 * Math.exp(-nr.d / 130), Math.atan2(b[1] - a[1], b[0] - a[0]));
+      add(1.8 * Math.exp(-nr.d / 55), Math.atan2(b[1] - a[1], b[0] - a[0]));
     }
+    // 4) 干道走廊：官道/驿路带状引导（抄上游 tensor.ts buildField 的 road term：沿路方向 × exp(-d/reach)）
+    let bd = 1e9, bx = 0, by = 0;
+    for (const [ga, gb] of guideSegs) {
+      const sd = segDist([x, y], ga, gb);
+      if (sd.d < bd) { bd = sd.d; bx = gb[0] - ga[0]; by = gb[1] - ga[1]; }
+    }
+    if (bd < 240) add(2.4 * Math.exp(-bd / 110), Math.atan2(by, bx));
     fx[j * W + i] = sx; fy[j * W + i] = sy;
   }
   blurArr(fx, W, H, 2, 3); blurArr(fy, W, H, 2, 3);   // 抹平碎走向，流线才长得长、拐得缓
@@ -406,11 +416,22 @@ function traceStreamlines(family, sepOf, hash) {
   return lines;
 }
 
-/** 街区站点：沿主线按副线交点切段，段中点向两侧量到邻线的一半放站点 → Voronoi 边界贴着流线 */
-function cellSites(majors, minors, along) {
+/** 街区站点：沿主线按副线交点切段，段中点向两侧量到邻线的一半放站点 → Voronoi 边界贴着流线
+ *  上游 outer.ts makeSites 在收站点时过一道间距检查（ok(q, s*0.75)，最小间距 ≈0.465×基准街距）：
+ *  相邻两条主线量到的是同一个格子中心，只留一个；不去重就有成对的站点差 ~4px 进 Voronoi，
+ *  切出一片 5~6 边碎单元、边界也不贴街线。 */
+function cellSites(majors, minors, along, minSepOf) {
   const hash = new PtHash(8), cross = new PtHash(6), out = [];
+  const siteHash = new PtHash(12);
+  let siteN = 0;
   majors.forEach((l, k) => { for (const p of l) hash.add(p[0], p[1], k); });
   minors.forEach((l, k) => { for (const p of l) cross.add(p[0], p[1], k); });
+  const addSite = (x, y) => {
+    const minSep = minSepOf ? minSepOf(x, y) : 0;
+    if (minSep > 0 && siteHash.near(x, y, minSep)) return;
+    siteHash.add(x, y, siteN++);
+    out.push([x, y]);
+  };
   majors.forEach((pts, k) => {
     const cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
@@ -448,8 +469,8 @@ function cellSites(majors, minors, along) {
         const mx = qx + nx * s, my = qy + ny * s;
         if (!openAt(mx, my) || hash.near(mx, my, 4, k)) { gap = s; break; }
       }
-      out.push([qx + nx * gap / 2, qy + ny * gap / 2]);
-      out.push([qx - nx * gap / 2, qy - ny * gap / 2]);
+      addSite(qx + nx * gap / 2, qy + ny * gap / 2);
+      addSite(qx - nx * gap / 2, qy - ny * gap / 2);
     }
   });
   return out;
@@ -482,8 +503,8 @@ function buildCity() {
   const dense = CFG.density;
   // 街距随片区疏密浮动：同一座城里有的片区细密、有的粗疏
   const grain = (x, y) => 0.10 + 0.95 * areaDensity(x, y);   // 均值≈1：疏密浮动但整体不过密
-  const sepMajor = (x, y) => 27 / (dense * grain(x, y));
-  const sepMinor = (x, y) => 45 / (dense * grain(x, y));
+  const sepMajor = (x, y) => 19 / (dense * grain(x, y));   // P0：19/76（原 27/45）→ 街区 长宽比 2~4、四岔口↑
+  const sepMinor = (x, y) => 76 / (dense * grain(x, y));
   const major = traceStreamlines(0, sepMajor, new PtHash(Math.max(12, sepMajor(CITY[0], CITY[1]) * 0.5)));
   const minor = traceStreamlines(1, sepMinor, new PtHash(Math.max(12, sepMinor(CITY[0], CITY[1]) * 0.5)));
   joinEnds(minor, major, 24);
@@ -492,7 +513,9 @@ function buildCity() {
   const sepTrunk = (x, y) => 132 / (dense * grain(x, y) * 0.92);
   const trunkA = traceStreamlines(0, sepTrunk, new PtHash(80));
   const trunkB = traceStreamlines(1, (x, y) => sepTrunk(x, y) * 1.35, new PtHash(110));
-  const sites = cellSites(major, minor, CFG.blockSize / dense);   // 街区滑块：块长（横街的疏密）
+  // 站点去重的最小间距 = 0.62(ok 的系数) × 0.75 × 基准街距（基准街距 = √(主街距×副街距)，对应上游 sep=spacing×0.8/1.2）
+  const baseSep = (x, y) => Math.sqrt(sepMajor(x, y) * sepMinor(x, y));
+  const sites = cellSites(major, minor, CFG.blockSize / dense, (x, y) => baseSep(x, y) * 0.465);   // 街区滑块：块长（横街的疏密）
   const cells = voronoi(sites, [0, 0, BASE_W, BASE_H]);
   BRIDGES = pairBridges([...major, ...minor, ...trunkA]);
   // 主干 = 贯通线 + 少数最长的支路（保证边上区域也有干道，不留空档）
