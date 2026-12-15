@@ -41,7 +41,12 @@ const lf = (pts) => ({ points: pts });
 async function main() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sitian-relief-mask-'));
   const dst = path.join(tmp, 'reliefLandMask.mjs');
-  fs.writeFileSync(dst, fs.readFileSync(SRC, 'utf8'));
+  // 2026-12-15：模块现在 import 了 `../scenario/coastFromProvinces`（省份并集边界环，给 ≥8 省的图用）。
+  // 摊平到临时目录后那条相对路径会跑飞 —— 把 import 去掉、注入一个同签名的空实现。
+  // 本用例的 fixture 都是 1~2 个省，走不到并集那条分支，断言一条都没改。
+  const raw = fs.readFileSync(SRC, 'utf8')
+    .replace(/^import\s+\{[^}]*\}\s+from\s+'\.\.\/scenario\/coastFromProvinces';\s*$/m, '');
+  fs.writeFileSync(dst, 'function buildLandUnionCoastLines() { return []; }\n' + raw);
   const mod = await import(pathToFileURL(dst).href);
   const { reliefLandRings, reliefMaskEnabled } = mod;
 

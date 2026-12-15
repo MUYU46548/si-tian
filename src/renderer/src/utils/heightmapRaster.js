@@ -1073,9 +1073,12 @@ function buildLandMaskRaster(rings, minX, minY, ppu, cw, ch) {
  * 只有掩膜开关一个口径（色带已固定为 `SCENARIO_RELIEF_STOPS`）。
  * 改排障口必须让缓存重烘，否则"改了没反应"（本项目反复踩的那条坑）。
  */
-export function reliefStyleKey() {
+export function reliefStyleKey(maskSource) {
   const maskOff = typeof window !== 'undefined' && window && window.__SITIAN_RELIEF_MASK__ === false;
-  return 'm' + (maskOff ? 0 : 1);
+  // 2026-12-15：掩膜来源也进键 —— landFeatures（'f'）与省并集（'u'）烘出来是两张不同的图，
+  // 不进键的话项目里存的旧 reliefCache 会被当成“命中”，改了掩膜等于没改。
+  const src = maskSource === 'provinces' ? 'u' : (maskSource === 'features' ? 'f' : '');
+  return 'm' + (maskOff ? 0 : 1) + src;
 }
 
 /**

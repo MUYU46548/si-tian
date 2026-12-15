@@ -1,28 +1,34 @@
-// utils/reliefLandMask.js — 浮雕栅格的**陆地区域**来源（2026-11-29；同日按 D-300 S1 放开到导入图）
+// utils/reliefLandMask.js — 浮雕栅格的**陆地区域**来源（2026-11-29；2026-12-15 改口径）
 //
-// ── 它解决什么 ──────────────────────────────────────────────────────────────
+// ── 它解决什么（2026-11-29）────────────────────────────────────────────────────
 // 剧本画布的浮雕底（`heightmapRaster` 的 `relief` 档）原来按**插值高度 ≥ 20** 分海陆。
 // 高度场是**格点**上的，海岸线是**省界/海岸环**上的 —— 两条线最多差半格（cells 图上实测
-// 一格 ≈ 3.8 世界单位 ≈ 8–12 屏幕像素）。于是陆色会从省色块外缘漏出去一条"浅黄沙滩"：
+// 一格 ≈ 3.8 世界单位 ≈ 8–12 屏幕像素）。于是陆色会从省色块外缘漏出去一条“浅黄沙滩”：
 // 用户 2026-11-28 报的「诡异海滩」里，最显眼的那圈就是它，不是色带本身。
 //
-// 修法：把**海岸环**交给栅格当掩膜——陆侧只画在环内、海侧只画在环外，与画出来的海岸线
-// 同一条边（`heightmapRaster#buildLandMaskRaster` 把它栅格化成逐像素 0/1）。
+// ── 2026-12-15 改口径（用户：水域几何只许一份，不要两套甚至三套）───────────────
+// 旧口径只认 `baseMap.landFeatures`（生成器 / .map 导入时另存的那圈海岸）。
+// 但**画面上“哪里是陆”是省份填色决定的**（`provinces.fill` 盖在浮雕上），
+// 海岸带（`buildLandSeaCoastLines` / `buildLandUnionCoastLines`）、省界（共边索引）、
+// 河流裁剪（`getLandMask()`）也都已经是**省并集**。浮雕再用 landFeatures = 第二套几何：
+// 在 `landFeatures` 比省并集大的地方（本项目实测：湾区点落在 landFeatures 环内、却没有省），
+// 浮雕档会把海涂成陆色。
 //
-// ── 哪些图启用（2026-11-29 方寸问卷 D-300 S1：A. 也开，先按海岸环）────────────
-// 只认 `baseMap.landFeatures`（导入 .map 的高精度海岸环 / cells 生成时写入的海岸环）。
-// 没有 landFeatures 的图（造陆出来的底图、老存档）**不启用**，保持旧口径 ——
-// 不用省份多边形兜底：省不一定铺满整块陆地（示例 fixture 就是 3 个省铺一块大陆），
-// 拿省界当"陆地"会把没省的海岸陆地整片刷成海色。
+// 现在：**省份驱动的图（≥ `PROVINCE_MASK_MIN` 个省）一律用省并集的边界环**（`buildLandUnionCoastLines`
+// —— 与填色/海岸带/省界同一条曲线），只有没省 / 省很少的图才退回 landFeatures。
+// 排障口 `window.__SITIAN_RELIEF_MASK_SOURCE__ = 'features' | 'provinces'` 可以强制对照。
 //
-// 真实 415 省 desite 底图同机位 A/B（`build/imported-mask/20261129-105853/`）：
-// 掩膜修掉海岸外溢（含一个"一格方角"），内侧无成片海色；diff>60 仅 254 px（0.02%）。
+// 为什么闸门是“省的数量”而不是面积比：`landFeatures` 的环在本项目里连海也一起圈住（实测湾区点
+// 落在 landFeatures 环内），拿面积比去判会把它当“陆地”，把省并集判成“没铺满”。省就是这张图的陆。
 //
-// 纯函数、不碰 canvas / Vue / store：栅格化在 heightmapRaster 里做，这里只决定"拿哪些环"。
+// 纯函数、不碰 canvas / Vue / store：栅格化在 heightmapRaster 里做，这里只决定“拿哪些环”。
+
+/** 省数量达到多少才算“省份驱动的图”（低于它退回 landFeatures） */
+export const PROVINCE_MASK_MIN = 8;
 
 /**
  * 浮雕掩膜是否启用（排障/对照口：`window.__SITIAN_RELIEF_MASK__ = false` 关掉）。
- * 默认开 —— 没写这一句时与"产品口径"一致。
+ * 默认开 —— 没写这一句时与“产品口径”一致。
  */
 export function reliefMaskEnabled() {
   if (typeof window === 'undefined' || !window) return true;
@@ -30,15 +36,64 @@ export function reliefMaskEnabled() {
 }
 
 /**
- * 取浮雕掩膜要用的陆地环（世界坐标的闭合环数组）。
+ * 省份驱动的图里，**省并集**的环（每个陆地省的填色环 + 额外环）。
  *
- * 只认 `baseMap.landFeatures`；没有就返回 null（本图不启用掩膜，旧口径）。
+ * ⚠️ 2026-12-15 踩过的坑：不要拿 `buildLandUnionCoastLines(terrain)` 当掩膜 ——
+ *    那返回的是**海岸折线链**（在省交界处断链，本项目实测 10,249 条开放折线），
+ *    `buildLandMaskRaster` 对每条链 `closePath()` 会闭出一堆不存在的多边形。
+ *    掩膜要的是“填得出来”的闭合省环 —— 与填色同一条几何。
+ */
+function provinceUnionRings(baseMap) {
+  const terrain = baseMap && Array.isArray(baseMap.terrain) ? baseMap.terrain : null;
+  if (!terrain || terrain.length < PROVINCE_MASK_MIN) return null;
+  const rings = [];
+  for (let i = 0; i < terrain.length; i++) {
+    const p = terrain[i];
+    if (!p || p.kind === 'sea') continue;
+    if (Array.isArray(p.points) && p.points.length >= 3) rings.push(p.points);
+    const extra = Array.isArray(p.extraRings) ? p.extraRings : null;
+    if (extra) {
+      for (let k = 0; k < extra.length; k++) {
+        const r = extra[k];
+        const pts = r && Array.isArray(r.points) ? r.points : r;
+        if (Array.isArray(pts) && pts.length >= 3) rings.push(pts);
+      }
+    }
+  }
+  return rings.length ? rings : null;
+}
+
+/**
+ * 掩膜来源（排障/样式键用）：'provinces' | 'features' | 'none'
+ * @param {object} baseMap
+ */
+export function reliefMaskSource(baseMap) {
+  if (typeof window !== 'undefined' && window) {
+    const forced = window.__SITIAN_RELIEF_MASK_SOURCE__;
+    if (forced === 'features' || forced === 'provinces') return forced;
+  }
+  const terrain = baseMap && Array.isArray(baseMap.terrain) ? baseMap.terrain : null;
+  if (terrain && terrain.length >= PROVINCE_MASK_MIN) return 'provinces';
+  const feats = baseMap && Array.isArray(baseMap.landFeatures) ? baseMap.landFeatures : [];
+  for (const f of feats) {
+    if (f && Array.isArray(f.points) && f.points.length >= 3) return 'features';
+  }
+  return 'none';
+}
+
+/**
+ * 取浮雕掩膜要用的陆地环（世界坐标的闭合环数组）。
  *
  * @param {object} baseMap 当前底图
  * @returns {Array<Array<{x:number,y:number}|number[]>>|null}
  */
 export function reliefLandRings(baseMap) {
   if (!baseMap) return null;
+  const src = reliefMaskSource(baseMap);
+  if (src === 'provinces') {
+    const rings = provinceUnionRings(baseMap);
+    if (rings && rings.length) return rings;
+  }
   const feats = Array.isArray(baseMap.landFeatures) ? baseMap.landFeatures : [];
   const rings = [];
   for (let i = 0; i < feats.length; i++) {

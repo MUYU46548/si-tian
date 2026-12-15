@@ -3609,7 +3609,7 @@ function getReliefRaster() {
 // 赶在第一次绘制之前 —— 否则第一次绘制注定现烘，缓存等于白存。
 watch(
   () => (baseMapKey.value ? store.getHeightmapFor(baseMapKey.value) : null),
-  (hm) => { if (hm) warmReliefForBaseMap(hm); },
+  (hm) => { if (hm) warmReliefForBaseMap(hm, baseMap.value); },
   { immediate: true },
 );
 

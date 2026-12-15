@@ -23,7 +23,7 @@ import { buildHeightmapRaster, reliefStyleKey } from '../utils/heightmapRaster';
 import { heightmapStamp } from '../utils/heightmapStamp';
 
 export { heightmapStamp };
-import { reliefLandRings, reliefMaskEnabled } from '../utils/reliefLandMask';
+import { reliefLandRings, reliefMaskEnabled, reliefMaskSource } from '../utils/reliefLandMask';
 import { idbGetRelief, idbPutRelief } from './reliefCacheIdb';
 import { notifyRerender } from './rasterRefine';
 
@@ -94,7 +94,7 @@ export function warmReliefFromProject(baseMap) {
     const rec = baseMap && baseMap.reliefCache;
     const hm = baseMap && baseMap.heightmap;
     if (!rec || !rec.key || !hm) return;
-    const dk = `${heightmapStamp(hm)}|${reliefStyleKey()}`;
+    const dk = `${heightmapStamp(hm)}|${reliefStyleKey(reliefMaskSource(baseMap))}`;
     if (rec.key !== dk) return;                     // 过期（换了色带 / 高度图 / 掩膜口径）
     if (rec.thumb && rec.thumb.dataUrl && !thumbDecoded.has(dk) && !thumbPending.has(dk)) {
       startThumbDecode(rec.thumb, dk);
@@ -240,7 +240,7 @@ async function decodeRaster(rec) {
  *     明暗区间 0.90~1.02 —— 阴影只负责"坡向"，不再负责"脏"。
  */
 export function reliefRasterForBaseMap(hm, need, baseMap) {
-  const styleKey = reliefStyleKey();
+  const styleKey = reliefStyleKey(reliefMaskSource(baseMap));
   const stamp = heightmapStamp(hm);
   const dk = `${stamp}|${styleKey}`;
   // ① 项目里存着的那张（"画完就存"，2026-12-03）：命中就直接贴，**一次都不烘**
@@ -303,8 +303,8 @@ export function warmReliefDiskCache(hm, styleKey) {
  * @returns {object|null}
  */
 /** 视图用的一行封装：口径（色带+掩膜）由本模块自己算，调用方只给高度图 */
-export function warmReliefForBaseMap(hm) {
-  warmReliefDiskCache(hm, reliefStyleKey());
+export function warmReliefForBaseMap(hm, baseMap) {
+  warmReliefDiskCache(hm, reliefStyleKey(reliefMaskSource(baseMap)));
 }
 
 export function reliefRasterFor(hm, need, styleKey, build) {

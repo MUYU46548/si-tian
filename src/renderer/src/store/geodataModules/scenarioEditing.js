@@ -20,6 +20,7 @@ import { createFmgRandom } from '../../utils/fmg/rng';
 // 不另写第二套口径。
 import { buildHeightmapRaster, reliefStyleKey } from '../../utils/heightmapRaster';
 import { RELIEF_BAKE_OPTS, reliefLandRingsFor, warmReliefFromProject } from '../../scenario/reliefRasterSlot';
+import { reliefMaskSource } from '../../utils/reliefLandMask';
 import { genParam } from '../../utils/provinceGen/genDefaults';
 import { heightmapStamp } from '../../utils/heightmapStamp';
 
@@ -5422,7 +5423,7 @@ export function createScenarioEditingModule(ctx) {
     // 这里在**生成世界这一笔**里把那张图烘好（1152 宽，与渲染层同一份取色/掩膜口径），
     // 存进 `baseMaps[key].reliefCache`，下次开图直接解码贴图。
     // 存不下（图 > ~1.5MB base64）就不存：宁可不存，也不让项目文件变成相册。
-    const reliefCache = bakeReliefCache(payload.heightmap, payload.landFeatures);
+    const reliefCache = bakeReliefCache(payload.heightmap, payload.landFeatures, payload.terrain);
     const afterBm = {
       ...bm,
       heightmap: payload.heightmap,
@@ -5473,16 +5474,16 @@ export function createScenarioEditingModule(ctx) {
    * 掩膜（`landFeatures`，与画出来的海岸线对齐）。宽度固定 1152（= `bakeWidthFor` 的上限），
    * 所以开图时"需要宽度"永远 ≤ 存进去的宽度 → 直接命中。
    */
-  function bakeReliefCache(hm, landFeatures) {
+  function bakeReliefCache(hm, landFeatures, terrain) {
     try {
       if (!hm || !hm.grid || !Array.isArray(hm.grid.points) || !hm.grid.points.length) return null;
       const stamp = heightmapStamp(hm);
       if (!stamp) return null;
-      const styleKey = reliefStyleKey();
+      const styleKey = reliefStyleKey(reliefMaskSource({ terrain, landFeatures }));
       const width = 1152;
       // 掩膜口径与渲染层**同一份函数**（`reliefLandRingsFor({landFeatures})`）：只传数组
       // 会绕过 `__SITIAN_RELIEF_MASK__` 开关，烘出来的图跟屏幕上那张对不上。
-      const landRings = reliefLandRingsFor({ landFeatures });
+      const landRings = reliefLandRingsFor({ terrain, landFeatures });
       const bakeAt = (w) => {
         const b = buildHeightmapRaster(hm, 'relief', { ...RELIEF_BAKE_OPTS, bakeWidth: w, landRings });
         if (!b || !b.canvas || typeof b.canvas.toDataURL !== 'function') return null;
