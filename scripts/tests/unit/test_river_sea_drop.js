@@ -1,0 +1,75 @@
+#!/usr/bin/env node
+/**
+ * Node 单元测试：落库的河不得“整条在海里”（2026-12-15）
+ *
+ * 用户原话（2026-12-14 22:26）：「生成在海里的河不该出现」。
+ * 渲染层已挡（`features.js` 的 `res.dropped` → 不画，`358ca57`）；这里守**数据侧**：
+ * `toStoredRivers()` 在 clip 之后还有 snapRiverTails / weldRiverJunctions —— 它们会把残段
+ * 往邻居河上拉，掩膜边界一抖就可能把一条整条在水里的河抱回来（本项目实测 `river_gen_818`）。
+ * 所以落库前按同一个 `isLand` 再筛一次：一个点都不在陆上的河不存。
+ *
+ * 用法：node scripts/tests/unit/test_river_sea_drop.js
+ */
+'use strict';
+
+const path = require('path');
+const { pathToFileURL } = require('url');
+
+const UTILS = path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'src', 'utils');
+
+const results = [];
+function check(name, fn) {
+  try { results.push({ name, ok: true, detail: fn() || '' }); }
+  catch (err) { results.push({ name, ok: false, detail: (err && err.message) || String(err) }); }
+}
+function assert(c, m) { if (!c) throw new Error(m); }
+
+function river(id, pts) {
+  return { id, name: '', points: pts.map(([x, y]) => ({ x, y })), width: 0.5, discharge: 100, flow: 100 };
+}
+
+async function main() {
+  const R = await import(pathToFileURL(path.join(UTILS, 'fmg', 'rivers.js')).href);
+  assert(typeof R.toStoredRivers === 'function', 'fmg/rivers.js 没导出 toStoredRivers');
+
+  // 陆地 = x < 50；x >= 50 是“海”
+  const isLand = (x, y) => x < 50;
+  const seaRiver = river('sea1', [[60, 10], [70, 12], [80, 14]]);      // 整条在海里
+  const landRiver = river('land1', [[10, 10], [30, 12], [40, 14]]);    // 整条在陆上
+  const mouthRiver = river('mouth1', [[30, 20], [45, 20], [55, 20]]);  // 河口咬进海一点
+
+  check('① 整条在海里的河落库时被丢掉，陆上/河口河保留', () => {
+    const out = R.toStoredRivers({ rivers: [seaRiver, landRiver, mouthRiver] }, { isLand });
+    const ids = out.map((r) => r.id);
+    // 落库 id 统一加前缀 `river_gen_`（toStoredRivers 的口径，不是本用例的约定）
+    assert(ids.includes('river_gen_land1'), `陆上的河被误丢（实际 ${ids.join(',')}）`);
+    assert(!ids.includes('river_gen_sea1'), '整条在海里的河仍然落库了');
+    assert(ids.includes('river_gen_mouth1'), '河口那条应保留（夹在岸上，不能整条丢）');
+    return `留下 ${ids.join(',')}`;
+  });
+
+  check('② 负向控制：没有 isLand 时不做筛选（老调用点行为不变）', () => {
+    const out = R.toStoredRivers({ rivers: [seaRiver, landRiver] });
+    assert(out.length === 2, `不传 isLand 时两条都该在，实际 ${out.length}`);
+    return '2 条都在';
+  });
+
+  check('③ isLand 总是 true 时也不筛（证明 ① 是 isLand 在起作用）', () => {
+    const out = R.toStoredRivers({ rivers: [seaRiver] }, { isLand: () => true });
+    assert(out.length === 1, 'isLand 恒真时不该丢');
+    return '1 条';
+  });
+
+  check('④ isLand 抛错 → 当陆（与裁剪同口径：宁可不删）', () => {
+    const out = R.toStoredRivers({ rivers: [seaRiver] }, { isLand: () => { throw new Error('boom'); } });
+    assert(out.length === 1, 'isLand 抛错时不该把河删掉');
+    return '1 条';
+  });
+
+  const failed = results.filter((r) => !r.ok);
+  for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.name}${r.detail ? '  —— ' + r.detail : ''}`);
+  console.log(`\n=== 落库河不得整条在海里 ${results.length - failed.length}/${results.length} 通过 ===`);
+  process.exit(failed.length ? 1 : 0);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

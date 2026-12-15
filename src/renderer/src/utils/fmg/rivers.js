@@ -136,6 +136,23 @@ export function toStoredRivers(network, opts = {}) {
   snapRiverTails(list, { spacing: 8, round });
   weldRiverJunctions(list, { spacing: 8, round });
 
+  // 🔴 2026-12-15（用户：「生成在海里的河不该出现」）：**落库前的最后一道筛**。
+  //    上面的 `clipPolylinesToCoast` 已经丢过“整条在水里”的河，但它之后还有
+  //    `snapRiverTails` / `weldRiverJunctions` —— 接尾/焊接会把残段往邻居河上拉，
+  //    掩膜边界一抖，就可能把一条整条在水里的河重新抱回来（本项目实测 1 条：
+  //    `river_gen_818`，10 点全在水里）。这里按渲染同一个 `isLand` 再筛一次：
+  //    一个点都不在陆上的河不存。
+  if (typeof opts.isLand === 'function') {
+    const landAt = (p) => {
+      try { return !!opts.isLand(p.x, p.y); } catch (_) { return true; }   // 判定抛错 → 当陆（与裁剪同口径）
+    };
+    list = list.filter((r) => {
+      const pts = r.points || [];
+      for (let i = 0; i < pts.length; i++) if (landAt(pts[i])) return true;
+      return false;
+    });
+  }
+
   return list.map((r) => ({
     id: r.id,
     name: r.name,
