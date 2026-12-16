@@ -325,6 +325,41 @@ async function main() {
     return '同源（getProvinceColor → mixCssColor）';
   });
 
+  // 2026-12-16：同源还不够 —— 按势力只取一次色时，EU4 斜线占领下同一当前势力内
+  // 不同旧主（不同底色）的省会共用第一条边的颜色。必须逐**省侧**取色、按颜色分组画带。
+  check('k2 国界带逐侧取色：同势力下不同填色的省必须各用各的带色', () => {
+    const terrain = [
+      { id: 'p0', points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }] },
+      { id: 'p1', points: [{ x: 10, y: 20 }, { x: 20, y: 20 }, { x: 20, y: 30 }, { x: 10, y: 30 }] },
+      { id: 'p2', points: [{ x: 20, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 10 }, { x: 20, y: 10 }] },
+    ];
+    const edges = [
+      { a: { x: 10, y: 0 }, b: { x: 10, y: 10 }, provs: [0, 1] },
+      { a: { x: 20, y: 0 }, b: { x: 20, y: 10 }, provs: [2, 1] },
+    ];
+    const fill = ['#ff0000', '#0000ff', '#00ff00'];  // O1: p0 红 / p2 绿（同势力不同底色）；O2: p1 蓝
+    const view = {
+      baseMap: { terrain },
+      rawTerrain: () => terrain,
+      rawProvOf: (p) => p,
+      polityBorderEdges: () => edges,
+      ownerKeyOf: (prov) => (prov.id === 'p1' ? 'O2' : 'O1'),
+      getProvinceColor: (prov) => fill[Number(prov.id.slice(1))],
+      cameraScale: 1, px: (v) => v, w: 1000,
+      colorMode: 'political', diffMode: 'eu4', eraIndex: 1, date: { y: 499, m: null, d: null },
+    };
+    const strokes = [];
+    const c = {
+      save() {}, restore() {}, strokeStyle: '', lineWidth: 1, lineCap: '', lineJoin: '',
+      stroke() { strokes.push(String(this.strokeStyle)); },
+    };
+    P.drawPolityBordersLayer(c, view);
+    const uniq = new Set(strokes);
+    assert(strokes.length >= 7, `期望至少 7 次 stroke（3 亮 + 3 暗 + 1 缝），实际 ${strokes.length}：${strokes.join(',')}`);
+    assert(uniq.size >= 7, `带色没有逐侧取（同势力不同填色被并成同色）：${[...uniq].join(',')}`);
+    return `${strokes.length} stroke / ${uniq.size} 色`;
+  });
+
   // 2026-12-13 用户实测：选中高亮在国界线处断开（画在材质之前）+ 锐角扎刺（miter）。
   // 判据：高亮层必须在国界材质之后、且不在基帧键里（否则每次选中重建基帧，体感卡五秒）。
   check('l 选中高亮必须画在国界材质之后，且不进基帧', () => {

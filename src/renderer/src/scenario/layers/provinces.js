@@ -614,8 +614,18 @@ export function drawPolityBordersLayer(c, view) {
   const terrain = typeof view.rawTerrain === 'function' ? view.rawTerrain() : view.baseMap.terrain;
   // 归属只查一次（原来每个边端点都调 ownerKeyOf → 9 万次 time-line 查询，实测 62ms）。
   const ownerByIdx = new Array(terrain.length);
+  // 2026-12-16：国界带的颜色必须取**该侧省自己的填色**（同 `getProvinceColor` 唯一取色口）——
+  // EU4 斜线占领时同一当前势力下不同旧主的省会显示不同底色，按当前势力只取一次色会把
+  // “绿国”画成蓝带（用户 12-13 原话）。逐省只算一次，避免每条边重复算 timeline。
+  const fillByIdx = new Array(terrain.length);
   for (let i = 0; i < terrain.length; i++) {
     ownerByIdx[i] = (typeof view.ownerKeyOf === 'function' ? String(view.ownerKeyOf(terrain[i]) || '') : '');
+    if (typeof view.getProvinceColor === 'function') {
+      const rp = typeof view.rawProvOf === 'function' ? view.rawProvOf(terrain[i]) : terrain[i];
+      fillByIdx[i] = String(view.getProvinceColor(rp) || '');
+    } else {
+      fillByIdx[i] = '';
+    }
   }
   const ownerOf = (i) => ownerByIdx[i] || '';
   const cacheKey = `${view.colorMode || ''}|${view.diffMode || ''}|${view.eraIndex == null ? '' : view.eraIndex}|${view.date || ''}`;
@@ -624,6 +634,8 @@ export function drawPolityBordersLayer(c, view) {
     // 2026-12-14：按**势力**分组（不是按无序边链）—— 三国交界的同一点上，某个势力只有两条边
     // 经过它（X-Y、X-Z），按势力切断时它是 degree 2，链**连续穿过三叉口**；按无序边是 degree 3，
     // 链会在三叉口断开，六线带就出现用户说的“断点/缺口”。
+    // 2026-12-16：按“当前势力 + 该侧填色”分组 —— 斜线占领/文化/宗教着色下同势力的省可以
+    // 底色不同，带子必须跟各自那一侧的填色同源；普通政治档同势力同色 → 分组与旧版一致。
     const byOwner = new Map();
     for (const e of edges) {
       const seen = new Set();
@@ -631,9 +643,12 @@ export function drawPolityBordersLayer(c, view) {
         const o = ownerOf(idx);
         if (!o || seen.has(o)) continue;
         seen.add(o);
-        let arr = byOwner.get(o);
-        if (!arr) { arr = []; byOwner.set(o, arr); }
-        arr.push(e);
+        const cc = fillByIdx[idx] || '';
+        if (!cc) continue;
+        const key = o + '\u0000' + cc;
+        let group = byOwner.get(key);
+        if (!group) { group = { owner: o, color: cc, list: [] }; byOwner.set(key, group); }
+        group.list.push(e);
       }
     }
     owners = [];
@@ -663,7 +678,9 @@ export function drawPolityBordersLayer(c, view) {
       if (!fs) return 0;
       return ownerIdx === first ? fs : -fs;
     };
-    for (const [owner, list] of byOwner) {
+    for (const group of byOwner.values()) {
+      const owner = group.owner;
+      const list = group.list;
       const loops = buildPolityOwnerLoops(list, owner, {
         ownerOf,
         centroidOf: (i) => provinceCentroidOf(terrain, i),
@@ -674,17 +691,7 @@ export function drawPolityBordersLayer(c, view) {
       for (const lp of loops) {
         lp.smooth = lp.closed ? smoothClosedChain(lp.pts.slice(0, -1)) : smoothOpenChain(lp.pts);
       }
-      let col = null;
-      for (const e of list) {
-        for (const idx of (e.provs || [])) {
-          if (ownerOf(idx) !== owner) continue;
-          const rp = typeof view.rawProvOf === 'function' ? view.rawProvOf(terrain[idx]) : terrain[idx];
-          const cc = view.getProvinceColor(rp);
-          if (cc) { col = cc; break; }
-        }
-        if (col) break;
-      }
-      if (!col) continue;
+      const col = group.color;
       owners.push({
         owner, list, loops,
         light: mixCssColor(col, '#ffffff', POLITY_LIGHT_MIX),
