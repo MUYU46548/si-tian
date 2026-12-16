@@ -59,7 +59,7 @@ const byId = (id) => { if (!els.has(id)) els.set(id, el()); return els.get(id); 
 /** 跑一遍原型，拿到内部数据 */
 export function load({ seed = 20261214, skel = 'radial', curv = '', den = '', blk = '', era = '' } = {}) {
   const q = `?seed=${seed}&skel=${skel}${curv ? `&curv=${curv}` : ''}${den ? `&den=${den}` : ''}${blk ? `&blk=${blk}` : ''}${era ? `&era=${era}` : ''}`;
-  const code = baseCode + '\n;globalThis.__P = { CITY_DATA, CITY, nearRiver, urbanAt, WALL, VIEW_HINT, LAKES, waterDist, landSegments, trimRuns: typeof trimRuns === \"undefined\" ? null : trimRuns, ROAD: typeof ROAD === \"undefined\" ? null : ROAD, cleanNetwork: typeof cleanNetwork === \"undefined\" ? null : cleanNetwork, wallSideStreet: typeof wallSideStreet === \"undefined\" ? null : wallSideStreet, parcelsOf: typeof parcelsOf === \"undefined\" ? null : parcelsOf, ihash: typeof ihash === \"undefined\" ? null : ihash, CFG: typeof CFG === \"undefined\" ? null : CFG, BRIDGES: typeof BRIDGES === \"undefined\" ? null : BRIDGES, heightAt: typeof heightAt === \"undefined\" ? null : heightAt, pointInPoly: typeof pointInPoly === \"undefined\" ? null : pointInPoly, RIVER_SAMPLES: typeof RIVER_SAMPLES === \"undefined\" ? null : RIVER_SAMPLES, riverWidth: typeof riverWidth === \"undefined\" ? null : riverWidth };';
+  const code = baseCode + '\n;globalThis.__P = { CITY_DATA, CITY, nearRiver, urbanAt, WALL, VIEW_HINT, LAKES, waterDist, landSegments, trimRuns: typeof trimRuns === \"undefined\" ? null : trimRuns, ROAD: typeof ROAD === \"undefined\" ? null : ROAD, cleanNetwork: typeof cleanNetwork === \"undefined\" ? null : cleanNetwork, wallSideStreet: typeof wallSideStreet === \"undefined\" ? null : wallSideStreet, parcelsOf: typeof parcelsOf === \"undefined\" ? null : parcelsOf, ihash: typeof ihash === \"undefined\" ? null : ihash, CFG: typeof CFG === \"undefined\" ? null : CFG, BRIDGES: typeof BRIDGES === \"undefined\" ? null : BRIDGES, heightAt: typeof heightAt === \"undefined\" ? null : heightAt, pointInPoly: typeof pointInPoly === \"undefined\" ? null : pointInPoly, RIVER_SAMPLES: typeof RIVER_SAMPLES === \"undefined\" ? null : RIVER_SAMPLES, riverWidth: typeof riverWidth === \"undefined\" ? null : riverWidth, inTrib: typeof inTrib === \"undefined\" ? null : inTrib, inLake: typeof inLake === \"undefined\" ? null : inLake };';
   const sandbox = {
     console,
     Math, Date, Number, String, Object, Array, Float32Array, Uint8Array, Uint8ClampedArray, Map, Set, JSON, isNaN,
@@ -720,6 +720,73 @@ if (args.includes('--suburb')) {
   const ok = (s.era === 'ruin' || s.clusters > 0) && s.bandCover > 0 && (s.era !== 'ruin' || (s.gapCover > 0 && s.parks > 0));
   console.log(ok ? (s.era === 'ruin' ? 'P1 判据达标（残城：覆盖率>0 · 缺口建成率>0 · 遗址公园≥1）' : 'P1 判据达标（关厢≥1 簇 · 覆盖率>0）') : 'P1 判据不达标');
   process.exit(args.includes('--gate') && !ok ? 1 : 0);
+}
+
+// ── --p3b：P3 余项读数（时代地名 / 门楼闸楼 / 栈桥渡船 / 过水桥）───────────────
+if (args.includes('--p3b')) {
+  const OPEN_BASES_P = ['新民', '和平', '建设', '新华', '中山', '民生', '复兴', '振华', '光明', '团结', '胜利', '幸福', '长乐', '永兴', '文华', '朝阳', '太平', '吉祥', '如意', '德胜', '金城', '玉带', '永安', '兴隆'];
+  const OPEN_CITIES_P = ['新安', '永和', '复兴', '民安', '和平', '长乐', '康泰', '光明', '大同', '同和', '兴华', '永安', '永泰'];
+  const seed = Number(opt('seed', 20261214));
+  const stone = load({ seed, era: 'stone' }).P;
+  const earth = load({ seed, era: 'earth' }).P;
+  const open = load({ seed, era: 'open' }).P;
+  const W = stone.CITY_DATA.wall;
+  const nameCheck = (P, isOpen) => {
+    const L = P.CITY_DATA.labels || {};
+    const wards = (L.wards || []).map((w) => w[0]);
+    const bridges = (L.bridges || []).map((b) => b[0]);
+    const wb = wards.map((s) => s.slice(0, -1)), bb = bridges.map((s) => s.slice(0, -1));
+    const inBases = (s) => OPEN_BASES_P.includes(s);
+    const namesOk = isOpen
+      ? OPEN_CITIES_P.includes(L.city) && wb.every(inBases) && bb.every(inBases)
+      : !OPEN_CITIES_P.includes(L.city) && wb.every((s) => s.length === 2 && !inBases(s)) && bb.every((s) => s.length === 2 && !inBases(s));
+    const uniq = new Set(wards).size === wards.length && new Set(bridges).size === bridges.length;
+    return { city: L.city, wards: wards.join(' '), bridges: bridges.join(' '), namesOk, uniq };
+  };
+  const nmStone = nameCheck(stone, false), nmOpen = nameCheck(open, true);
+  const pav = {
+    stoneGates: W.gates.filter((g) => g.pav).length, gates: W.gates.length,
+    stoneWaterLocks: W.waterGates.filter((w) => w.pav).length, waterGates: W.waterGates.length,
+    stoneBarbicanGates: W.barbicans.filter((b) => b.gate.pav).length, barbicans: W.barbicans.length,
+    earthGates: earth.CITY_DATA.wall.gates.filter((g) => g.pav).length, earthGatesAll: earth.CITY_DATA.wall.gates.length,
+    openGatesWithPav: open.CITY_DATA.wall.gates.filter((g) => g.pav).length,
+  };
+  const M = stone.CITY_DATA.waterMorph || {};
+  const piers = (M.piers || []).map((pr) => {
+    const hd = stone.nearRiver(pr.head[0], pr.head[1]), bk = stone.nearRiver(pr.bank[0], pr.bank[1]);
+    const rm = pr.route ? [(pr.route[0][0] + pr.route[pr.route.length - 1][0]) / 2, (pr.route[0][1] + pr.route[pr.route.length - 1][1]) / 2] : null;
+    const rn = rm ? stone.nearRiver(rm[0], rm[1]) : null;
+    return { kind: pr.kind, kindOk: pr.kind === 'ferry' || pr.kind === 'wharf', headInWater: hd.d < hd.half - 2, bankOnLand: bk.d > bk.half, routeOk: pr.kind === 'ferry' ? !!rn && rn.d < rn.half : !pr.route };
+  });
+  const C = stone.CITY_DATA.crossings || { list: [], total: 0, trib: 0, lake: 0, highwayRiver: 0 };
+  let wetBad = 0;
+  for (const b of C.list) {
+    const m = b.pts[Math.floor(b.pts.length / 2)];
+    if (b.kind === 'trib') { if (!stone.inTrib || !stone.inTrib(m[0], m[1])) wetBad++; }
+    else if (b.kind === 'lake') { if (!stone.inLake || !stone.inLake(m[0], m[1])) wetBad++; }
+    else { const nr = stone.nearRiver(m[0], m[1]); if (nr.d >= nr.half) wetBad++; }
+  }
+  const res = { names: { stone: nmStone, open: nmOpen }, pav, piers, crossings: { total: C.total, trib: C.trib, lake: C.lake, highwayRiver: C.highwayRiver, wetBad } };
+  if (args.includes('--json')) { process.stdout.write(JSON.stringify(res) + '\n'); process.exit(0); }
+  const flag = (ok) => (ok ? '✓' : '✗');
+  console.log('── P3 余项：时代地名 ──');
+  console.log(`石城 ${nmStone.city}（坊 ${nmStone.wards} / 桥 ${nmStone.bridges}）前现代用字 ${flag(nmStone.namesOk)} 不重名 ${flag(nmStone.uniq)}`);
+  console.log(`开城 ${nmOpen.city}（坊 ${nmOpen.wards} / 桥 ${nmOpen.bridges}）近现代词池 ${flag(nmOpen.namesOk)} 不重名 ${flag(nmOpen.uniq)}`);
+  console.log('── P3 余项：门楼/闸楼 ──');
+  console.log(`石城 门楼 ${pav.stoneGates}/${pav.gates} · 闸楼 ${pav.stoneWaterLocks}/${pav.waterGates} · 月城门楼 ${pav.stoneBarbicanGates}/${pav.barbicans} | 土城 门楼 ${pav.earthGates}/${pav.earthGatesAll} | 开城门楼 ${pav.openGatesWithPav}（应为 0）`);
+  console.log('── P3 余项：渡口/码头 ──');
+  console.log(piers.map((p) => `${p.kind} 栈桥头入水 ${flag(p.headInWater)} 岸端在陆 ${flag(p.bankOnLand)} 航道 ${flag(p.routeOk)}`).join(' | '));
+  console.log('── P3 余项：路在水上的桥 ──');
+  console.log(`过水桥 ${C.total}（支流 ${C.trib} · 湖泊 ${C.lake} · 公路跨江 ${C.highwayRiver}）桥中点湿校验不符 ${wetBad} ${flag(wetBad === 0)}`);
+  const checks = [
+    nmStone.namesOk && nmStone.uniq && nmOpen.namesOk && nmOpen.uniq,
+    pav.stoneGates === pav.gates && pav.gates >= 4 && pav.stoneWaterLocks === pav.waterGates && pav.stoneWaterLocks >= 1 && pav.stoneBarbicanGates === pav.barbicans && pav.earthGates === pav.earthGatesAll && pav.earthGates >= 1 && pav.openGatesWithPav === 0,
+    piers.length === 2 && piers.every((p) => p.kindOk && p.headInWater && p.bankOnLand && p.routeOk),
+    C.total >= 5 && C.trib >= 1 && C.lake >= 1 && C.highwayRiver >= 1 && wetBad === 0,
+  ];
+  const bad = checks.filter((c) => !c).length;
+  console.log(bad ? `\n${bad} 项 P3 余项判据不达标` : '\nP3 余项四项判据全部达标（地名 / 门楼闸楼 / 栈桥渡船 / 过水桥）');
+  process.exit(args.includes('--gate') && bad ? 1 : 0);
 }
 
 // ── --p3：P3 细节读数（水系形态 / 标注避让 / 路口渠化 / 城郭细项）────────────
