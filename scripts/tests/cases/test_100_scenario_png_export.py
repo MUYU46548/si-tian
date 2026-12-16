@@ -269,7 +269,9 @@ EXPORT_JS = r"""(async () => {
   // P0 制图要素：比例尺（世界单位）。没有它，“第一张图”只能自用、不能交人。
   notes.svgHasScaleBar = svgText.indexOf('比例尺') >= 0 && svgText.indexOf('单位') >= 0;
   // 与画布 `POLITY_LABEL_STYLE.color` 同源（utils/polityLabels.js，唯一事实源）
-  notes.svgHasLabelInk = svgText.indexOf('fill="rgba(28, 22, 15, 0.88)"') >= 0;
+  // 2026-12-16：不要在这里写死墨色 —— 取生产常量，样式改了用例不再误红。
+  const labelStyle = (await import('/src/utils/polityLabels.js')).POLITY_LABEL_STYLE;
+  notes.svgHasLabelInk = svgText.indexOf('fill="' + labelStyle.color + '"') >= 0;
   // 2026-12-02：导出档位互斥（整图 = 势力名档）—— 省名一个都不许进 SVG。
   // 画布同一份判定（`polityLabelTier(1) === 'polity'`）；这条反向判据守“两套标签同时画”。
   notes.svgHasProvinceName = svgText.indexOf('甲省测试地名') >= 0 || svgText.indexOf('乙省测试地名') >= 0;
@@ -577,7 +579,7 @@ def run(cdp):
     if notes1['svgTextCount'] <= 0:
         fails.append('SVG 里一个 <text> 都没有')
     if not notes1.get('svgHasLabelInk'):
-        fails.append('SVG 里没有墨字标注（fill="rgba(28, 22, 15, 0.88)"，与画布 POLITY_LABEL_STYLE 同源）')
+        fails.append('SVG 里没有墨字标注（应与画布 POLITY_LABEL_STYLE 同色）')
     if not notes1.get('svgHasRiverColor'):
         fails.append('SVG 里没有河流色 #4B7A96 —— 河身没进导出（只有河名）')
     if not notes1.get('svgHasRouteColor'):

@@ -160,7 +160,9 @@ JS = r"""(async () => {
     ck('f1 调色板下标 0 = 无主底色', !!pal[0] && pal[0].length === 3, pal[0]);
 
     const hm = {
-      h: new Float32Array([10, 30]), culture: new Uint8Array([0, 2]), religion: new Uint8Array([1, 0]),
+      // 2026-12-16：2026-12-09 起 h < 海平面 的格按海色处理（不再按“无主陆地”取底色）；
+      // 这里要验的是无主陆地取调色板 0，所以两格都放海平面以上。
+      h: new Float32Array([30, 30]), culture: new Uint8Array([0, 2]), religion: new Uint8Array([1, 0]),
       temp: new Float32Array([0, 0]), prec: new Float32Array([0, 0]),
       grid: { points: [[0, 0], [10, 0]], spacing: 10, cellsX: 2, cellsY: 1, count: 2 },
     };

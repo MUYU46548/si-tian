@@ -151,7 +151,7 @@ JS_UI = r""" (async () => {
 
   const want = {
     '拆分省份': 'split', '合并省份': 'merge', '势力油漆桶': 'paint', '河流编辑器': 'river',
-    'Relief 图标': 'relief', '历史地名': 'label', '删除': 'erase', '高度笔刷': 'height',
+    'Relief 图标': 'relief', '地名 (T)': 'label', '删除': 'erase', '高度笔刷': 'height',
     '生物群系笔刷': 'biome', '智能聚落': 'burg', '文化笔刷': 'culture', '宗教笔刷': 'religion',
     '标记 (K)': 'marker', '道路 (J)': 'road',
   };
