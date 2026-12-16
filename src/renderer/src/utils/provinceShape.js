@@ -527,30 +527,52 @@ const renderRingCache = new WeakMap();
 // 永远不删，避免把相邻两省的共边拆开。
 const NEEDLE_MAX_SHORT = 1.2;     // 世界单位：短边多长算针
 const NEEDLE_MIN_ANGLE = 150;     // 度：折返多尖算针
+const NEEDLE_MIN_COS = Math.cos(NEEDLE_MIN_ANGLE * Math.PI / 180);
 const needleCache = new WeakMap();
 
 /** 拔针（纯函数）：返回新数组；没有针时原样返回入参 */
 export function dropNeedleVertices(points, pins, passes = 2) {
   if (!Array.isArray(points) || points.length < 5) return points;
-  const ax = (q) => (Array.isArray(q) ? Number(q[0]) : Number(q && q.x));
-  const ay = (q) => (Array.isArray(q) ? Number(q[1]) : Number(q && q.y));
+  // 2026-12-16（性能）：开图首帧里 `dropNeedleVertices` 占 ~59ms。旧写法每点每趟：
+  //   6 次闭包 ax/ay + 2 次 Math.hypot + 1 次 acos + 1 次模板串 pins.has(vertexKeyOf)；
+  //   改成：坐标先落 Float64Array、Math.sqrt 代 hypot、`cos < cos(150°)` 代 acos
+  //   （等价于 acos(cos)>150°，省掉每点一次反三角）、pins 预筛成“顶点对象集合”。
+  let pinned = null;
+  if (pins && typeof pins.has === 'function') {
+    pinned = new Set();
+    for (let i = 0; i < points.length; i++) {
+      if (pins.has(vertexKeyOf(points[i]))) pinned.add(points[i]);
+    }
+  }
   let cur = points;
   for (let pass = 0; pass < passes; pass++) {
     const n = cur.length;
     if (n < 5) break;
+    const xs = new Float64Array(n);
+    const ys = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const p = cur[i];
+      xs[i] = Array.isArray(p) ? Number(p[0]) : Number(p && p.x);
+      ys[i] = Array.isArray(p) ? Number(p[1]) : Number(p && p.y);
+    }
     const keep = [];
     let dropped = 0;
     for (let i = 0; i < n; i++) {
-      const a = cur[(i - 1 + n) % n], b = cur[i], c = cur[(i + 1) % n];
-      const bx = ax(b), by = ay(b);
-      const l1 = Math.hypot(bx - ax(a), by - ay(a));
-      const l2 = Math.hypot(ax(c) - bx, ay(c) - by);
+      const a = i === 0 ? n - 1 : i - 1;
+      const c = i === n - 1 ? 0 : i + 1;
+      const bx = xs[i], by = ys[i];
+      const axv = xs[a], ayv = ys[a];
+      const cx = xs[c], cy = ys[c];
+      const dx1 = bx - axv, dy1 = by - ayv;
+      const dx2 = cx - bx, dy2 = cy - by;
+      const l1 = Math.sqrt(dx1 * dx1 + dy1 * dy1);
+      const l2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
       if (!(l1 > 1e-9) || !(l2 > 1e-9)) { dropped++; continue; }
-      if (pins && typeof pins.has === 'function' && pins.has(vertexKeyOf(b))) { keep.push(b); continue; }
-      const cos = Math.max(-1, Math.min(1,
-        ((bx - ax(a)) * (ax(c) - bx) + (by - ay(a)) * (ay(c) - by)) / (l1 * l2)));
-      const ang = Math.acos(cos) * 180 / Math.PI;
-      if (ang > NEEDLE_MIN_ANGLE && Math.min(l1, l2) < NEEDLE_MAX_SHORT) { dropped++; continue; }
+      const b = cur[i];
+      if (pinned && pinned.has(b)) { keep.push(b); continue; }
+      let cos = (dx1 * dx2 + dy1 * dy2) / (l1 * l2);
+      if (cos > 1) cos = 1; else if (cos < -1) cos = -1;
+      if (cos < NEEDLE_MIN_COS && Math.min(l1, l2) < NEEDLE_MAX_SHORT) { dropped++; continue; }
       keep.push(b);
     }
     cur = keep;
