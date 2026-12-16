@@ -218,6 +218,9 @@ export function extendChainEndsToCoast(chains, ctx) {
       if (!stopKind || !add.length) continue;
       if (dist(add[add.length - 1], end) < 1e-3) continue;   // 原地打转，宁可不补
       if (stopKind === 1) coastStops += 1; else weldStops += 1;
+      // 2026-12-16：补出来的点立刻进 network —— 缺口另一端沿同一条环也会补，
+      // 不登记就会两段补线整段重叠（重叠处 66% 透明度叠两次 → 粗黑线，用户截图「线条粗」）。
+      for (const p of add) netAdd(p);
       return add;
     }
     return null;
@@ -238,7 +241,9 @@ export function extendChainEndsToCoast(chains, ctx) {
       merged = merged.concat(tail);
       addedPoints += tail.length; extendedEnds += 1;
     }
-    out.push({ pts: merged, extStart: head ? head.length : 0, extEnd: tail ? tail.length : 0 });
+    // 保留调用方链上的附加字段（如边下标 edgeIdxs）：2026-12-16 国界带要用补出来的
+    // 链段补 owner loop 的缺口，不能只拿回点。
+    out.push({ ...ch, pts: merged, extStart: head ? head.length : 0, extEnd: tail ? tail.length : 0 });
   }
   return { chains: out, extendedEnds, addedPoints, coastStops, weldStops };
 }

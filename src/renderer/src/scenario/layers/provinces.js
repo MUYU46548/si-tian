@@ -418,6 +418,8 @@ const POLITY_DARK_MIX = 0.55;     // fill → black
 const POLITY_BAND_REF_PX = 180;   // avgPx ≥ 180 → 全宽（区域档）；以下按比例收
 // 接链与定色只跟“地形 + 归属 + 时段”有关，跟相机无关 → 缓存；每帧只重算偏移路径。
 let _bandOwnerCache = { edges: null, terrain: null, key: '', owners: null };
+// 2026-12-16：给国界 owner loop 用的「省界收口补线」缓存（按 terrain/归属/查看口径）。
+let _bandEdgeAugCache = { edges: null, ext: null, terrain: null, key: '', list: null };
 
 /**
  * 开链逐顶点法向偏移（**斜接/miter**，2026-12-14）。
@@ -629,15 +631,75 @@ export function drawPolityBordersLayer(c, view) {
   }
   const ownerOf = (i) => ownerByIdx[i] || '';
   const cacheKey = `${view.colorMode || ''}|${view.diffMode || ''}|${view.eraIndex == null ? '' : view.eraIndex}|${view.date || ''}`;
+  // 2026-12-16：国界六线也会在「省界到岸收口」修的那类漂移缺口处断开（用户截图 9 处缺口）。
+  // 省界补线（同一串渲染环）里跨势力那些补段直接并进 owner loop 的边表 —— 只并补段，
+  // 不重复原边；顶点/端点与省界同一条几何，带子才能跟着填色边走。
+  let bandEdges = edges;
+  {
+    const shared = sharedProvinceBorderPath(terrain, view.rasterLayer === 'landsea');
+    if (shared && shared.extendedChains && shared.peEdges) {
+      if (!(_bandEdgeAugCache.edges === edges && _bandEdgeAugCache.ext === shared.extendedChains
+        && _bandEdgeAugCache.terrain === terrain && _bandEdgeAugCache.key === cacheKey)) {
+        const pkey = (p) => `${Math.round(p.x * 1000)}|${Math.round(p.y * 1000)}`;
+        const skey = (a, b) => {
+          const ka = pkey(a), kb = pkey(b);
+          return ka < kb ? ka + '~' + kb : kb + '~' + ka;
+        };
+        const seen = new Set();
+        for (const e of edges) if (e && e.a && e.b) seen.add(skey(e.a, e.b));
+        const differOwner = (e) => {
+          if (!e || !Array.isArray(e.provs) || e.provs.length < 2) return false;
+          const o0 = ownerOf(e.provs[0]);
+          for (let k = 1; k < e.provs.length; k++) if (ownerOf(e.provs[k]) !== o0) return true;
+          return false;
+        };
+        const same = (p, q) => !!p && !!q && Math.abs(p.x - q.x) < 1e-6 && Math.abs(p.y - q.y) < 1e-6;
+        const aug = [];
+        const addSeg = (a, b, provs) => {
+          if (!a || !b || !provs || !provs.length) return;
+          if (Math.abs(a.x - b.x) < 1e-9 && Math.abs(a.y - b.y) < 1e-9) return;
+          const k = skey(a, b);
+          if (seen.has(k)) return;
+          seen.add(k);
+          aug.push({ a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, provs });
+        };
+        for (const ch of shared.extendedChains) {
+          const pts = ch && ch.pts;
+          const eis = ch && ch.edgeIdxs;
+          const es = Number(ch && ch.extStart) || 0;
+          const ee = Number(ch && ch.extEnd) || 0;
+          if (!pts || !eis || !eis.length || (!es && !ee)) continue;
+          const n = pts.length;
+          const firstEdge = shared.peEdges[eis[0]];
+          const lastEdge = shared.peEdges[eis[eis.length - 1]];
+          if (es > 0 && firstEdge && differOwner(firstEdge)) {
+            const fwd = same(pts[es], firstEdge.a) && same(pts[es + 1], firstEdge.b);
+            // 前缀是沿原链的反方向接上去的：a→b 对应另一侧省的环方向 → provs 反过来。
+            const provs = fwd ? firstEdge.provs.slice().reverse() : firstEdge.provs;
+            for (let i = 0; i < es; i++) addSeg(pts[i], pts[i + 1], provs);
+          }
+          if (ee > 0 && lastEdge && differOwner(lastEdge)) {
+            const fwd = same(pts[n - ee - 2], lastEdge.a) && same(pts[n - ee - 1], lastEdge.b);
+            const provs = fwd ? lastEdge.provs : lastEdge.provs.slice().reverse();
+            for (let i = n - ee - 1; i < n - 1; i++) addSeg(pts[i], pts[i + 1], provs);
+          }
+        }
+        bandEdges = aug.length ? edges.concat(aug) : edges;
+        _bandEdgeAugCache = { edges, ext: shared.extendedChains, terrain, key: cacheKey, list: bandEdges };
+      } else {
+        bandEdges = _bandEdgeAugCache.list;
+      }
+    }
+  }
   let owners = _bandOwnerCache.owners;
-  if (!(_bandOwnerCache.edges === edges && _bandOwnerCache.terrain === terrain && _bandOwnerCache.key === cacheKey)) {
+  if (!(_bandOwnerCache.edges === bandEdges && _bandOwnerCache.terrain === terrain && _bandOwnerCache.key === cacheKey)) {
     // 2026-12-14：按**势力**分组（不是按无序边链）—— 三国交界的同一点上，某个势力只有两条边
     // 经过它（X-Y、X-Z），按势力切断时它是 degree 2，链**连续穿过三叉口**；按无序边是 degree 3，
     // 链会在三叉口断开，六线带就出现用户说的“断点/缺口”。
     // 2026-12-16：按“当前势力 + 该侧填色”分组 —— 斜线占领/文化/宗教着色下同势力的省可以
     // 底色不同，带子必须跟各自那一侧的填色同源；普通政治档同势力同色 → 分组与旧版一致。
     const byOwner = new Map();
-    for (const e of edges) {
+    for (const e of bandEdges) {
       const seen = new Set();
       for (const idx of (e.provs || [])) {
         const o = ownerOf(idx);
@@ -698,7 +760,7 @@ export function drawPolityBordersLayer(c, view) {
         dark: mixCssColor(col, '#000000', POLITY_DARK_MIX),
       });
     }
-    _bandOwnerCache = { edges, terrain, key: cacheKey, owners };
+    _bandOwnerCache = { edges: bandEdges, terrain, key: cacheKey, owners };
   }
   if (!owners || !owners.length) return;
   const weight = provinceBorderWeightFor(terrain, view.cameraScale);
@@ -926,7 +988,7 @@ export function drawProvinceBordersLayer(c, view) {
  * 现在把每条链的**开链端点**沿所属省的渲染环补到「原始索引里的海岸边 / 另一条链」为止
  * （`utils/borderChainToCoast.js`，只补画、不动几何与填充）。
  */
-let _provBorderSharedCache = { terrain: null, skipSea: null, noSmooth: null, path: null, edges: 0, chains: 0, ext: 0 };
+let _provBorderSharedCache = { terrain: null, skipSea: null, noSmooth: null, path: null, edges: 0, chains: 0, ext: 0, peEdges: null, extendedChains: null };
 function sharedProvinceBorderPath(terrain, skipSea) {
   const noSmooth = (typeof window !== 'undefined' && !!window.__RING_NO_SMOOTH__) ? 1 : 0;
   const hit = _provBorderSharedCache;
@@ -954,15 +1016,33 @@ function sharedProvinceBorderPath(terrain, skipSea) {
       rings, rawRings, rawIndex: edgeIndexFor(terrain),
     });
     ext = extended.extendedEnds;
+    // 2026-12-16：同一条补线可能被缺口两端各补一次。逐段按量化端点去重 ——
+    // 重叠段在一条 path 里会叠两次 66% 透明度，变成用户截图里「粗黑线」。
+    const segSeen = new Set();
+    const segKeyOf = (a, b) => {
+      const ka = `${Math.round(a.x * 1000)}|${Math.round(a.y * 1000)}`;
+      const kb = `${Math.round(b.x * 1000)}|${Math.round(b.y * 1000)}`;
+      return ka < kb ? ka + '~' + kb : kb + '~' + ka;
+    };
     for (const ch of extended.chains) {
       const pts = ch && ch.pts;
       if (!pts || pts.length < 2) continue;
-      path.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length; i++) path.lineTo(pts[i].x, pts[i].y);
+      let pen = false;
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i];
+        if (a.x === b.x && a.y === b.y) continue;
+        const sk = segKeyOf(a, b);
+        if (segSeen.has(sk)) { pen = false; continue; }
+        segSeen.add(sk);
+        if (!pen) { path.moveTo(a.x, a.y); pen = true; }
+        path.lineTo(b.x, b.y);
+      }
       chains += 1;
     }
+    _provBorderSharedCache = { terrain, skipSea, noSmooth, path, edges: edges.length, chains, ext, peEdges: edges, extendedChains: extended.chains };
+    return _provBorderSharedCache;
   }
-  _provBorderSharedCache = { terrain, skipSea, noSmooth, path, edges: edges.length, chains, ext };
+  _provBorderSharedCache = { terrain, skipSea, noSmooth, path, edges: edges.length, chains, ext, peEdges: edges, extendedChains: null };
   return _provBorderSharedCache;
 }
 
