@@ -22,7 +22,7 @@ import {
   refImageSvgGroup,
 } from '../utils/svgExport';
 import {
-  currentOwnerRef, isStriped, polityColor, settledCount,
+  currentOwnerRef, isStriped, politicalOwnerRef, polityColor, settledCount,
 } from '../utils/scenarioTimeline';
 import {
   // 多环省份（洞/飞地）+ “网格派生的环要不要 Chaikin”—— 与画布同一份实现
@@ -440,9 +440,7 @@ export function useScenarioExport({
       }
 
       // 与画布同规则：EU4 斜线占领时底色=旧主；其他模式底色=当前实际持有者
-      const ref = (diffMode.value === 'eu4' && isStriped(tl, k, prov.id, at))
-        ? { owner: tl.scenarios[k - 1].ownership?.[prov.id], era: k - 1 }
-        : currentOwnerRef(tl, k, prov.id, at);
+      const ref = politicalOwnerRef(tl, k, prov.id, at, diffMode.value);
       const col = polityColor(tl.scenarios[ref.era], ref.owner);
       body.push(svgPath(d, { fill: col, 'fill-rule': 'evenodd', 'fill-opacity': 0.72, stroke: 'none' }));
 
@@ -617,9 +615,7 @@ export function useScenarioExport({
       })),
       tier: polityLabelTier(1),
       scale: 1,                                  // SVG 用户空间 = 世界单位（≈ 1 屏幕像素/世界单位）
-      ownerRefOf: (pid) => ((diffMode.value === 'eu4' && isStriped(tl, k, pid, at))
-        ? { owner: tl.scenarios[k - 1]?.ownership?.[pid], era: k - 1 }
-        : currentOwnerRef(tl, k, pid, at)),
+      ownerRefOf: (pid) => politicalOwnerRef(tl, k, pid, at, diffMode.value),
       polityOfEra: (era, owner) => tl.scenarios[era]?.polities?.find((p) => p.id === owner) || null,
     });
     for (const lb of labels) {

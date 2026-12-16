@@ -99,7 +99,7 @@ async function main() {
   } = D;
   const S = await import(pathToFileURL(path.join(tmp, 'scenarioSlices.js')).href);
   const { validateChangeDate: validateViaTl, validateChangeDateInRange } = S;
-  const { buildTimeline, currentOwnerRef, baseOwnerRef, isStriped, settledCount, eventCountInEra,
+  const { buildTimeline, currentOwnerRef, baseOwnerRef, politicalOwnerRef, isStriped, settledCount, eventCountInEra,
     baseOwnerAt, currentOwnerAt } = T;
 
   // ══ A. 日期规整与缺省口径 ══
@@ -399,6 +399,19 @@ async function main() {
     eq(baseOwnerAt(tl, 1, 'A', { y: 1049 }), '甲国', 'baseOwnerAt 同口径');
     eq(currentOwnerAt(tl, 1, 'A', { y: 1049 }), '丙国', 'currentOwnerAt 同口径');
     return '中间主 + 底色/当前两套查询';
+  });
+
+  check('e3b 政治图归属 = 拥有者：eu4 斜线时旧主，其余当前归属', () => {
+    const tl = handTimeline(
+      { A: [ev('A', 1045, 3, 1, '乙国'), ev('A', 1045, 9, 1, '丙国')] },
+      { A: '丙国' }, ['A'],
+    );
+    eq(politicalOwnerRef(tl, 1, 'A', { y: 1045, m: 5 }, 'off').owner, '乙国', '非斜线模式 = 当前归属');
+    eq(politicalOwnerRef(tl, 1, 'A', { y: 1045, m: 5 }, 'off').era, 1, '非斜线模式用当前代');
+    eq(politicalOwnerRef(tl, 1, 'A', { y: 1045, m: 5 }, 'eu4').owner, '甲国', '斜线模式 = 拥有者（上一代）');
+    eq(politicalOwnerRef(tl, 1, 'A', { y: 1045, m: 5 }, 'eu4').era, 0, '拥有者颜色去上一代查');
+    eq(politicalOwnerRef(tl, 1, 'A', { y: 1045, m: 2 }, 'eu4').owner, '甲国', '未落定 = 拥有者');
+    return 'eu4 斜线政治归属回旧主，其余模式走当前';
   });
 
   check('e4 lastEventAtOrBefore / hasSettledAt：边界（同一天算落定）与空列表', () => {

@@ -610,6 +610,31 @@ export function baseOwnerAt(tl, k, pid, atDate) {
   return baseOwnerRef(tl, k, pid, atDate).owner;
 }
 
+/**
+ * 政治图 / 地图标注显示的归属（{owner, era}）。
+ *
+ * EU4 斜线占领画法的硬语义（离线 EU4 wiki《地图》政治地图模式：
+ * “斜条纹表示并不由其拥有者控制的省份”）：**底色、国名、国界都属于拥有者**；
+ * 斜线（`drawProvincesLayer` 里的 `newCol`）才属于控制者。若国界按控制者分组，
+ * 被占领的省会被当成占领国本土：和占领国自己的省之间没有国界、和同拥有者的
+ * 省反而长出边界 —— 这就是 2026-12-16 用户指出的“边界整个画错”。
+ *
+ * 一切“政治图上的归属”只许走这一个口：底色（getProvinceColor）、
+ * 国界（ownerKeyOf / polityBorderEdges）、势力名（polityLabelSources）、导出。
+ * 非 eu4 斜线 / 未落定的省直接走 currentOwnerRef。
+ */
+export function politicalOwnerRef(tl, k, pid, atDate, diffMode) {
+  if (diffMode === 'eu4' && isStriped(tl, k, pid, atDate)) {
+    return baseOwnerRef(tl, k, pid, atDate);
+  }
+  return currentOwnerRef(tl, k, pid, atDate);
+}
+
+/** 政治图显示归属的 id（见 `politicalOwnerRef`） */
+export function politicalOwnerAt(tl, k, pid, atDate, diffMode) {
+  return politicalOwnerRef(tl, k, pid, atDate, diffMode).owner;
+}
+
 /** 该省在本剧本是否属于“谱系变化”集合 */
 export function isChangedInEra(tl, k, pid) {
   const e = tl.eraChg[k];

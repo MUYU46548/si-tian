@@ -7,7 +7,7 @@
 import { SEA_FILL, nextProvinceColor } from '../../utils/scenarioPalette';
 import { mixCssColor } from '../../utils/eraTransition';
 import { conformToSkeleton } from '../../utils/provinceShape';
-import { currentOwnerRef, isStriped, polityColor } from '../../utils/scenarioTimeline';
+import { politicalOwnerRef, polityColor } from '../../utils/scenarioTimeline';
 import { explainFreehandRejection, sanitizeFreehandRing, selfIntersectionCount } from '../../utils/freehandRing';
 import { ref } from 'vue';
 import { simplifyClosedTrace } from '../../utils/regionTrace';
@@ -413,10 +413,9 @@ function provinceColorAt(prov, eraIndex) {
       //   EU4 斜线占领 → 底色刻意保持**旧主**色（新主由斜线表达，两方本色）
       //   其他模式    → 底色 = **当前实际**持有者（关掉图层就该看到真实归属）
       // 颜色必须在 owner 所属的那个剧本里查（旧主 id 属于上一个剧本，跨剧本查会落到灰）
-      const striped = tlDiffMode.value === 'eu4' && isStriped(tl, k, prov.id, at);
-      const ref = (striped && k > 0)
-        ? { owner: tl.scenarios[k - 1].ownership?.[prov.id], era: k - 1 }
-        : currentOwnerRef(tl, k, prov.id, at);
+      // 唯一口径：EU4 斜线占领时底色保持拥有者（旧主）色，斜线才是控制者；
+      // 国界 / 势力名也走同一个 politicalOwnerRef（见 scenarioTimeline.js）。
+      const ref = politicalOwnerRef(tl, k, prov.id, at, tlDiffMode.value);
       // 无主 → 地形本色（不再刷一块深灰蓝；见 `unownedProvinceColor`）
       if (!ref || !ref.owner) return unownedProvinceColor(prov);
       return polityColor(tl.scenarios[ref.era], ref.owner);

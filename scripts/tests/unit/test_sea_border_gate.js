@@ -360,6 +360,17 @@ async function main() {
     return `${strokes.length} stroke / ${uniq.size} 色`;
   });
 
+  check('k3 国界拓扑按拥有者（EU4 斜线占领时不能用控制者）', () => {
+    const sm = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'ScenarioMap.vue'), 'utf8');
+    const a = sm.indexOf('function ownerKeyOf');
+    const b = sm.indexOf('function polityBorderEdges');
+    assert(a >= 0 && b > a, '找不到 ownerKeyOf / polityBorderEdges');
+    const code = sm.slice(a, b).replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+    assert(/politicalOwnerRef\s*\(/.test(code), '国界归属没有走 politicalOwnerRef（会按控制者画边界）');
+    assert(!/currentOwnerRef\s*\(/.test(code), '国界归属还在用 currentOwnerRef（EU4 斜线会错）');
+    return 'ownerKeyOf → politicalOwnerRef';
+  });
+
   // 2026-12-13 用户实测：选中高亮在国界线处断开（画在材质之前）+ 锐角扎刺（miter）。
   // 判据：高亮层必须在国界材质之后、且不在基帧键里（否则每次选中重建基帧，体感卡五秒）。
   check('l 选中高亮必须画在国界材质之后，且不进基帧', () => {

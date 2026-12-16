@@ -1166,7 +1166,7 @@ import VaultLoreSection from './VaultLoreSection.vue';
 // 标记命中的**唯一实现**（2026-10-24，第 5 件补“点标记”）：纯函数、只读，Node 单测直接覆盖
 import { hitMarker, markerIdentity, markerIndexOf, MARKER_HIT_RADIUS_PX } from '../utils/markerHitTest';
 import {
-  buildTimeline, currentOwnerRef, isStriped, polityColor,
+  buildTimeline, currentOwnerRef, isStriped, politicalOwnerRef, polityColor,
   settledCount, eraIndexOfYear, findGap,
   dateToYearValue, formatDate,
 } from '../utils/scenarioTimeline';
@@ -4049,7 +4049,9 @@ let _polityEdgeCache = { key: '', ownership: null, edges: [] };
 function ownerKeyOf(prov) {
   const sc = timeline.value.scenarios[tlEra.value];
   if (!sc) return '';
-  const r = currentOwnerRef(timeline.value, tlEra.value, prov.id, tlDate.value);
+  // 2026-12-16：国界属于**拥有者**，不属于控制者 —— EU4 斜线占领时被占领省
+  // 仍按旧主（基色/国名/国界）分组；斜线才是控制者。见 scenarioTimeline.js#politicalOwnerRef。
+  const r = politicalOwnerRef(timeline.value, tlEra.value, prov.id, tlDate.value, tlDiffMode.value);
   return (r && r.owner) || '';
 }
 
@@ -4057,11 +4059,13 @@ function polityBorderEdges() {
   const terrain = rawTerrain();
   if (!terrain || !terrain.length) return [];
   const sc = timeline.value.scenarios[tlEra.value];
-  const key = `${baseMapKey.value}|${terrain.length}|${tlEra.value}|${JSON.stringify(tlDate.value)}`;
+  const prevOwn = tlEra.value > 0 ? (timeline.value.scenarios[tlEra.value - 1]?.ownership || null) : null;
+  const key = `${baseMapKey.value}|${terrain.length}|${tlEra.value}|${JSON.stringify(tlDate.value)}|${tlDiffMode.value}`;
   const own = (sc && sc.ownership) || null;
-  if (_polityEdgeCache.key === key && _polityEdgeCache.ownership === own) return _polityEdgeCache.edges;
+  if (_polityEdgeCache.key === key && _polityEdgeCache.ownership === own
+    && _polityEdgeCache.prevOwnership === prevOwn) return _polityEdgeCache.edges;
   const edges = buildPolityBorderEdges(terrain, (prov) => ownerKeyOf(prov));
-  _polityEdgeCache = { key, ownership: own, edges };
+  _polityEdgeCache = { key, ownership: own, prevOwnership: prevOwn, edges };
   return edges;
 }
 

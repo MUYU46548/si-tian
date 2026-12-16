@@ -8,7 +8,7 @@ import { DEFAULT_SCENARIO_GROUP } from '../../utils/scenarioGroups';
 import { buildSkeleton, conformToSkeleton } from '../../utils/provinceShape';
 import { clipPolylinesToCoast, clipSegmentToLand, MOUTH_OVERSHOOT } from '../../utils/coastline';
 import { collapseReversedRiverPoints } from '../../utils/riverRender';
-import { currentOwnerRef, isStriped } from '../../utils/scenarioTimeline';
+import { politicalOwnerRef } from '../../utils/scenarioTimeline';
 import { nextProvinceColor } from '../../utils/scenarioPalette';
 
 export function createMiscActions(ctx) {
@@ -286,12 +286,7 @@ function polityLabelSources() {
   const k = tlEra.value;
   const at = tlDate.value;
   if (tl.scenarios.length) {
-    const ownerRefOf = (pid) => {
-      if (tlDiffMode.value === 'eu4' && isStriped(tl, k, pid, at)) {
-        return { owner: tl.scenarios[k - 1]?.ownership?.[pid], era: k - 1 };
-      }
-      return currentOwnerRef(tl, k, pid, at);
-    };
+    const ownerRefOf = (pid) => politicalOwnerRef(tl, k, pid, at, tlDiffMode.value);
     return { ownerRefOf, polityOfEra: (era, owner) => tl.scenarios[era]?.polities?.find(p => p.id === owner) || null };
   }
   const sc = selectedScenario.value;
