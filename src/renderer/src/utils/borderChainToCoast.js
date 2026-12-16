@@ -95,26 +95,50 @@ export function extendChainEndsToCoast(chains, ctx) {
     extendedEnds: 0, addedPoints: 0, coastStops: 0, weldStops: 0 };
   if (!list.length || !rawIndex.size) return empty;
 
+  // 2026-12-16（性能）：`network` / `endCount` / `wanted` 改用两级数字表（qx -> qy），
+  //   不再给 300 省 13 万链点 + 33 万渲染环点逐个拼 `qx|qy` 字符串（开图 CPU 采样里
+  //   extendChainEndsToCoast 白色 ~69ms，其中大头就是这里）。量化口径仍是 `Math.round(x / q)`。
+  const network = new Map();        // qx -> Set<qy>
+  const netAdd = (p) => {
+    const qx = Math.round(p.x / q), qy = Math.round(p.y / q);
+    let set = network.get(qx);
+    if (set === undefined) { set = new Set(); network.set(qx, set); }
+    set.add(qy);
+  };
+  const netHas = (qx, qy) => {
+    const set = network.get(qx);
+    return set !== undefined && set.has(qy);
+  };
   // ① 网络顶点：所有链上出现过的点（= 已经画了的省界网络）
-  const network = new Set();
   for (const ch of list) {
     const pts = ch && ch.pts;
     if (!pts) continue;
-    for (const p of pts) network.add(keyOf(p, q));
+    for (const p of pts) netAdd(p);
   }
   // ② 开链端点：只出现一次（交叉口被两条链共用的点不补）
-  const endCount = new Map();
+  const endCount = new Map();       // qx -> Map<qy, 次数>
+  const addEnd = (p) => {
+    const qx = Math.round(p.x / q), qy = Math.round(p.y / q);
+    let row = endCount.get(qx);
+    if (row === undefined) { row = new Map(); endCount.set(qx, row); }
+    row.set(qy, (row.get(qy) || 0) + 1);
+  };
   for (const ch of list) {
     const pts = ch && ch.pts;
     if (!pts || pts.length < 2) continue;
-    for (const p of [pts[0], pts[pts.length - 1]]) {
-      const k = keyOf(p, q);
-      endCount.set(k, (endCount.get(k) || 0) + 1);
-    }
+    addEnd(pts[0]);
+    addEnd(pts[pts.length - 1]);
   }
   // ③ 端点 → (省, 环, 下标)；只建被用到的那些
-  const wanted = new Set();
-  for (const [k, n] of endCount) if (n === 1) wanted.add(k);
+  const wanted = new Map();         // qx -> Set<qy>
+  const wantedAdd = (qx, qy) => {
+    let set = wanted.get(qx);
+    if (set === undefined) { set = new Set(); wanted.set(qx, set); }
+    set.add(qy);
+  };
+  for (const [qx, row] of endCount) {
+    for (const [qy, n] of row) if (n === 1) wantedAdd(qx, qy);
+  }
   const vindex = new Map();
   for (let pi = 0; pi < rings.length && wanted.size; pi++) {
     const provRings = rings[pi];
@@ -123,8 +147,10 @@ export function extendChainEndsToCoast(chains, ctx) {
       const pts = provRings[ri];
       if (!pts) continue;
       for (let i = 0; i < pts.length; i++) {
-        const k = keyOf(pts[i], q);
-        if (!wanted.has(k)) continue;
+        const qx = Math.round(pts[i].x / q), qy = Math.round(pts[i].y / q);
+        const wantRow = wanted.get(qx);
+        if (wantRow === undefined || !wantRow.has(qy)) continue;
+        const k = qx + '|' + qy;
         let arr = vindex.get(k);
         if (!arr) { arr = []; vindex.set(k, arr); }
         arr.push({ pi, ri, i });
@@ -174,13 +200,18 @@ export function extendChainEndsToCoast(chains, ctx) {
         if (walked > maxWorld) break;
         add.push(p);
         const pk = keyOf(p, q);
+        const pxq = Math.round(p.x / q), pyq = Math.round(p.y / q);
         // ① 接到已有省界网络（另一条链的顶点）= 收口，不再重复描
-        if (network.has(pk) && !own.has(pk)) { stopKind = 2; break; }
+        if (netHas(pxq, pyq) && !own.has(pk)) { stopKind = 2; break; }
         // ② 到海岸（原始拓扑判定）
         const arc = grid.at(p);
         if (arc) {
-          const meta = rawIndex.get(`${keyOf(arc.a, 1e-3)}~${keyOf(arc.b, 1e-3)}`) ||
-                       rawIndex.get(`${keyOf(arc.b, 1e-3)}~${keyOf(arc.a, 1e-3)}`);
+          // 2026-12-16：`edgeIndexFor` 的索引改数字键后带 `lookupEdge(a, b)`；
+          // 手搓的字符串键 Map（单测 / 旧调用方）继续走原来的拼接键。
+          const meta = typeof rawIndex.lookupEdge === 'function'
+            ? rawIndex.lookupEdge(arc.a, arc.b)
+            : (rawIndex.get(`${keyOf(arc.a, 1e-3)}~${keyOf(arc.b, 1e-3)}`) ||
+               rawIndex.get(`${keyOf(arc.b, 1e-3)}~${keyOf(arc.a, 1e-3)}`));
           if (meta && Array.isArray(meta.provs) && meta.provs.length === 1) { stopKind = 1; break; }
         }
       }

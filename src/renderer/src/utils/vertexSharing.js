@@ -89,10 +89,19 @@ export function buildCoincidentIndex(provinces, { quantum = VERTEX_QUANTUM } = {
  * 为什么不用布尔运算：共边顶点是**严格重合**的（顶点吸附保证），量化键就能把两侧认成同一条边；
  * 几十万点的底图上一次遍历就够，而且可以按"地形 + 归属对象引用"缓存（见 `ScenarioMap`）。
  *
+ * 键有两种形态（2026-12-16）：
+ *   · `numericKeys:false`（默认）= 旧字符串键 `qx|qy~qx|qy` —— 对外 `buildEdgeIndex` 与测试保持原口径；
+ *   · `numericKeys:true` = 顶点先按量化坐标领**整数 id**，边键 = `min(id)*2^26 + max(id)`（安全整数内）。
+ *     开图段 CPU 采样：`buildEdgeIndex` 的字符串拼接占大头（300 省 render 索引 ~150ms），
+ *     数字键在 Node 微基准 render 186→124ms / raw 88→55ms；只给内部缓存用，键不对外暴露。
+ *     需要按端点查边的调用方走 Map 上挂的 `lookupEdge(a, b)`（非枚举属性），不自己拼键。
+ *
  * @param {Array} provinces `baseMap.terrain`
+ * @param {{quantum?:number, render?:boolean, numericKeys?:boolean}} [opts]
  * @returns {Map<string, {a:{x:number,y:number}, b:{x:number,y:number}, provs:number[]}>}
  */
-export function buildEdgeIndex(provinces, { quantum = VERTEX_QUANTUM, render = false } = {}) {
+export function buildEdgeIndex(provinces, { quantum = VERTEX_QUANTUM, render = false, numericKeys = false } = {}) {
+  if (numericKeys) return buildEdgeIndexNumeric(provinces, { quantum, render });
   const index = new Map();
   (provinces || []).forEach((prov, provIdx) => {
     for (const ring of provinceRings(prov)) {
@@ -129,6 +138,73 @@ export function buildEdgeIndex(provinces, { quantum = VERTEX_QUANTUM, render = f
   return index;
 }
 
+// 数字键：顶点 id 上限 2^26（6700 万顶点，远超单张底图），pair 键最大 2^52 < 2^53 安全整数
+const EDGE_ID_BASE = 67108864;
+
+/**
+ * 数字键共边索引（2026-12-16，性能）：语义与上面的字符串键版本逐边一致。
+ * 额外在返回的 Map 上挂 `lookupEdge(a, b)` —— 用内部顶点 id 表查边，供 `borderChainToCoast`
+ * 按原始端点判海岸（它以前自己拼字符串键，正好是热点）。
+ */
+function buildEdgeIndexNumeric(provinces, { quantum = VERTEX_QUANTUM, render = false } = {}) {
+  const index = new Map();
+  const rows = new Map();          // qx -> Map<qy, 顶点 id>
+  let nextId = 1;
+  const idOf = (x, y) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return -1;
+    const qx = Math.round(x / quantum);
+    const qy = Math.round(y / quantum);
+    let row = rows.get(qx);
+    if (row === undefined) { row = new Map(); rows.set(qx, row); }
+    let id = row.get(qy);
+    if (id === undefined) { id = nextId++; row.set(qy, id); }
+    return id;
+  };
+  const lookupId = (x, y) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return undefined;
+    const row = rows.get(Math.round(x / quantum));
+    return row === undefined ? undefined : row.get(Math.round(y / quantum));
+  };
+  (provinces || []).forEach((prov, provIdx) => {
+    for (const ring of provinceRings(prov)) {
+      // 与字符串键版同一口径：render=true 用画布实际描的平滑环
+      const pts = (render ? (ringPointsForRender(ring) || (ring && ring.points)) : (ring && ring.points)) || [];
+      const n = pts.length;
+      if (n < 3) continue;
+      const xs = new Float64Array(n), ys = new Float64Array(n);
+      const ids = new Int32Array(n);
+      for (let i = 0; i < n; i++) {
+        const p = pts[i];
+        const x = px(p);
+        const y = py(p);
+        xs[i] = x;
+        ys[i] = y;
+        ids[i] = idOf(x, y);
+      }
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const ia = ids[i], ib = ids[j];
+        if (ia < 0 || ib < 0 || ia === ib) continue;
+        const key = ia < ib ? ia * EDGE_ID_BASE + ib : ib * EDGE_ID_BASE + ia;
+        let e = index.get(key);
+        if (!e) { e = { a: { x: xs[i], y: ys[i] }, b: { x: xs[j], y: ys[j] }, provs: [] }; index.set(key, e); }
+        if (!e.provs.includes(provIdx)) e.provs.push(provIdx);
+      }
+    }
+  });
+  Object.defineProperty(index, 'lookupEdge', {
+    enumerable: false,
+    value: (a, b) => {
+      if (!a || !b) return undefined;
+      const ia = lookupId(px(a), py(a));
+      const ib = lookupId(px(b), py(b));
+      if (ia === undefined || ib === undefined || ia === ib) return undefined;
+      return index.get(ia < ib ? ia * EDGE_ID_BASE + ib : ib * EDGE_ID_BASE + ia);
+    },
+  });
+  return index;
+}
+
 /**
  * 共边索引的**引用缓存**（2026-11-05，撤销卡顿的根因之一）。
  *
@@ -149,7 +225,7 @@ export function edgeIndexFor(terrain, { quantum = VERTEX_QUANTUM } = {}) {
   if (quantum === VERTEX_QUANTUM && _edgeIndexCache && _edgeIndexCache.terrain === terrain) {
     return _edgeIndexCache.index;
   }
-  const index = buildEdgeIndex(terrain, { quantum });
+  const index = buildEdgeIndex(terrain, { quantum, numericKeys: true });
   if (quantum === VERTEX_QUANTUM) _edgeIndexCache = { terrain, index };
   return index;
 }
@@ -165,7 +241,7 @@ export function renderEdgeIndexFor(terrain, { quantum = VERTEX_QUANTUM } = {}) {
   if (quantum === VERTEX_QUANTUM && _renderEdgeIndexCache && _renderEdgeIndexCache.terrain === terrain) {
     return _renderEdgeIndexCache.index;
   }
-  const index = buildEdgeIndex(terrain, { quantum, render: true });
+  const index = buildEdgeIndex(terrain, { quantum, render: true, numericKeys: true });
   if (quantum === VERTEX_QUANTUM) _renderEdgeIndexCache = { terrain, index };
   return index;
 }

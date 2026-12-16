@@ -49,20 +49,25 @@ export function createHelperActions(ctx) {
     viewMode,
   } = rest;
 
-function getSeaDetail() {
+function getSeaDetail(wantIsobaths = true) {
   const hm = baseMapKey.value ? store.getHeightmapFor(baseMapKey.value) : null;
   if (!hm || !hm.grid || !hm.h || !hm.h.length) return null;
   const land = baseMap.value?.landFeatures || null;
   // 2026-12-10（P2）：海岸要跟省份几何同源 —— 缓存键必须带上 terrain 引用，
   // 否则改海岸省的顶点后 `hm` 没变，海岸仍返回旧几何（真机就是“改了不动”）。
   const terrain = toRaw(baseMap.value?.terrain || []) || [];
-  if (st.seaDetailCache.hm === hm && st.seaDetailCache.land === land && st.seaDetailCache.terrain === terrain) return st.seaDetailCache;
+  const sameBase = st.seaDetailCache.hm === hm && st.seaDetailCache.land === land && st.seaDetailCache.terrain === terrain;
+  // 2026-12-16（性能）：等深线只有 height 档画布 / 地形导出要（`drawPoliticalCoastLayer` 只用 coasts）。
+  // 政治档首帧原来白算一遍 `buildSeaDepth` + 4 层等值线（`coastShallow` 首帧大头）。
+  // `isobathsReady` 进缓存：先算过 coasts 的缓存，切到 height 档再补等深线，不会把空数组当已算。
+  if (sameBase && (!wantIsobaths || st.seaDetailCache.isobathsReady)) return st.seaDetailCache;
 
   const cols = hm.grid.cellsX | 0;
   const rows = hm.grid.cellsY | 0;
   const pts = hm.grid.points;
   const gridOk = cols > 1 && rows > 1 && pts && pts.length >= cols * rows;
-  const isobaths = [];
+  const isobaths = sameBase && Array.isArray(st.seaDetailCache.isobaths) ? st.seaDetailCache.isobaths : [];
+  const needIsobaths = wantIsobaths && !(sameBase && st.seaDetailCache.isobathsReady);
   // 高精度陆地环（导入 .map 的 `landFeatures`）：海岸线用它，粗格图上还用它重建海深场。
   const ringRings = (Array.isArray(land) ? land : [])
     .map((f) => (f && Array.isArray(f.points) ? f.points : null))
@@ -72,7 +77,7 @@ function getSeaDetail() {
   // 阈值 14 覆盖造陆图（约 8~10 单位/格），也与"细网格才谈得上等深线"这个事实一致。
   const spacing = Number(hm.grid.spacing) || 0;
   const isobathOk = spacing > 0 && spacing <= 14;
-  if (gridOk && isobathOk) {
+  if (needIsobaths && gridOk && isobathOk) {
     const depth = buildSeaDepth(hm, { seaLevel: RASTER_SEA_LEVEL });
     if (depth) {
       for (const level of SEA_DEPTH_LEVELS) {
@@ -84,7 +89,7 @@ function getSeaDetail() {
         }
       }
     }
-  } else if (ringRings.length) {
+  } else if (needIsobaths && ringRings.length) {
     // ── 粗格导入图的等深线（2026-10-27）────────────────────────────────────────
     // 97×45 / 格距 18.3 的高度场画不出可读的等深线，但这类图带着**高精度海岸线环**：
     // 把环栅格化成细掩膜 → 同一套 Chamfer + p70 + 指数映射 → 同一组档位抽线。
@@ -100,6 +105,11 @@ function getSeaDetail() {
         }
       }
     }
+  }
+  if (sameBase) {
+    // 只补等深线：coasts 等字段原样沿用（不重算海岸）
+    st.seaDetailCache = { ...st.seaDetailCache, isobaths, isobathsReady: true };
+    return st.seaDetailCache;
   }
   // 海岸线（2026-12-10 P2 → 2026-12-14 P2.1）：与省界同源优先，landFeatures 只当兜底。
   //  ① 有海省的图 → **陆地省 / 海省的共边**；
@@ -132,7 +142,10 @@ function getSeaDetail() {
   }
   // 省共边接出来的链**已经带闭合点**（闭合环首尾同点）；绘制方不要再 closePath，
   // 否则地图边缘的开口链会被强行连成一条横穿海湾的弦。
-  st.seaDetailCache = { hm, land, terrain, isobaths, coasts, coastsClosed: !coastsFromProvinces, coastsSource };
+  st.seaDetailCache = {
+    hm, land, terrain, isobaths, isobathsReady: !!wantIsobaths,
+    coasts, coastsClosed: !coastsFromProvinces, coastsSource,
+  };
   return st.seaDetailCache;
 }
 

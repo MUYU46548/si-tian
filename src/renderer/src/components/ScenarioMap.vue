@@ -3645,7 +3645,7 @@ function exportTerrainSnapshot() {
  * 共用 `getSeaDetail()`（同一份缓存），不另算距离场。
  */
 function exportSeaSnapshot() {
-  const sea = getSeaDetail();
+  const sea = getSeaDetail(false);   // 政治导出只消费 coasts（2026-12-16：不再白算等深线）
   if (!sea) return null;
   return {
     isobaths: Array.isArray(sea.isobaths) ? sea.isobaths : [],

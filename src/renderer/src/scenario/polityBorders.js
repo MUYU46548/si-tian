@@ -28,6 +28,21 @@ export function buildPolityBorderChains(edges, { eps = 0.01 } = {}) {
   const list = Array.isArray(edges) ? edges : [];
   if (!list.length) return [];
   const n = list.length;
+  // 2026-12-16（性能）：链内顶点配对从“每次拼 `qx|qy` 字符串”改成量化坐标领整数 id。
+  // 省界接链（300 省 / 13.1 万条边）Node 实测 ~96ms → 见 bench_borders；语义（同一 eps 量化格
+  // 视为同一点）与旧 keyOf 逐条相同，输出 pts/edgeIdxs 不变。
+  const rows = new Map();
+  let nextId = 1;
+  const vidOf = (p) => {
+    const x = Number(p && p.x), y = Number(p && p.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const qx = Math.round(x / eps), qy = Math.round(y / eps);
+    let row = rows.get(qx);
+    if (row === undefined) { row = new Map(); rows.set(qx, row); }
+    let id = row.get(qy);
+    if (id === undefined) { id = nextId++; row.set(qy, id); }
+    return id;
+  };
   const adj = new Map();
   const ka = new Array(n), kb = new Array(n);
   const add = (k, i) => {
@@ -38,7 +53,8 @@ export function buildPolityBorderChains(edges, { eps = 0.01 } = {}) {
     const e = list[i];
     if (!e || !e.a || !e.b) { ka[i] = null; kb[i] = null; continue; }
     // 2026-12-14：端点键只算一次（原来每步 extend 都重算，12 个势力 × 4.6 万条边实测 56ms）。
-    ka[i] = keyOf(e.a, eps); kb[i] = keyOf(e.b, eps);
+    ka[i] = vidOf(e.a); kb[i] = vidOf(e.b);
+    if (ka[i] === null || kb[i] === null) { ka[i] = null; kb[i] = null; continue; }
     add(ka[i], i);
     add(kb[i], i);
   }
@@ -47,7 +63,8 @@ export function buildPolityBorderChains(edges, { eps = 0.01 } = {}) {
   const extend = (pts, edgeIdxs, atEnd) => {
     let guard = 0;
     while (guard++ < n) {
-      const k = keyOf(atEnd ? pts[pts.length - 1] : pts[0], eps);
+      const k = vidOf(atEnd ? pts[pts.length - 1] : pts[0]);
+      if (k === null) break;
       const arr = adj.get(k);
       let j = -1, cnt = 0;
       if (arr) {
@@ -117,13 +134,19 @@ export function buildPolityOwnerLoops(edges, owner, { ownerOf, centroidOf, sideO
 
   // ── 1) 定向边（本势力在左） ─────────────────────────────────────────────
   const verts = [];
-  const vmap = new Map();
-  const vkey = (p) => `${Math.round(p.x * 1000)}|${Math.round(p.y * 1000)}`;
-  const addV = (p) => {
-    const k = vkey(p);
-    let id = vmap.get(k);
-    if (id == null) { id = verts.length; verts.push({ x: p.x, y: p.y }); vmap.set(k, id); }
+  // 2026-12-16（性能）：顶点定权从拼 `x|y` 字符串改成量化坐标两级数字表（本函数占开图首帧 ~97ms）；
+  // 判定口径不变：1e-3 量化格相同 = 同一个顶点。
+  const vrows = new Map();
+  const vidOf = (p) => {
+    const qx = Math.round(p.x * 1000), qy = Math.round(p.y * 1000);
+    let row = vrows.get(qx);
+    if (row === undefined) { row = new Map(); vrows.set(qx, row); }
+    let id = row.get(qy);
+    if (id === undefined) { id = verts.length; verts.push({ x: p.x, y: p.y }); row.set(qy, id); }
     return id;
+  };
+  const addV = (p) => {
+    return vidOf(p);
   };
   const dir = [];
   for (let i = 0; i < list.length; i++) {
@@ -161,27 +184,30 @@ export function buildPolityOwnerLoops(edges, owner, { ownerOf, centroidOf, sideO
   // 相邻的**边界顶点**（一条边两端的两个顶点）绝不能用 tol 并掉：环上顶点间距只有 0.2 左右，
   // 纯按 0.75 距离聚类会把整条边界链并成一个点（实测每个势力只剩 1 个 2 点“环”）。
   const edgePair = new Set();
-  for (const d of dir) edgePair.add(d.from < d.to ? `${d.from},${d.to}` : `${d.to},${d.from}`);
+  const PAIR_BASE = 16777216;   // 2^24：顶点数远小于它，pair 落在安全整数内
+  const pairKey = (a, b) => (a < b ? a * PAIR_BASE + b : b * PAIR_BASE + a);
+  for (const d of dir) edgePair.add(pairKey(d.from, d.to));
   const deg = new Uint16Array(nv);
   for (const d of dir) { if (deg[d.from] < 65535) deg[d.from]++; if (deg[d.to] < 65535) deg[d.to]++; }
-  const grid = new Map();
+  const grid = new Map();       // gx -> Map<gy, 顶点下标数组>（字符串模板换成两级数字表）
   const cell = eps;
-  const gkey = (x, y) => `${Math.floor(x / cell)}|${Math.floor(y / cell)}`;
   for (let i = 0; i < nv; i++) {
     const p = verts[i];
     const gx = Math.floor(p.x / cell), gy = Math.floor(p.y / cell);
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-      const arr = grid.get(`${gx + dx}|${gy + dy}`);
-      if (!arr) continue;
+      const row = grid.get(gx + dx);
+      const arr = row && row.get(gy + dy);
+      if (arr === undefined) continue;
       for (const j of arr) {
         if (deg[i] !== 1 && deg[j] !== 1) continue;   // 环上的连续顶点 degree=2，不许并
-        if (edgePair.has(i < j ? `${i},${j}` : `${j},${i}`)) continue;
+        if (edgePair.has(pairKey(i, j))) continue;
         if (Math.hypot(verts[j].x - p.x, verts[j].y - p.y) <= eps) union(i, j);
       }
     }
-    const k = gkey(p.x, p.y);
-    let a = grid.get(k);
-    if (a) a.push(i); else grid.set(k, [i]);
+    let row = grid.get(gx);
+    if (row === undefined) { row = new Map(); grid.set(gx, row); }
+    let a = row.get(gy);
+    if (a) a.push(i); else row.set(gy, [i]);
   }
   const sum = new Map();
   for (let i = 0; i < nv; i++) {

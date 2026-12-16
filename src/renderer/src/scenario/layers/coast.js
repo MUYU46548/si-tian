@@ -69,7 +69,7 @@ function strokePaths(c, paths, lines, closeAt, view) {
 export function drawSeaDetailLayer(c, view) {
   // 开图快路径（原型）：首帧不建海深/等深线（它们占开图 CPU 最大的一截）
   if (openFastSkipHeavy()) return;
-  const d = view.getSeaDetail();
+  const d = view.getSeaDetail(true);   // 本层画等深线：要 isobaths
   if (!d || (!d.isobaths.length && !d.coasts.length)) return;
   const { minX, minY, maxX, maxY } = viewportBounds(view);
 
@@ -104,7 +104,7 @@ export function drawSeaDetailLayer(c, view) {
 export function drawPoliticalCoastLayer(c, view) {
   // 开图快路径（原型）：首帧不建海深/海岸带，先让省色块出来；本模块安排一次全量重绘
   if (openFastSkipHeavy()) return;
-  const d = view.getSeaDetail();
+  const d = view.getSeaDetail(false);  // 政治档只画浅海带 + 海岸线：不需要等深线（2026-12-16）
   if (!d || !d.coasts || !d.coasts.length) return;
   // 2026-12-10（P2）：省共边接出来的链已带闭合点 —— 不再 closePath（否则开口链会连成弦）
   const coastClose = d.coastsClosed !== false;
