@@ -942,7 +942,19 @@ if (args.includes('--look')) {
     highwayEdge: cr(R.highway.edge, base),
     widths: { trunk: R.trunk.w, major: R.major.w, minor: R.minor.w, trunkCase: R.trunk.case, majorCase: R.major.case, minorCase: R.minor.case || 0 },
   };
-  const res = { wallArea: Math.round(wallArea), landmarks: { n: lms.length, byKind, hardArea: Math.round(hardArea) }, greenArea: Math.round(greenArea), share, zone, dens: { core: dens(zone.core), rim: dens(zone.rim), ratio: densRatio, builtRatio }, contrast, city: P.CITY };
+  // ④ 道路层级语义（观感三轮）：线越宽 → 间距越大（主干 > 主街 > 巷），不是"粗线挤在密处、细线在疏处"
+  const lenInCity = (lines) => { let L = 0; for (const l of lines) for (const seg of (P.landSegments ? P.landSegments(l, 0, 0.14) : [l])) for (let i = 1; i < seg.length; i++) L += Math.hypot(seg[i][0] - seg[i - 1][0], seg[i][1] - seg[i - 1][1]); return L; };
+  const Ltr = lenInCity(D.arterials || []), Lma = lenInCity(D.major || []), Lmi = lenInCity(D.minor || []);
+  const sp = (L) => (L > 0 ? (2 * wallArea) / L : 0);
+  const hierarchy = {
+    widths: { trunk: R.trunk.w, major: R.major.w, minor: R.minor.w },
+    spacing: { trunk: sp(Ltr), major: sp(Lma), minor: sp(Lmi) },
+    len: { trunk: Math.round(Ltr), major: Math.round(Lma), minor: Math.round(Lmi) },
+    counts: { trunk: (D.arterials || []).length, major: (D.major || []).length, minor: (D.minor || []).length },
+  };
+  const hierOk = hierarchy.widths.trunk > hierarchy.widths.major && hierarchy.widths.major > hierarchy.widths.minor
+    && hierarchy.spacing.trunk > hierarchy.spacing.major && hierarchy.spacing.major > hierarchy.spacing.minor;
+  const res = { wallArea: Math.round(wallArea), landmarks: { n: lms.length, byKind, hardArea: Math.round(hardArea) }, greenArea: Math.round(greenArea), share, zone, dens: { core: dens(zone.core), rim: dens(zone.rim), ratio: densRatio, builtRatio }, contrast, hierarchy, hierOk, city: P.CITY };
   if (args.includes('--json')) { process.stdout.write(JSON.stringify(res) + '\n'); process.exit(0); }
   const pct = (v) => (v * 100).toFixed(2) + '%';
   console.log('── 观感读数（--look）──');
@@ -951,10 +963,11 @@ if (args.includes('--look')) {
   console.log(`② 核心 vs 外缘密度：核心 ${dens(zone.core).toFixed(1)} 宗地/千px²（${zone.core.parcels} 宗 / ${Math.round(zone.core.area)}px²）· 外缘 ${dens(zone.rim).toFixed(1)}（${zone.rim.parcels} 宗 / ${Math.round(zone.rim.area)}px²）→ 比值 ${densRatio.toFixed(2)}（建成覆盖率比 ${builtRatio.toFixed(2)}）`);
   console.log(`③ 主干道 vs 街区底色 ${base} 对比度：描边 ${contrast.trunkEdge.toFixed(2)}（路面 ${contrast.trunkFill.toFixed(2)}）| 主街描边 ${contrast.majorEdge.toFixed(2)} | 副街路面 ${contrast.minorFill.toFixed(2)} | 官道描边 ${contrast.highwayEdge.toFixed(2)}`);
   console.log(`   线宽：主干 ${contrast.widths.trunk}/${contrast.widths.trunkCase} · 主街 ${contrast.widths.major}/${contrast.widths.majorCase} · 副街 ${contrast.widths.minor}/${contrast.widths.minorCase}`);
-  const gates = [share.all >= 0.08 && share.hard >= 0.012, densRatio >= 1.35, contrast.trunkEdge >= 1.8];
+  console.log(`④ 道路层级语义：主干 ${hierarchy.counts.trunk} 条 / 宽 ${hierarchy.widths.trunk}px / 间距≈${Math.round(hierarchy.spacing.trunk)}px · 主街 ${hierarchy.counts.major} 条 / 宽 ${hierarchy.widths.major}px / 间距≈${Math.round(hierarchy.spacing.major)}px · 副街(巷) ${hierarchy.counts.minor} 条 / 宽 ${hierarchy.widths.minor}px / 间距≈${Math.round(hierarchy.spacing.minor)}px → 宽与间距同序 ${hierOk ? '✓' : '✗'}`);
+  const gates = [share.all >= 0.08 && share.hard >= 0.012, densRatio >= 1.35, contrast.trunkEdge >= 1.8, hierOk];
   const ok = gates.every(Boolean);
-  console.log(`判据（look）：公共空间≥8% 且 地标≥1.2% ${gates[0] ? '✓' : '✗'} · 密度比≥1.35 ${gates[1] ? '✓' : '✗'} · 主干描边对比≥1.8 ${gates[2] ? '✓' : '✗'}`);
-  console.log(ok ? '观感三读数达标' : '观感三读数未达标');
+  console.log(`判据（look）：公共空间≥8% 且 地标≥1.2% ${gates[0] ? '✓' : '✗'} · 密度比≥1.35 ${gates[1] ? '✓' : '✗'} · 主干描边对比≥1.8 ${gates[2] ? '✓' : '✗'} · 层级语义 ${gates[3] ? '✓' : '✗'}`);
+  console.log(ok ? '观感读数达标' : '观感读数未达标');
   process.exit(args.includes('--gate') && !ok ? 1 : 0);
 }
 
