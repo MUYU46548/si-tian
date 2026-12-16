@@ -306,6 +306,16 @@ EXPORT_JS = r"""(async () => {
     // （localStorage=1）把 #ffd700 的小地图视口黄框算进“首都星标”里 —— 旧读数是 359，
     // 其中绝大多数是那圈黄框，真正的星标只有个位数（假绿）。
     SM.showMinimap = false;
+    // 2026-12-16（星标对拍红的根因，已逐像素定位，不是基帧键 / 造数时序）：
+    //   · 星标在基帧里确实画对了 —— 同机位复量画布 (801,353) 处 #FFD700 命中 7 像素；
+    //   · fixture 只有 2 个省，适屏后省均屏宽 365px ≥ 80px → 画布档位 = “省名档”，
+    //     省名“乙省测试地名丁戊己”被排成 9 字竖列（中心 x=801,y=223 / 32px 字号 /
+    //     行高 1.12 → 整列 y≈64..382），正好从首都 (470,270)→屏幕 (801,353) 上压过去；
+    //   · 整图导出按比例档只出势力名（f1 已断言 SVG 里没有省名）→ 导出反而看得见星标。
+    //   对拍要验的是“星标层在画布上到底画没画”，这里关掉省名层（与整图导出档同条件）；
+    //   阈值(≥4) 与星标绘制一个字不改。
+    const provNamesWas = SM.showProvinceNames;
+    SM.showProvinceNames = false;
     if (typeof SM.fitToView === 'function') SM.fitToView();
     if (typeof SM.renderNow === 'function') SM.renderNow();
     await tick(500);
@@ -350,6 +360,7 @@ EXPORT_JS = r"""(async () => {
     if (typeof SM.renderNow === 'function') SM.renderNow();
     await tick(250);
     canvasParity.starWindow = [Math.round(sx), Math.round(sy)];
+    SM.showProvinceNames = provNamesWas;
   } catch (e) {
     notes.canvasParityError = String((e && e.message) || e);
   }
