@@ -600,9 +600,10 @@ function buildCity() {
   const wall = buildWall(arterials);            // 城郭：门要开在主干大街上，所以传 arterials
   const suburb = buildSuburb(wall, country);    // P1：关厢 + 残城缺口溢出 / 遗址公园
   const labels = buildLabels(cells, wall, suburb);
-  return { sites, cells, major, minor, arterials, country, wall, labels, suburb, blind };
+  const waterMorph = buildWaterMorph();          // P3：江心洲 / 汊道 / 湿地（只加观感层，不改 nearRiver/urbanAt）
+  return { sites, cells, major, minor, arterials, country, wall, labels, suburb, blind, waterMorph };
 }
-let CITY_DATA = { sites: [], cells: [], major: [], minor: [], arterials: [], country: null, wall: null, labels: null, suburb: null, blind: [] };
+let CITY_DATA = { sites: [], cells: [], major: [], minor: [], arterials: [], country: null, wall: null, labels: null, suburb: null, blind: [], waterMorph: null, channel: null };
 let PARCEL_DEBUG = 0;
 let LAST_BUILD_MS = 0;
 function regenCity() { const t0 = performance.now(); CITY_DATA = buildCity(); LAST_BUILD_MS = Math.round(performance.now() - t0); BAKE = null; render(); }
@@ -795,7 +796,7 @@ const WALL = { thick: 4.6, moat: 16, clear: 4.5, gap: 7, towerStep: 76 };
 /** 时代 → 墙的形制（抄源 walls.ts：stone/palisade 两 kind + remnant 残段）。
  *  thick 墙厚 / towers 沿墙补塔间距 / gates 门数上限 / moat 壕宽 / moatKind water|dry / road 街宽倍率 / keep 完整度（残城） */
 const ERA = {
-  stone: { name: '砖石城', thick: 4.6, towers: 76, gates: 8, moat: 16, moatKind: 'water', road: 1.0 },
+  stone: { name: '砖石城', thick: 4.6, towers: 76, gates: 8, moat: 16, moatKind: 'water', road: 1.0, barbican: 2 },
   earth: { name: '土城', thick: 8.6, towers: 132, gates: 3, moat: 14, moatKind: 'dry', road: 0.82 },
   ruin: { name: '残城', thick: 3.4, towers: 96, gates: 3, moat: 16, moatKind: 'water', road: 1.0, keep: 0.42 },
   // 开城（近代拆城）：城墙全拆 → 只留环城林荫道 + 旧城门作地名；无壕、无塔、无门洞；街略放宽
@@ -1091,6 +1092,85 @@ function densifyLine(pts, step) {
   out.push(pts[pts.length - 1]);
   return out;
 }
+/** 瓮城（月城，P3）：城门外、护城河外岸上再围一圈小城，背靠护城河，干道穿外门入内门。
+ *  抄上游 walls.ts barbican：外门 = 干道与外围的交点（不是中点）；本处小城沿切向偏一点，外门自然错位。
+ *  返回 { loop: 外围顶点(自 A 绕到 B，闭合边 B→A 贴壕岸不画), gate:{p,ang,dir,k}, hw, d, gateIdx }。 */
+function makeBarbican(g, gi, loop, solid, moatD, moatW, thick) {
+  // 外圈沿"干道朝外方向"摆（路斜穿时月城跟着路转，干道才穿得进外门）
+  const nx = g.n[0], ny = g.n[1];
+  const ux0 = Math.cos(g.ang), uy0 = Math.sin(g.ang);
+  let ux = ux0, uy = uy0;
+  if (ux * nx + uy * ny < 0) { ux = -ux; uy = -uy; }           // 干道朝外方向
+  const align = Math.abs(ux * nx + uy * ny);
+  if (align < 0.79) return null;                                // 斜穿 >38° 的门不修瓮城
+  const sx = -uy, sy = ux;                                      // 路的右手侧（横向）
+  const at = (u, v) => [g.p[0] + sx * u + ux * v, g.p[1] + sy * u + uy * v];
+  const moatOut = moatD + moatW / 2;
+  const hw = 11 + ihash(gi, 21, 961) * 4;
+  const d = 8.5 + ihash(gi, 22, 962) * 3.5;
+  const sinA = Math.sqrt(Math.max(0, 1 - align * align));
+  const v0 = moatOut + 6 + hw * 1.5 * sinA;                    // 整圈退到壕外岸外（斜路再多让出投影宽度）
+  const shift = (ihash(gi, 23, 963) < 0.5 ? -1 : 1) * hw * 0.30;   // 小城中线偏离门轴 → 外门错位
+  const round = ihash(gi, 24, 964) < 0.5;
+  const outline = [];
+  if (round) {
+    for (let k = 0; k <= 10; k++) {
+      const th = Math.PI * (1 - k / 10);
+      outline.push(at(shift + Math.cos(th) * hw, v0 + Math.sin(th) * d));
+    }
+  } else {
+    outline.push(at(shift - hw, v0), at(shift - hw, v0 + d), at(shift + hw, v0 + d), at(shift + hw, v0));
+  }
+  // 整圈在陆上、不进墙里、不出画、不压山、不压到壕里
+  for (const q of outline) {
+    if (q[0] < 12 || q[0] > BASE_W - 12 || q[1] < 12 || q[1] > BASE_H - 12) return null;
+    if (waterDist(q) < 1.5 || heightAt(q[0], q[1]) > 0.32) return null;
+    if (pointInPoly(loop, q[0], q[1])) return null;
+    if ((q[0] - g.p[0]) * nx + (q[1] - g.p[1]) * ny < moatOut + 0.6) return null;
+  }
+  // 外门：干道中心线（u=0）自内门朝外，与外围的第一个交点
+  const m = outline.length;
+  let best = null, bd = 1e9;
+  for (let s = 6; s <= v0 + d + 6 && !best; s += 0.6) {
+    const q = [g.p[0] + ux * s, g.p[1] + uy * s];
+    for (let k = 0; k + 1 < m; k++) {
+      const hit = segDist(q, outline[k], outline[k + 1]);
+      if (hit.d < 0.7 && s < bd && D2(outline[0], q) > 4.5 && D2(outline[m - 1], q) > 4.5) {
+        bd = s; best = { p: q, k };
+      }
+    }
+  }
+  if (!best) return null;
+  // 外门错位量（相对小城中线）
+  const off = Math.abs((best.p[0] - g.p[0]) * sx + (best.p[1] - g.p[1]) * sy - shift);
+  if (off < 2.2) return null;
+  const gateAng = Math.atan2(uy, ux);
+  return {
+    loop: outline, gate: { p: best.p, ang: gateAng, dir: [ux, uy], k: best.k },
+    inner: gi, hw, d, round, off, v0, shift, center: at(shift, v0 + d * 0.5),
+  };
+}
+/** 水门（P3）：城墙跨水断口处的闸门体量 —— 断口两端是实心墙、断口中间是水，才有。 */
+function wallWaterGates(loop, solid) {
+  const n = loop.length, out = [];
+  const seen = new Set();
+  for (let i = 0; i < n; i++) {
+    if (seen.has(i) || solid[i] || !solid[(i - 1 + n) % n]) continue;   // 只在断口起点
+    let j = i;
+    while (j < i + n && !solid[j % n]) { seen.add(j % n); j++; }
+    if (j >= i + n) break;
+    const a = loop[(i - 1 + n) % n], b = loop[j % n];
+    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    let wet = 0;
+    const steps = j - i;
+    for (let k = 0; k < steps; k++) if (waterDist(loop[(i + k) % n]) < 5) wet++;
+    if (steps > 0 && wet >= Math.max(1, steps * 0.35) && waterDist(mid) < 7 && D2(a, b) > 8) {
+      out.push({ a, b, mid, span: D2(a, b), wet: wet / steps });
+    }
+    i = (j % n) - 1;   // 下一轮从断口后一位继续（for 里再 +1）
+  }
+  return out;
+}
 function buildWall(arterials) {
   const E = eraNow();
   const base = offsetLoop(simplifyLoop(urbanWallLoop(0.115), 12), 2.5);
@@ -1127,7 +1207,17 @@ function buildWall(arterials) {
     solid.splice(bi + 1, 0, true);
   }
   const gateIdx = gates.map((g) => loop.indexOf(g.p));
-  const towers = E.towers > 0 ? wallTowers(loop, solid, gates, E.towers) : [];
+  // 塔位附加墙的切向/朝外法向 → 砖石城画马面（凸出方台）、土城方木楼顺墙摆；[x,y,nx,ny,切向角,是否凸出]
+  const towers = (E.towers > 0 ? wallTowers(loop, solid, gates, E.towers) : []).map((p) => {
+    let bi = 0, bd = 1e9;
+    for (let i = 0; i < loop.length; i++) { const d = D2(loop[i], p); if (d < bd) { bd = d; bi = i; } }
+    const a = loop[(bi - 1 + loop.length) % loop.length], b = loop[(bi + 1) % loop.length];
+    let tx = b[0] - a[0], ty = b[1] - a[1]; const L = Math.hypot(tx, ty) || 1; tx /= L; ty /= L;
+    let nx = ty, ny = -tx;
+    if (nx * (p[0] - CITY[0]) + ny * (p[1] - CITY[1]) < 0) { nx = -nx; ny = -ny; }
+    const tip = [p[0] + nx * (E.thick / 2 + 5.2), p[1] + ny * (E.thick / 2 + 5.2)];
+    return [p[0], p[1], nx, ny, Math.atan2(ty, tx), CFG.era === 'stone' && waterDist(tip) > 1.2];
+  });
   const moatD = E.thick / 2 + WALL.clear + E.moat / 2;
   const moat = (E.moat > 0 ? wallMoat(loop, solid, moatD) : [])
     .map((r) => {
@@ -1154,9 +1244,43 @@ function buildWall(arterials) {
     g.bridge = [-9, 9].every((s) => moat.some((r) => r.some((q) =>
       D2(q, [g.p[0] + nx * moatD + tx * s, g.p[1] + ny * moatD + ty * s]) < 4.5)));
   }
+  // P3 城郭细项：瓮城（砖石城，最多 E.barbican 座，优先官道门）
+  const barbicans = [];
+  if (E.barbican) {
+    const order = gates.map((g, i) => [g, i]).sort((a, b) => a[0].prio - b[0].prio);
+    for (const [g, gi] of order) {
+      if (barbicans.length >= E.barbican) break;
+      if (barbicans.some((b) => D2(b.center, g.p) < 70)) continue;
+      const b = makeBarbican(g, gi, loop, solid, moatD, E.moat, E.thick);
+      if (b) barbicans.push(b);
+    }
+  }
+  // 水门：跨水断口处的闸门体量（开城无墙时没有）
+  const waterGates = E.teardown ? [] : wallWaterGates(loop, solid);
+  // 土城细节：木栅桩位（沿墙外沿每 ~4.5px 一根）+ 夯土层理条数（drawWall 只认这一份数据）
+  let detail = null;
+  if (CFG.era === 'earth') {
+    const posts = [];
+    for (let i = 0; i < loop.length; i++) {
+      if (!solid[i]) continue;
+      const a = loop[i], b = loop[(i + 1) % loop.length];
+      const L = D2(a, b), m = Math.max(1, Math.round(L / 4.5));
+      let tx = b[0] - a[0], ty = b[1] - a[1]; const ll = Math.hypot(tx, ty) || 1; tx /= ll; ty /= ll;
+      let nx = ty, ny = -tx;
+      if (nx * (a[0] - CITY[0]) + ny * (a[1] - CITY[1]) < 0) { nx = -nx; ny = -ny; }
+      for (let k = 0; k < m; k++) {
+        const t = (k + 0.5) / m;
+        const px = a[0] + (b[0] - a[0]) * t + nx * (E.thick / 2 + 0.5);
+        const py = a[1] + (b[1] - a[1]) * t + ny * (E.thick / 2 + 0.5);
+        if (waterDist([px, py]) < 1) continue;
+        posts.push([px, py, nx, ny]);
+      }
+    }
+    detail = { posts, layers: 2 };
+  }
   // 开城：门已记下（留作地名 + 关厢），墙/塔/壕全没有 —— solid 全灭，环城林荫道在 drawWall 里按 loop 画
   if (E.teardown) for (let i = 0; i < solid.length; i++) solid[i] = false;
-  return { loop, solid, gates, gateIdx, towers, moat, moatD, thick: E.thick, moatW: E.moat, moatKind: E.moatKind, era: CFG.era };
+  return { loop, solid, gates, gateIdx, towers, moat, moatD, thick: E.thick, moatW: E.moat, moatKind: E.moatKind, era: CFG.era, barbicans, waterGates, detail };
 }
 
 // ═══ 城郊过渡（P1）：关厢 + 残城缺口溢出 / 遗址公园 / 碑 ═════════════════════
@@ -1171,8 +1295,9 @@ function pointInPoly(poly, x, y) {
   }
   return c;
 }
+const GATE_DIRS = ['东', '东南', '南', '西南', '西', '西北', '北', '东北'];
 function buildSuburb(wall, country) {
-  const S = { lanes: [], lots: [], blocks: [], parks: [], steles: [], stats: { clusters: 0, lots: 0, blocks: 0, parks: 0, steles: 0, gaps: 0, gapBlocks: 0 } };
+  const S = { lanes: [], lots: [], blocks: [], parks: [], steles: [], laneLabels: [], stats: { clusters: 0, lots: 0, blocks: 0, parks: 0, steles: 0, gaps: 0, gapBlocks: 0 } };
   if (!wall || !wall.loop || wall.loop.length < 3) return S;
   const loop = wall.loop, n = loop.length;
   const cen = loop.reduce((a, p) => [a[0] + p[0] / n, a[1] + p[1] / n], [0, 0]);
@@ -1203,6 +1328,7 @@ function buildSuburb(wall, country) {
   wall.gates.forEach((g, gi) => {
     const roll = ihash(gi, 11, 941);
     if (wall.era === 'ruin' ? roll < 0.20 : roll < 0.06) return;      // 残城有的门外已荒；其它时代少数门也不长
+    if (wall.barbicans && wall.barbicans.some((b) => b.inner === gi)) return;   // 门外是瓮城（月城）占了——不长关厢
     const nrm = g.n || [Math.cos(g.ang || 0), Math.sin(g.ang || 0)];
     // 关厢沿出城的那条路长：方向 = 穿门路向（朝外）×0.7 + 墙外法向×0.5 归一
     let ux0 = Math.cos(g.ang || 0), uy0 = Math.sin(g.ang || 0);
@@ -1226,6 +1352,16 @@ function buildSuburb(wall, country) {
     if (len < 16) return;
     S.lanes.push(pts);
     S.stats.clusters++;
+    // 关厢名（P3）：按门在城的方位叫「东关 / 西北关…」；重名用专名兜底
+    {
+      const da = Math.atan2(g.p[1] - CITY[1], g.p[0] - CITY[0]);
+      const sec = ((Math.round(da / (Math.PI / 4)) % 8) + 8) % 8;
+      let nm = GATE_DIRS[sec] + '关';
+      if (S.laneLabels.some((l) => l[0] === nm)) nm = nameAt(60 + gi) + '关';
+      const [mx, my, ma] = laneAt(pts, len * 0.55);
+      const side = gi % 2 ? 1 : -1;
+      S.laneLabels.push([nm, mx + Math.cos(ma + Math.PI / 2) * 12 * side, my + Math.sin(ma + Math.PI / 2) * 12 * side]);
+    }
     for (const side of [1, -1]) {
       // 沿街铺面：面宽 6~9.5、进深 8~10.5（面街一排，偶尔缺一间当巷口）
       for (let s = 2; s < len - 4;) {
@@ -1500,6 +1636,99 @@ function strokeTapered(samples, w0, w1, color) {
     ctx.stroke();
   }
 }
+// ═══ P3 水系形态：江心洲 / 汊道 / 湿地（全确定性；只加观感层，不改 nearRiver/urbanAt）═════════
+// 依据：真实大江是"宽窄相间、洲渚分汊、岸边草泽"；现在原型是一条平滑宽带 + 圆斑湖。
+function buildWaterMorph() {
+  const N = RIVER_SAMPLES.length;
+  const frameAt = (i) => {
+    const p = RIVER_SAMPLES[i], a = RIVER_SAMPLES[Math.max(0, i - 2)], b = RIVER_SAMPLES[Math.min(N - 1, i + 2)];
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return { p, t: [(b[0] - a[0]) / L, (b[1] - a[1]) / L], n: [-(b[1] - a[1]) / L, (b[0] - a[0]) / L], half: riverWidth(i) / 2 };
+  };
+  const islands = [], braids = [], wetlands = [];
+  // ① 江心洲：在江面较宽的三段各放一座顺江沙洲（所有顶点都在江面内）
+  for (let k = 0; k < 3; k++) {
+    const t0 = [0.2, 0.57, 0.83][k];
+    let bi = Math.round(t0 * (N - 1)), bw = 0;
+    for (let d = -14; d <= 14; d++) {
+      const i = Math.max(8, Math.min(N - 9, Math.round(t0 * (N - 1)) + d));
+      const w = riverWidth(i) + (ihash(i, k, 971) - 0.5) * 10;
+      if (w > bw) { bw = w; bi = i; }
+    }
+    const F = frameAt(bi);
+    const hl = F.half * (0.52 + 0.16 * ihash(k, 1, 972));       // 半长（顺江）
+    const hw = F.half * (0.13 + 0.05 * ihash(k, 2, 973));       // 半宽
+    const shift = (ihash(k, 3, 974) - 0.5) * F.half * 0.24;     // 略偏江心一侧
+    const rot = (ihash(k, 4, 975) - 0.5) * 0.22;
+    const poly = [];
+    for (let a = 0; a < 16; a++) {
+      const th = (a / 16) * Math.PI * 2;
+      const wob = 0.82 + 0.30 * ihash(k * 16 + a, 5, 976);
+      const u = Math.cos(th) * hl * wob, v = Math.sin(th) * hw * wob;
+      const ur = u * Math.cos(rot) - v * Math.sin(rot), vr = u * Math.sin(rot) + v * Math.cos(rot);
+      poly.push([F.p[0] + F.t[0] * ur + F.n[0] * (shift + vr), F.p[1] + F.t[1] * ur + F.n[1] * (shift + vr)]);
+    }
+    islands.push({ poly, cx: F.p[0] + F.n[0] * shift, cy: F.p[1] + F.n[1] * shift, ang: Math.atan2(F.t[1], F.t[0]) });
+  }
+  // ② 汊道：远离城区的江段（左右两端），从江弯分出一条侧汊再汇回（侧汊与主江之间围出沙洲）
+  for (const t0 of [0.05, 0.12, 0.18, 0.9, 0.92, 0.66, 0.3]) {
+    if (braids.length >= 2) break;
+    const i0 = Math.max(6, Math.min(N - 20, Math.round(t0 * (N - 1))));
+    const span = 11 + Math.floor(ihash(i0, 7, 977) * 4);
+    const i1 = Math.min(N - 5, i0 + span);
+    if (i1 - i0 < 8) continue;
+    const side = ihash(i0, 8, 978) < 0.5 ? 1 : -1;
+    const pts = [], ws = [];
+    let rural = true;
+    for (let i = i0; i <= i1; i++) {
+      const u = (i - i0) / (i1 - i0);
+      const F = frameAt(i);
+      const ease = Math.sin(Math.PI * u);                       // 两头并入主江
+      const bulge = (F.half + 3 + 6 * ihash(i, 9, 979)) * ease;
+      const q = [F.p[0] + F.n[0] * side * bulge, F.p[1] + F.n[1] * side * bulge];
+      if (urbanAt(q[0], q[1]) > 0.17) { rural = false; break; }
+      pts.push(q);
+      ws.push(1.6 + 2.6 * ease);                                // 中段宽、两头细
+    }
+    if (!rural) continue;
+    // 只保留离开主江边（bulge ≥ half*0.84）的那一段，两头点仍压在主江边上 → 接得干净
+    const keep = [];
+    for (let i = 0; i < pts.length; i++) {
+      const F = frameAt(i0 + i);
+      const bulge = Math.hypot(pts[i][0] - F.p[0], pts[i][1] - F.p[1]);
+      if (bulge >= F.half * 0.72) keep.push(i);
+    }
+    if (keep.length < 4) continue;
+    braids.push({ pts: keep.map((i) => pts[i]), ws: keep.map((i) => ws[i]), side });
+  }
+  // ③ 湿地：湖边 / 江岸浅滩草泽（只落在城区外，不盖街区）
+  const addWet = (x, y, rx, ry, ang) => {
+    if (urbanAt(x, y) > 0.15) return;
+    if (x < 30 || x > BASE_W - 30 || y < 30 || y > BASE_H - 30) return;
+    const k = wetlands.length;
+    const poly = [];
+    for (let a = 0; a < 14; a++) {
+      const th = (a / 14) * Math.PI * 2;
+      const wob = 0.76 + 0.34 * ihash(k * 13 + a, 11, 980);
+      const u = Math.cos(th) * rx * wob, v = Math.sin(th) * ry * wob;
+      poly.push([x + u * Math.cos(ang) - v * Math.sin(ang), y + u * Math.sin(ang) + v * Math.cos(ang)]);
+    }
+    wetlands.push({ poly, cx: x, cy: y, rx, ry, ang, salt: k });
+  };
+  let wk = 0;
+  for (const l of LAKES) {
+    const a = ihash(l.x | 0, 12, 981) * Math.PI * 2;
+    addWet(l.x + Math.cos(a) * l.r * 0.78, l.y + Math.sin(a) * l.r * 0.62, 12 + ihash(wk, 13, 982) * 12, 7 + ihash(wk, 14, 983) * 5, a);
+    wk++;
+  }
+  for (let i = 10; i < N - 10; i += 6) {
+    const F = frameAt(i);
+    const side = ihash(i, 16, 985) < 0.5 ? 1 : -1;
+    addWet(F.p[0] + F.n[0] * side * (F.half + 3), F.p[1] + F.n[1] * side * (F.half + 3),
+      15 + ihash(i, 17, 986) * 13, 7 + ihash(i, 18, 987) * 5, Math.atan2(F.t[1], F.t[0]) + (ihash(i, 19, 988) - 0.5) * 0.7);
+  }
+  return { islands, braids, wetlands };
+}
 function drawWater() {
   drawMoat();      // 护城河先画：江、支流压在水面上，接得干净
   // 支流：平滑 + 渐变宽度
@@ -1537,6 +1766,56 @@ function drawWater() {
   }
   ctx.stroke();
   ctx.restore();
+  drawWaterMorph();
+}
+/** P3 水系形态的绘制（画在主江之上）：汊道 → 江心洲 → 湿地 */
+function drawWaterMorph() {
+  const M = CITY_DATA.waterMorph;
+  if (!M) return;
+  // 汊道：两头细中段宽（分段描，和支流同一手法）
+  for (const b of M.braids) {
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const [col, add] of [[PAL.waterEdge, 1.8], [PAL.water, 0]]) {
+      ctx.strokeStyle = col;
+      for (let i = 0; i + 1 < b.pts.length; i++) {
+        ctx.lineWidth = Math.max(b.ws[i], b.ws[i + 1]) + add;
+        ctx.beginPath(); ctx.moveTo(b.pts[i][0], b.pts[i][1]); ctx.lineTo(b.pts[i + 1][0], b.pts[i + 1][1]); ctx.stroke();
+      }
+    }
+  }
+  // 江心洲：沙洲底 + 内圈草甸 + 浅岸线 + 芦苇点
+  for (const s of M.islands) {
+    const trace = (poly) => {
+      ctx.beginPath();
+      poly.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+      ctx.closePath();
+    };
+    trace(s.poly); ctx.fillStyle = '#e7e5cf'; ctx.fill();
+    trace(s.poly.map((p) => [s.cx + (p[0] - s.cx) * 0.72, s.cy + (p[1] - s.cy) * 0.72]));
+    ctx.fillStyle = '#d6e1bd'; ctx.fill();
+    trace(s.poly); ctx.strokeStyle = PAL.waterEdge; ctx.lineWidth = 1.3; ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.fillStyle = 'rgba(150,182,124,0.75)';
+    for (let k = 0; k < 7; k++) {
+      const u = (ihash(k, 31, 991) - 0.5) * 0.9, v = (ihash(k, 37, 992) - 0.5) * 0.9;
+      const ca = Math.cos(s.ang), sa = Math.sin(s.ang);
+      const lx = s.cx + (u * ca - v * sa) * 22, ly = s.cy + (u * sa + v * ca) * 8;
+      ctx.beginPath(); ctx.arc(lx, ly, 1.2 + ihash(k, 41, 993) * 0.9, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  // 湿地：浅绿草泽 + 短横芦苇纹
+  for (const w of M.wetlands) {
+    ctx.beginPath();
+    w.poly.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(205,224,193,0.62)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(140,175,150,0.55)'; ctx.lineWidth = 0.9; ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.strokeStyle = 'rgba(90,130,120,0.55)'; ctx.lineWidth = 0.9; ctx.lineCap = 'round';
+    for (let k = 0; k < 7; k++) {
+      const u = (ihash(w.cx | 0, k + 40, 989) - 0.5) * 1.2, v = (ihash(w.cy | 0, k + 50, 990) - 0.5) * 1.0;
+      const x = w.cx + u * w.rx * 0.62, y = w.cy + v * w.ry * 0.62;
+      ctx.beginPath(); ctx.moveTo(x - 1.6, y); ctx.lineTo(x + 1.6, y); ctx.stroke();
+    }
+  }
 }
 // ═══ 宗地细分（抄源 Vanegas 2012 "Procedural Generation of Parcels" / cartographer-src wards.ts subdivide）═══
 // 做法：街区先内缩留路面 → 每条临街边切一条进深 D 的"前缘条带"（宗地沿街排）→
@@ -1834,6 +2113,168 @@ function wallSideStreet() {
   if (cur.length > 2) out.push(cur);
   return out;
 }
+/** 路口检出口（P3）：同探针口径的接触点（线段相交 + 端点贴靠 ≤2.6px）按 5px 并簇 → 路口中心 + 方向臂。
+ *  只在烘焙时算一次；绘制（进口展宽 / 导流岛）与探针读同一份 CITY_DATA.channel。 */
+function findJunctions(groups) {
+  const runs = [];
+  groups.forEach((g) => g.runs.forEach((r) => runs.push({ r, cls: g.cls })));
+  const segs = [];
+  runs.forEach((ru, ri) => { for (let k = 0; k + 1 < ru.r.length; k++) segs.push({ ri, a: ru.r[k], b: ru.r[k + 1] }); });
+  const CELL = 16, grid = new Map();
+  const keyOf = (gx, gy) => gx * 100003 + gy;
+  const cellsOf = (a, b) => {
+    const x0 = Math.floor(Math.min(a[0], b[0]) / CELL), x1 = Math.floor(Math.max(a[0], b[0]) / CELL);
+    const y0 = Math.floor(Math.min(a[1], b[1]) / CELL), y1 = Math.floor(Math.max(a[1], b[1]) / CELL);
+    const out = [];
+    for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) out.push(keyOf(gx, gy));
+    return out;
+  };
+  segs.forEach((s, idx) => { for (const kk of cellsOf(s.a, s.b)) { let a = grid.get(kk); if (!a) grid.set(kk, (a = [])); a.push(idx); } });
+  const contacts = [];
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i], cand = new Set();
+    for (const kk of cellsOf(s.a, s.b)) for (const j of grid.get(kk) || []) if (j > i && segs[j].ri !== s.ri) cand.add(j);
+    if (!cand.size) continue;
+    const rx = s.b[0] - s.a[0], ry = s.b[1] - s.a[1];
+    for (const j of cand) {
+      const t = segs[j], sx = t.b[0] - t.a[0], sy = t.b[1] - t.a[1];
+      const den = rx * sy - ry * sx;
+      if (Math.abs(den) < 1e-9) continue;
+      const qx = t.a[0] - s.a[0], qy = t.a[1] - s.a[1];
+      const u = (qx * sy - qy * sx) / den, v = (qx * ry - qy * rx) / den;
+      if (u < -1e-6 || u > 1 + 1e-6 || v < -1e-6 || v > 1 + 1e-6) continue;
+      contacts.push({ x: s.a[0] + rx * u, y: s.a[1] + ry * u, r: [s.ri, t.ri] });
+    }
+  }
+  for (let ri = 0; ri < runs.length; ri++) {
+    const r = runs[ri].r;
+    for (const p of [r[0], r[r.length - 1]]) {
+      const gx = Math.floor(p[0] / CELL), gy = Math.floor(p[1] / CELL);
+      let hit = null, bd = 2.6;
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        for (const idx of grid.get(keyOf(gx + dx, gy + dy)) || []) {
+          const s = segs[idx]; if (s.ri === ri) continue;
+          const dd = segDist(p, s.a, s.b);
+          if (dd < bd) { bd = dd; hit = s; }
+        }
+      }
+      if (hit) {
+        const rx = hit.b[0] - hit.a[0], ry = hit.b[1] - hit.a[1];
+        const L2 = rx * rx + ry * ry || 1;
+        let t = ((p[0] - hit.a[0]) * rx + (p[1] - hit.a[1]) * ry) / L2;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        contacts.push({ x: hit.a[0] + rx * t, y: hit.a[1] + ry * t, r: [ri, hit.ri] });
+      }
+    }
+  }
+  // 并簇（5px 内同一路口）
+  const used = new Array(contacts.length).fill(false), nodes = [];
+  for (let i = 0; i < contacts.length; i++) {
+    if (used[i]) continue;
+    const q = [contacts[i]]; used[i] = true;
+    for (let h = 0; h < q.length; h++) for (let j = 0; j < contacts.length; j++) {
+      if (!used[j] && (q[h].x - contacts[j].x) ** 2 + (q[h].y - contacts[j].y) ** 2 <= 25) { used[j] = true; q.push(contacts[j]); }
+    }
+    let cx = 0, cy = 0; const rs = new Set();
+    for (const c of q) { cx += c.x; cy += c.y; c.r.forEach((ri) => rs.add(ri)); }
+    nodes.push({ x: cx / q.length, y: cy / q.length, rs: [...rs] });
+  }
+  const rank = (c) => (c === 'trunk' ? 3 : c === 'major' ? 2 : c === 'minor' ? 1 : 0);
+  const out = [];
+  for (const nd of nodes) {
+    const arms = [];
+    for (const ri of nd.rs) {
+      const r = runs[ri].r;
+      let i0 = -1, i1 = -1;
+      for (let i = 0; i < r.length; i++) {
+        if ((r[i][0] - nd.x) ** 2 + (r[i][1] - nd.y) ** 2 <= 72.25) { if (i0 < 0) i0 = i; i1 = i; }
+      }
+      if (i0 < 0) continue;
+      const dirAt = (from, step) => {
+        for (let i = from, c = 0; i >= 0 && i < r.length && c < 8; i += step, c++) {
+          const dx = r[i][0] - nd.x, dy = r[i][1] - nd.y;
+          if (Math.hypot(dx, dy) >= 9) return [dx, dy];
+        }
+        return null;
+      };
+      for (const v of [dirAt(i0 - 1, -1), dirAt(i1 + 1, 1)]) {
+        if (!v) continue;
+        const L = Math.hypot(v[0], v[1]) || 1;
+        arms.push({ ang: Math.atan2(v[1], v[0]), ux: v[0] / L, uy: v[1] / L, cls: runs[ri].cls, ri });
+      }
+    }
+    // 合臂：同向（<0.4rad）合并，保留等级最高者
+    const merged = [];
+    for (const a of arms) {
+      const hit = merged.find((m) => Math.abs(Math.atan2(Math.sin(a.ang - m.ang), Math.cos(a.ang - m.ang))) < 0.4);
+      if (hit) { if (rank(a.cls) > rank(hit.cls)) { hit.cls = a.cls; hit.ux = a.ux; hit.uy = a.uy; hit.ang = a.ang; } }
+      else merged.push({ ...a });
+    }
+    if (merged.length < 3) continue;
+    merged.sort((a, b) => a.ang - b.ang);
+    out.push({ x: nd.x, y: nd.y, deg: merged.length, arms: merged, main: merged.some((a) => rank(a.cls) >= 2) });
+  }
+  return out;
+}
+/** 路口渠化（P3）：主/主干进口臂加宽（flare）+ 相邻臂尖角 (<56°) 的导流岛 */
+function channelize(groups) {
+  const nodes = findJunctions(groups);
+  const islands = [];
+  let flaredJ = 0, armsFlared = 0;
+  for (const nd of nodes) {
+    if (!nd.main) continue;
+    let any = false;
+    for (const a of nd.arms) {
+      if (a.cls === 'trunk' || a.cls === 'major') { a.flare = a.cls === 'trunk' ? 9 : 7; armsFlared++; any = true; }
+    }
+    if (any) flaredJ++;
+    const m = nd.arms.length;
+    for (let i = 0; i < m; i++) {
+      const a = nd.arms[i], b = nd.arms[(i + 1) % m];
+      let gap = b.ang - a.ang; if (i === m - 1) gap += Math.PI * 2;
+      if (gap < 0.3 || gap > 0.98) continue;                       // 太近（重复）或不够尖的角不算
+      const mid = a.ang + gap / 2;
+      const r0 = 6.2, len = Math.min(4.6, Math.max(2.2, gap * 5.2));
+      const tip = [nd.x + Math.cos(mid) * r0, nd.y + Math.sin(mid) * r0];
+      const bx = nd.x + Math.cos(mid) * (r0 + len), by = nd.y + Math.sin(mid) * (r0 + len);
+      islands.push({ jx: nd.x, jy: nd.y, x: bx, y: by, tip, ang: mid, gap, len });
+    }
+  }
+  return { junctions: nodes.length, flaredJ, armsFlared, islands, nodes };
+}
+/** 路口渠化绘制：先主/主干进口展宽（渐变喇叭口），再尖角导流岛（浅绿小三角） */
+function drawChannel(ch) {
+  if (!ch) return;
+  ctx.save(); ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
+  for (const nd of ch.nodes) {
+    if (!nd.main) continue;
+    for (const a of nd.arms) {
+      if (!a.flare) continue;
+      const R = ROAD[a.cls], L = a.flare * 1.5, extra = R.w * 0.55, seg = 1.5;
+      for (const pass of [0, 1]) {
+        for (let t = 0; t < L; t += seg) {
+          const e = extra * Math.pow(1 - t / L, 1.15);
+          ctx.strokeStyle = pass === 0 ? R.edge : R.fill;
+          ctx.lineWidth = pass === 0 ? R.w + 2 * e + (R.case - R.w) * 0.9 : R.w + 2 * e;
+          ctx.beginPath();
+          ctx.moveTo(nd.x + a.ux * t, nd.y + a.uy * t);
+          ctx.lineTo(nd.x + a.ux * Math.min(L, t + seg), nd.y + a.uy * Math.min(L, t + seg));
+          ctx.stroke();
+        }
+      }
+    }
+  }
+  for (const isl of ch.islands) {
+    const hw = 1.35, nx = -Math.sin(isl.ang), ny = Math.cos(isl.ang);
+    const b0 = [isl.x - nx * hw, isl.y - ny * hw], b1 = [isl.x + nx * hw, isl.y + ny * hw];
+    ctx.beginPath();
+    ctx.moveTo(isl.tip[0], isl.tip[1]); ctx.lineTo(b0[0], b0[1]); ctx.lineTo(b1[0], b1[1]);
+    ctx.closePath();
+    ctx.fillStyle = '#e6ecd9'; ctx.fill();
+    ctx.strokeStyle = '#b9c3ae'; ctx.lineWidth = 0.6; ctx.stroke();
+  }
+  ctx.restore();
+}
 function drawStreets() {
   // 方头 + 圆接：圆头的端点会让每条街看起来像一根塑料管（断头处尤其脏）
   ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
@@ -1853,18 +2294,33 @@ function drawStreets() {
   for (const g of groups) drawRoad(g.runs, g.cls);
   // 3b) 尽端巷（土城）：不进 cleanNetwork（清理会把 <64px 的残段删掉、把断头接到近路上），单独剪裁后细画
   if (CITY_DATA.blind && CITY_DATA.blind.length) drawRoad(runsOf(CITY_DATA.blind, 8), 'alley');
+  // 3c) 路口渠化（P3）：主/主干进口展宽 + 尖角导流岛（先算路口，画完路再压上）
+  CITY_DATA.channel = channelize(groups);
+  drawChannel(CITY_DATA.channel);
   // 4) 滨江路
   drawRiverside();
   // 5) 官道/驿路：土黄，等级与主干同档（不是现代高速的橙黄粗带）
   for (const h of HIGHWAYS) drawRoad([h.pts], 'highway');
   // 6) 滨江路已画，桥在 drawBridges() 里单独画（要压在水面之上）
 }
-/** 桥：按江法向跨在两岸之间，压在水面之上，两端接到滨江路 */
+/** 桥：按江法向跨在两岸之间，压在水面之上，两端接到滨江路；P3 加桥栏与桥名 */
 function drawBridges() {
   for (const b of BRIDGES) {
+    const dx = b[1][0] - b[0][0], dy = b[1][1] - b[0][1], L = Math.hypot(dx, dy) || 1;
+    const px = -dy / L, py = dx / L;
+    ctx.lineCap = 'butt';
     ctx.beginPath(); ctx.moveTo(b[0][0], b[0][1]); ctx.lineTo(b[1][0], b[1][1]);
     ctx.strokeStyle = '#cbc6b8'; ctx.lineWidth = 6.2; ctx.stroke();
     ctx.strokeStyle = '#fdfcf7'; ctx.lineWidth = 4.0; ctx.stroke();
+    // 桥栏：两侧各一道细线，两头各收 4px（只画在水上那段）
+    const a0 = [b[0][0] + dx / L * 4, b[0][1] + dy / L * 4], a1 = [b[1][0] - dx / L * 4, b[1][1] - dy / L * 4];
+    ctx.strokeStyle = '#a89f8c'; ctx.lineWidth = 0.8;
+    for (const s of [1, -1]) {
+      ctx.beginPath();
+      ctx.moveTo(a0[0] + px * 2.3 * s, a0[1] + py * 2.3 * s);
+      ctx.lineTo(a1[0] + px * 2.3 * s, a1[1] + py * 2.3 * s);
+      ctx.stroke();
+    }
   }
 }
 /** 单条折线描一笔 */
@@ -1969,22 +2425,77 @@ function drawWall() {
   }
   strokePolylines(runs, pal.case, thick + 1.3);
   strokePolylines(runs, pal.face, thick - 1.0);
-  // 土城：外沿压一道木栅（虚线）—— 没有它就是一堵土垄，看不出是"城"
-  if (W.era === 'earth') {
+  // 土城：夯土层理 + 木栅桩（桩位/条数在 buildWall 的 W.detail 里，探针读同一份）
+  if (W.era === 'earth' && W.detail) {
+    const nL = W.detail.layers || 0;
     ctx.save();
-    ctx.setLineDash([2.6, 3.4]);
-    strokePolylines(runs, pal.fence, 1.3);
+    ctx.setLineDash([9, 7]); ctx.lineCap = 'butt';
+    strokePolylines(runs, 'rgba(150,128,92,0.45)', 0.9);
+    if (nL > 1) { ctx.lineDashOffset = 9; strokePolylines(runs, 'rgba(240,230,202,0.6)', 0.8); }
     ctx.restore();
+    // 木栅桩：沿墙外沿每 ~4.5px 一根，短竖桩
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = pal.fence; ctx.lineWidth = 1.5;
+    for (const [px, py, nx, ny] of W.detail.posts) {
+      ctx.beginPath();
+      ctx.moveTo(px - nx * 1.1, py - ny * 1.1);
+      ctx.lineTo(px + nx * 1.4, py + ny * 1.4);
+      ctx.stroke();
+    }
   }
-  // 敌台：砖石/残城是凸出的小圆（马面）；土城是方形木楼（夯土上不起圆台）
+  // 敌台：砖石城 = 马面（朝外凸出的方台，t[5] 判凸出否）；残城是圆点；土城是顺墙的方木楼
   for (const t of towers) {
+    const nx = t[2] || 0, ny = t[3] || 0, ang = t[4] || 0;
     if (W.era === 'earth') {
-      rectAt(t[0], t[1], 0, thick * 0.82, thick * 0.82, pal.tower, pal.case, 1);
+      rectAt(t[0], t[1], ang, thick * 0.82, thick * 0.82, pal.tower, pal.case, 1);
+      continue;
+    }
+    if (W.era === 'stone' && t[5]) {
+      const T_D = 5.2, T_W = 7.4;
+      rectAt(t[0] + nx * (thick / 2 + T_D / 2 - 0.4), t[1] + ny * (thick / 2 + T_D / 2 - 0.4), ang, T_W, T_D, pal.tower, pal.case, 1.1);
       continue;
     }
     ctx.beginPath(); ctx.arc(t[0], t[1], thick * 1.15, 0, Math.PI * 2);
     ctx.fillStyle = pal.tower; ctx.fill();
     ctx.strokeStyle = pal.case; ctx.lineWidth = 1.1; ctx.stroke();
+  }
+  // P3 水门体量：跨水断口上架闸门（墙色横档 + 中间水色闸口）
+  for (const wg of W.waterGates || []) {
+    const dx = wg.b[0] - wg.a[0], dy = wg.b[1] - wg.a[1], L = Math.hypot(dx, dy) || 1;
+    const ux = dx / L, uy = dy / L;
+    const hw = Math.min(wg.span * 0.28, 7);
+    const s0 = [wg.mid[0] - ux * hw, wg.mid[1] - uy * hw], s1 = [wg.mid[0] + ux * hw, wg.mid[1] + uy * hw];
+    strokeOne([wg.a, wg.b], pal.case, thick * 0.9 + 1.3);
+    strokeOne([wg.a, wg.b], pal.face, thick * 0.9 - 0.4);
+    strokeOne([s0, s1], PAL.waterEdge, thick * 0.52 + 1.4);
+    strokeOne([s0, s1], PAL.water, thick * 0.52);
+  }
+  // P3 瓮城（月城）：门外跨壕背水的 D 形小城 + 错位外门（闭合边 B→A 贴壕岸不画）
+  for (const bc of W.barbicans || []) {
+    const o = bc.loop, m = o.length, gb = bc.gate.p;
+    const wt = thick * 0.85;
+    const kCut = bc.gate.k;
+    const gapH = Math.min(5.2, D2(o[kCut], o[kCut + 1] || o[kCut]) * 0.5);
+    const pa = [gb[0] - Math.cos(bc.gate.ang) * gapH, gb[1] - Math.sin(bc.gate.ang) * gapH];
+    const pb = [gb[0] + Math.cos(bc.gate.ang) * gapH, gb[1] + Math.sin(bc.gate.ang) * gapH];
+    const runA = [], runB = [];
+    for (let k = 0; k <= kCut; k++) runA.push(o[k]);
+    runA.push(pa);
+    for (let k = kCut + 1; k < m; k++) runB.push(o[k]);
+    runB.unshift(pb);
+    const runsB = [runA, runB].filter((r) => r.length > 1);
+    strokePolylines(runsB, pal.case, wt + 1.3);
+    strokePolylines(runsB, pal.face, wt - 0.4);
+    // 外门门墩
+    const gtx = -bc.gate.dir[1], gty = bc.gate.dir[0];
+    for (const s of [-1, 1]) {
+      rectAt(gb[0] + gtx * (gapH + 2.6) * s, gb[1] + gty * (gapH + 2.6) * s, bc.gate.ang, 5.4, 4.6, pal.post, pal.case, 1);
+    }
+    // 干道：内门 → 外门 → 门外一小段
+    const ux = bc.gate.dir[0], uy = bc.gate.dir[1];
+    const pA = [gb[0] - ux * 30, gb[1] - uy * 30], pB = [gb[0] + ux * 10, gb[1] + uy * 10];
+    strokeOne([pA, pB], ROAD.trunk.edge, 3.6);
+    strokeOne([pA, pB], ROAD.trunk.fill, 2.5);
   }
   // 城门：门洞两侧方墩 + 穿门的路 + 跨护城河的桥
   ctx.lineCap = 'round';
@@ -2114,38 +2625,113 @@ function labelAnchors(cells, n, minSep, rMin, rMax, salt) {
   }
   return out;
 }
+/** 标注排布（P3）：避让碰撞 + 优先级（城名 > 江名 > 坊 > POI > 关厢 > 门 > 桥 > 碑 > 官道 > 溪）。
+ *  纯几何、不依赖 ctx.measureText（探针与浏览器同结果）：CJK 宽 = 字号，拉丁/数字 = 0.56 字号。
+ *  高优先级先占位；冲突时按环试位挪开；哪儿都放不下就省略并记 dropped。 */
+function labelTextW(text, size) {
+  let w = 0;
+  for (const ch of text) w += ch.charCodeAt(0) > 0x2e80 ? size : size * 0.56;
+  return w;
+}
+function labelTextBox(it) {
+  const w = labelTextW(it.t, it.size), h = it.size * 1.02;
+  if (it.ang) {
+    const c = Math.abs(Math.cos(it.ang)), s = Math.abs(Math.sin(it.ang));
+    const rw = (w * c + h * s) / 2 + 1.6, rh = (w * s + h * c) / 2 + 1.6;
+    return [it.x - rw, it.y - rh, it.x + rw, it.y + rh];
+  }
+  return [it.x - w / 2 - 1.6, it.y - h / 2 - 1.6, it.x + w / 2 + 1.6, it.y + h / 2 + 1.6];
+}
+function labelBoxOf(it) {
+  const b = labelTextBox(it);
+  if (!it.dot) return b;
+  return [Math.min(b[0], it.dot[0] - 8.2), Math.min(b[1], it.dot[1] - 8.2), Math.max(b[2], it.dot[0] + 8.2), Math.max(b[3], it.dot[1] + 8.2)];
+}
+const boxHit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+function layoutLabels(cands) {
+  let ovBefore = 0;
+  for (let i = 0; i < cands.length; i++) for (let j = i + 1; j < cands.length; j++)
+    if (boxHit(labelBoxOf(cands[i]), labelBoxOf(cands[j]))) ovBefore++;
+  const order = cands.map((c, i) => i).sort((a, b) => (cands[b].prio - cands[a].prio) || (a - b));
+  const boxes = [];
+  let placed = 0, dropped = 0, moved = 0;
+  for (const idx of order) {
+    const c = cands[idx];
+    const step = c.size * 1.08, s2 = step * 2, s3 = step * 3;
+    const tries = [[0, 0], [0, -step], [0, step], [step, 0], [-step, 0],
+      [step, -step], [-step, -step], [step, step], [-step, step],
+      [0, -s2], [0, s2], [s2, 0], [-s2, 0], [step, -s2], [-step, -s2], [step, s2], [-step, s2],
+      [0, -s3], [0, s3], [s3, 0], [-s3, 0]];
+    let ok = false;
+    for (const [dx, dy] of tries) {
+      const tryIt = { t: c.t, size: c.size, ang: c.ang, x: c.x + dx, y: c.y + dy };
+      const tb = labelTextBox(tryIt);
+      if (tb[0] < 3 || tb[2] > BASE_W - 3 || tb[1] < 3 || tb[3] > BASE_H - 3) continue;
+      const b = c.dot ? [Math.min(tb[0], c.dot[0] - 8.2), Math.min(tb[1], c.dot[1] - 8.2), Math.max(tb[2], c.dot[0] + 8.2), Math.max(tb[3], c.dot[1] + 8.2)] : tb;
+      if (boxes.some((pb) => boxHit(pb, b))) continue;
+      c.x = tryIt.x; c.y = tryIt.y; c.placed = true; c.box = b;
+      boxes.push(b); placed++; ok = true;
+      if (dx || dy) moved++;
+      break;
+    }
+    if (!ok) { c.dropped = true; dropped++; }
+  }
+  let ovAfter = 0;
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) if (boxHit(boxes[i], boxes[j])) ovAfter++;
+  return { total: cands.length, placed, dropped, moved, ovBefore, ovAfter };
+}
 function buildLabels(cells, wall, suburb) {
-  const EW = eraWords();
+  const EW = eraWords(), cands = [];
+  const add = (o) => { o.prio = o.prio || 50; cands.push(o); return o; };
+  // 城名
+  add({ kind: 'city', t: nameAt(1), x: CITY[0] - 40, y: CITY[1] - 120, size: 26, color: '#3a3a3a', weight: 500, prio: 100 });
+  // 坊
   const wards = labelAnchors(cells, 7, 150, 140, CITY_R * 1.0, 981).map(([x, y], i) => [nameAt(i + 11) + EW.ward, x, y]);
+  wards.forEach(([t, x, y], i) => add({ kind: 'ward', t, x, y, size: 14, color: '#585349', weight: 400, prio: 72, ref: i }));
+  // POI：圆点是锚点不动，文字在圆点上方 16px（避让时可挪）
   const pois = [];
   const coreA = labelAnchors(cells, 3, 150, 40, 230, 983);
-  const poiName = EW.poi;
-  const poiColor = ['#8a6a3a', '#8a6a3f', '#a05a7a'];
-  coreA.forEach(([x, y], i) => pois.push([poiName[i], x, y, poiColor[i]]));
+  const poiName = EW.poi, poiColor = ['#8a6a3a', '#8a6a3f', '#a05a7a'];
+  const addPoi = (t, x, y, c) => {
+    const ref = pois.length;
+    pois.push([t, x, y, c, x, y - 16]);
+    add({ kind: 'poi', t, x, y: y - 16, size: 12, color: '#4f4a41', weight: 400, prio: 66, dot: [x, y], colorDot: c, ref });
+  };
+  coreA.forEach(([x, y], i) => addPoi(poiName[i], x, y, poiColor[i]));
   // 江上的两个点：渡口、码头（按江水法向偏移到岸上）
   const f1 = riverFrame(0.33), f2 = riverFrame(0.66);
-  if (f1) pois.push(['渡口', f1.p[0] + f1.n[0] * (f1.w / 2 + 12), f1.p[1] + f1.n[1] * (f1.w / 2 + 12), '#3f78a0']);
-  if (f2) pois.push(['码头', f2.p[0] - f2.n[0] * (f2.w / 2 + 12), f2.p[1] - f2.n[1] * (f2.w / 2 + 12), '#3f78a0']);
+  if (f1) addPoi('渡口', f1.p[0] + f1.n[0] * (f1.w / 2 + 12), f1.p[1] + f1.n[1] * (f1.w / 2 + 12), '#3f78a0');
+  if (f2) addPoi('码头', f2.p[0] - f2.n[0] * (f2.w / 2 + 12), f2.p[1] - f2.n[1] * (f2.w / 2 + 12), '#3f78a0');
   // 江名：沿江走向
   const fr = riverFrame(0.47);
   const ang = fr ? Math.atan2(fr.n[1], fr.n[0]) + Math.PI / 2 : 0;
+  add({ kind: 'river', t: nameAt(2) + '江', x: fr ? fr.p[0] : 700, y: fr ? fr.p[1] + 6 : 600, size: 19, color: '#2f7ea3', weight: 500, prio: 90, ang });
+  // 溪
+  add({ kind: 'creek', t: nameAt(3) + '溪', x: 360, y: 300, size: 13, color: '#3f86a8', weight: 400, prio: 34 });
   // 城门名：按门在城的哪一面（相对城心的方位），不按穿门那条路的走向（路可能斜着进城）
   const gates = [];
+  const addGate = (name, x, y) => {
+    const ref = gates.length;
+    gates.push([name, x, y]);
+    add({ kind: 'gate', t: name, x, y, size: 11, color: '#6f6553', weight: 400, prio: 56, ref });
+  };
   if (wall) {
-    const dirs = ['东', '东南', '南', '西南', '西', '西北', '北', '东北'];
     const used = {};
     wall.gates.forEach((g, i) => {
       const a = Math.atan2(g.p[1] - CITY[1], g.p[0] - CITY[0]);
       const sec = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
-      let name = dirs[sec] + '门';
+      let name = GATE_DIRS[sec] + '门';
       if (used[name]) name = nameAt(i + 30) + '门';
       used[name] = 1;
       const off = wall.moatD + wall.moatW / 2 + 13;
       const nx = g.n ? g.n[0] : Math.cos(a), ny = g.n ? g.n[1] : Math.sin(a);
       const out = [g.p[0] + nx * off, g.p[1] + ny * off];
       // 门外是水（江面比护城河宽）就贴到门里侧，别把门名印在江上
-      const put = waterDist(out) < 2 ? [g.p[0] - nx * (wall.thick / 2 + 11), g.p[1] - ny * (wall.thick / 2 + 11)] : out;
-      gates.push([name, put[0], put[1]]);
+      let put = waterDist(out) < 2 ? [g.p[0] - nx * (wall.thick / 2 + 11), g.p[1] - ny * (wall.thick / 2 + 11)] : out;
+      // 门外有瓮城（月城）时门名挂到外门外侧，别压在月城身上
+      const bc = wall.barbicans && wall.barbicans.find((b) => b.inner === i);
+      if (bc) put = [bc.gate.p[0] + bc.gate.dir[0] * (bc.d * 0.5 + 12), bc.gate.p[1] + bc.gate.dir[1] * (bc.d * 0.5 + 12)];
+      addGate(name, put[0], put[1]);
     });
     // 水门：城墙在水口断开的地方（江从城里穿过、城墙接湖）
     for (let i = 0; i < wall.loop.length; i++) {
@@ -2157,49 +2743,76 @@ function buildLabels(cells, wall, suburb) {
       nx /= nl; ny /= nl;
       const put = [a[0] + nx * (wall.moatD + 12), a[1] + ny * (wall.moatD + 12)];
       if (gates.some(([t, x, y]) => Math.hypot(x - put[0], y - put[1]) < 70)) continue;  // 别和门名叠字
-      gates.push(['水门', put[0], put[1]]);
+      addGate('水门', put[0], put[1]);
     }
   }
+  // 桥名（P3）：放在桥中点朝江下游一侧 13px
+  const bridges = [];
+  BRIDGES.forEach((b, i) => {
+    const mx = (b[0][0] + b[1][0]) / 2, my = (b[0][1] + b[1][1]) / 2;
+    const dx = b[1][0] - b[0][0], dy = b[1][1] - b[0][1], L = Math.hypot(dx, dy) || 1;
+    const px = -dy / L, py = dx / L;
+    const t = nameAt(50 + i) + '桥';
+    const ref = bridges.length;
+    bridges.push([t, mx + px * 13, my + py * 13]);
+    add({ kind: 'bridge', t, x: mx + px * 13, y: my + py * 13, size: 11, color: '#75654c', weight: 400, prio: 52, ref });
+  });
+  // 关厢名（P3）：东关 / 西北关…
+  const subs = [];
+  for (const [t, x, y] of (suburb && suburb.laneLabels) || []) {
+    const ref = subs.length;
+    subs.push([t, x, y]);
+    add({ kind: 'sub', t, x, y, size: 12, color: '#6b6455', weight: 400, prio: 60, ref });
+  }
+  // 遗址碑（残城）
+  const relics = suburb && suburb.steles ? suburb.steles : [];
+  relics.forEach((st, i) => add({ kind: 'relic', t: st.text, x: st.x, y: st.y - 11, size: 11, color: '#5e6f4e', weight: 500, prio: 46, ref: i }));
+  // 官道（土黄细线，不再画高速编号盾牌）；开城后词表换成 公路 / 大道
+  const hwWords = EW.highway;
+  HIGHWAYS.forEach((h, i) => add({ kind: 'highway', t: hwWords[i] || h.label, x: h.at[0], y: h.at[1] - 10, size: 11, color: '#8d6f3c', weight: 400, prio: 38 }));
+  // 排布（避让）并回写各数组
+  const lay = layoutLabels(cands);
+  for (const c of cands) {
+    if (!c.placed) continue;
+    if (c.kind === 'poi') { const p = pois[c.ref]; p[4] = c.x; p[5] = c.y; }
+    else if (c.kind === 'ward') { const w = wards[c.ref]; w[1] = c.x; w[2] = c.y; }
+    else if (c.kind === 'gate') { const g = gates[c.ref]; g[1] = c.x; g[2] = c.y; }
+    else if (c.kind === 'bridge') { bridges[c.ref][1] = c.x; bridges[c.ref][2] = c.y; }
+    else if (c.kind === 'sub') { subs[c.ref][1] = c.x; subs[c.ref][2] = c.y; }
+  }
+  const rc = cands.find((c) => c.kind === 'river'), cc = cands.find((c) => c.kind === 'creek');
+  const river = { name: nameAt(2) + '江', x: fr ? fr.p[0] : 700, y: fr ? fr.p[1] + 6 : 600, ang };
+  const creek = { name: nameAt(3) + '溪', x: 360, y: 300 };
+  if (rc && rc.placed) { river.x = rc.x; river.y = rc.y; }
+  if (cc && cc.placed) { creek.x = cc.x; creek.y = cc.y; }
   return {
-    city: nameAt(1),
-    wards, pois, gates,
-    relics: suburb && suburb.steles ? suburb.steles : [],
-    river: { name: nameAt(2) + '江', x: fr ? fr.p[0] : 700, y: fr ? fr.p[1] + 6 : 600, ang },
-    creek: { name: nameAt(3) + '溪', x: 360, y: 300 },
+    city: nameAt(1), wards, pois, gates, relics, river, creek, bridges, subs,
+    list: cands.filter((c) => c.placed),
+    layout: { total: lay.total, placed: lay.placed, dropped: lay.dropped, moved: lay.moved, ovBefore: lay.ovBefore, ovAfter: lay.ovAfter },
   };
 }
 
 function drawLabels() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const label = (text, x, y, size, color, weight = 400, halo = true) => {
-    ctx.font = `${weight} ${size}px "Microsoft YaHei",sans-serif`;
-    if (halo) { ctx.strokeStyle = '#ffffffcc'; ctx.lineWidth = 3; ctx.strokeText(text, x, y); }
-    ctx.fillStyle = color; ctx.fillText(text, x, y);
-  };
   const L = CITY_DATA.labels;
-  if (!L) return;
-  // 城名
-  label(L.city, CITY[0] - 40, CITY[1] - 120, 26, '#3a3a3a', 500);
-  // 坊
-  for (const [t, x, y] of L.wards) label(t, x, y, 14, '#585349', 400);
-  // 衙署/文庙/市集/渡口/码头
-  for (const [t, x, y, c] of L.pois) {
-    ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2);
-    ctx.fillStyle = c; ctx.fill();
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.8; ctx.stroke();
-    label(t, x, y - 16, 12, '#4f4a41', 400);
+  if (!L || !L.list) return;
+  for (const it of L.list) {
+    if (it.dot) {
+      ctx.beginPath(); ctx.arc(it.dot[0], it.dot[1], 7, 0, Math.PI * 2);
+      ctx.fillStyle = it.colorDot || '#8a6a3a'; ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.8; ctx.stroke();
+    }
+    ctx.font = `${it.weight || 400} ${it.size}px "Microsoft YaHei",sans-serif`;
+    if (it.ang) {
+      ctx.save(); ctx.translate(it.x, it.y); ctx.rotate(it.ang);
+      ctx.strokeStyle = '#ffffffcc'; ctx.lineWidth = 3; ctx.strokeText(it.t, 0, 0);
+      ctx.fillStyle = it.color; ctx.fillText(it.t, 0, 0);
+      ctx.restore();
+    } else {
+      ctx.strokeStyle = '#ffffffcc'; ctx.lineWidth = 3; ctx.strokeText(it.t, it.x, it.y);
+      ctx.fillStyle = it.color; ctx.fillText(it.t, it.x, it.y);
+    }
   }
-  // 水名
-  ctx.save(); ctx.translate(L.river.x, L.river.y); ctx.rotate(L.river.ang);
-  label(L.river.name, 0, 0, 19, '#2f7ea3', 500, true); ctx.restore();
-  label(L.creek.name, L.creek.x, L.creek.y, 13, '#3f86a8');
-  // 城门
-  for (const [t, x, y] of L.gates) label(t, x, y, 11, '#6f6553', 400);
-  // 遗址碑（残城）
-  for (const st of L.relics || []) label(st.text, st.x, st.y - 11, 11, '#5e6f4e', 500);
-  // 官道（土黄细线，不再画高速编号盾牌）；开城后词表换成 公路 / 大道
-  const hwWords = eraWords().highway;
-  HIGHWAYS.forEach((h, i) => label(hwWords[i] || h.label, h.at[0], h.at[1] - 10, 11, '#8d6f3c', 400));
 }
 
 /** 把静态图层烘一张 2 倍图（换 ctx 到离屏画布，draw* 全部照旧） */

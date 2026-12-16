@@ -59,7 +59,7 @@ const byId = (id) => { if (!els.has(id)) els.set(id, el()); return els.get(id); 
 /** 跑一遍原型，拿到内部数据 */
 export function load({ seed = 20261214, skel = 'radial', curv = '', den = '', blk = '', era = '' } = {}) {
   const q = `?seed=${seed}&skel=${skel}${curv ? `&curv=${curv}` : ''}${den ? `&den=${den}` : ''}${blk ? `&blk=${blk}` : ''}${era ? `&era=${era}` : ''}`;
-  const code = baseCode + '\n;globalThis.__P = { CITY_DATA, CITY, nearRiver, urbanAt, WALL, VIEW_HINT, LAKES, waterDist, landSegments, trimRuns: typeof trimRuns === \"undefined\" ? null : trimRuns, ROAD: typeof ROAD === \"undefined\" ? null : ROAD, cleanNetwork: typeof cleanNetwork === \"undefined\" ? null : cleanNetwork, wallSideStreet: typeof wallSideStreet === \"undefined\" ? null : wallSideStreet, parcelsOf: typeof parcelsOf === \"undefined\" ? null : parcelsOf, ihash: typeof ihash === \"undefined\" ? null : ihash, CFG: typeof CFG === \"undefined\" ? null : CFG };';
+  const code = baseCode + '\n;globalThis.__P = { CITY_DATA, CITY, nearRiver, urbanAt, WALL, VIEW_HINT, LAKES, waterDist, landSegments, trimRuns: typeof trimRuns === \"undefined\" ? null : trimRuns, ROAD: typeof ROAD === \"undefined\" ? null : ROAD, cleanNetwork: typeof cleanNetwork === \"undefined\" ? null : cleanNetwork, wallSideStreet: typeof wallSideStreet === \"undefined\" ? null : wallSideStreet, parcelsOf: typeof parcelsOf === \"undefined\" ? null : parcelsOf, ihash: typeof ihash === \"undefined\" ? null : ihash, CFG: typeof CFG === \"undefined\" ? null : CFG, BRIDGES: typeof BRIDGES === \"undefined\" ? null : BRIDGES, heightAt: typeof heightAt === \"undefined\" ? null : heightAt, pointInPoly: typeof pointInPoly === \"undefined\" ? null : pointInPoly, RIVER_SAMPLES: typeof RIVER_SAMPLES === \"undefined\" ? null : RIVER_SAMPLES, riverWidth: typeof riverWidth === \"undefined\" ? null : riverWidth };';
   const sandbox = {
     console,
     Math, Date, Number, String, Object, Array, Float32Array, Uint8Array, Uint8ClampedArray, Map, Set, JSON, isNaN,
@@ -720,6 +720,78 @@ if (args.includes('--suburb')) {
   const ok = (s.era === 'ruin' || s.clusters > 0) && s.bandCover > 0 && (s.era !== 'ruin' || (s.gapCover > 0 && s.parks > 0));
   console.log(ok ? (s.era === 'ruin' ? 'P1 判据达标（残城：覆盖率>0 · 缺口建成率>0 · 遗址公园≥1）' : 'P1 判据达标（关厢≥1 簇 · 覆盖率>0）') : 'P1 判据不达标');
   process.exit(args.includes('--gate') && !ok ? 1 : 0);
+}
+
+// ── --p3：P3 细节读数（水系形态 / 标注避让 / 路口渠化 / 城郭细项）────────────
+//   水系：江心洲(顶点全在江面内) / 汊道(两端并回主江) / 湿地(城区外)
+//   标注：避让后互压数 = 0 · 放不下被省略的 dropped · 各类条数（含桥名 / 关厢名）
+//   渠化：路口数 / 展宽路口 / 展宽臂 / 尖角导流岛（都贴着路口 7px 内）
+//   城郭：瓮城（外门错位 ≥2.2px、整圈干地）/ 马面（凸出塔数、凸出端不在水）/ 水门体量 / 桥名 / 土城木栅桩与夯土层理
+if (args.includes('--p3')) {
+  const { P } = load({ seed: Number(opt('seed', 20261214)), skel: opt('skel', 'radial'), era: opt('era', 'stone') });
+  const M = P.CITY_DATA.waterMorph || { islands: [], braids: [], wetlands: [] };
+  const islIn = M.islands.every((s) => s.poly.every((q) => { const nr = P.nearRiver(q[0], q[1]); return nr.d < nr.half - 0.5; }));
+  const braidEnd = M.braids.every((b) => [b.pts[0], b.pts[b.pts.length - 1]].every((q) => { const nr = P.nearRiver(q[0], q[1]); return nr.d < nr.half + 1; }));
+  const wetOut = M.wetlands.every((w) => P.urbanAt(w.cx, w.cy) < 0.15);
+  const water = { islands: M.islands.length, islandsInRiver: islIn, braids: M.braids.length, braidTouchesRiver: braidEnd, wetlands: M.wetlands.length, wetlandsOutCity: wetOut };
+  // 标注（探针自己按同一字号约定重算 bbox，不照抄原型数据）
+  const L = P.CITY_DATA.labels || {};
+  const tw = (t, size) => { let w = 0; for (const ch of t) w += ch.charCodeAt(0) > 0x2e80 ? size : size * 0.56; return w; };
+  const list = L.list || [];
+  const boxes = list.map((it) => {
+    const w = tw(it.t, it.size), h = it.size * 1.02;
+    let tb;
+    if (it.ang) { const c = Math.abs(Math.cos(it.ang)), s = Math.abs(Math.sin(it.ang)); const rw = (w * c + h * s) / 2 + 1.6, rh = (w * s + h * c) / 2 + 1.6; tb = [it.x - rw, it.y - rh, it.x + rw, it.y + rh]; }
+    else tb = [it.x - w / 2 - 1.6, it.y - h / 2 - 1.6, it.x + w / 2 + 1.6, it.y + h / 2 + 1.6];
+    if (it.dot) return [Math.min(tb[0], it.dot[0] - 8.2), Math.min(tb[1], it.dot[1] - 8.2), Math.max(tb[2], it.dot[0] + 8.2), Math.max(tb[3], it.dot[1] + 8.2)];
+    return tb;
+  });
+  const hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+  let overlaps = 0;
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) if (hit(boxes[i], boxes[j])) overlaps++;
+  const kinds = {};
+  for (const it of list) kinds[it.kind] = (kinds[it.kind] || 0) + 1;
+  const layout = L.layout || {};
+  const labels = { ...layout, overlaps, kinds, bridges: (L.bridges || []).length, bridgeNames: (L.bridges || []).map((b) => b[0]).join(' '), subs: (L.subs || []).map((b) => b[0]).join(' ') };
+  // 路口渠化
+  const C = P.CITY_DATA.channel || { junctions: 0, flaredJ: 0, armsFlared: 0, islands: [] };
+  const islNear = C.islands.every((s) => Math.hypot(s.tip[0] - s.jx, s.tip[1] - s.jy) <= 7 && P.urbanAt(s.jx, s.jy) > 0.08);
+  const channel = { junctions: C.junctions, flaredJ: C.flaredJ, armsFlared: C.armsFlared, islands: C.islands.length, islandsNear: islNear };
+  // 城郭细项（stone + earth 各跑一次）
+  const { P: PS } = load({ seed: Number(opt('seed', 20261214)), skel: opt('skel', 'radial'), era: 'stone' });
+  const WS = PS.CITY_DATA.wall;
+  const bcOk = WS.barbicans.every((b) => b.off >= 2.2 && b.loop.every((q) => PS.waterDist(q) > 1) && b.loop.length >= 4);
+  const mamian = WS.towers.filter((t) => t[5]).length;
+  const mamianWet = WS.towers.filter((t) => t[5] && PS.waterDist([t[0] + t[2] * (WS.thick / 2 + 5.2), t[1] + t[3] * (WS.thick / 2 + 5.2)]) <= 1.2).length;
+  const wgOk = WS.waterGates.every((w) => PS.waterDist(w.mid) < 7);
+  const wallStone = { barbicans: WS.barbicans.length, barbicanOff: WS.barbicans.map((b) => b.off.toFixed(1)).join('/'), barbicanDry: bcOk, towers: WS.towers.length, mamian, mamianWet, waterGates: WS.waterGates.length, waterGatesOk: wgOk, bridges: (PS.BRIDGES || []).length };
+  const { P: PE } = load({ seed: Number(opt('seed', 20261214)), skel: opt('skel', 'radial'), era: 'earth' });
+  const WE = PE.CITY_DATA.wall;
+  const wallEarth = { detail: !!WE.detail, posts: WE.detail ? WE.detail.posts.length : 0, layers: WE.detail ? WE.detail.layers : 0, waterGates: WE.waterGates.length, barbicans: WE.barbicans.length };
+  const res = { water, labels, channel, wallStone, wallEarth };
+  if (args.includes('--json')) { process.stdout.write(JSON.stringify(res) + '\n'); process.exit(0); }
+  const flag = (ok) => (ok ? '✓' : '✗');
+  console.log('── P3 水系形态 ──');
+  console.log(`江心洲 ${water.islands} 座（全在江面内 ${flag(water.islandsInRiver)}） | 汊道 ${water.braids} 条（两头并回主江 ${flag(water.braidTouchesRiver)}） | 湿地 ${water.wetlands} 片（全在城区外 ${flag(water.wetlandsOutCity)}）`);
+  console.log('── P3 标注避让 ──');
+  console.log(`候选 ${labels.total ?? '-'} → 放上 ${labels.placed ?? '-'} · 挪位 ${labels.moved ?? '-'} · 省略 ${labels.dropped ?? '-'} | 避让前互压 ${labels.ovBefore ?? '-'} → 避让后 ${labels.overlaps} 处 ${flag(labels.overlaps === 0)}`);
+  console.log(`各类：${Object.entries(labels.kinds || {}).map(([k, n]) => `${k} ${n}`).join(' · ')}`);
+  console.log(`桥名 ${labels.bridges}（${labels.bridgeNames}）与 BRIDGES ${wallStone.bridges} 一致 ${flag(labels.bridges === wallStone.bridges)} | 关厢名 ${labels.subs || '—'}`);
+  console.log('── P3 路口渠化 ──');
+  console.log(`路口 ${channel.junctions} · 展宽路口 ${channel.flaredJ} · 展宽臂 ${channel.armsFlared} · 尖角导流岛 ${channel.islands}（都贴路口 ${flag(channel.islandsNear)}）`);
+  console.log('── P3 城郭细项 ──');
+  console.log(`砖石城：瓮城 ${wallStone.barbicans} 座（外门错位 ${wallStone.barbicanOff}px · 全圈干地 ${flag(wallStone.barbicanDry)}）| 马面 ${wallStone.mamian}/${wallStone.towers} 座（凸出端在水上 ${wallStone.mamianWet}）| 水门体量 ${wallStone.waterGates}（都跨水 ${flag(wallStone.waterGatesOk)}）| 桥 ${wallStone.bridges} 座（桥栏+桥名）`);
+  console.log(`土城：木栅桩 ${wallEarth.posts} 根 · 夯土层理 ${wallEarth.layers} 道 ${flag(wallEarth.detail)} | 水门体量 ${wallEarth.waterGates} | 瓮城 ${wallEarth.barbicans}`);
+  const checks = [
+    water.islands >= 2 && water.islandsInRiver && water.braids >= 1 && water.braidTouchesRiver && water.wetlands >= 6 && water.wetlandsOutCity,
+    labels.overlaps === 0 && (labels.placed ?? 0) / (labels.total || 1) >= 0.85 && labels.bridges === wallStone.bridges && (labels.kinds?.ward || 0) >= 5 && (labels.kinds?.poi || 0) >= 5 && (labels.kinds?.gate || 0) >= 4 && (labels.kinds?.sub || 0) >= 1,
+    channel.junctions >= 40 && channel.flaredJ >= 5 && channel.armsFlared >= 10 && channel.islands >= 3 && channel.islandsNear,
+    wallStone.barbicans >= 1 && wallStone.barbicanDry && wallStone.mamian >= Math.floor(wallStone.towers * 0.8) && wallStone.mamianWet === 0 && wallStone.waterGates >= 1 && wallStone.waterGatesOk,
+    wallEarth.detail && wallEarth.posts >= 100 && wallEarth.layers >= 2 && wallEarth.waterGates >= 1 && wallEarth.barbicans === 0,
+  ];
+  const bad = checks.filter((c) => !c).length;
+  console.log(bad ? `\n${bad} 项 P3 判据不达标` : '\nP3 五项判据全部达标（水系 / 标注 / 渠化 / 石城细项 / 土城细节）');
+  process.exit(args.includes('--gate') && bad ? 1 : 0);
 }
 
 if (args.includes('--grain')) {
