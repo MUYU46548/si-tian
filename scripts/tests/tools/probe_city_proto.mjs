@@ -8,6 +8,8 @@
 //                                                                 # 街网形状读数（P0）：四岔口率/街区四边率/宗地沿街率/主街连续度/长宽比/同心偏置
 //   node scripts/tests/tools/probe_city_proto.mjs --suburb [--era stone|earth|ruin] [--json] [--gate]
 //                                                                 # P1 城郊过渡读数：关厢/墙外200px细地块覆盖率/残城缺口建成率
+//   node scripts/tests/tools/probe_city_proto.mjs --look [--gate] [--json]
+//                                                                 # 观感二轮三读数：公共空间占比 / 核心vs外缘密度比 / 主干道对比度
 //   node scripts/tests/tools/probe_city_proto.mjs --sweep         # 多 seed × 三骨架，只出结论行
 //   node scripts/tests/tools/probe_city_proto.mjs --streets | --eras
 //
@@ -59,7 +61,7 @@ const byId = (id) => { if (!els.has(id)) els.set(id, el()); return els.get(id); 
 /** 跑一遍原型，拿到内部数据 */
 export function load({ seed = 20261214, skel = 'radial', curv = '', den = '', blk = '', era = '' } = {}) {
   const q = `?seed=${seed}&skel=${skel}${curv ? `&curv=${curv}` : ''}${den ? `&den=${den}` : ''}${blk ? `&blk=${blk}` : ''}${era ? `&era=${era}` : ''}`;
-  const code = baseCode + '\n;globalThis.__P = { CITY_DATA, CITY, nearRiver, urbanAt, WALL, VIEW_HINT, LAKES, waterDist, landSegments, trimRuns: typeof trimRuns === \"undefined\" ? null : trimRuns, ROAD: typeof ROAD === \"undefined\" ? null : ROAD, cleanNetwork: typeof cleanNetwork === \"undefined\" ? null : cleanNetwork, wallSideStreet: typeof wallSideStreet === \"undefined\" ? null : wallSideStreet, parcelsOf: typeof parcelsOf === \"undefined\" ? null : parcelsOf, ihash: typeof ihash === \"undefined\" ? null : ihash, CFG: typeof CFG === \"undefined\" ? null : CFG, BRIDGES: typeof BRIDGES === \"undefined\" ? null : BRIDGES, heightAt: typeof heightAt === \"undefined\" ? null : heightAt, pointInPoly: typeof pointInPoly === \"undefined\" ? null : pointInPoly, RIVER_SAMPLES: typeof RIVER_SAMPLES === \"undefined\" ? null : RIVER_SAMPLES, riverWidth: typeof riverWidth === \"undefined\" ? null : riverWidth, inTrib: typeof inTrib === \"undefined\" ? null : inTrib, inLake: typeof inLake === \"undefined\" ? null : inLake };';
+  const code = baseCode + '\n;globalThis.__P = { CITY_DATA, CITY, nearRiver, urbanAt, WALL, VIEW_HINT, LAKES, waterDist, landSegments, trimRuns: typeof trimRuns === \"undefined\" ? null : trimRuns, ROAD: typeof ROAD === \"undefined\" ? null : ROAD, cleanNetwork: typeof cleanNetwork === \"undefined\" ? null : cleanNetwork, wallSideStreet: typeof wallSideStreet === \"undefined\" ? null : wallSideStreet, parcelsOf: typeof parcelsOf === \"undefined\" ? null : parcelsOf, ihash: typeof ihash === \"undefined\" ? null : ihash, CFG: typeof CFG === \"undefined\" ? null : CFG, BRIDGES: typeof BRIDGES === \"undefined\" ? null : BRIDGES, heightAt: typeof heightAt === \"undefined\" ? null : heightAt, pointInPoly: typeof pointInPoly === \"undefined\" ? null : pointInPoly, RIVER_SAMPLES: typeof RIVER_SAMPLES === \"undefined\" ? null : RIVER_SAMPLES, riverWidth: typeof riverWidth === \"undefined\" ? null : riverWidth, inTrib: typeof inTrib === \"undefined\" ? null : inTrib, inLake: typeof inLake === \"undefined\" ? null : inLake, PAL: typeof PAL === \"undefined\" ? null : PAL, CITY_R: typeof CITY_R === \"undefined\" ? null : CITY_R };';
   const sandbox = {
     console,
     Math, Date, Number, String, Object, Array, Float32Array, Uint8Array, Uint8ClampedArray, Map, Set, JSON, isNaN,
@@ -859,6 +861,101 @@ if (args.includes('--p3')) {
   const bad = checks.filter((c) => !c).length;
   console.log(bad ? `\n${bad} 项 P3 判据不达标` : '\nP3 五项判据全部达标（水系 / 标注 / 渠化 / 石城细项 / 土城细节）');
   process.exit(args.includes('--gate') && bad ? 1 : 0);
+}
+
+// ── --look：观感二轮三读数（地标/公共空间占城内面积 · 核心vs外缘密度比 · 主干道与底色对比度）──
+//   判据只看"能算的"：公共空间占比 = (地标/广场 + 公园/墙根绿带/环湖绿带) / 城墙内多边形面积；
+//   密度 = 每千 px² 宗地数（核心 ring<0.42 vs 外缘 ring>=0.68）；对比度 = WCAG 相对亮度比（主干描边 vs 街区底色）。
+if (args.includes('--look')) {
+  const o = { seed: Number(opt('seed', 20261214)), skel: opt('skel', 'radial'), era: opt('era', '') };
+  const { P } = load(o);
+  const D = P.CITY_DATA, W = D.wall;
+  const shoelace = (poly) => { let a = 0; for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; a += p[0] * q[1] - q[0] * p[1]; } return Math.abs(a) / 2; };
+  const wallArea = shoelace(W.loop);
+  // ① 地标 / 公共空间占比
+  const lms = (D.landmarks && D.landmarks.items) || [];
+  const byKind = {};
+  let hardArea = 0;
+  for (const it of lms) { hardArea += it.area; byKind[it.kind] = (byKind[it.kind] || 0) + it.area; }
+  const gs = D.greenStats || (() => {
+    // legacy：按旧 drawBlocks 的随机公园口径（u<0.08）现算绿地面积
+    let parkArea = 0, wi = 0;
+    for (const c of D.cells) {
+      if (c.length < 3) continue;
+      let cx = 0, cy = 0; for (const p of c) { cx += p[0] / c.length; cy += p[1] / c.length; }
+      if (P.urbanAt(cx, cy) < 0.14) continue;
+      let span = 0, edgeOk = true;
+      for (const p of c) { span = Math.max(span, Math.abs(p[0] - cx), Math.abs(p[1] - cy)); if (P.urbanAt(p[0], p[1]) < 0.10) edgeOk = false; }
+      if (span > 92 || !edgeOk) continue;
+      const nr = P.nearRiver(cx, cy); if (nr.d < nr.half) continue;
+      const u = P.ihash(wi++, 0, 301);
+      if (u < 0.08) { let a2 = 0; for (let i = 0; i < c.length; i++) { const a = c[i], b = c[(i + 1) % c.length]; a2 += a[0] * b[1] - b[0] * a[1]; } parkArea += Math.abs(a2) / 2; }
+    }
+    return { parkArea, beltArea: 0 };
+  })();
+  const lakeArea = ((D.waterMorph && D.waterMorph.lakeBelts) || []).reduce((s, b) => s + (b.area || 0), 0);
+  const greenArea = gs.parkArea + gs.beltArea + lakeArea;
+  const share = { hard: hardArea / wallArea, green: greenArea / wallArea, all: (hardArea + greenArea) / wallArea };
+  // ② 核心 vs 外缘密度（归一化半径：0 城心 / 1 城墙）
+  const rn = (x, y) => Math.hypot((x - P.CITY[0]) / 1.18, (y - P.CITY[1]) / 0.92) / ((P.CITY_R || 520) * 0.95);
+  const zone = { core: { area: 0, builtArea: 0, parcels: 0, cells: 0 }, rim: { area: 0, builtArea: 0, parcels: 0, cells: 0 } };
+  const legacy = !D.greenStats;   // 观感二轮之前的版本没有 classifyCells：按旧 drawBlocks 口径现算（可 --file 做 A/B）
+  let lwi = 0;
+  for (const c of D.cells) {
+    if (c.length < 3) continue;
+    let cx = 0, cy = 0; for (const p of c) { cx += p[0] / c.length; cy += p[1] / c.length; }
+    let area = c.area, ring = c.ring, cv = c.cover;
+    if (legacy) {
+      if (P.urbanAt(cx, cy) < 0.14) continue;
+      let span = 0, edgeOk = true;
+      for (const p of c) { span = Math.max(span, Math.abs(p[0] - cx), Math.abs(p[1] - cy)); if (P.urbanAt(p[0], p[1]) < 0.10) edgeOk = false; }
+      if (span > 92 || !edgeOk) continue;
+      const nr = P.nearRiver(cx, cy); if (nr.d < nr.half) continue;
+      let a2 = 0; for (let i = 0; i < c.length; i++) { const a = c[i], b = c[(i + 1) % c.length]; a2 += a[0] * b[1] - b[0] * a[1]; }
+      area = Math.abs(a2) / 2; ring = rn(cx, cy);
+      const u = P.ihash(lwi++, 0, 301);
+      cv = (u < 0.08 || P.urbanAt(cx, cy) <= 0.20) ? 'park' : 'built';
+      if (cv === 'built' && !c.parcels) c.parcels = P.parcelsOf(c, cx, cy, lwi);
+    }
+    if (!area || ring == null) continue;
+    if (cv === 'out' || cv === 'edge' || cv === 'river' || cv === 'lm') continue;
+    const z = ring < 0.42 ? zone.core : ring >= 0.68 ? zone.rim : null;
+    if (!z) continue;
+    z.area += area; z.cells++;
+    if (cv === 'built') { z.builtArea += area; z.parcels += (c.parcels ? c.parcels.length : 0); }
+  }
+  const dens = (z) => (z.area ? z.parcels / (z.area / 1000) : 0);
+  const densRatio = dens(zone.rim) ? dens(zone.core) / dens(zone.rim) : 0;
+  const builtRatio = zone.rim.area && zone.core.area ? (zone.core.builtArea / zone.core.area) / (zone.rim.builtArea / zone.rim.area) : 0;
+  // ③ 主干道与底色对比度（WCAG 相对亮度比）
+  const lum = (hex) => {
+    const h = String(hex).replace('#', '');
+    const v = [0, 2, 4].map((i) => parseInt(h.substr(i, 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+  };
+  const cr = (a, b) => { const A = lum(a), B = lum(b); return (Math.max(A, B) + 0.05) / (Math.min(A, B) + 0.05); };
+  const R = P.ROAD || {}, base = (P.PAL && P.PAL.block && P.PAL.block[0]) || '#edecE5';
+  const contrast = {
+    base,
+    trunkEdge: cr(R.trunk.edge, base), trunkFill: cr(R.trunk.fill, base),
+    majorEdge: cr(R.major.edge, base), minorFill: cr(R.minor.fill, base),
+    highwayEdge: cr(R.highway.edge, base),
+    widths: { trunk: R.trunk.w, major: R.major.w, minor: R.minor.w, trunkCase: R.trunk.case, majorCase: R.major.case, minorCase: R.minor.case || 0 },
+  };
+  const res = { wallArea: Math.round(wallArea), landmarks: { n: lms.length, byKind, hardArea: Math.round(hardArea) }, greenArea: Math.round(greenArea), share, zone, dens: { core: dens(zone.core), rim: dens(zone.rim), ratio: densRatio, builtRatio }, contrast, city: P.CITY };
+  if (args.includes('--json')) { process.stdout.write(JSON.stringify(res) + '\n'); process.exit(0); }
+  const pct = (v) => (v * 100).toFixed(2) + '%';
+  console.log('── 观感读数（--look）──');
+  console.log(`① 地标/公共空间占城内面积：${pct(share.all)}（地标+广场 ${pct(share.hard)} · 公园/绿带 ${pct(share.green)}）`);
+  console.log(`   地标 ${lms.length} 处（${Object.entries(byKind).map(([k, v]) => `${k} ${Math.round(v)}px²`).join(' · ')}）· 绿地 ${Math.round(greenArea)}px²（城绿 ${Math.round(gs.parkArea)} + 墙根绿带 ${Math.round(gs.beltArea)} + 环湖绿带 ${Math.round(lakeArea)}）· 城内面积 ${Math.round(wallArea)}px²`);
+  console.log(`② 核心 vs 外缘密度：核心 ${dens(zone.core).toFixed(1)} 宗地/千px²（${zone.core.parcels} 宗 / ${Math.round(zone.core.area)}px²）· 外缘 ${dens(zone.rim).toFixed(1)}（${zone.rim.parcels} 宗 / ${Math.round(zone.rim.area)}px²）→ 比值 ${densRatio.toFixed(2)}（建成覆盖率比 ${builtRatio.toFixed(2)}）`);
+  console.log(`③ 主干道 vs 街区底色 ${base} 对比度：描边 ${contrast.trunkEdge.toFixed(2)}（路面 ${contrast.trunkFill.toFixed(2)}）| 主街描边 ${contrast.majorEdge.toFixed(2)} | 副街路面 ${contrast.minorFill.toFixed(2)} | 官道描边 ${contrast.highwayEdge.toFixed(2)}`);
+  console.log(`   线宽：主干 ${contrast.widths.trunk}/${contrast.widths.trunkCase} · 主街 ${contrast.widths.major}/${contrast.widths.majorCase} · 副街 ${contrast.widths.minor}/${contrast.widths.minorCase}`);
+  const gates = [share.all >= 0.08 && share.hard >= 0.012, densRatio >= 1.35, contrast.trunkEdge >= 1.8];
+  const ok = gates.every(Boolean);
+  console.log(`判据（look）：公共空间≥8% 且 地标≥1.2% ${gates[0] ? '✓' : '✗'} · 密度比≥1.35 ${gates[1] ? '✓' : '✗'} · 主干描边对比≥1.8 ${gates[2] ? '✓' : '✗'}`);
+  console.log(ok ? '观感三读数达标' : '观感三读数未达标');
+  process.exit(args.includes('--gate') && !ok ? 1 : 0);
 }
 
 if (args.includes('--grain')) {
