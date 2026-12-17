@@ -1022,6 +1022,7 @@ import { ensureStrokeBaseFrame, strokeBaseKeyOf } from '../scenario/strokeBaseFr
 import { createNextFrameRenderer, baseFrameArgsFrom, previewActive, paintShiftedStrokeBase, createCameraSettle } from '../scenario/p0Drag';
 import { drawSeaDetailLayer, drawPoliticalCoastLayer } from '../scenario/layers/coast';
 import { drawProvincesLayer, drawProvinceBordersLayer, drawPolityBordersLayer, drawProvinceSelectionLayer } from '../scenario/layers/provinces';
+import { provincePathForCached } from '../scenario/provincePathCache';
 // N1 刀 1：文字标注层（四档统一避让排布 / 地形注记 / 浮动地名）
 import { createLabelLayers } from '../scenario/layers/labels';
 import { installCameraHook } from '../scenario/debugCamera';
@@ -2570,27 +2571,8 @@ function traceProvincePath(c, prov) {
  *   · 路径用**世界坐标**（画布已 scale/translate）—— 缓存与相机无关；
  *   · 平滑/贝塞尔的画法与 `traceShapePath` 逐字一致（否则省界会在有无缓存时长得不一样）。
  */
-const provincePathCache = new WeakMap();
-// buildProvincePath 已搬到 provinceOps.js（2026-10-31）
-
-function provincePathFor(prov, straight = false) {
-  const slot = straight ? 'straight' : 'curve';
-  let entry = provincePathCache.get(prov);
-  if (!entry) { entry = {}; provincePathCache.set(prov, entry); }
-  const hit = entry[slot];
-  // 快路径：只比**数据引用**（points / extraRings / rings），不再每帧跑 provinceRings + 建签名数组
-  // —— 415 省 × 每帧会白造 400+ 个数组，CPU 采样里 GC 占 72ms/20 帧。
-  // 2026-12-13：对照开关也进键（`window.__RING_NO_SMOOTH__` 只用于同相机 A/B，
-  // 不进这个键的话切开关后 Path2D 还是旧缓存，两张图会一模一样）。
-  const ringNoSmooth = (typeof window !== 'undefined' && !!window.__RING_NO_SMOOTH__) ? 1 : 0;
-  if (hit && hit.pts === prov.points && hit.extra === prov.extraRings && hit.rings === prov.rings
-    && hit.noSmooth === ringNoSmooth) {
-    return hit.path;
-  }
-  const path = buildProvincePath(prov, straight);
-  entry[slot] = { pts: prov.points, extra: prov.extraRings, rings: prov.rings, path, noSmooth: ringNoSmooth };
-  return path;
-}
+// 2026-12-17：Path2D 缓存移到模块级（provincePathCache.js），离开/重回剧本不再重建 300 省路径。
+const provincePathFor = (prov, straight = false) => provincePathForCached(prov, straight, buildProvincePath);
 
 /** 活动环的顶点（顶点编辑作用于“活动环”；多环省份可在属性面板切换环） */
 const activeRingIdx = ref(0);
