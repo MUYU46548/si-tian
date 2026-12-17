@@ -48,8 +48,8 @@
 
 未做（观感阶段剩下的，P0→P3 余项已落地后）：
 - **语义词表再扩**：开城已换近现代池，石/土/残仍用经典池；桥名/关厢名从 `nameAt` 取，不按江名/门名派生（纯“世界观→词表”配置未做）
-- **城郭再细**：棱堡、城门外接路、水门/闸的建筑细部（现有门楼/闸楼仅屋顶体量，无楼层/斗拱）
-- 街区四边率（结构性 ~8%，需换街区几何层，见交接 6.23——独立议题，不阻塞）
+- ~~**城郭再细**：棱堡（P9 `drawBastion`）、城门外接路（`extendCountryRoads`）、门楼/闸楼楼层+斗拱（P11 `pavDetail`）~~ → 已做
+- ~~街区四边率（P8 `rectifyCells` → 100%）~~ → 已做
 
 ## 四、下一阶段要守的两条
 
@@ -74,6 +74,7 @@
 | **P8 骨架治本（矩形街区几何层）** | **已做（2026-12-17）**：暮雨催"别等几百亿 token 再动骨架"→ `rectifyCells` 把 Voronoi 单元换成沿最长边定向的矩形（面积守恒+shrink 留巷缝），**不动路网一行** | A/B `build/backup-street-render-20261217/ab-p8-core.png`；`--grain` **四边率 9.3%→100% / 均边 5.95→4.00**（长宽比 2.02→1.81）；宗地 4660→5039；`--look`/`--eras`/`--suburb`/`--p3`/`--p3b`/`--sweep` 全过；四条试错失败路径见 HANDOFF §6.33 | **完成** |
 | **P9 抄源收尾** | **已做（2026-12-17）**：棱堡 `drawBastion`（替方马面，画法层不动 towers）· 四坡顶屋脊 `drawRoofRidges`（只给大院大屋，低倍不成噪声）· 江岸两条等距水位痕（只画陆地侧）；城门外接路 `extendCountryRoads` 已等价实现不照搬 A*；Magna Urbis 分层已读、架构级不搬 | 城门近景 `build/backup-street-render-20261217/p9-gate.png` + 全图 `p9-full.png` 人眼看；`--look`/`--grain`/`--eras`/`--suburb`/`--p3`/`--p3b`/`--sweep` 全过；坑见 HANDOFF §6.34 | **完成** |
 | **P10 修「路砍断房子」** | **已做（2026-12-17）**：① `rectifyCells` 面积公式修正（原 = 2× 原胞 → 守恒，长宽比 1.81→2.79）；② `drawBlocksMasked` 街区层（含屋顶）离屏画 → 按路走廊 `destination-out` 擦穿 → 贴回 → 再画路 | `--grain` 四边 100% / 长宽比 2.79 / 均面积 1094；8× 图 `p10b-zoom8.png`（房子在路走廊边整齐切断，无白线穿屋顶）；`--look`/`--eras`/`--suburb`/`--p3`/`--p3b`/`--sweep` 全过；坑见 HANDOFF §6.35 | **完成** |
+| **P11 门楼/闸楼细部** | **已做（2026-12-17）**：`pavDetail` 楼层线 + 檐下斗拱小齿（闸楼 / 瓮城门楼 / 城楼各接一处），补 ROUTE「城郭再细」 | 9× 近景 `p11-gate.png`；`--p3 --gate` 五项全过 | **完成** |
 | **P4 接线** | 生成器进产品：把 `cellSites`/`rectifyCells`/`parcelsOf`/`buildCountry`/`buildWall` 迁进 `src/renderer/src/utils/cityPlan.js`，**px→米**（产品 CELL=16m、STEP=5m），出 UI 底稿 | 单测 `test_city_plan.js` 绿；产品出图与原型同 seed 同构 | 高：跨原型与产品；观感 P5~P10 已完成，**可提上**（用户暂不要） |
 
 **P0 改后遗留（记进交接 §6.23）**：街区四边率由生成方式决定（Voronoi 单元均边 ≈6），调场/街距/merge 治不了；

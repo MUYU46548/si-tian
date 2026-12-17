@@ -3539,6 +3539,23 @@ function rectAt(x, y, ang, w, h, fill, stroke, lw) {
   if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1; ctx.strokeRect(-w / 2, -h / 2, w, h); }
   ctx.restore();
 }
+/** 门楼/闸楼细部（P11，补 ROUTE「城郭再细」）：楼身楼层线 + 檐下一排斗拱小齿。
+ *  在 rectAt 画完楼身/屋顶之后调用；局部坐标同 rectAt（w 沿楼身长边）。 */
+function pavDetail(x, y, ang, w, h, pal) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+  // 楼层线：楼身腰线（两层楼的分界）
+  ctx.strokeStyle = 'rgba(120,104,80,0.5)'; ctx.lineWidth = 0.55;
+  ctx.beginPath(); ctx.moveTo(-w / 2 + 1.4, -1.2); ctx.lineTo(w / 2 - 1.4, -1.2); ctx.stroke();
+  // 斗拱：檐下小齿（上檐 + 下檐各一排）
+  const n = Math.max(3, Math.round(w / 2.3));
+  ctx.fillStyle = 'rgba(120,104,80,0.55)';
+  for (let i = 0; i < n; i++) {
+    const u = -w / 2 + (i + 0.5) * (w / n);
+    ctx.fillRect(u - 0.32, -h * 0.42, 0.64, 0.85);
+    ctx.fillRect(u - 0.32, h * 0.30, 0.64, 0.85);
+  }
+  ctx.restore();
+}
 /** 护城河：沿墙外侧一圈水面（在城墙之下、田野之上，墙画完压住它的内岸） */
 function drawMoat() {
   const W = CITY_DATA.wall;
@@ -3697,6 +3714,7 @@ function drawWall() {
       rectAt(wg.mid[0], wg.mid[1], ang, pw, ph, pal.tower, pal.case, 1);
       rectAt(wg.mid[0], wg.mid[1], ang, pw - 2.6, ph * 0.6, pal.roof, pal.case, 0.8);
       strokeOne([[wg.mid[0] - ux * (pw / 2 - 2.4), wg.mid[1] - uy * (pw / 2 - 2.4)], [wg.mid[0] + ux * (pw / 2 - 2.4), wg.mid[1] + uy * (pw / 2 - 2.4)]], pal.case, 0.8);
+      pavDetail(wg.mid[0], wg.mid[1], ang, pw, ph, pal);
     }
   }
   // P3 瓮城（月城）：门外跨壕背水的 D 形小城 + 错位外门（闭合边 B→A 贴壕岸不画）
@@ -3732,6 +3750,7 @@ function drawWall() {
       rectAt(gb[0], gb[1], ang2, pw - 2.8, ph * 0.6, pal.roof, pal.case, 0.8);
       const ptx = -uy, pty = ux;
       strokeOne([[gb[0] - ptx * (pw / 2 - 2.6), gb[1] - pty * (pw / 2 - 2.6)], [gb[0] + ptx * (pw / 2 - 2.6), gb[1] + pty * (pw / 2 - 2.6)]], pal.case, 0.8);
+      pavDetail(gb[0], gb[1], ang2, pw, ph, pal);
     }
   }
   // 城门：门洞两侧方墩 + 穿门的路 + 跨护城河的桥 + 门楼
@@ -3760,6 +3779,7 @@ function drawWall() {
       rectAt(g.p[0], g.p[1], ga, pw, ph, pal.tower, pal.case, 1);
       rectAt(g.p[0], g.p[1], ga, pw - 3.2, ph * 0.62, pal.roof, pal.case, 0.8);
       strokeOne([[g.p[0] - tx * (pw / 2 - 3), g.p[1] - ty * (pw / 2 - 3)], [g.p[0] + tx * (pw / 2 - 3), g.p[1] + ty * (pw / 2 - 3)]], pal.case, 0.8);
+      pavDetail(g.p[0], g.p[1], ga, pw, ph, pal);
     }
   }
 }
