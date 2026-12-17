@@ -2432,6 +2432,29 @@ function drawWater() {
   riverPath();
   ctx.fillStyle = PAL.water; ctx.fill();
   ctx.strokeStyle = PAL.waterEdge; ctx.lineWidth = 2.4; ctx.stroke();
+  // 抄源 settlementMap.ts contours 等距线（SOURCES #6）：岸外两条等距浅线 = 河滩/水位痕。
+  // 只画在陆地侧（nearRiver.d > half），水内/墙内不画；断成短段避免跨江连线。
+  for (const off of [4.2, 9.0]) {
+    for (const side of [1, -1]) {
+      let run = [];
+      const flush = () => {
+        if (run.length > 6) { ctx.strokeStyle = off < 6 ? 'rgba(122,170,196,0.48)' : 'rgba(150,190,208,0.32)'; ctx.lineWidth = off < 6 ? 1.15 : 0.8; ctx.beginPath(); run.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke(); }
+        run = [];
+      };
+      for (let i = 2; i < RIVER_SAMPLES.length - 2; i += 3) {
+        const p = RIVER_SAMPLES[i];
+        const a = RIVER_SAMPLES[i - 2], b = RIVER_SAMPLES[i + 2];
+        const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+        const d = riverWidth(i) / 2 + off;
+        const x = p[0] - dy / L * d * side, y = p[1] + dx / L * d * side;
+        const nr = nearRiver(x, y);
+        if (nr.d < nr.half + 1 || waterDist([x, y]) < 2) { flush(); continue; }   // 只画陆地
+        if (inTrib(x, y) || inLake(x, y)) { flush(); continue; }
+        run.push([x, y]);
+      }
+      flush();
+    }
+  }
   // 江心一道更亮的窄带：水面不是一块平色
   ctx.save();
   riverPath(); ctx.clip();
@@ -2694,6 +2717,36 @@ function obbRect(o, a0, a1, b0, b1) {
   const P = (du, dv) => [du * o.ux + dv * o.nx, du * o.uy + dv * o.ny];
   return [P(a0, b0), P(a1, b0), P(a1, b1), P(a0, b1)];
 }
+/** 四坡顶屋脊（抄源 render/settlementMap.ts roofLines）：矩形屋顶 → 长轴屋脊 + 脊端连最近两角的戗脊。 */
+function drawRoofRidges(rect) {
+  if (!rect || rect.length !== 4) return;
+  let bi = 0, bl = 0;
+  for (let i = 0; i < 4; i++) { const a = rect[i], b = rect[(i + 1) % 4]; const d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (d > bl) { bl = d; bi = i; } }
+  const a = rect[bi], b = rect[(bi + 1) % 4];
+  let ux = b[0] - a[0], uy = b[1] - a[1]; const L = Math.hypot(ux, uy) || 1; ux /= L; uy /= L;
+  // 短轴半宽 = 到另外两点的法向投影绝对值
+  const nx = -uy, ny = ux;
+  let wid = 0;
+  const cx = rect.reduce((s, p) => s + p[0] / 4, 0), cy = rect.reduce((s, p) => s + p[1] / 4, 0);
+  for (const p of rect) wid = Math.max(wid, Math.abs((p[0] - cx) * nx + (p[1] - cy) * ny));
+  const h = Math.max(0, L / 2 - wid);
+  const ridge = [[cx - ux * h, cy - uy * h], [cx + ux * h, cy + uy * h]];
+  ctx.save();
+  ctx.strokeStyle = 'rgba(96,82,62,0.5)'; ctx.lineWidth = 0.55; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(ridge[0][0], ridge[0][1]); ctx.lineTo(ridge[1][0], ridge[1][1]); ctx.stroke();
+  for (const end of ridge) {
+    // 取最近两角（4 点直接选，避免 sort 开销；上游 sort 在几百栋上是烘焙热点）
+    let i0 = 0, i1 = 1, d0 = Infinity, d1 = Infinity;
+    for (let i = 0; i < 4; i++) {
+      const p = rect[i], d = (p[0] - end[0]) ** 2 + (p[1] - end[1]) ** 2;
+      if (d < d0) { d1 = d0; i1 = i0; d0 = d; i0 = i; }
+      else if (d < d1) { d1 = d; i1 = i; }
+    }
+    for (const p of [rect[i0], rect[i1]]) { ctx.beginPath(); ctx.moveTo(end[0], end[1]); ctx.lineTo(p[0], p[1]); ctx.stroke(); }
+  }
+  ctx.restore();
+}
+
 /** 大院型街区（观感三轮）：不是一排排小宗地，而是"院墙内 2~3 进大屋 + 院子/小园 + 树"——
  *  给街区肌理一个层级（民居排屋 vs 大院），打破全是细碎屋顶的羽毛纹。 */
 function drawEstate(cell) {
@@ -2721,6 +2774,9 @@ function drawEstate(cell) {
     ctx.beginPath(); r.forEach((p, k2) => (k2 ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath();
     ctx.fillStyle = '#c9b99f'; ctx.fill();
     ctx.strokeStyle = 'rgba(118,102,78,0.42)'; ctx.lineWidth = 0.6; ctx.stroke();
+    // 抄源 settlementMap.ts roofLines（SOURCES #6）：矩形大屋画四坡顶屋脊 + 戗脊。
+    // 只给大院（体量大、数量少）画，不给 5000 个小民居画（低倍会成噪声，遵上游 minScale 思想）。
+    drawRoofRidges(r);
   }
   if (ihash(cell.cx | 0, cell.cy | 0, 1163) < 0.7) {
     for (let k = 0; k < 2; k++) {
@@ -3479,6 +3535,25 @@ function drawMoat() {
   }
 }
 /** 城墙：外描边 + 内石色的两遍描（墙段在城门处断开），再加敌台、门洞方墩、门外的桥与路 */
+/** 五角棱堡（抄源 walls.ts bastioned）：沿墙向 u、外法向 n，肩宽 T_W、凸深 T_D。
+ *  五点 = 后左肩 → 前左肩 → 外凸尖 → 前右肩 → 后右肩（顺墙方向与法向组合）。 */
+function drawBastion(x, y, ang, nx, ny, thick, pal) {
+  const ux = Math.cos(ang), uy = Math.sin(ang);
+  const T_D = 6.2, T_W = 8.6, off = thick / 2 - 0.6;
+  const P = (u, v) => [x + ux * u + nx * (off + v), y + uy * u + ny * (off + v)];
+  const poly = [P(-T_W / 2, 0), P(-T_W * 0.38, T_D * 0.52), P(0, T_D), P(T_W * 0.38, T_D * 0.52), P(T_W / 2, 0)];
+  ctx.beginPath();
+  poly.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+  ctx.closePath();
+  ctx.fillStyle = pal.tower; ctx.fill();
+  ctx.strokeStyle = pal.case; ctx.lineWidth = 1.1; ctx.stroke();
+  // 棱线：尖连两肩内侧，1× 下给棱堡一点体积感
+  ctx.beginPath();
+  ctx.moveTo(poly[2][0], poly[2][1]); ctx.lineTo(poly[0][0], poly[0][1]);
+  ctx.moveTo(poly[2][0], poly[2][1]); ctx.lineTo(poly[4][0], poly[4][1]);
+  ctx.strokeStyle = pal.case; ctx.lineWidth = 0.5; ctx.stroke();
+}
+
 function drawWall() {
   const W = CITY_DATA.wall;
   if (!W) return;
@@ -3578,8 +3653,9 @@ function drawWall() {
       continue;
     }
     if (W.era === 'stone' && t[5]) {
-      const T_D = 5.2, T_W = 7.4;
-      rectAt(t[0] + nx * (thick / 2 + T_D / 2 - 0.4), t[1] + ny * (thick / 2 + T_D / 2 - 0.4), ang, T_W, T_D, pal.tower, pal.case, 1.1);
+      // 抄源 walls.ts bastioned（SOURCES #6）：五角棱堡 = 两肩 + 外凸尖端，替掉方马面。
+      // 画法层替换，不动 towers 几何（--p3 马面判据读 t[5]/凸出端，仍成立）；只砖石城有。
+      drawBastion(t[0], t[1], ang, nx, ny, thick, pal);
       continue;
     }
     ctx.beginPath(); ctx.arc(t[0], t[1], thick * 1.15, 0, Math.PI * 2);

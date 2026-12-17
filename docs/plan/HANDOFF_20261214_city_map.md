@@ -428,6 +428,13 @@ P3 余项读数（`probe_city_proto.mjs --p3b --gate`，默认 seed；`--p3b --j
 - **长宽比 2.02→1.81**：P0 硬闸门是 2~4，1.81 略低于区间但 `--grain` 仍达标（无下限硬判）；矩形化让块更接近正方，是"方正街区"的预期代价。若后续要拉回 2+，调 `rectifyCells` 的 `shortHalf` 上限（当前 OBB 短边 ×1.15），别动 field。
 - **第二处 voronoi（802 行）不能换**：那是郊野铺底网格（`drawCountryside` 用），与城市街区无关；只换 buildCity 里 664 行的城市 cells。
 
+**6.34 抄源收尾 P9（棱堡/屋脊/河岸）的坑**
+- **棱堡画法层不动几何**：上游 `bastioned` 改城墙 loop（会连锁门/敌台/壕/桥），原型只把 `drawWall` 里砖石城方马面（`t[5]`）的**画法**换成五角棱堡 `drawBastion`；towers 数据不动 → `--p3` 马面判据（25/26、凸出端在水上 0）照过。别去改 loop。
+- **屋脊只给大屋**：上游 `roofLines` 给所有矩形建筑画脊+戗脊；原型若给 5000 民居都画，1× 成噪声且烘焙爆（497ms）。只在大院 `drawEstate` 的 2~3 进大屋上画 `drawRoofRidges`（遵上游 `minScale=detail` 思想）。屋脊端点取最近两角**别用 sort**（ original sort 版烘焙 497ms → 直接选 427ms）。
+- **河岸线只画陆地侧**：`drawWater` 里沿中心线偏移 `half+4.2/9.0`，用 `nearRiver.d > half` + `waterDist>2` + 避开支流/湖 三重过滤；不过滤就画进水里（`--p3` 水系判据会红）。
+- **台账过时需要回头改**：#9"尽端巷未做"其实 P2 已做；城门外接路原型 `extendCountryRoads` 已等价实现（上游 `routeGate` A* 是给内墙/庄园门的，主城门本就开在干道上）。本轮已更正 SOURCES。
+- **Magna Urbis 不是"抄几个函数"**：Rust/WASM + WebGL2/WebGPU + 115 文化 + 神经地形，架构级平台；README 六层（relief→water→settlements→towns→maps→edit）与司天路线同构，**分层思想已吸收、实现不搬**（AGPL 也不适合）。已记 SOURCES #8。
+
 ## 7. 抄源映射（改算法前先看这里，别自己发明）
 
 | 本文件 | 上游（`E:/CODE/CangKu/Temp/cartographer-src`，MIT） | 台账 |
@@ -445,9 +452,10 @@ P3 余项读数（`probe_city_proto.mjs --p3b --gate`，默认 seed；`--p3b --j
 | `layoutLabels`（标注避让） | `src/render/atlas/svg/displayList.ts` `renderLabels`：已占包围盒 + 优先级，放不下就不画/挪位；OSM Carto 白晕 `lineWidth 3` | #6 / #10 |
 | `FIELD_COLOR` / `PAL` | OSM Carto 的 landuse 配色与道路描边习惯 | #10 |
 
-**没抄的部分（有明确上游先例）**：棱堡 `bastioned`、城门外接路 `routeGate`/`connectGates`、
-四文化形态（`culture.ts`）、人口连续生长（`history.ts`）、沿路坡屋顶/等距河岸细节。
+**没抄的部分（有明确上游先例）**：四文化形态（`culture.ts`）、人口连续生长（`history.ts`）——均属生成器阶段，观感路线未到。
 （P3 已抄：瓮城 `barbican` → `makeBarbican`、标注避让 → `layoutLabels`。）
+（P9 抄源收尾 2026-12-17 已抄：棱堡 `bastioned` → `drawBastion`、屋脊 `roofLines` → `drawRoofRidges`、等距线 → 江岸水位痕；
+ 城门外接路原型 `extendCountryRoads` 已等价实现，上游 `routeGate` 的 A* 是给内墙/庄园门的，不照搬。）
 
 ## 8. 与产品的关系（别做错方向）
 
