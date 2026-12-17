@@ -55,8 +55,13 @@ export function previewActive(tool, s) {
  * 新露出的边缘铺海色（与 `background.js` 的 SEA_FLAT_CSS 同值），避免黑边。
  */
 export function paintShiftedStrokeBase(c, b, camX, camY, camScale, dpr, w, h, seaColor, allowScale = false) {
-  if (!b || !c || b.w !== w || b.h !== h) return false;
+  // 2026-12-17：工具栏/面板让画布变矮时，旧基帧比新画布大——直接按原样贴、让画布裁掉多出的部分；
+  //   只有画布变大（旧基帧覆盖不到新视口）或缩放/DPR 变了才必须重建。否则选省份弹出工具行 →
+  //   画布 526→486 → 整帧重画 + 重建基帧（本机首拖 121ms 长任务的真身）。
+  if (!b || !c || b.w < w || b.h < h) return false;
   const scaleChanged = Math.abs(b.camScale - camScale) > 1e-9;
+  const resized = b.w !== w || b.h !== h;
+  if (resized && b.dpr != null && b.dpr !== dpr) return false;
   if (scaleChanged && (!allowScale || !(b.camScale > 0) || !(camScale > 0))) return false;
   // 2026-12-17（缩放卡顿）：滚轮/捏合运动期间先把旧基帧按相机比例缩放贴回（临时低清），
   //   停稳后正常重画并重建基帧。否则每一格滚轮都要全量矢量重绘（本机光栅 100~400ms）。
@@ -78,10 +83,11 @@ export function paintShiftedStrokeBase(c, b, camX, camY, camScale, dpr, w, h, se
   c.setTransform(1, 0, 0, 1, 0, 0);
   if (dx || dy) {
     c.fillStyle = seaColor;
-    c.fillRect(0, 0, b.w, b.h);
+    c.fillRect(0, 0, w, h);
     c.drawImage(b.canvas, dx * dpr, dy * dpr);
   } else {
-    c.drawImage(b.canvas, 0, 0, b.w, b.h);
+    if (resized) c.drawImage(b.canvas, 0, 0, w, h, 0, 0, w, h);
+    else c.drawImage(b.canvas, 0, 0, b.w, b.h);
   }
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   return true;

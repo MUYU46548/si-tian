@@ -3954,9 +3954,14 @@ function buildStrokeBase(key) {
   strokeBase = {
     canvas: layer.canvas, w: layer.w, h: layer.h,
     camX: cameraX.value, camY: cameraY.value, camScale: cameraScale.value,
-    key,
+    key, warmed: false, dpr: canvasDpr,
   };
   strokeBaseStats.builds += 1;
+  // 2026-12-17：每个新基帧的首次贴图都会同步栅格化 ~117ms；在下一帧空闲时先贴一次，
+  //   停稳后先消化掉，不让用户下一次拖动/缩放来吃。若用户已先动手，blit 会置 warmed=true。
+  const built = strokeBase;
+  const warm = () => { if (strokeBase === built && !built.warmed && !strokeBaseArmed && !cameraSettle.motion) render(); };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(warm); else setTimeout(warm, 0);
 }
 
 /** 有可用基帧就贴回来（平移按位移贴、缩放弃帧）；实现见 `scenario/p0Drag.js` */
@@ -3967,6 +3972,7 @@ function blitStrokeBase() {
     if (strokeBase) endStrokeBase();
     return false;
   }
+  if (strokeBase) strokeBase.warmed = true;
   strokeBaseStats.blits += 1;
   return true;
 }
