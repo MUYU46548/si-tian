@@ -3933,11 +3933,10 @@ let canvasGateArmed = false;
 /** 手势按下时调用（**只在这些手势**：自由绘制 / 描轮廓 / 河笔 / 拖节点 / 顶点拖动 / 框选 / 折线切割） */
 function beginStrokeBase() {
   strokeBaseArmed = true;
-  strokeBase = null;              // 相机可能刚动过 → 基帧一律重建
 }
-function endStrokeBase() {
+function endStrokeBase(hard = true) {
   strokeBaseArmed = false;
-  strokeBase = null;
+  if (hard) strokeBase = null;
 }
 
 function strokeBaseLayer() {
@@ -3982,7 +3981,7 @@ function buildStrokeBase(key) {
 function blitStrokeBase() {
   const cv = canvas.value;
   if (!cv || !paintShiftedStrokeBase(ctx.value, strokeBase, cameraX.value, cameraY.value,
-    cameraScale.value, canvasDpr, cv.width, cv.height, SEA_FLAT_CSS)) {
+    cameraScale.value, canvasDpr, cv.width, cv.height, SEA_FLAT_CSS, cameraSettle.motion)) {
     if (strokeBase) endStrokeBase();
     return false;
   }

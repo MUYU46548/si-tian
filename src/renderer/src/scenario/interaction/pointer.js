@@ -70,7 +70,9 @@ export function createPointerHandlers(ctx) {
   }
   // 手势结束 → 手势期基帧作废（**必须无条件写在最前面**：任何一条 return 路径漏掉它，
   // 都会让"贴图帧"泄漏到手势之外，那正是"改了数据画面不动"这类事故的配方）
-  endStrokeBase();
+  // 2026-12-17（拖动卡顿）：只解除手势态，保留基帧。平移后基帧仍可按位移贴图；
+  // 下一轮拖动直接贴，不再每次抬手/按下都重建 + 首贴（本机 100ms+）。
+  endStrokeBase(false);
   // ── 地形注记手绘（2026-10-27）：抬手 = 这一条线画完（平原在 mousedown 就已成点） ──
   if (terrainLabelPick.value) {
     const p = terrainLabelPick.value;

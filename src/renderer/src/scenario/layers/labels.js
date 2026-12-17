@@ -34,6 +34,7 @@ import { collectScenarioLabels, ringWorldInfo } from '../../utils/scenarioLabels
 import {
   planPolityShape, estimateTextWidth, spineStraightness, splitLabelLines,
   pointInRing, pointInRingFlat, distanceToRing, ringFlat, ringSignedDistanceFlat, PROVINCE_MAX_ROTATE,
+  provinceGeometry, principalAxisAngle,
 } from '../../utils/labelOrient';
 import { provinceRings, ringPointsForRender } from '../../utils/provinceShape';
 
@@ -724,6 +725,24 @@ export function createLabelLayers() {
         if (!prov) continue;
         const r0 = provinceRings(prov)[0];
         if (!r0 || r0.kind === 'sea' || !Array.isArray(r0.points) || r0.points.length < 3) continue;
+        if (provinceOnly) {
+          // 2026-12-17（首进剧本/缓慢缩放）：原先对全部 300 省先做环平滑，再做视口剔除；
+          //   首次省名档会给屏外 237 省白付拉普拉斯+Chaikin。先用原始点 bbox 粗筛，再只平滑视口内。
+          if (worldRect) {
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (const q of (r0.points || [])) {
+              const qx = Array.isArray(q) ? Number(q[0]) : Number(q && q.x);
+              const qy = Array.isArray(q) ? Number(q[1]) : Number(q && q.y);
+              if (!Number.isFinite(qx) || !Number.isFinite(qy)) continue;
+              if (qx < minX) minX = qx;
+              if (qx > maxX) maxX = qx;
+              if (qy < minY) minY = qy;
+              if (qy > maxY) maxY = qy;
+            }
+            if (Number.isFinite(minX) && (maxX < worldRect.minX || minX > worldRect.maxX
+              || maxY < worldRect.minY || minY > worldRect.maxY)) continue;
+          }
+        }
         const pts = ringPointsForRender(r0);
         if (!pts || pts.length < 3) continue;
         if (provinceOnly) {
@@ -762,6 +781,8 @@ export function createLabelLayers() {
         // C3锛氬彧鏄剧ず宸插懡鍚嶇渷锛堝崰浣嶅悕鏁村眰涓嶇敾锛涘垽鎹笌瀵煎嚭閾惧悓涓€浠斤級
         skipPlaceholderProvinces: view.showNamedProvincesOnly,
         polityNameFloor: polityNameFloorFor(mapFillRatio),
+        // 2026-12-17：省名几何逐省在 planWork 分帧算，collect 不再同步卡 0.1~1s。
+        lazyProvinceGeometry: true,
       });
       tLabels = (typeof performance !== 'undefined' ? performance.now() : 0);
       // 2026-11-29锛圥1 瀵嗗害涓婇檺锛夛細涓€灞忔渶澶氭爣 N 涓渷鍚嶏紙鎸夐潰绉粠澶у埌灏忥級銆?
@@ -793,12 +814,37 @@ export function createLabelLayers() {
       view, scale, W, H, caps, fontScale, toScreen, worldRect, cands,
       burgsRef, riversRef, planT0, tLabels, refs, nums, collectedLabels,
     } = st;
-    let yieldTick = 0;
     if (collectedLabels) {
       let provSeen = 0, provCurved = 0, provDropped = 0, fitForced = 0;
       for (const lb of collectedLabels) {
         if (lb.kind === 'polity' && !view.showPolityLabels) continue;
         if (lb.kind === 'province' && !view.showProvinceNames) continue;
+        if (lb.kind === 'province' && lb.lazy) {
+          // 2026-12-17：延迟到生成器里逐省算（yield 每省一次）。原先在 collect 里一次同步
+          //   算完所有可见省（63 省 ~0.55s；300 省可达数秒），首进/缩放都会冻结主线程。
+          const pts = lb.ringPoints;
+          const info = ringWorldInfo(pts);
+          const box = info.box;
+          const axis = principalAxisAngle(pts);
+          const geom = provinceGeometry(pts);
+          const obb = geom.obb;
+          const anchor = geom.anchor;
+          lb.x = anchor.x;
+          lb.y = anchor.y;
+          lb.bboxX = box.minX;
+          lb.bboxY = box.minY;
+          lb.bboxW = box.w;
+          lb.bboxH = box.h;
+          lb.area = info.area;
+          lb.axis = axis.angle;
+          lb.elongation = axis.elongation;
+          lb.obbLength = obb.length;
+          lb.obbThickness = obb.thickness;
+          lb.innerRadius = anchor.r;
+          lb.effThickness = Math.min(obb.thickness, anchor.r * 2 * 1.8);
+          lb.spine = geom.spine;
+          lb.lazy = false;
+        }
         const sp = toScreen(lb.x, lb.y);
         if (lb.kind === 'province') provSeen += 1;
         const baseStyle = lb.kind === 'province' ? PROVINCE_LABEL_STYLE : POLITY_LABEL_STYLE;
@@ -1047,7 +1093,9 @@ export function createLabelLayers() {
           // 2026-11-29锛氳惤鐐圭敱 bestBoxAnchor 閫夛紱鍙︾粰鍑犱釜楠岃繃鍦ㄧ渷鍐呯殑灏忔鎸綅锛堥槻鎾炰涪锛?
           placements: provPlacements,
         });
-        if ((++yieldTick & 7) === 0) yield;
+        // 2026-12-17：每候选都让出一次。原来每 8 个才 yield，单候选冷算 8~16ms 时
+        //   一帧块会到 80~140ms（120% 实测 maxMs 133）；每候选 yield 后块 ≤ 单候选成本。
+        yield;
       }
       // 鎺掗殰鍙ｏ紙鍙鎽樿锛夛細杩欎竴妗ｇ湅鍒板嚑涓渷鍚嶃€佸嚑涓蛋寮帓銆佸嚑涓涓㈠純
       if (typeof window !== 'undefined') {
@@ -1180,8 +1228,10 @@ export function createLabelLayers() {
     let retryPasses = 0;
     const tRetry0 = (typeof performance !== 'undefined' ? performance.now() : 0);
     for (let pass = 0; pass < maxRetryPasses && remaining.length; pass++) {
+      yield;
       retryPasses += 1;
       for (const c of remaining) {
+        yield;
         const fs = Number(c.style && c.style.fontSize) || 20;
         // 2026-12-05锛堢敤鎴凤細灏忕渷鍚嶈鎸ゆ病 / 閿欎綅锛夛細鍘熸潵缂╁埌 18px 灏卞仠锛屾斁涓嶄笅鍙兘"寮鸿鍘嬪湪钀界偣"
         // 鈫?涓€鍫?16~18px 鐨勫瓧浜掔浉鍘嬬潃锛岃璧锋潵鏃㈠儚涓簡瀛楀張鍍忔爣閿欎簡鐪併€傜幇鍦ㄧ缉鍒?**11px** 鍐嶅仠锛?
@@ -1232,6 +1282,7 @@ export function createLabelLayers() {
     // 杩囨护鏉′欢姘歌繙涓嶆垚绔嬨€佽〃鐜版垚"鏀逛簡瀹屽叏娌″弽搴?銆?
     const inUiBox = (sx, sy) => uiBoxes.some((b) => sx >= b.x0 && sx <= b.x1 && sy >= b.y0 && sy <= b.y1);
     for (const c of remaining) {
+      yield;
       if (overviewDrop && c.kind === 'province') continue;
       if (uiBoxes.length && inUiBox(c.x, c.y)) continue;
       const curFs = Number(c.style && c.style.fontSize) || 18;
@@ -1687,6 +1738,7 @@ export function createLabelLayers() {
         return hit.box;
       };
       for (const p of plan) {
+        yield;
         let box = drawnLabelBox(view, p, scale, measure);
         // 手工覆盖的标签：位置/角度是用户定的，不做“放不进就丢”的自动收口，也不参与缩字
         if (p.userPlaced) {
@@ -1715,6 +1767,7 @@ export function createLabelLayers() {
       const keptSet = new Set();
       const taken = [];
       for (const { p } of order) {
+        yield;
         // 手工覆盖的：永远保留（用户自己摆的位置，压住别人也认）
         if (p.userPlaced) {
           const b = drawnLabelBox(view, p, scale, measure);

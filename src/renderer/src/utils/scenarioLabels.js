@@ -77,6 +77,9 @@ export function collectScenarioLabels({
   // 2026-12-06：国名保底只在**地图基本铺满视口**时启用（由 labels.js 按可见比例算好传入）。
   // 缩到 13% 那种“地图只有指甲盖大”的档位，保底会把十几个国名挤在小地图上 —— 比只剩一个还糟。
   polityNameFloor = false,
+  // 2026-12-17（首进/缩放卡顿）：省名几何（OBB/内切落点/脊线）计算贵，交给 labels 的
+  //   分帧生成器逐省算；这里只先做视口/面积筛选，返回 ringPoints 与 area。
+  lazyProvinceGeometry = false,
 }) {
   const out = [];
   if (!Array.isArray(provinces) || !provinces.length) return out;
@@ -186,6 +189,13 @@ export function collectScenarioLabels({
       if (rect && (box.maxX < rect.minX || box.minX > rect.maxX
         || box.maxY < rect.minY || box.minY > rect.maxY)) continue;
       if (!labelFitsOnScreen(area, scale, minAreaPx.province)) continue;
+      if (lazyProvinceGeometry) {
+        out.push({
+          kind: 'province', text: name, key: 'province:' + prov.id,
+          ringPoints: ring.points, area, lazy: true,
+        });
+        continue;
+      }
       const shape = principalAxisAngle(ring.points);
       // 2026-11-29（用户「个别省名偏大、错位」）：落点用**内切点**（一定在省内），
       // 有效厚度 = min(OBB 厚度, 2×内切半径) —— 凹形省不再被 OBB 高估成大字。

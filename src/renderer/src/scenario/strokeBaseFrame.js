@@ -50,5 +50,8 @@ export function ensureStrokeBaseFrame(o) {
   if (b) o.end();
   if (o.noBuild) return false;
   o.build(key);
-  return o.buildOnly ? false : o.blit();
+  // 2026-12-17（拖动/缩放卡顿）：刚用 Canvas 2D 画出的离屏基帧立刻 `drawImage` 到自己
+  //   会强制同步栅格化（本机 1080×526 实测 140~450ms，见文件头）。这里只建不贴，本帧
+  //   让调用方按全量帧画（~15ms），下一帧起再贴已稳定的基帧（~1ms）。buildOnly 同样不贴。
+  return false;
 }

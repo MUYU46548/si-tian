@@ -273,7 +273,8 @@ function autoSeedBatch() {
 
 function onWheel(event) {
   st.initialFitPending = false;         // 用户开始操作 → 不再自动抢镜头
-  endStrokeBase();                   // 滚轮会动相机 → 手势期基帧必须作废（相机动了贴图就是错的）
+  // 2026-12-17：只解除手势态、保留基帧；运动期按 p0Drag 的缩放贴图近似，停稳后重画重建。
+  endStrokeBase(false);
   // 笔刷工具下：滚轮调半径，Shift+滚轮调强度
   if (tool.value === 'height' || tool.value === 'biome' || tool.value === 'lake') {
     event.preventDefault();

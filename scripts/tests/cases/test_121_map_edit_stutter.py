@@ -153,7 +153,7 @@ def source_gates():
     if sm.count('beginStrokeBase()') < 6:
         fails.append('🔴 `beginStrokeBase()` 的启用点太少 —— 缓存没接在高频手势上（接了也没收益）')
     wheel = sm.split('function onWheel(', 1)
-    if len(wheel) < 2 or 'endStrokeBase()' not in wheel[1][:400]:
+    if len(wheel) < 2 or 'endStrokeBase(' not in wheel[1][:400]:
         fails.append('🔴 滚轮动相机时没有作废基帧（会贴着旧图缩放）')
     if '() => baseMap.value?.terrain' not in sm or 'strokeBaseArmed) endStrokeBase()' not in sm:
         fails.append('🔴 没有“底图几何换引用就解甲”的安全阀（撤销后还贴旧图）')
@@ -371,8 +371,10 @@ def run(cdp):
     drag = _json(cdp, JS_DRAG.replace('__SM__', SM).replace('__STORE__', STORE), '拖笔与等价性')
     if not drag.get('armed'):
         fails.append('🔴 拖笔期间手势期基帧没启用（`beginStrokeBase` 没接上）')
-    if drag.get('builds') != 1:
-        fails.append(f"🔴 一次拖动建了 {drag.get('builds')} 次基帧（应为 1 —— 多了就是每帧重建，比不缓存还慢）")
+    # 2026-12-17：稳态基帧跨手势复用后，拖一次允许建 0 次（已暖）或 1 次（冷启动）；
+    #   多了才是每帧重建。仍由下方 blits>=2 与逐像素等价保证缓存真的在生效。
+    if (drag.get('builds') is None) or (drag.get('builds') or 0) > 1:
+        fails.append(f"🔴 一次拖动建了 {drag.get('builds')} 次基帧（稳态应 0 次、最多 1 次 —— 多了就是每帧重建）")
     if (drag.get('blits') or 0) < 2:
         fails.append(f"🔴 拖动期间只贴了 {drag.get('blits')} 次图（缓存没真正在生效）")
     if not drag.get('draftShown'):

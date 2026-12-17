@@ -183,13 +183,17 @@ export function provinceAnchor(points, opts = {}) {
     if (p.y > maxY) maxY = p.y;
   }
   const n = Math.max(3, Math.min(15, Math.floor(Number(opts.grid) || 9)));
+  // 2026-12-17（标签首进/新视口卡顿）：9×9 网格里旧实现对每个采样点调用
+  //   pointInRing + distanceToRing，两者每次都会 map/filter 700 点环，且距离再扫一遍 →
+  //   单省 ~16ms、63 省 ~1.0s 同步卡在首帧 plan。这里压平一次，用已有的一次扫描带符号距离
+  //   （内部为正 = 原 pointInRing 为真且 distanceToRing 为正），口径不变。
+  const flat = ringFlat(pts);
   let best = null;
   for (let i = 0; i < n; i++) {
     const x = minX + ((maxX - minX) * (i + 0.5)) / n;
     for (let j = 0; j < n; j++) {
       const y = minY + ((maxY - minY) * (j + 0.5)) / n;
-      if (!pointInRing(x, y, pts)) continue;
-      const r = distanceToRing(x, y, pts);
+      const r = ringSignedDistanceFlat(x, y, flat);
       if (r > 0 && (!best || r > best.r)) best = { x, y, r };
     }
   }
