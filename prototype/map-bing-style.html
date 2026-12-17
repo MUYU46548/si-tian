@@ -598,6 +598,40 @@ function pickArterials(mains) {
   }
   return picked.map((o) => o.l);
 }
+/** P8 骨架治本：把 Voronoi 多边形街区换成"沿最长边定向的矩形"（正方形街区的几何层）。
+ *  交接 6.23：Voronoi 单元天然 5~7 边（四边率天花板 ~8%），病在站点错排，调场/街距治不了。
+ *  这里换几何层：矩形街区 = 100% 四边、均边 4.00（实验 exp_obb.mjs 实测）。
+ *  面积守恒：长边取 OBB 长边，短边 = 原面积/长边 × shrink（留缝当巷），中心 = 原质心。
+ *  不动路网（流线/城门/桥全不变），街区→宗地的下游照旧（parcelsOf 吃矩形更规整）。 */
+function rectifyCells(cells, shrink = 0.94) {
+  const out = [];
+  for (const cell of cells) {
+    if (cell.length < 3) { out.push(cell); continue; }
+    let cx = 0, cy = 0, a2 = 0;
+    for (let i = 0; i < cell.length; i++) { const p = cell[i]; cx += p[0] / cell.length; cy += p[1] / cell.length; }
+    for (let i = 0; i < cell.length; i++) { const a = cell[i], b = cell[(i + 1) % cell.length]; a2 += a[0] * b[1] - b[0] * a[1]; }
+    const area = Math.abs(a2) / 2;
+    if (area < 1) { out.push(cell); continue; }
+    // 最长边定向
+    let bi = 0, bl = 0;
+    for (let i = 0; i < cell.length; i++) { const a = cell[i], b = cell[(i + 1) % cell.length]; const d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (d > bl) { bl = d; bi = i; } }
+    const a = cell[bi], b = cell[(bi + 1) % cell.length];
+    let ux = b[0] - a[0], uy = b[1] - a[1]; const L = Math.hypot(ux, uy) || 1; ux /= L; uy /= L;
+    const nx = -uy, ny = ux;
+    // 投影半宽：长边取 OBB，短边按面积守恒反推（不超过 OBB 短边 ×1.15）
+    let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+    for (const p of cell) { const du = (p[0] - cx) * ux + (p[1] - cy) * uy, dv = (p[0] - cx) * nx + (p[1] - cy) * ny; u0 = Math.min(u0, du); u1 = Math.max(u1, du); v0 = Math.min(v0, dv); v1 = Math.max(v1, dv); }
+    const longHalf = Math.max(u1 - u0, v1 - v0) / 2;
+    const shortHalf = Math.min(Math.max(area / (2 * longHalf) * shrink, 2.5), Math.min(u1 - u0, v1 - v0) / 2 * 1.15);
+    const useU = (u1 - u0) >= (v1 - v0);
+    const hU = useU ? longHalf : shortHalf, hV = useU ? shortHalf : longHalf;
+    const P = (du, dv) => [cx + du * ux + dv * nx, cy + du * uy + dv * ny];
+    const rect = [P(-hU, -hV), P(hU, -hV), P(hU, hV), P(-hU, hV)];
+    rect.site = cell.site; out.push(rect);
+  }
+  return out;
+}
+
 function buildCity() {
   buildField();
   const dense = CFG.density;
@@ -627,7 +661,7 @@ function buildCity() {
   // 站点去重的最小间距 = 0.62(ok 的系数) × 0.75 × 基准街距（基准街距 = √(巷距×主街距)，对应上游 sep=spacing×0.8/1.2）
   const baseSep = (x, y) => Math.sqrt(sepLane(x, y) * sepMain(x, y));
   const sites = cellSites(lanes, mainAll, CFG.blockSize / dense, (x, y) => baseSep(x, y) * 0.465);   // 街区滑块：块长（横街的疏密）
-  const cells = voronoi(sites, [0, 0, BASE_W, BASE_H]);
+  const cells = rectifyCells(voronoi(sites, [0, 0, BASE_W, BASE_H]));   // P8：Voronoi → 矩形街区几何层
   BRIDGES = pairBridges([...mainAll, ...lanes]);
   // 主干 = 主街的子集（连同它跨江的对岸主街一起提级，过桥后不突然变窄）
   const arterials0 = pickArterials(mainAll);
