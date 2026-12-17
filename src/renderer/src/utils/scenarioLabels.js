@@ -93,13 +93,36 @@ export function collectScenarioLabels({
     // 把每个势力的省环引用带上去，标签层用它做“文字盒 9 点是否都在领土内”的判定；
     // 只是引用，不复制点。
     const ringsByOwner = new Map();
+    // 2026-12-17（验收退回图 01：国名一大一小同名两处）：
+    //   原 key = `era|owner`，而 `currentOwnerRef` 在同一帧里会因“事件未落定”返回上一代
+    //   的 ownerRef（era=k-1），其余省返回 era=k。两份剧本复用同一批 polity id 时（示例世界
+    //   的 示例时代一/二 都是 cellpol_*），同一个国家就落进两个桶 → 按各自那部分省的面积
+    //   画出两个同名国名，字号还一大一小（HANDOFF 已确认数据里每个名字只有一条）。
+    //   现在按“解析到的势力身份”聚合；bucket 里留最早的 era|owner 作落库 key，
+    //   另带 keyAliases 供手工标签覆盖兼容旧 key（例如 project 里已存的 polity:0|cellpol_2）。
+    const groupMeta = new Map();
     for (const prov of provinces) {
       if (!prov) continue;
       const ref = ownerRefOf ? ownerRefOf(prov.id) : null;
       if (!ref || !ref.owner) continue;
       const ring = mainRing(prov);
       if (!ring || ring.kind === 'sea') continue;   // 海不是谁的领土
-      const key = `${ref.era}|${ref.owner}`;
+      const eraN = Number(ref.era);
+      const pol = polityOfEra ? polityOfEra(ref.era, ref.owner) : null;
+      const key = `polity:${pol && pol.id != null ? pol.id : `${ref.era}|${ref.owner}`}`;
+      const rawKey = `${ref.era}|${ref.owner}`;
+      let meta = groupMeta.get(key);
+      if (!meta) {
+        meta = { era: eraN, owner: ref.owner, keys: new Set([rawKey]) };
+        groupMeta.set(key, meta);
+      } else {
+        meta.keys.add(rawKey);
+        // 代表 key 取最小 era（示例世界的手工覆盖以 era 0 落库，仍要能命中）
+        if (eraN < meta.era || (eraN === meta.era && String(ref.owner) < String(meta.owner))) {
+          meta.era = eraN;
+          meta.owner = ref.owner;
+        }
+      }
       items.push({ key, points: ring.points });
       const arr = ringsByOwner.get(key);
       if (arr) arr.push(ring.points);
@@ -108,15 +131,16 @@ export function collectScenarioLabels({
     const agg = aggregateTerritories(items, (it) => it.key);
     const cands = [];
     for (const [key, st] of agg) {
-      const sep = key.indexOf('|');
-      const era = Number(key.slice(0, sep));
-      const owner = key.slice(sep + 1);
+      const meta = groupMeta.get(key) || { era: 0, owner: '', keys: new Set() };
+      const era = meta.era;
+      const owner = meta.owner;
       const text = labelTextFor(polityOfEra ? polityOfEra(era, owner) : null, polityTier);
       if (!text) continue;                          // 查不到势力 → 静默跳过（绝不画 id 上去）
       cands.push({
         kind: 'polity', text, x: st.cx, y: st.cy, owner, era,
         // 2026-12-11：稳定 key —— 手工标签覆盖（拖到哪存哪）按它落库
         key: `polity:${era}|${owner}`,
+        keyAliases: [...meta.keys].map((k) => `polity:${k}`),
         // 领土**世界面积**（2026-10-27）：画布按它给字号（EU4 的大国名/小国名层次）
         area: st.area,
         // 2026-12-07（用户批注「文字越界」）：国名可用宽度要用**真实包围盒**，不能用 sqrt(面积) 估 ——

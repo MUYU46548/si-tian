@@ -567,9 +567,14 @@ export function dropNeedleVertices(points, pins, passes = 2) {
       const dx2 = cx - bx, dy2 = cy - by;
       const l1 = Math.sqrt(dx1 * dx1 + dy1 * dy1);
       const l2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
-      if (!(l1 > 1e-9) || !(l2 > 1e-9)) { dropped++; continue; }
+      // 2026-12-17：先判“钉死交点”，再判零长边/针尖。
+      // 旧顺序会把首尾重复写出的交点顶点（cur[0] 的前邻是 cur[n-1]、坐标相同 → l1=0）
+      // 连同重复点一起删掉：cellprov_24/77 的 pinned 顶点消失后，拉普拉斯把三条边各自
+      // 往内收 1.7~1.9 世界单位，三叉口漏出背景海色，就是用户截图里的三角湖/裂缝。
+      // 钉死顶点是共享链端点，不能当针拔；重复点留给 smoothRing 里的 dedupeRing 去收尾。
       const b = cur[i];
       if (pinned && pinned.has(b)) { keep.push(b); continue; }
+      if (!(l1 > 1e-9) || !(l2 > 1e-9)) { dropped++; continue; }
       let cos = (dx1 * dx2 + dy1 * dy2) / (l1 * l2);
       if (cos > 1) cos = 1; else if (cos < -1) cos = -1;
       if (cos < NEEDLE_MIN_COS && Math.min(l1, l2) < NEEDLE_MAX_SHORT) { dropped++; continue; }

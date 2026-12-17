@@ -313,6 +313,33 @@ function ringCentroid2(pts) {
  * @param {number} scale 相机缩放：`measure` 给的是**屏幕 px**，环给的是**世界坐标** ——
  *        文字盒必须先除回世界单位再比对（2026-12-14 修，见函数体注释）
  */
+// 可见环（可能 100+ 个）→ flat + bbox 只解一次；同一个 visRings 数组在一轮 fit 里会被
+// 查几十次（fitAt 缩字循环 / 网格二分 / 最终去重），反复重建 flat 是整幅档多环国名卡顿的主因。
+const ringMetaCache = new WeakMap();
+function ringMetaFor(rings) {
+  if (!Array.isArray(rings)) return [];
+  const hit = ringMetaCache.get(rings);
+  if (hit) return hit;
+  const flats = [];
+  for (const ring of rings) {
+    if (!ring || ring.length < 3) continue;
+    const flat = [];
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const pt of ring) {
+      const x = Number(pt[0]), y = Number(pt[1]);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      flat.push(x, y);
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    if (flat.length >= 6) flats.push({ flat, minX, minY, maxX, maxY });
+  }
+  ringMetaCache.set(rings, flats);
+  return flats;
+}
+
 function labelBoxInsideTerritory(p, measure, ringsOverride = null, scale = 1) {
   let rings = ringsOverride;
   if (!rings) {
@@ -327,13 +354,7 @@ function labelBoxInsideTerritory(p, measure, ringsOverride = null, scale = 1) {
       return out;
     });
   }
-  const flats = [];
-  for (const ring of rings) {
-    if (!ring || ring.length < 3) continue;
-    const flat = [];
-    for (const pt of ring) flat.push(pt[0], pt[1]);
-    flats.push(flat);
-  }
+  const flats = ringMetaFor(rings);
   if (!flats.length) return false;
   const m = measure(String(p.text || ''), p) || {};
   // 🔴 2026-12-14（用户 314% 批注 #1-#4「字太小」/ #5「没字」的根因）：
@@ -344,8 +365,13 @@ function labelBoxInsideTerritory(p, measure, ringsOverride = null, scale = 1) {
   //   竹南峰 现状最大可放 13px，除回世界后 40px 直接放得下；江洲/沙集/赤城 现状 0（丢），
   //   修正后 22~34px 能放。缩小/丢字都是这一处混用单位造成的。
   const s = Number(scale) > 0 ? Number(scale) : 1;
-  const w = Math.max(0, Number(m.w) || 0) / s;
-  const h = Math.max(0, Number(m.h) || 0) / s;
+  // 2026-12-17（省名 16px 可读下限 + 真实字形不越界）：`measureTextWithStyle` 给碰撞留缝
+  //   宽 +6px、高 = 1.3em+2px；此前把“含留缝的外盒”当笔画也算进领土，60×66 的竹南峰
+  //   3 字 16px 实际 48×17px 却被判放不下 → 缩到 13px 或整条丢。归属判定只量**真实字面**
+  //   （扣掉水平 6px 留缝与约 0.24em 行距），所有 9 个采样点仍须在自己领土内。
+  const fsInk = Number(p.style && p.style.fontSize) || 12;
+  const w = Math.max(0, (Number(m.w) || 0) - 6) / s;
+  const h = Math.max(0, (Number(m.h) || 0) - 2 - fsInk * 0.24) / s;
   if (!(w > 0) || !(h > 0)) return false;
   const cx = Number(p.wx) || 0;
   const cy = Number(p.wy) || 0;
@@ -356,8 +382,11 @@ function labelBoxInsideTerritory(p, measure, ringsOverride = null, scale = 1) {
     const wx = cx + dx * co - dy * si;
     const wy = cy + dx * si + dy * co;
     let inside = false;
-    for (const flat of flats) {
-      if (pointInRingFlat(wx, wy, flat)) { inside = true; break; }
+    for (const f of flats) {
+      // 2026-12-17（性能）：势力 = 多省并集（最大国 115 个环），原来每个角点都把全部环的
+      // 几千个顶点扫一遍；加 bbox 预筛后只有真正罩住该点的 1~2 个环进入 pointInRingFlat。
+      if (wx < f.minX || wx > f.maxX || wy < f.minY || wy > f.maxY) continue;
+      if (pointInRingFlat(wx, wy, f.flat)) { inside = true; break; }
     }
     if (!inside) return false;
   }
@@ -419,6 +448,35 @@ function territoryScreenBox(view, p, scale) {
 function drawnLabelBox(view, p, scale, measure) {
   if (!p || p.kind === 'river') return null;
   if (p.kind === 'province' && Array.isArray(p.spine) && p.spine.length >= 3) {
+    // 2026-12-17（验收退回图 03：#5/#9/#10 没字）：过去按**整条脊线包围盒**占位 ——
+    //   一个弯曲大省的脊线框可以到 257×182px，把邻省的小字整条挤掉（`风岭`/`青南桥`
+    //   在 4× 探针里就被这块假大框压到 overlap 丢弃）。实际排字只占脊线中间一段：
+    //   用与 `drawProvinceNameAlongSpine` 同一份 `layoutTextAlongPath` 取真实字位，
+    //   盒 = 字位外接框 ± 字高 0.75。排布/去重/命中都用这一个真实盒。
+    const style = p.style || {};
+    const fs = Number(style.fontSize) || 12;
+    const chars = Array.from(String(p.text || ''));
+    const scr = p.spine.map((q) => ({
+      x: Number(view.cameraX) + (Number(q && q.x) || 0) * scale,
+      y: Number(view.cameraY) + (Number(q && q.y) || 0) * scale,
+    }));
+    const lay = layoutTextAlongPath(String(p.text || ''), scr, {
+      fontSize: fs,
+      letterSpacing: 1.5,
+      maxTiltDeg: 55,
+      measure: (ch) => Math.max(2, (Number((measure(ch, p) || {}).w) || fs + 6) - 6),
+    });
+    if (lay.ok && lay.placed.length >= chars.length && lay.placed.length) {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const g of lay.placed) {
+        if (g.x < minX) minX = g.x;
+        if (g.x > maxX) maxX = g.x;
+        if (g.y < minY) minY = g.y;
+        if (g.y > maxY) maxY = g.y;
+      }
+      const pad = Math.max(4, fs * 0.75);
+      return { x0: minX - pad, y0: minY - pad, x1: maxX + pad, y1: maxY + pad };
+    }
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const q of p.spine) {
       const x = Number(view.cameraX) + (Number(q && q.x) || 0) * scale;
@@ -761,14 +819,11 @@ export function createLabelLayers() {
           //   妯法鍗婂潡闄嗗湴銆佸帇浣忔渤涓庨偦鐪佸悕锛屾暣寮犲浘鍍忔按鍗般€侲U4 鐨?*鐪佸悕**鏄?13~18px 鐨勫皬瀛楋紱
           //   闅忛鍦熷彉澶х殑鍙湁**鍥藉悕**锛堣涓婇潰 polity 閭ｆ锛夈€備袱澶勪竴璧锋敹锛?
           //   绯绘暟 0.62 鈫?0.45銆佷笂闄?56 鈫?30銆佷笅闄?16 鈫?13锛堜粛鏄€屽瓧鍙烽殢鐪併€嶏紝鍙槸涓嶅啀澶辨帶锛夈€?
-          // 2026-12-10（用户：「放大倍数这么高了，字应该很大才对」「抄EU4」）：
-          // 30px 上限在近档（cells 省厚中位 193px、最大 607px）让所有省名都顶在 30，显得小。
-          // 但验收场景 261% 的省厚最大只有 209px，不能动 —— 所以只在省厚 >250px 时才开始放大
-          // （小省仍是 30 小字，像 EU4 的层次；大省才长到 64）。验收场景全部 ≤209 → 逐字节不变。
-          {
-            const thin = Math.min(40, provT * 0.55);
-            provFs = Math.max(13, provT > 250 ? Math.min(64, 40 + (provT - 250) * 0.3) : thin);
-          }
+          // 2026-12-17（验收退回图 03：该大的太大 64px、该小的小到 13px；老图 `存档1205.png`
+          //   是 13~30px 的均匀档）：12-10 的 >250px 放大分支 + 12-14 的 0.55/40 上限
+          //   让同屏出现 64px 与 13px 两极端。恢复老图的 0.45 / 上限 30px，下限提到 16px 可读。
+          //   12-14 的“px 字盒 ÷ scale”修正保留（那是 314% 丢字的单位错误，不随字号回退）。
+          provFs = Math.max(16, Math.min(30, provT * 0.45));
           style = { ...PROVINCE_LABEL_STYLE, fontSize: provFs };
         }
         // 鍔垮姏鍚嶅瓧鍙锋寜**棰嗗湡灞忓箷闈㈢Н**缁欙紱sqrt 璁╅潰绉炕 4 鍊嶅瓧鍙锋墠缈诲€嶏紝閬垮厤纰庡浗鍚嶇硦鎴愪竴鐗?
@@ -970,6 +1025,8 @@ export function createLabelLayers() {
           id: lb.kind + ':' + lb.text,
           // 2026-12-11：稳定 key（势力 = era|owner；省 = 省 id）—— 手工标签覆盖按它落库
           key: lb.key || null,
+          // 2026-12-17：合并“同一势力跨 era”的同名国名后，兼容旧 era 落库的手工覆盖 key
+          overrideKeys: Array.isArray(lb.keyAliases) ? lb.keyAliases : null,
           kind: lb.kind,          // 'province' | 'polity'
           text: lb.text,
           x: anchorX, y: anchorY,
@@ -1129,7 +1186,9 @@ export function createLabelLayers() {
         // 2026-12-05锛堢敤鎴凤細灏忕渷鍚嶈鎸ゆ病 / 閿欎綅锛夛細鍘熸潵缂╁埌 18px 灏卞仠锛屾斁涓嶄笅鍙兘"寮鸿鍘嬪湪钀界偣"
         // 鈫?涓€鍫?16~18px 鐨勫瓧浜掔浉鍘嬬潃锛岃璧锋潵鏃㈠儚涓簡瀛楀張鍍忔爣閿欎簡鐪併€傜幇鍦ㄧ缉鍒?**11px** 鍐嶅仠锛?
         // 灏忕渷瀹佸彲瀛楀皬锛屼篃瑕佸悇鑷珯绋筹紙EU4 鐨勫皬閭︿篃鏄皬瀛楋紝涓嶆槸涓€鍧級銆?
-        c.style = { ...c.style, fontSize: Math.max(11, fs * 0.85) };
+        // 2026-12-17：省名重试不再跌破 16px（可读下限，与 fitArea/最终收口一致）
+        const retryMin = c.kind === 'province' ? 16 : 11;
+        c.style = { ...c.style, fontSize: Math.max(retryMin, fs * 0.85) };
       }
       // 宸叉斁涓嬬殑妗嗘槸纭繚鐣欏尯锛涚粰缂╁皬鍚庣殑鐪佸悕鐣?2px 閲嶅彔浣欓噺锛堟鍐呯缉 2px 鍐嶅綋闅滅锛?
       const obstacles = placedAll.map((p) => p.box).filter(Boolean)
@@ -1180,9 +1239,10 @@ export function createLabelLayers() {
       // 锛堛€屽窛钀ャ€嶄粠娌胯剨绾跨殑澶у瓧鍙樻垚 16px 妯帓锛夈€傚集鎺掔殑鍑犱綍鏈韩宸查獙璇佸湪鐪佸唴锛屼繚鐣?0.85脳 瀛楀彿
       // 娌胯剨绾跨敾锛涘彧鏈夌洿鎺?绔栨帓/涓よ鐨勫け璐ヨ€呮墠鍘嬪埌 16~18px銆?
       const hasSpine = Array.isArray(c.spine) && c.spine.length >= 3;
+      const forcedMin = c.kind === 'province' ? 16 : 13;
       const forcedFs = onePass
-        ? (hasSpine ? Math.max(18, curFs) : Math.max(13, Math.min(16, curFs)))
-        : Math.max(13, Math.min(16, curFs));
+        ? (hasSpine ? Math.max(18, curFs) : Math.max(forcedMin, Math.min(16, curFs)))
+        : Math.max(forcedMin, Math.min(16, curFs));
       // 馃敶 2026-12-07锛堢敤鎴风湅鍥撅細銆屾矙娓?/ 娌欐触 / 娉藉潯 涓変釜瀛楀彔鐫€銆嶏級锛?
       // forced 鍏滃簳**涓嶈繘纰版挒琛?*锛屾墍浠ュ畠浠箣闂淬€佷互鍙婁笌宸叉斁涓嬬殑鏍囩涔嬮棿浼氫簰鐩稿帇銆?
       // 浠ュ墠鍙湁"姒傝妗ｄ涪瀛?杩欎竴閬撻椄锛坰cale < 1锛夛紝鏀惧ぇ妗ｅ叏璧?forced 鈫?涓€鍧ㄩ噸鍙犲瓧銆?
@@ -1203,7 +1263,7 @@ export function createLabelLayers() {
         || forcedBoxes.some((b) => rectsOverlap(box, b, 0)));
       const box0 = mkBox(forcedFs);
       if (hits(box0)) {
-        const shrunk = Math.max(11, Math.round(forcedFs * 0.8));
+        const shrunk = Math.max(c.kind === 'province' ? 16 : 11, Math.round(forcedFs * 0.8));
         const box1 = shrunk < forcedFs ? mkBox(shrunk) : null;
         if (!box1 || hits(box1)) continue;
         forcedBoxes.push(box1);            // 落一条进碰撞表，下一条必须绕开它
@@ -1269,6 +1329,7 @@ export function createLabelLayers() {
     const plan = placedFinal.map((p) => ({
       kind: p.kind,
       key: p.key || null,     // 手工标签覆盖的落库键（见 planWork 里的 applyOverrides）
+      overrideKeys: Array.isArray(p.overrideKeys) ? p.overrideKeys : null,
       text: p.text,
       style: p.style,
       highlight: !!p.highlight,
@@ -1307,7 +1368,12 @@ export function createLabelLayers() {
     // 2026-12-11：手工标签覆盖优先 —— 用户拖过的位置/角度直接落位，跳过自动收口（用户说了算）。
     if (userOverrides) {
       for (const p of plan) {
-        const ov = p.key ? userOverrides[p.key] : null;
+        let ov = p.key ? userOverrides[p.key] : null;
+        if (!ov && Array.isArray(p.overrideKeys)) {
+          for (const k of p.overrideKeys) {
+            if (k && userOverrides[k]) { ov = userOverrides[k]; break; }
+          }
+        }
         if (!ov) continue;
         if (Number.isFinite(Number(ov.x))) p.wx = Number(ov.x);
         if (Number.isFinite(Number(ov.y))) p.wy = Number(ov.y);
@@ -1348,10 +1414,16 @@ export function createLabelLayers() {
       // 领土被视口裁掉一部分时，落点取“可见那块领土”的形心（不是整个领土的形心、更不是
       // 视口中心）—— 字永远在**看得见的那块自己的地**里。
       // 2026-12-15：网格兜底的预算（每次 plan 最多 8 个标签；全图缩放时绝大多数被 bbox 上限挡掉）
-      let gridBudget = 8;
+      // 2026-12-17：8 → 16。省名改成 16px 可读下限后，锚点放不下的窄/凹省更需要网格找点；
+      // 仍按“只给放不进且 bbox 上限更大”的标签发放，并有上限防 5000 省退化。
+      let gridBudget = 16;
       const fitArea = (p) => {
         const fs0 = Number(p.style && p.style.fontSize) || 12;
-        const fsMin = Math.max(10, Math.ceil(fs0 * 0.25));
+        // 省名不再一路缩到 10~13px（用户：小地名太小、看不清）；可读下限 16px。
+        // 势力名保留原本的 10px 下限（小国在整幅档可以小，但要能放下）。
+        const fsMin = p.kind === 'province'
+          ? Math.max(16, Math.ceil(fs0 * 0.25))
+          : Math.max(10, Math.ceil(fs0 * 0.25));
         // 可见视口的世界矩形
         const vx0 = (0 - view.cameraX) / scale, vx1 = (W - view.cameraX) / scale;
         const vy0 = (0 - view.cameraY) / scale, vy1 = (H - view.cameraY) / scale;
@@ -1408,24 +1480,95 @@ export function createLabelLayers() {
           return null;
         };
         /** 在 (wx,wy) 这个点、fs 这个字号放得下吗（网格兜底用；返回盒或 null） */
-        const fitFs = (wx, wy, fs) => {
+        const fitFs = (wx, wy, fs, rings = visRings) => {
           const q = fs === fs0
             ? { ...p, wx, wy }
             : { ...p, wx, wy, style: { ...p.style, fontSize: fs } };
           const b = drawnLabelBox(view, q, scale, measure);
           if (!b) return null;
-          return labelBoxInsideTerritory(q, measure, visRings, scale) ? b : null;
+          return labelBoxInsideTerritory(q, measure, rings, scale) ? b : null;
         };
         // ① 先试原地（领土里算出来的落点）
         let hit = fitAt(Number(p.wx) || 0, Number(p.wy) || 0);
         // ② 原地放不进（形心在画外/字比可见部分大）→ 落到“可见领土最大一块的形心”
+        // 2026-12-17：势力 = 多省并集；合并跨 era 的同名国名后，权重形心可能落进领土内的
+        //   湖/海湾（示例世界“金原”），只试最大块的形心太赌。按面积取前 6 个可见块
+        //   （形心必须在自己块内）依次 fitAt —— 只 6 次，不再对整国撒 181 点网格
+        //   （上一版把国名也送进网格，整幅档布局从 60ms 涨到 915ms）。
         if (!hit && visRings.length) {
-          let best = null;
+          const ranked = [];
           for (const ring of visRings) {
             const c = ringCentroid2(ring);
-            if (!best || c.area > best.area) best = c;
+            if (!(c.area > 0)) continue;
+            const flat = ringFlat(ring);
+            if (!pointInRingFlat(c.cx, c.cy, flat)) continue;
+            ranked.push(c);
           }
-          if (best) hit = fitAt(best.cx, best.cy);
+          ranked.sort((a, b) => b.area - a.area);
+          for (const c of ranked.slice(0, 6)) {
+            hit = fitAt(c.cx, c.cy);
+            if (hit) break;
+          }
+        }
+        // ②c 2026-12-17：势力 = 多省并集，面积加权形心可能落在湖/湾里，逐省形心又只
+        //   量得到“单省能放下的字号”（示例世界“金原”只到 18px，实际国土并集里可放 33px）。
+        //   这里在可见领土 bbox 上撒 9×9 粗网格（bbox 预筛 → 约 1ms），取“邻域最靠内”的
+        //   点作为落点再 fitAt —— 不再对整国做 181 点二分网格（那会把整幅档布局拖到 0.9s）。
+        if (p.kind === 'polity' && visRings.length && (!hit || hit.fs < fs0)) {
+          let gx0 = Infinity, gy0 = Infinity, gx1 = -Infinity, gy1 = -Infinity;
+          const meta = [];
+          for (const ring of visRings) {
+            const flat = ringFlat(ring);
+            let mnx = Infinity, mny = Infinity, mxx = -Infinity, mxy = -Infinity;
+            for (const q of ring) {
+              if (q[0] < mnx) mnx = q[0];
+              if (q[0] > mxx) mxx = q[0];
+              if (q[1] < mny) mny = q[1];
+              if (q[1] > mxy) mxy = q[1];
+            }
+            if (!(mxx >= mnx && mxy >= mny)) continue;
+            meta.push({ flat, mnx, mny, mxx, mxy });
+            if (mnx < gx0) gx0 = mnx;
+            if (mxx > gx1) gx1 = mxx;
+            if (mny < gy0) gy0 = mny;
+            if (mxy > gy1) gy1 = mxy;
+          }
+          if (meta.length && gx1 > gx0 && gy1 > gy0) {
+            const N = 9;
+            const inside = new Uint8Array(N * N);
+            const pts = [];
+            for (let i = 0; i < N; i++) {
+              for (let j = 0; j < N; j++) {
+                const x = gx0 + (gx1 - gx0) * (i + 0.5) / N;
+                const y = gy0 + (gy1 - gy0) * (j + 0.5) / N;
+                let ok = false;
+                for (const m of meta) {
+                  if (x < m.mnx || x > m.mxx || y < m.mny || y > m.mxy) continue;
+                  if (pointInRingFlat(x, y, m.flat)) { ok = true; break; }
+                }
+                if (!ok) continue;
+                inside[j * N + i] = 1;
+                pts.push({ x, y, i, j });
+              }
+            }
+            const ox = Number(p.wx) || 0, oy = Number(p.wy) || 0;
+            for (const q of pts) {
+              let score = 0;
+              for (let di = -2; di <= 2; di++) {
+                for (let dj = -2; dj <= 2; dj++) {
+                  const ii = q.i + di, jj = q.j + dj;
+                  if (ii >= 0 && ii < N && jj >= 0 && jj < N && inside[jj * N + ii]) score++;
+                }
+              }
+              q.score = score;
+              q.d2 = (q.x - ox) * (q.x - ox) + (q.y - oy) * (q.y - oy);
+            }
+            pts.sort((a, b) => (b.score - a.score) || (a.d2 - b.d2));
+            for (const q of pts.slice(0, 3)) {
+              const got = fitAt(q.x, q.y);
+              if (got && (!hit || got.fs > hit.fs)) hit = got;
+            }
+          }
         }
         // ③ 2026-12-15（卡 #3 川川 13px / #6 茶崖 无字）：**网格找点**兜底。
         //    #3/#6 都是“只露一条边”的省：可见环只有 76×9.8 / 25×10 世界单位（314% 下 31px 高），
@@ -1467,6 +1610,9 @@ export function createLabelLayers() {
           }
           const cen = bestRing ? ringCentroid2(bestRing) : null;
           if (bestRing && lo <= fs0) {
+            // 省名/国名都用完整可见领土验盒（国名可跨省，但必须落在自己的国土并集里）；
+            // 多环并集的 bbox 预筛见 labelBoxInsideTerritory，避免每次把 100+ 省环全扫一遍。
+            const gridRings = visRings;
             let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
             for (const q of bestRing) {
               if (q[0] < bx0) bx0 = q[0];
@@ -1482,11 +1628,11 @@ export function createLabelLayers() {
             const probePoint = (x, y) => {
               if (!pointInRingFlat(x, y, flat)) return null;
               grid.push([Math.round(x), Math.round(y)]);
-              if (!fitFs(x, y, lo)) return null;         // 下界都放不进 → 跳过这个点
+              if (!fitFs(x, y, lo, gridRings)) return null;         // 下界都放不进 → 跳过这个点
               let a = lo, b = fs0, bestFs = lo;
               while (a <= b) {
                 const mid = (a + b) >> 1;
-                if (fitFs(x, y, mid)) { bestFs = mid; a = mid + 1; } else b = mid - 1;
+                if (fitFs(x, y, mid, gridRings)) { bestFs = mid; a = mid + 1; } else b = mid - 1;
               }
               const d = cen ? ((x - cen.cx) * (x - cen.cx) + (y - cen.cy) * (y - cen.cy)) : 0;
               return { x, y, fs: bestFs, d };
@@ -1577,7 +1723,9 @@ export function createLabelLayers() {
         }
         const fs0 = Number(p.style && p.style.fontSize) || 12;
         const canShrink = isAreaLabel(p) && Array.isArray(p.fitRings);
-        const fsMin = canShrink ? Math.max(10, Math.ceil(fs0 * 0.25)) : fs0;
+        const fsMin = canShrink
+          ? (p.kind === 'province' ? Math.max(16, Math.ceil(fs0 * 0.25)) : Math.max(10, Math.ceil(fs0 * 0.25)))
+          : fs0;
         // 🔴 2026-12-15（回归红 test_159 near 档「河名整层消失」的根因）：
         //   `drawnLabelBox` 对 `kind === 'river'` **恒返回 null**（河名沿河逐字排，没有矩形盒、
         //   不参与碰撞）；而这道 12-11 的收口把 `!b` 当「放不下」`continue` → 河名永远进不了

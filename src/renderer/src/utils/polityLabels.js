@@ -59,10 +59,12 @@ export function polityNameFloorFor(mapFillRatio) {
  * 换算到 2D 画布，等价判据是**省的屏幕宽度**：≥40px 画省名；12~40px 势力名；<12px 简称。
  * 40px 取自参考图 03（远档国名）里省约 20~40px 时省名消失。
  */
-// 2026-12-10（用户：“你看EU4怎么处理字号变化”，参考 `refs/src/20261210-01/02/03`）：
-// 省宽 ~50px（印度图）EU4 仍是**国名**；~100–150px（西班牙图）才换成**省名**；
-// 所以省名档的边界从 40px 提到 80px —— 40 太早，国名在区域档就被省名顶掉了。
-export const PROVINCE_NAME_MIN_SCREEN_WIDTH = 80;
+// 2026-12-17（验收退回图 02：都放大到这么大了还不显示省名？）：
+//   12-10 把边界从 40 抬到 80，理由是 EU4 印度图 50px 的省仍标国名；
+//   实测 300 省验收图平均省宽约 46 世界单位：80px 要 scale≥1.75 才出省名，
+//   用户 3× 左右看局部时省厚已 ~150px、屏上清清楚楚是省，却还只剩一个国名。
+//   恢复 40px（放大到能分辨省界时即进入省名档）；国名变字号上限也回到 30（见 labels.js）。
+export const PROVINCE_NAME_MIN_SCREEN_WIDTH = 40;
 export const ABBR_NAME_MAX_SCREEN_WIDTH = 12;
 
 export function polityLabelTierByProvinceWidth(widthPx) {
@@ -356,10 +358,10 @@ export const PROVINCE_LABEL_STYLE = Object.freeze({
   //   ① 字重 bold、字号按省的大小给（见 `labels.js`，15~32px），不再恒定 12px；
   //   ② 保留一圈**细**亮边（1.2px/0.5）：12px 时它会糊成浅底药丸，20px+ 粗体下只是分离边。
   color: 'rgba(20, 16, 12, 0.95)',
-  // 2026-12-03（「省名像贴纸」）：1.6/0.72 的奶白粗边在 20~30px 粗宋上就是一圈"贴纸边"，
-  // 放大看（`build/regen-terrain/crop-saw.png`）每个字都套着米色描边。EU4 的省名只有一层
-  // 极淡的分离边 —— 收细到 1.0/0.45，深底上仍能分离，浅底上不再成块。
-  stroke: { enabled: true, color: 'rgba(250, 246, 235, 0.45)', width: 1.0 },
+  // 2026-12-17（验收退回图 03 + 老图 `存档1205.png`；用户：“描边太细”×N）：
+  //   12-03 把省名描边从 1.6/0.72 收到 1.0/0.45 后，30px 粗宋的轮廓在彩底上几乎消失；
+  //   老图里省名是米白描边（alpha 0.72）清晰包住黑字。恢复旧值 1.6/0.72。
+  stroke: { enabled: true, color: 'rgba(250, 246, 235, 0.72)', width: 1.6 },
   shadow: { enabled: false, color: 'rgba(0,0,0,0.6)', blur: 6 },
   background: { enabled: false, color: '#000000', opacity: 0.4, padding: 3 },
   lockScreenSize: true,

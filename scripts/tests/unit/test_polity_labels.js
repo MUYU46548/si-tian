@@ -513,6 +513,39 @@ async function main() {
     return `enabled=${S.stroke.enabled} / ${S.stroke.width}px / ${c}`;
   });
 
+  check('t21 同名国名跨 era 合并：同一势力身份只出一条，keyAliases 保留旧手工覆盖 key', () => {
+    const { collectScenarioLabels } = SL;
+    const mk = (id, x) => ({ id, name: '省' + id, rings: [{ kind: 'land', points: rect(x, 0, 1000, 1000) }] });
+    const provinces = [mk('p1', 0), mk('p2', 1200), mk('p3', 2400)];
+    // p1 来自上一代（事件未落定），p2/p3 属于本代；两份剧本复用同一 polity id（示例世界写法）
+    const eraOf = { p1: { owner: 'X', era: 0 }, p2: { owner: 'X', era: 1 }, p3: { owner: 'Y', era: 1 } };
+    const out = collectScenarioLabels({
+      provinces, tier: 'polity', scale: 1,
+      ownerRefOf: (id) => eraOf[id],
+      polityOfEra: (era, owner) => ({ id: owner, name: owner === 'X' ? '金原' : '金安' }),
+    });
+    eq(out.length, 2, '同一 owner 跨 era 应合并为一条（不再一大一小两条金原）');
+    const x = out.find((l) => l.owner === 'X');
+    assert(x && x.text === '金原', '合并后的文本应为金原');
+    eq(x.key, 'polity:0|X', '落库 key 取最小 era（兼容 era0 手工覆盖）');
+    assert(Array.isArray(x.keyAliases) && x.keyAliases.includes('polity:0|X') && x.keyAliases.includes('polity:1|X'),
+      `keyAliases 应包含两个旧 key：${JSON.stringify(x.keyAliases)}`);
+    return `2 条（金原 1 条合并） aliases=${x.keyAliases.length}`;
+  });
+
+  check('t22 省名描边恢复老图口径：开启、宽 ≥1.6px、浅米色半透明（描边太细 = 退化）', () => {
+    const P = mod.PROVINCE_LABEL_STYLE;
+    assert(P && P.stroke, 'PROVINCE_LABEL_STYLE.stroke 必须存在');
+    eq(P.stroke.enabled, true, '省名描边必须开启（老图 存档1205.png 明明有描边）');
+    assert(Number.isFinite(P.stroke.width) && P.stroke.width >= 1.6 && P.stroke.width <= 3.2,
+      `省名描边宽=${P.stroke.width} 应落在老图 1.6px 档（不再被收到 1.0）`);
+    const m = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)/.exec(String(P.stroke.color || ''));
+    assert(m, `省名描边色应是 rgba：${P.stroke.color}`);
+    const a = m[4] === undefined ? 1 : Number(m[4]);
+    assert(a >= 0.6, `省名描边透明度=${a} 太低（0.45 就是用户说的太细看不见）`);
+    return `enabled=${P.stroke.enabled} / ${P.stroke.width}px / alpha=${a}`;
+  });
+
   // ---------- 汇总 ----------
   const failed = results.filter((r) => !r.ok);
   for (const r of results) {

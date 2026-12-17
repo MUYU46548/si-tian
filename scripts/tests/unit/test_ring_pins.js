@@ -83,6 +83,25 @@ async function main() {
     return `pts=${pts.length}`;
   });
 
+  check('回归（2026-12-17 三角湖）：首尾重复写出的钉死交点不被拔针删掉', () => {
+    // A 与 C 只在 (0,0) 相接、邻居对不同 → (0,0) 是钉死点。
+    // C 的坐标把交点同时写在首尾（真实数据 cellprov_24/77 的写法）：旧 dropNeedleVertices
+    // 先判零长边再判 pinned，把两个 (0,0) 一起删掉 → 三条环各自内收 1.7~1.9，漏出背景三角。
+    const A = prov('A', sq(0, 0, 60, 60));
+    const C = prov('C', [
+      { x: 0, y: 0 }, { x: -30, y: 40 }, { x: -60, y: 10 },
+      { x: -60, y: -40 }, { x: 0, y: -60 }, { x: 0, y: 0 },
+    ]);
+    const terrain = [A, C];
+    const pins = buildRingPins(terrain);
+    assert(pins && pins.has(key(0, 0)), '交点 (0,0) 应被钉死');
+    for (const p of terrain) {
+      const pts = ringPointsForRender(provinceRings(p)[0]);
+      assert(hasPoint(pts, 0, 0), `${p.id} 的平滑环丢了首尾重复写出的钉死交点 (0,0)`);
+    }
+    return `pins=${pins.size}`;
+  });
+
   check('共享链中段：两侧邻居互补的格角**不钉**，仍做平滑', () => {
     // A / B 共用一条阶梯链：A 从 (0,0)→(50,50)→(100,0)，B 反向
     const A = { id: 'A', kind: 'land', fromGrid: true, points: [
