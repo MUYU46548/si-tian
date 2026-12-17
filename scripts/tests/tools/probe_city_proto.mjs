@@ -673,8 +673,8 @@ if (args.includes('--eras')) {
   // 时代闸门：每档只判它该成立的（干壕不挖进水里、残城必然有断口、开城无墙只留环路、词表随时代切换）
   const VOCAB = {
     stone: { pois: ['衙署', '文庙', '市集'], ward: '坊' },
-    earth: { pois: ['衙署', '文庙', '市集'], ward: '坊' },
-    ruin: { pois: ['衙署', '文庙', '市集'], ward: '坊' },
+    earth: { pois: ['县衙', '城隍庙', '草市'], ward: '里' },
+    ruin: { pois: ['旧衙', '残庙', '废市'], ward: '坊' },
     open: { pois: ['市政厅', '学堂', '市场'], ward: '街' },
   };
   const vocabOf = (P) => {
@@ -696,6 +696,7 @@ if (args.includes('--eras')) {
   };
   let bad = 0;
   const blind = {};
+  const vocabSeen = new Set();
   console.log('时代  完整度 墙厚 城门 敌台 壕(种类/段) 墙在水上 门无桥 尽端巷% 词表                 判定');
   for (const era of ['stone', 'earth', 'ruin', 'open']) {
     const { P } = load({ era });
@@ -703,10 +704,13 @@ if (args.includes('--eras')) {
     blind[era] = m.blindRatio;
     const ok = want[era](m, P);
     if (!ok) bad++;
+    vocabSeen.add(vocabOf(P).text);
     console.log(`${era.padEnd(5)} ${(m.solidRatio * 100).toFixed(0).padStart(4)}% ${String(m.thick).padStart(5)} ${String(m.gates).padStart(4)} ${String(m.towers).padStart(4)} ${(m.moatKind + '/' + m.moatRuns).padStart(9)} ${String(m.wetSolid).padStart(7)} ${String(m.gatesNoBridge).padStart(6)} ${(m.blindRatio * 100).toFixed(1).padStart(6)}% ${vocabOf(P).text.padEnd(20)} ${ok ? '✓' : '✗ 不达标'}`);
   }
   if (!(blind.earth > blind.stone)) { bad++; console.log(`  ✗ 土城尽端巷比例(${(blind.earth * 100).toFixed(1)}%) 未大于 砖石城(${(blind.stone * 100).toFixed(1)}%)`); }
-  console.log(bad ? `\n${bad} 项不达标` : '\n四档全部达标（尽端巷 土城 > 砖石城 ✓）');
+  // P12：词表必须四档互不相同（石/土/残/开各一套语义，不能共用经典池）
+  if (vocabSeen.size !== 4) { bad++; console.log(`  ✗ 词表未随时代区分：${[...vocabSeen].join(' / ')}`); }
+  console.log(bad ? `\n${bad} 项不达标` : '\n四档全部达标（尽端巷 土城 > 砖石城 ✓ · 词表四档互异 ✓）');
   process.exit(bad ? 1 : 0);
 }
 

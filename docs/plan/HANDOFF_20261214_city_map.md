@@ -21,6 +21,8 @@
 > `--look` 加 ⑤ 街道渲染语义读数（§5 / §6.32）。
 > **2026-12-17 骨架 P8（矩形街区几何层）**：暮雨催"别等几百亿 token 再动骨架"→ 动真格：`rectifyCells` 把 Voronoi 单元换成沿最长边定向的矩形，
 > **四边率 9.3%→100% / 均边 5.95→4.00**，扇形羽毛纹消失；路网（流线/城门/桥）一行没动。A/B `ab-p8-core.png`（§5 / §6.33）。
+> **2026-12-17 词表 P12**：石/土/残告别共用经典池 —— 四档语义各自成词表（`ERA_WORDS` 的 POI/坊/官道/楼 + `EARTH_A/B`/`RUIN_A/B` 地名用字池），
+> `--eras` 词表判据改成四档各判 + **互异校验**（§6.36）。
 > **行号会随改动漂移**，按函数名检索，别按行号定位。
 
 ---
@@ -444,6 +446,13 @@ P3 余项读数（`probe_city_proto.mjs --p3b --gate`，默认 seed；`--p3b --j
 - `streetGroups()` 必须**缓存进 CITY_DATA._sg**：drawBlocksMasked 与 drawStreets 共用同一份（否则 two cleanNetwork runs 不一致）；盲巷 `blind` 也一并返回。探针里 fake ctx 的 `globalCompositeOperation`/`drawImage` 是无害 no-op，读数不受影响。
 - 离屏 canvas 用 `document.createElement('canvas')`（与 bakeStatic 同套路），probe 的沙箱用 `el()` stub 即可通过。
 - 🔴 **许可证**：原型大量移植 Cartographer（MIT，`Copyright (c) 2026 Jianqi Pan`），已在 `prototype/map-bing-style.html` 文件头、`THIRD_PARTY_NOTICES.md` §8、`版权与许可证.md` 登记；OSM Carto 是 **CC0-1.0**（原 SOURCES 里写的 GitHub 链接是 404，已更正为 `openstreetmap-carto/openstreetmap-carto`）；Magna Urbis 是 **AGPL-3.0**，只读 README 思想、未抄代码（§9 注明）。
+
+**6.36 P12 语义词表按时代分开（2026-12-17）**
+- 病根：`ERA_WORDS` 的石/土/残三档一字不差（都是衙署/文庙/市集·坊），`nameAt` 也只认 `open` 一个分支 —— 三档只剩墙色差，语义没换。
+- 改法：`ERA_WORDS` 四档各一套 —— 石 `衙署/文庙/市集·坊·官道/驿路·鼓楼`；土 `县衙/城隍庙/草市·里·官道/土路·望楼`；残 `旧衙/残庙/废市·坊·古道/旧驿·残楼`；开 `市政厅/学堂/市场·街·公路/大道·钟楼`。
+  地名用字另分池：`EARTH_A/B`（镇/靖/绥/堡/寨/屯/墩 边堡味）· `RUIN_A/B`（故/旧/残/荒/废/断 + 城/邑/台/墟/垣/垒）· stone 仍用 `NAME_A/B` · open 仍 `OPEN_BASES/CITIES`。`nameAt` 走 `namePoolOf()`。
+- 🔴 **词表改了必须同步探针的 `VOCAB`**（`--eras` 判据硬比 `L.pois` 前三个 + 坊名前缀末字）；本轮顺带加了**互异校验**（四档 `vocabOf().text` 必须 4 个不同值），旧版三档共用时只有 2 个值、闸门会红。
+- 观感验证：土城（`era=earth`）看图 = 古坪/镇边里/清川里/草市/城隍庙/望楼；残城（`era=ruin`）看图 = 冷寨/冷川坊/荒门坊/野川坊/旧衙/残庙/废市/残楼。图 `build/backup-street-render-20261217/p12-earth.png` / `p12-ruin.png`。几何/标注避让未动（p3 判据照旧全过）。
 
 ## 7. 抄源映射（改算法前先看这里，别自己发明）
 
