@@ -954,7 +954,26 @@ if (args.includes('--look')) {
   };
   const hierOk = hierarchy.widths.trunk > hierarchy.widths.major && hierarchy.widths.major > hierarchy.widths.minor
     && hierarchy.spacing.trunk > hierarchy.spacing.major && hierarchy.spacing.major > hierarchy.spacing.minor;
-  const res = { wallArea: Math.round(wallArea), landmarks: { n: lms.length, byKind, hardArea: Math.round(hardArea) }, greenArea: Math.round(greenArea), share, zone, dens: { core: dens(zone.core), rim: dens(zone.rim), ratio: densRatio, builtRatio }, contrast, hierarchy, hierOk, city: P.CITY };
+  // ⑤ 街道渲染语义（观感四轮）：路缘石/人行道带覆盖 · 行道树密度 · 路口斑马线。
+  //   老版本无 streetDetail：按"未做"记零值（legacy 现算，不报错），保证 --file A/B 可比。
+  const sd = D.streetDetail || { curbs: [], trees: [], crosswalks: [], stats: {} };
+  const mainRoadLen = Lma + Ltr;                         // 主街+主干里程（行道树只长在这两级）
+  const treesPerK = mainRoadLen > 0 ? sd.trees.length / (mainRoadLen / 1000) : 0;
+  // 路缘石覆盖率：按"路面等级"分口径 —— 主街+主干的每一段两侧都该有铺装带。
+  //   curbs 里带 cls；wallSideStreet 属 major 但不在 landSegments 里程里，故用段数而非里程比，
+  //   避免口径不一致算出 >100% 的假读数。覆盖率 = 带段数 / (主街+主干陆上段数 × 2)。
+  const segsOf = (lines) => { let n = 0; for (const l of lines) for (const s of (P.landSegments ? P.landSegments(l, 0, 0.14) : [l])) n += Math.max(0, s.length - 1); return n; };
+  const caseSegs = segsOf(D.arterials || []) + segsOf(D.major || []);
+  const curbCover = caseSegs > 0 ? Math.min(1, sd.curbs.length / (2 * caseSegs)) : 0;
+  // 斑马线贴主路口：每条都应落在某个 main 路口 ~25px 内。
+  const chNodes = (D.channel && D.channel.nodes || []).filter((n) => n.main);
+  const xwNear = sd.crosswalks.length > 0 && chNodes.length > 0
+    && sd.crosswalks.every((x) => chNodes.some((n) => Math.hypot(n.x - x.x, n.y - x.y) < 26));
+  const render = {
+    curbCover, curbSegs: sd.curbs.length, trees: sd.trees.length, treesPerK,
+    crosswalks: sd.crosswalks.length, crosswalkNear: xwNear, mainJunctions: chNodes.length,
+  };
+  const res = { wallArea: Math.round(wallArea), landmarks: { n: lms.length, byKind, hardArea: Math.round(hardArea) }, greenArea: Math.round(greenArea), share, zone, dens: { core: dens(zone.core), rim: dens(zone.rim), ratio: densRatio, builtRatio }, contrast, hierarchy, hierOk, render, city: P.CITY };
   if (args.includes('--json')) { process.stdout.write(JSON.stringify(res) + '\n'); process.exit(0); }
   const pct = (v) => (v * 100).toFixed(2) + '%';
   console.log('── 观感读数（--look）──');
@@ -964,9 +983,11 @@ if (args.includes('--look')) {
   console.log(`③ 主干道 vs 街区底色 ${base} 对比度：描边 ${contrast.trunkEdge.toFixed(2)}（路面 ${contrast.trunkFill.toFixed(2)}）| 主街描边 ${contrast.majorEdge.toFixed(2)} | 副街路面 ${contrast.minorFill.toFixed(2)} | 官道描边 ${contrast.highwayEdge.toFixed(2)}`);
   console.log(`   线宽：主干 ${contrast.widths.trunk}/${contrast.widths.trunkCase} · 主街 ${contrast.widths.major}/${contrast.widths.majorCase} · 副街 ${contrast.widths.minor}/${contrast.widths.minorCase}`);
   console.log(`④ 道路层级语义：主干 ${hierarchy.counts.trunk} 条 / 宽 ${hierarchy.widths.trunk}px / 间距≈${Math.round(hierarchy.spacing.trunk)}px · 主街 ${hierarchy.counts.major} 条 / 宽 ${hierarchy.widths.major}px / 间距≈${Math.round(hierarchy.spacing.major)}px · 副街(巷) ${hierarchy.counts.minor} 条 / 宽 ${hierarchy.widths.minor}px / 间距≈${Math.round(hierarchy.spacing.minor)}px → 宽与间距同序 ${hierOk ? '✓' : '✗'}`);
-  const gates = [share.all >= 0.08 && share.hard >= 0.012, densRatio >= 1.35, contrast.trunkEdge >= 1.8, hierOk];
+  console.log(`⑤ 街道渲染语义：路缘石/人行道带覆盖 ${pct(render.curbCover)}（${render.curbSegs} 段）· 行道树 ${render.trees} 棵 / ${render.treesPerK.toFixed(1)} 棵每千px · 斑马线 ${render.crosswalks} 条（贴主路口 ${render.crosswalkNear ? '✓' : '✗'}，主路口 ${render.mainJunctions} 处）`);
+  const gates = [share.all >= 0.08 && share.hard >= 0.012, densRatio >= 1.35, contrast.trunkEdge >= 1.8, hierOk,
+    render.curbCover >= 0.92 && render.trees > 0 && render.treesPerK >= 1.0 && render.crosswalks > 0 && render.crosswalkNear];
   const ok = gates.every(Boolean);
-  console.log(`判据（look）：公共空间≥8% 且 地标≥1.2% ${gates[0] ? '✓' : '✗'} · 密度比≥1.35 ${gates[1] ? '✓' : '✗'} · 主干描边对比≥1.8 ${gates[2] ? '✓' : '✗'} · 层级语义 ${gates[3] ? '✓' : '✗'}`);
+  console.log(`判据（look）：公共空间≥8% 且 地标≥1.2% ${gates[0] ? '✓' : '✗'} · 密度比≥1.35 ${gates[1] ? '✓' : '✗'} · 主干描边对比≥1.8 ${gates[2] ? '✓' : '✗'} · 层级语义 ${gates[3] ? '✓' : '✗'} · 街道渲染语义 ${gates[4] ? '✓' : '✗'}`);
   console.log(ok ? '观感读数达标' : '观感读数未达标');
   process.exit(args.includes('--gate') && !ok ? 1 : 0);
 }
