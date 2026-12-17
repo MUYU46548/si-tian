@@ -1,4 +1,13 @@
 <!doctype html>
+<!--
+  SiTian 城市地图观感原型（必应画风）
+  聚落生成算法大量移植自 Cartographer（https://github.com/Jannchie/cartographer）
+    Copyright (c) 2026 Jianqi Pan — MIT License
+    Modifications: TypeScript → 单文件 HTML/JS；显式 ihash 随机；像素步长常量；
+    街区矩形化 / 街道渲染层 / 屋脊等为本仓新增。
+  其余第三方（OSM Carto CC0 观感参考 / Watabou MFCG 量级参考 / Magna Urbis AGPL 只读思路未抄代码）
+  与完整声明见仓库根 THIRD_PARTY_NOTICES.md §8 / §9。
+-->
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -622,7 +631,9 @@ function rectifyCells(cells, shrink = 0.94) {
     let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
     for (const p of cell) { const du = (p[0] - cx) * ux + (p[1] - cy) * uy, dv = (p[0] - cx) * nx + (p[1] - cy) * ny; u0 = Math.min(u0, du); u1 = Math.max(u1, du); v0 = Math.min(v0, dv); v1 = Math.max(v1, dv); }
     const longHalf = Math.max(u1 - u0, v1 - v0) / 2;
-    const shortHalf = Math.min(Math.max(area / (2 * longHalf) * shrink, 2.5), Math.min(u1 - u0, v1 - v0) / 2 * 1.15);
+    // 🔴 面积守恒修正（2026-12-17）：矩形面积 = 4·longHalf·shortHalf，
+    //   旧式 area/(2·longHalf) 让矩形面积 = 2×原胞（×0.94 = 1.88×）→ 胀出去盖住路、房被路砍。
+    const shortHalf = Math.min(Math.max(area * shrink / (4 * longHalf), 2.5), Math.min(u1 - u0, v1 - v0) / 2 * 1.15);
     const useU = (u1 - u0) >= (v1 - v0);
     const hU = useU ? longHalf : shortHalf, hV = useU ? shortHalf : longHalf;
     const P = (du, dv) => [cx + du * ux + dv * nx, cy + du * uy + dv * ny];
@@ -3330,30 +3341,38 @@ function drawCrosswalks(xs) {
   ctx.restore();
 }
 
-function drawStreets() {
-  // 方头 + 圆接：圆头的端点会让每条街看起来像一根塑料管（断头处尤其脏）
-  ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
+/** 路网绘制组（清理后）：drawStreets 与 drawBlocks 的"挖路走廊"共用同一份 —— 避免两处几何漂移。 */
+function streetGroups() {
+  if (CITY_DATA._sg) return CITY_DATA._sg;
   const runsOf = (lines, min) => {
     const out = [];
     for (const l of lines) for (const seg of landSegments(l, 0, 0.14)) out.push(seg);
     return trimRuns(out, min);
   };
-  // 三档先各自剪裁，再一起清路网（跨等级也要能接上）
-  // 观感三轮：组序 = 巷（窄而密，细线）→ 主街（宽而疏，带描边）→ 主干（主街子集，最宽最暖）；
-  // 绘制也按这个顺序（由细到粗叠，路口处宽路压窄路，不被细线切断）。
   const groups = [
     { cls: 'minor', runs: runsOf(CITY_DATA.minor, 12) },
     { cls: 'major', runs: [...runsOf(CITY_DATA.major, 12), ...trimRuns(wallSideStreet(), 12)] },
     { cls: 'trunk', runs: runsOf(CITY_DATA.arterials, 16) },
   ];
   cleanNetwork(groups);
+  const blind = CITY_DATA.blind && CITY_DATA.blind.length ? runsOf(CITY_DATA.blind, 8) : [];
+  CITY_DATA._sg = { groups, blind };
+  return CITY_DATA._sg;
+}
+function drawStreets() {
+  // 方头 + 圆接：圆头的端点会让每条街看起来像一根塑料管（断头处尤其脏）
+  ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
+  // 三档先各自剪裁，再一起清路网（跨等级也要能接上）
+  // 观感三轮：组序 = 巷（窄而密，细线）→ 主街（宽而疏，带描边）→ 主干（主街子集，最宽最暖）；
+  // 绘制也按这个顺序（由细到粗叠，路口处宽路压窄路，不被细线切断）。
+  const { groups, blind } = streetGroups();
   // 观感四轮：渲染层先算好一份（纯函数，探针读同一份）。路缘石铺装带在路面之前画（路面压中间），
   // 行道树/斑马线在路面之后画。绘制顺序：铺装带 → 路面 → 树/斑马线 → 渠化。
   const detail = buildStreetDetail(groups);
   drawCurbs(detail.curbs);
   for (const g of groups) drawRoad(g.runs, g.cls);
   // 3b) 尽端巷（土城）：不进 cleanNetwork（清理会把 <64px 的残段删掉、把断头接到近路上），单独剪裁后细画
-  if (CITY_DATA.blind && CITY_DATA.blind.length) drawRoad(runsOf(CITY_DATA.blind, 8), 'alley');
+  if (blind.length) drawRoad(blind, 'alley');
   // 3c) 路口渠化（P3）：主/主干进口展宽 + 尖角导流岛（先算路口，画完路再压上）
   CITY_DATA.channel = channelize(groups);
   detail.crosswalks = buildCrosswalks(CITY_DATA.channel);
@@ -4116,6 +4135,40 @@ function drawLabels() {
 }
 
 /** 把静态图层烘一张 2 倍图（换 ctx 到离屏画布，draw* 全部照旧） */
+/** 街区层（含屋顶/大院/公园）：离屏画好后，按路走廊 destination-out 擦穿再贴回 ——
+ *  这样房子永远不会跨过路（"路砍断房子"），路是街区之间的缝。返回贴回的主 ctx 由上层接着画路。 */
+function drawBlocksMasked() {
+  const bc = document.createElement('canvas');
+  bc.width = Math.round(BASE_W * BAKE_S);
+  bc.height = Math.round(BASE_H * BAKE_S);
+  const bg = bc.getContext('2d');
+  const real = ctx;
+  ctx = bg;
+  ctx.setTransform(BAKE_S, 0, 0, BAKE_S, 0, 0);
+  drawBlocks();
+  // 擦出走廊：路面/描边 + 两侧人行道带 + 余量（与 drawRoad/drawCurbs 同宽）
+  const { groups, blind } = streetGroups();
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.lineCap = 'butt'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#000';
+  const erase = (runs, cls) => {
+    const R = ROAD[cls];
+    if (!R) return;
+    const band = R.case ? Math.max(0.9, R.w * 0.55) : 0;
+    ctx.lineWidth = (R.case || R.w) + 2 * band + 1.4;
+    for (const seg of runs) {
+      if (seg.length < 2) continue;
+      ctx.beginPath();
+      seg.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+      ctx.stroke();
+    }
+  };
+  for (const g of groups) erase(g.runs, g.cls);
+  if (blind.length) erase(blind, 'alley');
+  ctx.globalCompositeOperation = 'source-over';
+  ctx = real;
+  ctx.drawImage(bc, 0, 0, BASE_W, BASE_H);
+}
+
 function bakeStatic() {
   const t0 = performance.now();
   const c = document.createElement('canvas');
@@ -4130,7 +4183,7 @@ function bakeStatic() {
   drawCountryside();
   drawSuburb();     // P1：关厢 / 残城缺口溢出 / 遗址公园（在田之上、城内街区之下、路网之下）
   drawRelief();     // 观感二轮：山体晕渲叠加（郊野之上、城区之下）
-  drawBlocks();
+  drawBlocksMasked();   // P10：街区（含屋顶）按路走廊擦穿 → 房子不跨路
   drawStreets();
   drawLandmarks(); // 观感二轮：地标院墙/广场压住穿过的街线（街道终止于院墙外）
   drawWater();      // 水压在路上：湖、支流、护城河不会被白线穿过

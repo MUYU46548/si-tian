@@ -102,3 +102,35 @@ INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
 OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
 TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
+
+## 8. Cartographer（城市地图原型移植）— MIT
+
+`prototype/map-bing-style.html`（城市地图观感原型，见 `docs/plan/MAP_VIEW_ROUTE_20261214.md`）的聚落生成算法大量移植自
+[Jannchie/cartographer](https://github.com/Jannchie/cartographer)（MIT）：
+
+| 原型（`prototype/map-bing-style.html`） | 上游（cartographer-src） | 性质 |
+|---|---|---|
+| `buildField` / `fieldDir` / `traceStreamlines` / `cellSites` / `joinEnds` | `src/settlement/tensor.ts`（buildField / traceStreamlines / cellSites） | 语义移植（TS→JS、坐标/步长换原型口径） |
+| `buildWall` / `wallMoat` / `wallTowers` / `makeBarbican` / `drawBastion` | `src/settlement/walls.ts`（wallFromLoop / moatOf / barbican / bastioned） | 语义移植 |
+| `buildCountry` / `furlongAngle` | `src/settlement/outer.ts`（farm / wild / vegetation） | 语义移植 |
+| `parcelsOf` | `src/settlement/wards.ts` subdivide | 语义移植（Vanegas 2012 思路） |
+| `buildLandmarks` / `drawYamen` / `drawTemple` / `drawMarket` / `drawTower` | `src/settlement/landmarkWards.ts`、`compose/chinese.ts`、`zoning.ts` | 语义移植 |
+| `drawRoofRidges` / `drawCurbs` / 行道树 | `src/render/settlementMap.ts`（roofLines / pal.curb / treeLayers）、`generate.ts avenueTrees` | 语义移植 |
+
+```
+Copyright (c) 2026 Jianqi Pan
+Licensed under the MIT License.
+Source: https://github.com/Jannchie/cartographer
+Modifications: TypeScript → single-file HTML/JS prototype; explicit hashed RNG (ihash) instead of
+upstream rng objects; pixel-space step constants; added SiTian-specific layers (rectified blocks,
+street furniture, roof ridges) not present upstream.
+```
+
+原型**不进应用安装包**（`package.json` 的 `build.files` 不含 `prototype/`），MIT 全文见第 6 节。
+
+## 9. 观感参考（未复制代码）
+
+- **OSM Carto**（openstreetmap-carto）：CC0 1.0 公有领域；`FIELD_COLOR` / `ROAD` 的配色与线宽习惯参考，未复制其 CartoCSS 文件。
+- **Watabou MFCG**：只作量级水平尺，未复制代码。
+- **Magna Urbis**（AGPL-3.0）：只读 README 分层思想（架构对标），**未复制代码**（AGPL 不入本仓）。
+- **EU4 / Paradox** 截图：只作观感参考，不随包分发（`refs/src` 在 `.gitignore`）。

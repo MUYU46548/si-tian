@@ -155,6 +155,8 @@ CFG / SEED
 路缘石/人行道带覆盖 **100%**（4438 段，主街+主干两侧）· 主干行道树 **160 棵 / 14.8 棵每千px**（只种主干、避屋顶/地标/水）· 主干路口斑马线 **494 条**（贴主路口 ✓）。
 判据进 `--gate`：覆盖≥92% 且 树>0 且 密度≥1 棵/千px 且 斑马线贴主路口。A/B 图 `build/backup-street-render-20261217/ab-core.png`（4× 同机位）；读数 JSON `look-before.json` / `look-after1.json`（表见 §5 新读数）。
 
+**P10 修「路砍断房子」（2026-12-17）读数**：`rectifyCells` 面积修正 → **街区 405 画 / 四边 100% / 均边 4.00 / 长宽比中位 2.79**（原 1.81 是面积 bug 拉偏；均面积 1094px²，短边≈20 长边≈55）· 宗地 3851 · look 五项全过（密度比 2.29 · 公共空间 21.08% · 路缘石 100% · 行道树 186 棵 · 斑马线 494）。`drawBlocksMasked` 按路走廊擦穿街区层 → 房子不跨路。A/B `p10-zoom8.png`（8×）。
+
 形状读数（`--grain`，同一 seed；括号 = 5 seed 跨 seed 范围）：
 
 | 指标 | P0 前 | P0 后 | 口径 / 说明 |
@@ -434,6 +436,14 @@ P3 余项读数（`probe_city_proto.mjs --p3b --gate`，默认 seed；`--p3b --j
 - **河岸线只画陆地侧**：`drawWater` 里沿中心线偏移 `half+4.2/9.0`，用 `nearRiver.d > half` + `waterDist>2` + 避开支流/湖 三重过滤；不过滤就画进水里（`--p3` 水系判据会红）。
 - **台账过时需要回头改**：#9"尽端巷未做"其实 P2 已做；城门外接路原型 `extendCountryRoads` 已等价实现（上游 `routeGate` A* 是给内墙/庄园门的，主城门本就开在干道上）。本轮已更正 SOURCES。
 - **Magna Urbis 不是"抄几个函数"**：Rust/WASM + WebGL2/WebGPU + 115 文化 + 神经地形，架构级平台；README 六层（relief→water→settlements→towns→maps→edit）与司天路线同构，**分层思想已吸收、实现不搬**（AGPL 也不适合）。已记 SOURCES #8。
+
+**6.35 P10 修「房子被路砍断」的坑（2026-12-17）**
+- 🔴 **`rectifyCells` 面积写错了**：原式 `shortHalf = area / (2*longHalf) * shrink`，但矩形面积 = `4*longHalf*shortHalf` → 矩形 = **2× 原胞**（×0.94 后 1.88×），长宽比被拉成 1.81、均面积 1704。正解 `area*shrink/(4*longHalf)` → 面积守恒（中位 1094），长宽比回到 **2.79**（落在 2~4 硬区间）。修完 look 五项仍全过（密度比 2.29）。
+- **修完面积仍 73~88% 的里程被矩形压住**——因为 Voronoi 边界本来就不贴 lane（`cell 边中点→lane 中位 5px`，站点沿 lane 切段、两侧各量半格时相位错开；P7 时代就有 94% 单元被路穿）。这是**旧病**，P8 矩形化把它从"看不出来"变成"看得见"。
+- ✅ **画法层治本**：`drawBlocksMasked()` —— 街区层（含屋顶/大院/公园）先画到离屏 canvas，再用 `globalCompositeOperation='destination-out'` 沿 `streetGroups()` 的每档路 `stroke` 描出走廊（lineWidth = case||w + 2*人行道带 + 1.4），擦穿后 `drawImage` 贴回主画布，**随后才 drawStreets 画路**。房子/街区在路走廊处被整齐切断（路是街区之间的缝），再没有白线穿过屋顶。
+- `streetGroups()` 必须**缓存进 CITY_DATA._sg**：drawBlocksMasked 与 drawStreets 共用同一份（否则 two cleanNetwork runs 不一致）；盲巷 `blind` 也一并返回。探针里 fake ctx 的 `globalCompositeOperation`/`drawImage` 是无害 no-op，读数不受影响。
+- 离屏 canvas 用 `document.createElement('canvas')`（与 bakeStatic 同套路），probe 的沙箱用 `el()` stub 即可通过。
+- 🔴 **许可证**：原型大量移植 Cartographer（MIT，`Copyright (c) 2026 Jianqi Pan`），已在 `prototype/map-bing-style.html` 文件头、`THIRD_PARTY_NOTICES.md` §8、`版权与许可证.md` 登记；OSM Carto 是 **CC0-1.0**（原 SOURCES 里写的 GitHub 链接是 404，已更正为 `openstreetmap-carto/openstreetmap-carto`）；Magna Urbis 是 **AGPL-3.0**，只读 README 思想、未抄代码（§9 注明）。
 
 ## 7. 抄源映射（改算法前先看这里，别自己发明）
 
