@@ -1911,7 +1911,7 @@ function buildLandmarks(wall, arterials, cells) {
         const cand = { cx: f.cx, cy: f.cy, ang: c.ang, w, d, side };
         if (overlaps(cand, kind === 'tower' ? 18 : 9)) continue;
         const poly = f.cs;
-        const item = { kind, name: sp.name, cx: f.cx, cy: f.cy, ang: c.ang, side, w, d, area: w * d, poly, road: [c.x, c.y] };
+        const item = { kind, name: sp.name, cx: f.cx, cy: f.cy, ang: c.ang, side, w, d, area: w * d, poly, road: [c.x, c.y], plan: landmarkPlan(kind, w, d) };
         L.items.push(item);
         return item;
       }
@@ -1986,105 +1986,316 @@ function lmTree(u, v, r) {
   ctx.beginPath(); ctx.arc(u, v, r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(142,174,110,0.94)'; ctx.fill();
   ctx.strokeStyle = 'rgba(104,136,82,0.8)'; ctx.lineWidth = 0.6; ctx.stroke();
 }
-/** 院落地块：外围清出的台基 + 院内地面 + 院墙（两线：外粗墙 + 内细压边） */
-function lmPlot(w, d, ground, wallStroke) {
-  lmRect(0, 0, w + 5, d + 5, '#e8e1cf', '#c3b694', 1.0);
-  lmRect(0, 0, w, d, ground, null);
-  lmRect(0, 0, w, d, null, wallStroke, 1.9);
-  lmRect(0, 0, w - 2.8, d - 2.8, null, 'rgba(140,122,92,0.32)', 0.7);
+/** 院落地块 op 组：台基 + 院内地面 + 院墙（外粗墙 + 内细压边） */
+function lmPlotOps(w, d, ground, wallStroke) {
+  return [
+    { t: 'rect', u: 0, v: 0, w: w + 5, h: d + 5, fill: '#e8e1cf', stroke: '#c3b694', lw: 1.0 },
+    { t: 'rect', u: 0, v: 0, w, h: d, fill: ground },
+    { t: 'rect', u: 0, v: 0, w, h: d, stroke: wallStroke, lw: 1.9 },
+    { t: 'rect', u: 0, v: 0, w: w - 2.8, h: d - 2.8, stroke: 'rgba(140,122,92,0.32)', lw: 0.7 },
+  ];
 }
-/** 一档一档画：衙署（大门-仪门-大堂-后堂，六房/配殿夹院） */
-function drawYamen(w, d) {
-  lmPlot(w, d, '#f0e8d4', '#7b6b54');
-  lmRect(0, -17, 7, 18, '#e8dcc0', null);
-  lmRect(0, 16, 6, 18, '#e8dcc0', null);
-  lmRoof(0, -24.6, 15, 5.2, 'main');
-  lmRoof(-31.5, -13, 9, 19, 'mid');
-  lmRoof(31.5, -13, 9, 19, 'mid');
-  lmRoof(0, -6.5, 10.5, 4.0, 'main');
-  lmRect(0, 4.2, 40, 15.5, '#e4d8bd', '#b8a889', 0.7);
-  lmRoof(0, 4.0, 34, 11.5, 'main');
-  lmRoof(-30.5, 4, 9, 13, 'mid');
-  lmRoof(30.5, 4, 9, 13, 'mid');
-  lmRoof(0, 16.8, 23, 8, 'mid');
-  lmRoof(-17, 22.6, 14, 5.4, 'light');
-  lmRoof(17, 22.6, 14, 5.4, 'light');
-  for (const [u, v, r] of [[-23, -9.5, 2.2], [23, -9.5, 2.2], [-21, 15.5, 2.0], [21, 15.5, 2.0], [-35, 20, 1.9], [35, 20, 1.9]]) lmTree(u, v, r);
+/** 铺石广场 op（八角台 + 内铺网格）：市集/鼓楼/钟楼共用 */
+function lmPlazaOp(w, d, ch, fill, stroke, lw) {
+  return { t: 'plaza', w, d, ch, fill, stroke, lw };
 }
-/** 文庙：棂星门 - 泮池（桥） - 大成门 - 大成殿（重檐） - 两庑 - 明伦堂 */
-function drawTemple(w, d) {
-  lmPlot(w, d, '#f1ead7', '#86694f');
-  lmRect(0, -19.5, 6, 13, '#e9ddc2', null);
-  lmRect(0, 14, 6, 26, '#e9ddc2', null);
-  lmRoof(0, -25.4, 13, 4.4, 'main');
-  // 泮池：半圆水池 + 中轴石桥
-  ctx.beginPath(); ctx.ellipse(0, -16.2, 12, 5.4, 0, 0, Math.PI * 2);
-  ctx.fillStyle = '#b2dcf1'; ctx.fill();
-  ctx.strokeStyle = '#8ac6e4'; ctx.lineWidth = 1.1; ctx.stroke();
-  lmRect(0, -16.2, 3.2, 13.6, '#efe7d2', '#b19f7f', 0.7);
-  lmRoof(0, -6.2, 12.5, 4.2, 'main');
-  lmRoof(-30.5, 6, 7, 28, 'mid');
-  lmRoof(30.5, 6, 7, 28, 'mid');
-  lmRect(0, 9, 36, 18, '#e4d8bd', '#b8a889', 0.7);
-  lmRoof(0, 9, 30, 14.5, 'main');
-  lmRoof(0, 9, 17, 8, 'dark');
-  lmRoof(0, 22.6, 19, 7, 'mid');
-  for (const [u, v, r] of [[-20, -11.5, 2.1], [20, -11.5, 2.1], [-21, 20.5, 2.0], [21, 20.5, 2.0], [-12, 20, 1.8], [12, 20, 1.8]]) lmTree(u, v, r);
-}
-/** 市集：铺石广场 + 四排摊棚 + 中央市亭 */
-function drawMarket(w, d) {
-  const hw = w / 2, hd = d / 2, ch = 4;
-  const poly = [[-hw + ch, -hd], [hw - ch, -hd], [hw, -hd + ch], [hw, hd - ch], [hw - ch, hd], [-hw + ch, hd], [-hw, hd - ch], [-hw, -hd + ch]];
-  const trace = () => { ctx.beginPath(); poly.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath(); };
-  trace(); ctx.fillStyle = '#f5eedb'; ctx.fill();
-  ctx.strokeStyle = '#c8b892'; ctx.lineWidth = 1.3; ctx.stroke();
-  ctx.save(); trace(); ctx.clip();
-  ctx.strokeStyle = 'rgba(160,140,100,0.16)'; ctx.lineWidth = 0.7;
-  for (let x = -hw + 6; x < hw; x += 6) { ctx.beginPath(); ctx.moveTo(x, -hd); ctx.lineTo(x, hd); ctx.stroke(); }
-  for (let y = -hd + 6; y < hd; y += 6) { ctx.beginPath(); ctx.moveTo(-hw, y); ctx.lineTo(hw, y); ctx.stroke(); }
-  ctx.restore();
-  const rows = [-15, -6.2, 5.4, 14.6];
+/** 市集摊棚排（东方式）：4 排 × 7 摊（随机空 12%） */
+function lmStallOps(rows) {
+  const ops = [];
   rows.forEach((rv, ri) => {
     for (let k = 0; k < 7; k++) {
       const u = -27 + k * 9;
       if (ihash(k + 3, ri + 7, 1301) < 0.12) continue;
       const jx = (ihash(k, ri, 1302) - 0.5) * 1.2;
-      lmRoof(u + (u > 8 ? -2 : u < -8 ? 2 : 0) + jx, rv, 6.4, 4.0, (k + ri) % 2 ? 'stallA' : 'stallB', false);
+      ops.push({ t: 'roof', u: u + (u > 8 ? -2 : u < -8 ? 2 : 0) + jx, v: rv, w: 6.4, h: 4.0, tone: (k + ri) % 2 ? 'stallA' : 'stallB', ridge: false });
     }
   });
-  lmRect(0, 0, 10, 8, '#e8dcc0', '#b8a889', 0.7);
-  lmRoof(0, 0, 7.4, 5.6, 'main');
-  for (const [u, v] of [[-28.5, -18.6], [28.5, -18.6], [-28.5, 18.6], [28.5, 18.6]]) lmTree(u, v, 1.7);
+  return ops;
 }
-/** 鼓楼/钟楼：小广场 + 台基 + 两层楼身 */
-function drawTower(w, d) {
-  const hw = w / 2, hd = d / 2, ch = 3.2;
-  const poly = [[-hw + ch, -hd], [hw - ch, -hd], [hw, -hd + ch], [hw, hd - ch], [hw - ch, hd], [-hw + ch, hd], [-hw, hd - ch], [-hw, -hd + ch]];
-  const trace = () => { ctx.beginPath(); poly.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath(); };
-  trace(); ctx.fillStyle = '#f4edd9'; ctx.fill();
-  ctx.strokeStyle = '#c8b892'; ctx.lineWidth = 1.2; ctx.stroke();
-  ctx.save(); trace(); ctx.clip();
-  ctx.strokeStyle = 'rgba(160,140,100,0.16)'; ctx.lineWidth = 0.7;
-  for (let x = -hw + 6; x < hw; x += 6) { ctx.beginPath(); ctx.moveTo(x, -hd); ctx.lineTo(x, hd); ctx.stroke(); }
-  for (let y = -hd + 6; y < hd; y += 6) { ctx.beginPath(); ctx.moveTo(-hw, y); ctx.lineTo(hw, y); ctx.stroke(); }
-  ctx.restore();
-  lmRect(0, 0, 17, 15, '#e6d9bd', '#a8946f', 0.9);
-  lmRect(0, 0, 13.5, 11.5, '#efe4c8', '#c0ac86', 0.6);
-  lmRoof(0, 0, 10.6, 8.6, 'main');
-  lmRoof(0, 0, 6.2, 5.2, 'dark');
-  for (const [u, v] of [[-15, -12], [15, -12], [-15, 12], [15, 12]]) lmTree(u, v, 1.8);
+
+/** 地标形体计划（P15 文化建筑层，抄源 packs/classic/{eastern,western,wa,islamic} 的院落/寺观/教堂/清真寺盖法）：
+ *  纯几何 op 列表 —— 绘制 `runLandmarkPlan` 与探针读的 `item.plan` 是同一份（读数与画面同源）。
+ *  op：rect 屋顶/墙基/台 | roof 坡屋顶+脊 | tree 树 | plaza 铺石广场 | ellipse 水池/喷泉 | poly 石垣等实心多边形
+ *      dome 圆顶（伊斯兰：同心环+顶饰）| spire 尖顶（西式：菱顶+可选十字）| torii 鸟居（和风）
+ *  东方（默认＝既有观感基线，逐 op 等价旧画法）：四合院衙署 / 泮池文庙 / 摊棚市集 / 鼓楼；
+ *  西式：市政厅钟塔+十字 / 教堂尖塔+半圆后殿 / 喷泉广场 / 方塔钟楼尖顶；
+ *  和风：御殿双檐+池庭 / 鸟居+本堂+三重塔 / 町市摊棚 / 天守（石垣+三层层檐）；
+ *  伊斯兰：大清真寺（回廊+三圆顶+净池）/ 经学院（四面伊万+圆顶）/ 巴扎棚廊 / 宣礼塔（叠层+阳台+圆顶）。
+ *  只换"画什么形体"：占地（LM_SPEC）与选址（buildLandmarks）不动。 */
+function landmarkPlan(kind, w, d) {
+  const cul = CFG.culture || 'eastern';
+  const ops = [];
+  const rect = (u, v, ww, hh, fill, stroke, lw) => ops.push({ t: 'rect', u, v, w: ww, h: hh, fill, stroke, lw });
+  const roof = (u, v, ww, hh, tone, ridge = true) => ops.push({ t: 'roof', u, v, w: ww, h: hh, tone, ridge });
+  const tree = (u, v, r) => ops.push({ t: 'tree', u, v, r });
+  const ell = (u, v, rx, ry, fill, stroke, lw) => ops.push({ t: 'ellipse', u, v, rx, ry, fill, stroke, lw });
+  const dome = (u, v, rx, ry, fill, stroke, lw) => ops.push({ t: 'dome', u, v, rx, ry, fill, stroke, lw });
+  const spire = (u, v, hh, ww, fill, stroke, cross) => ops.push({ t: 'spire', u, v, w: ww, h: hh, fill, stroke, cross });
+  const plot = (ground, wall) => ops.push(...lmPlotOps(w, d, ground, wall));
+  if (cul === 'western') {
+    if (kind === 'yamen') {
+      // 市政厅：主厅 + 两翼 + 中央钟塔 + 尖顶 + 钟面
+      plot('#efe9da', '#8a7a60');
+      rect(0, 7, 54, 22, '#e6dfcf', '#b3a78d', 0.8);
+      roof(0, 5, 56, 16, 'main');
+      rect(-26, 9, 11, 16, '#e0d8c6', '#b3a78d', 0.7);
+      roof(-26, 7, 13, 12, 'mid');
+      rect(26, 9, 11, 16, '#e0d8c6', '#b3a78d', 0.7);
+      roof(26, 7, 13, 12, 'mid');
+      rect(0, -7, 14, 16, '#efe8d8', '#b0a389', 0.8);
+      roof(0, -12, 17, 8.5, 'mid');
+      spire(-0, -14, 11, 12, '#b08d64', '#7f6444', false);
+      ell(0, -6, 2.8, 2.8, '#f5efdd', '#8a7a60', 0.9);
+      for (const [u, v] of [[-33, -20], [33, -20], [-33, 20], [33, 20]]) tree(u, v, 2.0);
+      return ops;
+    }
+    if (kind === 'temple') {
+      // 教堂：中殿 + 耳堂 + 半圆后殿 + 西面钟塔尖顶十字
+      plot('#efe9da', '#8a7a60');
+      rect(0, 4, 22, 32, '#ece5d5', '#b3a78d', 0.8);
+      roof(0, 4, 24, 33, 'main');
+      rect(0, 1, 44, 9, '#e6dfcf', '#b3a78d', 0.7);
+      roof(0, 1, 46, 10, 'mid');
+      ell(0, 20, 9, 5.5, '#e6dfcf', '#b3a78d', 0.9);
+      rect(0, -12, 14, 10, '#efe8d8', '#b0a389', 0.8);
+      roof(0, -13.5, 16, 6, 'mid');
+      spire(0, -13, 11, 12, '#b08d64', '#7f6444', true);
+      for (const [u, v] of [[-27, -20], [27, -20], [-27, 18], [27, 18]]) tree(u, v, 1.9);
+      return ops;
+    }
+    if (kind === 'market') {
+      // 集市广场：铺石 + 摊棚 + 中央喷泉
+      ops.push(lmPlazaOp(w, d, 4, '#f5eedb', '#c8b892', 1.3));
+      ops.push(...lmStallOps([-13, 12.6]));
+      ell(0, 0, 8, 7, '#b2dcf1', '#8ac6e4', 1.0);
+      ell(0, 0, 3, 2.6, '#e9e3d2', '#b3a78d', 0.8);
+      for (const [u, v] of [[-28.5, -18.6], [28.5, -18.6], [-28.5, 18.6], [28.5, 18.6]]) tree(u, v, 1.7);
+      return ops;
+    }
+    // 钟楼：八角广场 + 方塔身 + 钟面 + 尖顶十字
+    ops.push(lmPlazaOp(w, d, 3.2, '#f4edd9', '#c8b892', 1.2));
+    rect(0, 3, 20, 13, '#e6dfcf', '#a8946f', 0.9);
+    rect(0, 0, 13, 11, '#efe8d8', '#b0a389', 0.8);
+    rect(-3, -2.6, 2.2, 4, '#8a7a60', null);
+    rect(3, -2.6, 2.2, 4, '#8a7a60', null);
+    ell(0, 3.2, 2.3, 2.3, '#f5efdd', '#8a7a60', 0.8);
+    roof(0, -6, 15, 5, 'mid');
+    spire(0, -6, 8, 12, '#b08d64', '#7f6444', true);
+    for (const [u, v] of [[-15, -12], [15, -12], [-15, 12], [15, 12]]) tree(u, v, 1.8);
+    return ops;
+  }
+  if (cul === 'wa') {
+    if (kind === 'yamen') {
+      // 御殿：双檐大殿 + 两翼 + 唐门 + 池庭
+      plot('#f0e8d4', '#7b6b54');
+      rect(0, 6, 44, 20, '#e8dcc0', '#b8a889', 0.7);
+      roof(0, 4, 48, 17, 'main');
+      roof(0, 4, 30, 9.5, 'main');
+      roof(-27, 9, 10, 16, 'mid');
+      roof(27, 9, 10, 16, 'mid');
+      rect(0, -21, 11, 8, '#e9dfc4', '#b8a889', 0.7);
+      roof(0, -23, 14, 5.5, 'mid');
+      ell(-16, 17, 8, 4.2, '#b2dcf1', '#8ac6e4', 1.0);
+      for (const [u, v, r] of [[16, 17, 2.4], [20, 13, 1.8], [-23, -5, 2.1], [23, -5, 2.1], [-2, 21, 2.0], [8, 21, 1.8]]) tree(u, v, r);
+      return ops;
+    }
+    if (kind === 'temple') {
+      // 寺社：鸟居 + 本堂 + 三重塔
+      plot('#f0ead6', '#7d6a52');
+      ops.push({ t: 'torii', u: 0, v: -18, w: 16, h: 8, color: '#b0452f' });
+      rect(0, 1, 26, 18, '#e9dfc4', '#b8a889', 0.7);
+      roof(0, -1, 30, 16, 'main');
+      roof(0, -1, 18, 8.5, 'dark');
+      rect(-26, 5, 9, 10, '#efe4c8', '#b0a389', 0.6);
+      roof(-26, 2.5, 13, 5.4, 'mid');
+      rect(-26, 0, 7, 7, '#efe4c8', '#b0a389', 0.6);
+      roof(-26, -2.5, 11, 5, 'mid');
+      rect(-26, -5, 5, 5, '#efe4c8', null);
+      roof(-26, -7.5, 9.5, 4.6, 'dark');
+      for (const [u, v, r] of [[20, -14, 2.3], [27, -6, 2.0], [18, 14, 2.2], [-8, 19, 2.0], [27, 16, 1.9]]) tree(u, v, r);
+      return ops;
+    }
+    if (kind === 'market') {
+      // 町市：铺石 + 摊棚 + 茶屋
+      ops.push(lmPlazaOp(w, d, 4, '#f5eedb', '#c8b892', 1.3));
+      ops.push(...lmStallOps([-14, -5, 5, 14]));
+      rect(0, 0, 12, 9, '#e9dfc4', '#b8a889', 0.7);
+      roof(0, 0, 14, 8, 'main');
+      for (const [u, v] of [[-28.5, -18.6], [28.5, -18.6], [-28.5, 18.6], [28.5, 18.6]]) tree(u, v, 1.7);
+      return ops;
+    }
+    // 天守：石垣台 + 白壁三层层檐
+    plot('#efe8d4', '#7b6b54');
+    ops.push({ t: 'poly', pts: [[-15, 12], [15, 12], [12, -12], [-12, -12]], fill: '#b9ad93', stroke: '#8b8271', lw: 1.1 });
+    rect(0, 0, 22, 16, '#efe9dc', '#b0a389', 0.7);
+    roof(0, 0, 18, 12, 'main');
+    rect(0, 0, 12, 8, '#efe9dc', '#b0a389', 0.6);
+    roof(0, 0, 10, 6.2, 'main');
+    roof(0, 0, 5.6, 3.6, 'dark');
+    for (const [u, v] of [[-17, 13], [17, 13], [-17, -13], [17, -13]]) tree(u, v, 1.8);
+    return ops;
+  }
+  if (cul === 'islamic') {
+    if (kind === 'yamen') {
+      // 大清真寺：两侧回廊 + 礼拜殿 + 大圆顶 + 二小圆顶 + 净池
+      plot('#efe7d2', '#8a7a60');
+      rect(-33, 2, 6, 40, '#e6dcc4', '#b8a889', 0.6);
+      rect(33, 2, 6, 40, '#e6dcc4', '#b8a889', 0.6);
+      rect(0, 14, 44, 16, '#e9dfc8', '#b8a889', 0.7);
+      ell(0, -10, 5.5, 3.8, '#b2dcf1', '#8ac6e4', 1.0);
+      dome(0, 11, 13, 11, '#eee7d6', '#b8ab92', 1.0);
+      dome(-19, 12, 5, 4.4, '#eee7d6', '#b8ab92', 0.9);
+      dome(19, 12, 5, 4.4, '#eee7d6', '#b8ab92', 0.9);
+      for (const [u, v] of [[-28, -18], [28, -18], [-28, 20], [28, 20]]) tree(u, v, 2.0);
+      return ops;
+    }
+    if (kind === 'temple') {
+      // 经学院：四面伊万围中庭 + 净池 + 小圆顶
+      plot('#efe7d2', '#8a7a60');
+      rect(0, 15, 38, 13, '#e8dcc0', '#b8a889', 0.7);
+      rect(0, -15, 38, 11, '#e8dcc0', '#b8a889', 0.7);
+      rect(-28, 0, 10, 36, '#e8dcc0', '#b8a889', 0.7);
+      rect(28, 0, 10, 36, '#e8dcc0', '#b8a889', 0.7);
+      ell(0, 0, 6, 4, '#b2dcf1', '#8ac6e4', 1.0);
+      dome(0, 13, 6, 5, '#eee7d6', '#b8ab92', 0.9);
+      for (const [u, v] of [[-19, 16], [19, 16], [-32, -21], [32, -21]]) tree(u, v, 1.9);
+      return ops;
+    }
+    if (kind === 'market') {
+      // 巴扎：几条有顶棚廊 + 两侧铺位
+      plot('#f0e8d4', '#8a7a60');
+      roof(-17, 0, 9, 36, 'stallB', false);
+      roof(17, 0, 9, 36, 'stallB', false);
+      roof(0, 0, 9, 36, 'stallA', false);
+      for (const [u, v] of [[-27, -13], [-27, 2], [-27, 15], [27, -13], [27, 2], [27, 15]]) rect(u, v, 5, 4, '#d8cdb4', '#b8a889', 0.5);
+      for (const [u, v] of [[-8.5, -15], [8.5, -15], [-8.5, 15], [8.5, 15]]) tree(u, v, 1.8);
+      return ops;
+    }
+    // 宣礼塔：方台 + 叠层收进 + 阳台环 + 小圆顶
+    plot('#efe7d2', '#8a7a60');
+    rect(0, 2, 20, 18, '#e6dcc4', '#a8946f', 0.8);
+    rect(0, 1, 13, 11, '#eee7d6', '#b8ab92', 0.7);
+    rect(0, 1, 16.5, 14.5, null, '#b8ab92', 0.7);
+    rect(0, 1, 9.5, 8, '#eee7d6', '#b8ab92', 0.7);
+    dome(0, 1, 4.8, 4.0, '#eee7d6', '#b8ab92', 0.9);
+    for (const [u, v] of [[-15, -12], [15, -12], [-15, 13], [15, 13]]) tree(u, v, 1.6);
+    return ops;
+  }
+  // 东方（默认＝既有基线）：逐 op 等价旧 drawYamen/drawTemple/drawMarket/drawTower
+  if (kind === 'yamen') {
+    plot('#f0e8d4', '#7b6b54');
+    rect(0, -17, 7, 18, '#e8dcc0', null);
+    rect(0, 16, 6, 18, '#e8dcc0', null);
+    roof(0, -24.6, 15, 5.2, 'main');
+    roof(-31.5, -13, 9, 19, 'mid');
+    roof(31.5, -13, 9, 19, 'mid');
+    roof(0, -6.5, 10.5, 4.0, 'main');
+    rect(0, 4.2, 40, 15.5, '#e4d8bd', '#b8a889', 0.7);
+    roof(0, 4.0, 34, 11.5, 'main');
+    roof(-30.5, 4, 9, 13, 'mid');
+    roof(30.5, 4, 9, 13, 'mid');
+    roof(0, 16.8, 23, 8, 'mid');
+    roof(-17, 22.6, 14, 5.4, 'light');
+    roof(17, 22.6, 14, 5.4, 'light');
+    for (const [u, v, r] of [[-23, -9.5, 2.2], [23, -9.5, 2.2], [-21, 15.5, 2.0], [21, 15.5, 2.0], [-35, 20, 1.9], [35, 20, 1.9]]) tree(u, v, r);
+    return ops;
+  }
+  if (kind === 'temple') {
+    plot('#f1ead7', '#86694f');
+    rect(0, -19.5, 6, 13, '#e9ddc2', null);
+    rect(0, 14, 6, 26, '#e9ddc2', null);
+    roof(0, -25.4, 13, 4.4, 'main');
+    ell(0, -16.2, 12, 5.4, '#b2dcf1', '#8ac6e4', 1.1);
+    rect(0, -16.2, 3.2, 13.6, '#efe7d2', '#b19f7f', 0.7);
+    roof(0, -6.2, 12.5, 4.2, 'main');
+    roof(-30.5, 6, 7, 28, 'mid');
+    roof(30.5, 6, 7, 28, 'mid');
+    rect(0, 9, 36, 18, '#e4d8bd', '#b8a889', 0.7);
+    roof(0, 9, 30, 14.5, 'main');
+    roof(0, 9, 17, 8, 'dark');
+    roof(0, 22.6, 19, 7, 'mid');
+    for (const [u, v, r] of [[-20, -11.5, 2.1], [20, -11.5, 2.1], [-21, 20.5, 2.0], [21, 20.5, 2.0], [-12, 20, 1.8], [12, 20, 1.8]]) tree(u, v, r);
+    return ops;
+  }
+  if (kind === 'market') {
+    ops.push(lmPlazaOp(w, d, 4, '#f5eedb', '#c8b892', 1.3));
+    ops.push(...lmStallOps([-15, -6.2, 5.4, 14.6]));
+    rect(0, 0, 10, 8, '#e8dcc0', '#b8a889', 0.7);
+    roof(0, 0, 7.4, 5.6, 'main');
+    for (const [u, v] of [[-28.5, -18.6], [28.5, -18.6], [-28.5, 18.6], [28.5, 18.6]]) tree(u, v, 1.7);
+    return ops;
+  }
+  ops.push(lmPlazaOp(w, d, 3.2, '#f4edd9', '#c8b892', 1.2));
+  rect(0, 0, 17, 15, '#e6d9bd', '#a8946f', 0.9);
+  rect(0, 0, 13.5, 11.5, '#efe4c8', '#c0ac86', 0.6);
+  roof(0, 0, 10.6, 8.6, 'main');
+  roof(0, 0, 6.2, 5.2, 'dark');
+  for (const [u, v] of [[-15, -12], [15, -12], [-15, 12], [15, 12]]) tree(u, v, 1.8);
+  return ops;
 }
-/** 地标绘制（在 drawStreets 之后：院墙/广场压住穿过的街线，街道终止于院墙外） */
+
+/** 执行地标形体计划（局部坐标；调用方已 translate/rotate/scale(side)） */
+function runLandmarkPlan(plan) {
+  for (const op of plan) {
+    if (op.t === 'rect') lmRect(op.u, op.v, op.w, op.h, op.fill || null, op.stroke || null, op.lw);
+    else if (op.t === 'roof') lmRoof(op.u, op.v, op.w, op.h, op.tone, op.ridge !== false);
+    else if (op.t === 'tree') lmTree(op.u, op.v, op.r);
+    else if (op.t === 'plaza') {
+      const hw = op.w / 2, hd = op.d / 2, ch = op.ch;
+      const poly = [[-hw + ch, -hd], [hw - ch, -hd], [hw, -hd + ch], [hw, hd - ch], [hw - ch, hd], [-hw + ch, hd], [-hw, hd - ch], [-hw, -hd + ch]];
+      const trace = () => { ctx.beginPath(); poly.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath(); };
+      trace(); ctx.fillStyle = op.fill; ctx.fill();
+      ctx.strokeStyle = op.stroke; ctx.lineWidth = op.lw; ctx.stroke();
+      ctx.save(); trace(); ctx.clip();
+      ctx.strokeStyle = 'rgba(160,140,100,0.16)'; ctx.lineWidth = 0.7;
+      for (let x = -hw + 6; x < hw; x += 6) { ctx.beginPath(); ctx.moveTo(x, -hd); ctx.lineTo(x, hd); ctx.stroke(); }
+      for (let y = -hd + 6; y < hd; y += 6) { ctx.beginPath(); ctx.moveTo(-hw, y); ctx.lineTo(hw, y); ctx.stroke(); }
+      ctx.restore();
+    } else if (op.t === 'ellipse') {
+      ctx.beginPath(); ctx.ellipse(op.u, op.v, op.rx, op.ry, 0, 0, Math.PI * 2);
+      if (op.fill) { ctx.fillStyle = op.fill; ctx.fill(); }
+      if (op.stroke) { ctx.strokeStyle = op.stroke; ctx.lineWidth = op.lw || 1; ctx.stroke(); }
+    } else if (op.t === 'poly') {
+      ctx.beginPath(); op.pts.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath();
+      if (op.fill) { ctx.fillStyle = op.fill; ctx.fill(); }
+      if (op.stroke) { ctx.strokeStyle = op.stroke; ctx.lineWidth = op.lw || 1; ctx.stroke(); }
+    } else if (op.t === 'dome') {
+      ctx.beginPath(); ctx.ellipse(op.u, op.v, op.rx, op.ry, 0, 0, Math.PI * 2);
+      ctx.fillStyle = op.fill; ctx.fill();
+      ctx.strokeStyle = op.stroke; ctx.lineWidth = op.lw || 1; ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(op.u, op.v - op.ry * 0.16, op.rx * 0.42, op.ry * 0.42, 0, 0, Math.PI * 2);
+      ctx.lineWidth = 0.7; ctx.stroke();
+      ctx.beginPath(); ctx.arc(op.u, op.v, 1.1, 0, Math.PI * 2); ctx.fillStyle = op.stroke; ctx.fill();
+    } else if (op.t === 'spire') {
+      const hw = op.w / 2, top = op.v - op.h, mid = op.v - op.h / 2;
+      ctx.beginPath(); ctx.moveTo(op.u, op.v); ctx.lineTo(op.u + hw, mid); ctx.lineTo(op.u, top); ctx.lineTo(op.u - hw, mid); ctx.closePath();
+      ctx.fillStyle = op.fill; ctx.fill();
+      ctx.strokeStyle = op.stroke; ctx.lineWidth = 0.9; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(op.u, op.v); ctx.lineTo(op.u, top); ctx.stroke();
+      if (op.cross) {
+        ctx.beginPath(); ctx.moveTo(op.u, top - 0.6); ctx.lineTo(op.u, top - 4.2);
+        ctx.moveTo(op.u - 2.2, top - 2.8); ctx.lineTo(op.u + 2.2, top - 2.8);
+        ctx.strokeStyle = '#7f6444'; ctx.lineWidth = 1.1; ctx.stroke();
+      }
+    } else if (op.t === 'torii') {
+      const hw = op.w / 2, h = op.h;
+      ctx.fillStyle = op.color || '#b0452f';
+      ctx.fillRect(op.u - hw, op.v - h, 1.7, h);
+      ctx.fillRect(op.u + hw - 1.7, op.v - h, 1.7, h);
+      ctx.fillRect(op.u - hw - 1.2, op.v - h - 1.4, op.w + 2.4, 1.8);
+      ctx.fillRect(op.u - hw + 0.8, op.v - h * 0.56, op.w - 1.6, 1.2);
+    }
+  }
+}
+/** 地标绘制（在 drawStreets 之后：院墙/广场压住穿过的街线，街道终止于院墙外）；
+ *  P15：按文化形体计划（it.plan，landmarkPlan 生成、探针同读一份）执行 —— 不再写死一套院落画法。 */
 function drawLandmarks() {
   const LM = CITY_DATA.landmarks;
   if (!LM || !LM.items) return;
   for (const it of LM.items) {
     ctx.save();
     ctx.translate(it.cx, it.cy); ctx.rotate(it.ang); ctx.scale(1, it.side);
-    if (it.kind === 'yamen') drawYamen(it.w, it.d);
-    else if (it.kind === 'temple') drawTemple(it.w, it.d);
-    else if (it.kind === 'market') drawMarket(it.w, it.d);
-    else if (it.kind === 'tower') drawTower(it.w, it.d);
+    runLandmarkPlan(it.plan);
     ctx.restore();
   }
 }

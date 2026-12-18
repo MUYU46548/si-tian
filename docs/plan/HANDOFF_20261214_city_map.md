@@ -28,6 +28,9 @@
 > **2026-12-18 生成器 P14（四文化形态）**：`CFG.culture`（eastern 默认 / western / wa / islamic，`?culture=`）+ 面板「文化」下拉；`CULTURE` 表
 > 只改生成器倾向（场权 wob/turn/ring/river/road + 街距 lane/main/blk + 尽端巷 blind + 面宽 lotW + 内院 court + 大院 estate + 词表与命名池）；
 > **eastern 全 1 倍 = 既有基线**（几何哈希 `3f8c2170` 与 HEAD 相同，默认画布像素一致）；`--cultures` 七项判据（§5 / §6.38）。
+> **2026-12-18 文化建筑层 P15（地标形体）**：地标改**形体计划** `landmarkPlan(kind,w,d)`（纯几何 op 表 → `item.plan` 存 `CITY_DATA`，
+> `drawLandmarks → runLandmarkPlan` 执行、探针读同一份）；东方=既有院落画法逐 op 等价（画布与 P14 逐像素一致）· 西式=尖顶+十字/教堂/喷泉广场/钟楼 ·
+> 和风=鸟居/石垣天守三层檐/御殿池庭/町市 · 伊斯兰=圆顶大清真寺/经学院/巴扎棚廊/宣礼塔；`--cultures` 加「地标形体」判据（§5 / §6.39）。
 > **行号会随改动漂移**，按函数名检索，别按行号定位。
 
 ---
@@ -132,6 +135,7 @@ CFG / SEED
 | 桥 | `pairBridges` `riverFrame` | 跨江断头街配对成桥 |
 | 时代 | `CFG.era` `ERA` `eraNow` `ERA_WORDS` `eraWords` `WALL_PAL` `wallPal` `MOAT_PAL` | 墙形制/壕种类/门数/街宽倍率/完整度/开城拆墙（`ERA` 唯一来源）；`ERA_WORDS` = 时代词表（POI 名/坊-街后缀/官道-公路名/鼓楼-钟楼，只在默认文化 eastern 生效） |
 | 文化（P14） | `CFG.culture` `CULTURE` `cultureNow` `wordsNow` `namePoolOf` `nameAt` `cityNameAt` | 四文化形态：`CULTURE[c].field`（wob/turn/ring/ringReach/river/road）、`sep`（lane/main）、`blk`、`blind`、`lotW`、`court`、`estate` + `words`（POI/坊后缀/官道/楼）+ `pool`/`cities` 命名池；**eastern 全 1 倍 = 既有观感基线**（其它三族改形态倾向，不改城郭/时代） |
+| 地标形体（P15） | `landmarkPlan` `runLandmarkPlan` `lmPlotOps` `lmPlazaOp` `lmStallOps` | 文化地标形体计划：`CITY_DATA.landmarks.items[].plan` = 纯几何 op 列表（`rect/roof/tree/plaza/ellipse/poly/dome/spire/torii`）；`drawLandmarks` 逐 op 执行（探针 `--cultures` 读同一份）；只换形体，不改占地 `LM_SPEC`/选址 |
 | 地标·公共空间（P5） | `LM_SPEC` `LM_ROOF` `buildLandmarks` `arterialJunctions` `drawLandmarks` `drawYamen` `drawTemple` `drawMarket` `drawTower` `lmRect` `lmRoof` `lmTree` `lmPlot` | 沿主干街选址（离城心最近的主街=衙署、170px 环=文庙、主街十字旁=鼓楼、靠江=市集），OBB 不重叠；矩形院落/广场：墙、院、门、正殿、配殿、两庑、泮池、摊棚都按占地画（`CITY_DATA.landmarks`） |
 | 街区定性（P5） | `classifyCells` `ringNorm` `drawCellGreen` `cellAngle` | `cell.cover`：built 建成 / park 公园 / orchard 园圃 / belt 墙根绿带 / edge 墙外 / river 江面 / lm 地标 / out 城外；沿墙 20 扇区成片、滨江按江段成片、环湖 = 公园、中圈 64px 粗格成片园圃（`CITY_DATA.greenStats`） |
 | 密度梯度（P5） | `buildCity` 的 `grain` / `trunkGrain`、`parcelsOf(..., dens)` | 径向系数：城心 1.24 → 墙根 0.62（主干 1.10→0.76）；`parcelsOf` 的 dens 决定面宽（城心 ×0.72 / 墙根 ×1.32）、内院切片与宗地着色档 |
@@ -271,6 +275,18 @@ P14 生成器·四文化形态（2026-12-18；`probe_city_proto.mjs --cultures -
 七项判据全过：四文化宗地几何哈希互异（eastern `3f8c2170` = HEAD 基线）· 词表四套互异且字面正确（含城名/坊后缀/楼/官道）· 西式环向度最高（61.6% vs 27.9~37.5%）· 伊斯兰尽端巷最高且 >8%（35.1%，街坊大：213 街区最少）· 和风宗地最细（均 51px²，巷 81 条最多）· 东方 = 既有基线（499/3851/0%）· 同 seed 同文化两次加载哈希一致。
 口径：均宗地 = 城内 built 街区宗地多边形面积均值；正交度 = 街道方向 mod 90° 主峰 ±4° 的里程占比；环向度 = 段方向与城心切向 |cos|>0.9 的里程占比；尽端巷% = `blind` 里程 / 街网里程。
 截图 `build/round-1218-culture/culture-{eastern,western,wa,islamic}.png`（同机位 1×）+ `zoom-{wa,islamic}.png`（z=2.2）；eastern 画布区与改前像素一致（`y≥320` 与 `x≥260,y≥260` diff 皆空）。调参试过 eastern 改场权偏正交（turn .15 / road 1.4 → 正交度 38.2%）但会挪动既有基线读数，已回退为全 1 倍。
+
+P15 文化建筑层·地标形体（2026-12-18；同一 `--cultures --gate` 的「地标形体」判据，读数 = `item.plan` 的 op 计数）：
+
+| 文化 | yamen 位（衙署/市政厅/御殿/清真寺） | temple 位（文庙/教堂/寺社/经学院） | market 位（市集/集市/市/巴扎） | tower 位（鼓楼/钟楼/天守/宣礼塔） |
+|---|---|---|---|---|
+| eastern 东方 | roof 10 · rect 7 · tree 6（多进院落） | roof 7 · rect 8 · ell 1 泮池 | roof 25 摊棚 · plaza 1 | roof 2 · rect 2 · plaza 1 |
+| western 西式 | spire 1 · roof 4 · ell 1 钟面 | spire 1 · roof 3 · ell 1 后殿 | roof 12 · plaza 1 · ell 2 喷泉 | spire 1 · roof 1 · ell 1 钟面 · plaza 1 |
+| wa 和风 | roof 5 · ell 1 池庭 | torii 1 · roof 5（含三重塔） | roof 25 · plaza 1 | poly 1 石垣 · roof 3 · rect 6 |
+| islamic 伊斯兰 | dome 3 大清真寺 · ell 1 净池 | dome 1 经学院 | roof 3 棚廊 · rect 10 | dome 1 · rect 8 宣礼塔 |
+
+判据（forms）全过：四套 op 签名互异 · 东方 院落（yamen roof≥6 + 文庙 ell≥1，无 dome/spire/torii）· 西式 市政厅/教堂/钟楼三处 spire≥1 且无 dome · 和风 天守 poly≥1(石垣)+roof≥3、寺社 torii≥1 且无 dome/spire · 伊斯兰 清真寺 dome≥3、经学院 dome≥1、宣礼塔 dome≥1 且无 spire/torii。
+东方重构后画布与 P14 逐像素一致：`build/round-1218-forms/p15-eastern.png` vs `build/round-1218-culture/culture-eastern.png` 全文 diff 只有状态栏计时 (1007,30)-(1111,40)；`y≥320` 与 `x≥230,y≥250` 两区 diff 皆空。三族近景 `build/round-1218-forms/zoom-{western,wa,islamic}.png`（z=2.4）+ `full-*.png` 人眼看。`landmarkPlan(kind,w,d)` 只读 `CFG.culture`；占地 `LM_SPEC`（78×52 / 70×54 / 66×44 / 40×32）与选址 `buildLandmarks` 未动 → `--look` 地标面积/区位不漂。
 
 ## 6. 坑（都踩过，别再踩）
 
@@ -504,6 +520,15 @@ P14 生成器·四文化形态（2026-12-18；`probe_city_proto.mjs --cultures -
 - 探针 `--cultures` 每文化一个子进程（同 `--grow-snap` 的子进程坑）；读数从 `CITY_DATA` / `landSegments(l, 0, 0.14)` 现算，别读状态栏文字。`--culture-snap --file <旧版>` 可核对旧版基线哈希（eastern 与 HEAD 同为 `3f8c2170`）。
 - 未抄的下一层（别写进"已完成"）：**地标形体差异化**（西式教堂钟楼 / 和风天守 / 伊斯兰清真寺圆顶+宣礼塔 —— 现在只换词表名字，仍是同一套 4 处地标画法）、里坊坊墙与中轴宫城、和风方环武家地/町人地分层、伊斯兰大清真寺+巴扎的街坊结构。本轮是**街网/街区/宗地/词表/命名**层面的四文化形态。
 
+**6.39 P15 文化建筑层（地标形体）的坑（2026-12-18）**
+- 形体 = **数据**（`CITY_DATA.landmarks.items[].plan` 的 op 表），不是各写一套 draw 函数：`drawLandmarks` 只做 `runLandmarkPlan(it.plan)`；`--cultures` 读同一份 `plan` 判"画家在画什么"——与 P7 的教训（计数绿≠画面对）互补：数据同源 + 人眼看图。
+- 东方翻译成 plan **必须逐 op 保持原顺序/参数**：`lmPlot` 4 个 rect（fill→stroke 语义、`lmRect` 同参）、`drawMarket`/`drawTower` 的 plaza 是 `trace→fill→stroke→save→clip→grid→restore`（`plaza` op 原样复刻）、`lmRoof` 的 `ridge` 参数（摊棚 `ridge:false`）。改完用同机位截图像素 diff 验证（P15 只差状态栏计时 (1007,30)-(1111,40)）。
+- plan 是**俯视局部坐标**（u 沿街、v 进深；`it.ang`/`side` 由布局给）：别画"竖起来的塔身"——层叠用**同心收进的平面**（天守：poly 石垣 → rect → roof×3 逐层收；宣礼塔：方台叠层 + dome；钟楼：基座 + 塔身 + 钟面 + 尖顶菱形）。
+- `spire` 的 `v` 是**底边**（顶点 `v-h`），`torii` 的 `v` 也是底边（高 `h` 向上）；坐标超出 `plot`（w/2+2.5, d/2+2.5）就会出院子压到邻街——`buildLandmarks` 只按 `w×d`（LM_SPEC）避让，**别把塔画得比占地大**。
+- 符号型 op（`dome` 同心环+顶饰 / `spire` 菱形+十字 / `torii` 朱色鸟居）是为 1× 可读的**符号化**画法，不是俯视真实投影；`dome` 俯视是圆（别画半圆拱）。
+- 新文化若再加：在 `landmarkPlan` 的 `kind` 分支持续加 op 即可；`--cultures` 的 forms 判据是硬编码四族断言（同 P12/VOCAB 纪律，新增要同步）。
+- 未抄（下一层）：街坊级结构（里坊坊墙 + 中轴宫城按坊排列、和风武家地/町人地/寺町分层、伊斯兰大清真寺 + 巴扎的街坊组织）——那要动街区生成（`cellSites` / `classifyCells`），不是地标层。
+
 ## 7. 抄源映射（改算法前先看这里，别自己发明）
 
 | 本文件 | 上游（`E:/CODE/CangKu/Temp/cartographer-src`，MIT） | 台账 |
@@ -522,9 +547,10 @@ P14 生成器·四文化形态（2026-12-18；`probe_city_proto.mjs --cultures -
 | `FIELD_COLOR` / `PAL` | OSM Carto 的 landuse 配色与道路描边习惯 | #10 |
 | 人口连续生长（P13：`birthOf`/`lotBirth`/`formBirth`、`drawBlocks` 按 `CFG.pop` 挑户） | `src/settlement/history.ts`：`groupForm`（`GROUP_ORDER 0.8` 位置 + `0.2` 哈希的入住先后）+ `schedule`（整片形态一次建成 / 民居逐户入住 / 没住人的街区仍是田野）+ 上游 `people.ts` 的"户"口径 | #6 |
 | 四文化形态（P14：`CULTURE` / `cultureNow` / `wordsNow` / `pool`+`cities` 命名池） | `packs/classic/{eastern,western,wa,islamic}/index.ts`（traits / motifBias / plans / lexicon）+ `islamic/style.ts streets(t)`（`streetMajor×2.3 / streetMinor×0.5 / blind .9` = derb 尽端巷）+ `settlement/tensor.ts fieldTraits`（motifBias：西式 concentric 1.3 / 东方 spine 1.4 / 和风 spine 1.5 / 伊斯兰 drift 2.2） | #6 |
+| 地标形体计划（P15：`landmarkPlan` / `runLandmarkPlan` / `lmPlotOps` / `lmPlazaOp` / `lmStallOps`） | `compose/chinese.ts` 中轴院落（东方，P5 已抄）+ `compose/core.ts` composer 思想；`packs/classic/wa/style.ts`（御殿/寺社/天守 `shiro`+`tenshu`）与 `jokamachi-build`（武家屋敷/町家）；`packs/classic/islamic/style.ts`（清真寺圆顶/经学院伊万/巴扎棚廊/宣礼塔 `medina`）；`packs/classic/western`（教堂/市政厅/钟楼尖顶） | #6 |
 
-**没抄的部分**：地标形体差异化（教堂/天守/清真寺圆顶的院落画法）、里坊坊墙与中轴宫城、和风武家地/町人地分层、伊斯兰大清真寺+巴扎的街坊结构 —— 见 §6.38 末条（下一层再做）。
-（P13 已抄：人口连续生长 → `birthOf` / `lotBirth` / `formBirth` / `CFG.pop`，`--grow` 七项闸门；P14 已抄：四文化形态 → `CULTURE` 倍率表 + 词表/命名池，`--cultures` 七项闸门。）
+**没抄的部分**：街坊级结构 —— 里坊坊墙与中轴宫城按坊排列、和风武家地/町人地/寺町分层、伊斯兰大清真寺+巴扎的街坊组织（要动 `cellSites`/`classifyCells` 的街区生成，非地标层；见 §6.39 末条）。
+（P13 已抄：人口连续生长 → `birthOf` / `lotBirth` / `formBirth` / `CFG.pop`，`--grow` 七项闸门；P14 已抄：四文化形态 → `CULTURE` 倍率表 + 词表/命名池，`--cultures` 七项闸门；P15 已抄：文化地标形体 → `landmarkPlan` op 表 + `runLandmarkPlan`，`--cultures` 加地标形体判据。）
 （P3 已抄：瓮城 `barbican` → `makeBarbican`、标注避让 → `layoutLabels`。）
 （P9 抄源收尾 2026-12-17 已抄：棱堡 `bastioned` → `drawBastion`、屋脊 `roofLines` → `drawRoofRidges`、等距线 → 江岸水位痕；
  城门外接路原型 `extendCountryRoads` 已等价实现，上游 `routeGate` 的 A* 是给内墙/庄园门的，不照搬。）
@@ -566,7 +592,8 @@ P14 生成器·四文化形态（2026-12-18；`probe_city_proto.mjs --cultures -
 2. **街区几何层（P0 遗留）**：街区四边率结构性 ~8%（§6.23）——要"方正街区/高四边率"需换几何（街区=路网面，或对齐站点行），
    不是场/街距参数能解；不阻塞 P3，但别在调参上继续磨四边率。
 3. **语义可配置**：`ERA_WORDS` 已按时代切 POI/坊街/路名 + 桥/关厢名；`NAME_A/NAME_B`（城/坊/江名用字）仍硬编码前现代，纯“世界观→词表”配置未做。
-4. **生成器阶段**：两项都已做（2026-12-18）—— **人口连续生长 P13**（`CFG.pop` + `birthOf/lotBirth/formBirth` + `--grow` 七项，§5 / §6.37）· **四文化形态 P14**（`CFG.culture` + `CULTURE` + `--cultures` 七项，§5 / §6.38）。剩的是"下一层"（见 §6.38 末条）：地标形体/院落/坊墙这类更细的文化建筑层。
+4. **生成器阶段**：三项都已做（2026-12-18）—— **人口连续生长 P13**（`CFG.pop` + `birthOf/lotBirth/formBirth` + `--grow` 七项，§5 / §6.37）· **四文化形态 P14**（`CFG.culture` + `CULTURE` + `--cultures` 七项，§5 / §6.38）· **文化建筑层 P15**（地标形体计划 `landmarkPlan`/`runLandmarkPlan` + `--cultures` 地标形体判据，§5 / §6.39）。
+   剩「街坊级结构」下一层（§6.39 末条：里坊坊墙/和风武家地分层/大清真寺+巴扎街坊，要动街区生成）。
 5. **P4 接线**（观感稳定后再做；暮雨 2026-12-17 明确**暂不做**）：生成器进产品 `cityPlan.js` + px→米（§8）。
 
 ## 10. 不许做的事

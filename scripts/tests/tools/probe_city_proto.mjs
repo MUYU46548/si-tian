@@ -11,7 +11,7 @@
 //   node scripts/tests/tools/probe_city_proto.mjs --grow [--gate] [--json] [--seed N]
 //                                                                 # P13 生成器·人口连续生长：已建户数单调↑/嵌套/几何不动/先城心/可复现
 //   node scripts/tests/tools/probe_city_proto.mjs --cultures [--gate] [--json] [--seed N]
-//                                                                 # P14 生成器·四文化形态：东方/西式/和风/伊斯兰 形态与词表读数
+//                                                                 # P14/P15 四文化形态：东方/西式/和风/伊斯兰 形态、词表与地标形体读数
 //   node scripts/tests/tools/probe_city_proto.mjs --look [--gate] [--json]
 //                                                                 # 观感二轮三读数：公共空间占比 / 核心vs外缘密度比 / 主干道对比度
 //   node scripts/tests/tools/probe_city_proto.mjs --sweep         # 多 seed × 三骨架，只出结论行
@@ -775,6 +775,13 @@ if (args.includes('--culture-snap')) {
     }
   }
   for (const l of (D.blind || [])) for (const p of l) { mix(p[0]); mix(p[1]); }
+  // 地标形体计划（P15）：同一份 item.plan 即 drawLandmarks 执行的 op 列表（读数与绘制同源）
+  const forms = {};
+  for (const it of (D.landmarks && D.landmarks.items) || []) {
+    const c = {};
+    for (const op of it.plan || []) c[op.t] = (c[op.t] || 0) + 1;
+    forms[it.kind] = { n: (it.plan || []).length, rect: c.rect || 0, roof: c.roof || 0, dome: c.dome || 0, spire: c.spire || 0, torii: c.torii || 0, poly: c.poly || 0, plaza: c.plaza || 0, ell: c.ellipse || 0, tree: c.tree || 0 };
+  }
   const m = measure(P);
   const L = D.labels || {};
   const pois = (L.pois || []).slice(0, 3).map((p) => p[0]);
@@ -787,16 +794,18 @@ if (args.includes('--culture-snap')) {
     orthShare: totLen ? peak / totLen : 0, ringShare: totLen ? ringLen / totLen : 0,
     blindRatio: m.blindRatio, blindN: (D.blind || []).length,
     lanes: (D.minor || []).length, mains: (D.major || []).length, trunks: (D.arterials || []).length,
-    segLen: Math.round(totLen),
+    segLen: Math.round(totLen), forms,
   };
   process.stdout.write(JSON.stringify(res) + '\n');
   process.exit(0);
 }
 
-// ── --cultures：生成器 · 四文化形态（P14）──────────────────────────────────────
+// ── --cultures：生成器 · 四文化形态（P14）+ 文化地标形体（P15）─────────────────
 //  语义抄源 packs/classic/{eastern,western,wa,islamic} + tensor.ts motifBias：
 //  eastern 东方里坊（既有基线）· western 西式同心环（绕教堂/市场成环）· wa 和风城下町（脊街 + 町家窄面宽 + 武家屋敷多）
 //  islamic 伊斯兰麦地那（街巷散漫 + 尽端巷 derb + 内院宅）
+//  地标形体（P15）：item.plan 的 op 计数（dome/spire/torii/poly/roof/rect/plaza/ell）—
+//  东方院落 / 西式尖顶+十字 / 和风鸟居+石垣天守 / 伊斯兰圆顶大清真寺+宣礼塔。
 //  判据：① 四文化同 seed 宗地几何哈希互异 ② 词表四套互异且字面正确（含城名/坊后缀/楼名/官道名）
 //        ③ 环向度 western 最高 ④ 尽端巷比例 islamic 最高且 >8% ⑤ 宗地均面积 wa 最小（町家细碎）
 //        ⑥ 东方 = 既有观感基线（街区 499 / 宗地 3851 / 尽端巷 0%，文化倍率全 1 不改默认读数）
@@ -823,6 +832,18 @@ if (args.includes('--cultures')) {
       && v.highway.every((h, i) => s.highway[i] === h);
   };
   const vocabText = (s) => s.pois.join('/') + '·' + s.ward + '·' + s.tower + '·' + s.highway.join('/');
+  // 地标形体（P15）：看 item.plan 的 op 计数 —— 东方院落 / 西式尖顶+十字 / 和风鸟居+石垣天守 / 伊斯兰圆顶+宣礼塔
+  const formSig = (f) => Object.keys(f || {}).sort().map((k) => `${k}:${f[k].dome}/${f[k].spire}/${f[k].torii}/${f[k].poly}/${f[k].roof}/${f[k].rect}/${f[k].plaza}/${f[k].ell}`).join('|');
+  const anyOp = (s, op) => Object.values(s.forms || {}).reduce((a, x) => a + (x[op] || 0), 0);
+  const fm = (s) => s.forms || {};
+  const formsTest = {
+    distinct: new Set(snaps.map((s) => formSig(s.forms))).size === 4,
+    eastern: (fm(by.eastern).yamen || {}).roof >= 6 && (fm(by.eastern).temple || {}).ell >= 1 && anyOp(by.eastern, 'dome') === 0 && anyOp(by.eastern, 'spire') === 0 && anyOp(by.eastern, 'torii') === 0,
+    western: (fm(by.western).temple || {}).spire >= 1 && (fm(by.western).tower || {}).spire >= 1 && (fm(by.western).yamen || {}).spire >= 1 && anyOp(by.western, 'dome') === 0 && anyOp(by.western, 'torii') === 0,
+    wa: (fm(by.wa).tower || {}).poly >= 1 && (fm(by.wa).tower || {}).roof >= 3 && (fm(by.wa).temple || {}).torii >= 1 && anyOp(by.wa, 'dome') === 0 && anyOp(by.wa, 'spire') === 0,
+    islamic: (fm(by.islamic).yamen || {}).dome >= 3 && (fm(by.islamic).temple || {}).dome >= 1 && (fm(by.islamic).tower || {}).dome >= 1 && anyOp(by.islamic, 'spire') === 0 && anyOp(by.islamic, 'torii') === 0,
+  };
+  const formsOk = Object.values(formsTest).every(Boolean);
   const test = {
     distinct: new Set(snaps.map((s) => s.geomHash)).size === 4,
     vocab: snaps.every(vocabOk) && new Set(snaps.map(vocabText)).size === 4,
@@ -832,6 +853,7 @@ if (args.includes('--cultures')) {
     // 东方 = 既有观感基线（P14 文化倍率全 1）：默认文化不许把已验收的观感基线挪动 —— 街区 499 / 宗地 3851 / 无尽端巷
     base: by.eastern.cells === 499 && by.eastern.lots === 3851 && by.eastern.blindRatio === 0,
     repro: rep.geomHash === by.western.geomHash && rep.lots === by.western.lots,
+    forms: formsOk,
   };
   const bad = Object.values(test).filter((v) => !v).length;
   if (args.includes('--json')) { process.stdout.write(JSON.stringify({ snaps, test }) + '\n'); process.exit(0); }
@@ -841,6 +863,9 @@ if (args.includes('--cultures')) {
     console.log(`${s.culture.padEnd(7)} ${s.city.padEnd(4)} ${String(s.cells).padStart(4)} ${String(s.lots).padStart(4)}  ${s.meanLotArea.toFixed(0).padStart(7)}  ${String(s.lanes).padStart(3)}/${String(s.mains).padStart(3)}/${String(s.trunks).padStart(3)}  ${(s.orthShare * 100).toFixed(1).padStart(5)}%  ${(s.ringShare * 100).toFixed(1).padStart(5)}%  ${(s.blindRatio * 100).toFixed(1).padStart(6)}%  ${vocabText(s)}`);
   }
   console.log(`判据（cultures）：几何互异 ${test.distinct ? '✓' : '✗'} · 词表 ${test.vocab ? '✓' : '✗'} · 西式环向最高 ${test.ring ? '✓' : '✗'} · 伊斯兰尽端巷最高(>8%) ${test.blind ? '✓' : '✗'} · 和风宗地最细 ${test.lot ? '✓' : '✗'} · 东方=既有基线(499/3851/0%) ${test.base ? '✓' : '✗'} · 可复现 ${test.repro ? '✓' : '✗'}`);
+  console.log('地标形体（op 计数：圆顶/尖顶/鸟居/石垣poly/坡顶/墙基rect/广场/水池）：');
+  for (const s of snaps) console.log(`  ${s.culture.padEnd(7)} ` + Object.entries(s.forms || {}).map(([k, v]) => `${k}[${v.dome}/${v.spire}/${v.torii}/${v.poly}/${v.roof}/${v.rect}/${v.plaza}/${v.ell}]`).join(' '));
+  console.log(`判据（forms）：四套互异 ${formsTest.distinct ? '✓' : '✗'} · 东方 院落(roof≥6+泮池) ${formsTest.eastern ? '✓' : '✗'} · 西式 尖顶+十字 ${formsTest.western ? '✓' : '✗'} · 和风 鸟居+石垣天守 ${formsTest.wa ? '✓' : '✗'} · 伊斯兰 圆顶+宣礼塔 ${formsTest.islamic ? '✓' : '✗'} → 地标形体 ${formsOk ? '✓' : '✗'}`);
   console.log(bad ? `${bad} 项不达标` : '四文化形态读数达标');
   process.exit(args.includes('--gate') && bad ? 1 : 0);
 }
