@@ -4469,8 +4469,14 @@ function renderFrame() {
   currentProf = null;
   recordFrameProbe(blitted, probeT0);
 
-  // 基帧缺失（首帧/换图/缩放）→ 只补不贴；相机在动时不补（平移靠位移贴图）。
-  if (!strokeBaseBuilding && !cameraSettle.motion && !blitted && !strokeBase) {
+  // 2026-12-18（性能：进剧本数秒冻结 / 每次缩放停稳又卡）：稳态不再自动补建基帧，只在
+  //   真正的手势期（strokeBaseArmed）建。
+  //   本机实测（1720×824 画布）：新离屏基帧的**第一次**贴图要 674ms（drawImage 同步栅格化，
+  //   Chrome + Intel ANGLE），旧逻辑在开图/换剧本/每次缩放停稳后都会补建基帧并在下一帧预热贴一次
+  //   → 用户体感“进剧本卡几秒、每次缩放都卡”。相机平移/缩放改为直接整帧重画：缓存热后
+  //   实测 14~26ms/帧（运动期标签/浮雕/小地图那些层本来就跳过）。
+  //   画笔/涂归属/河笔等数据编辑手势仍按需建基帧 —— 那些手势里每帧整图重画更贵。
+  if (!strokeBaseBuilding && strokeBaseArmed && !cameraSettle.motion && !blitted && !strokeBase) {
     ensureStrokeBaseFrame({ ...baseFrameArgs(), buildOnly: true });
   }
 }

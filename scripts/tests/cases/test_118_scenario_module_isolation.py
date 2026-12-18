@@ -181,11 +181,18 @@ def source_gates():
     if 'v-if="scenarioMode && !scenarioPickerVisible"' in app:
         fails.append('🔴 旧的 <scenario-map> 条件还在（不判层级 = 会与行星地图同屏重叠）')
 
-    # a② 卡片墙穿帮（第 1 条反馈）的结构判据：Teleport 到 body + fixed 全屏。
-    if '<Teleport to="body">' not in picker:
-        fails.append('🔴 卡片墙没有 Teleport 到 body —— 左侧导航树又会在入场动画期间露出来（穿帮）')
-    if 'position: fixed; inset: 0;' not in picker:
-        fails.append('🔴 卡片墙不是 fixed 全屏（absolute 盖不住 .main-content 的兄弟节点）')
+    # a② 卡片墙（2026-12-18 改为 main-content 内的正常模块页）：不许再做全屏 fixed/Teleport 遮罩
+    #    —— 用户 12-17 安装版实测：全屏遮罩把项目面板永久盖住，点“项目”看起来按钮是死的。
+    if '<Teleport' in picker:
+        fails.append('🔴 卡片墙又 Teleport 到 body 了 —— 回到整屏遮罩，项目面板会被永久盖住')
+    _root_i = picker.find('.scenario-picker {')
+    _root_css = picker[_root_i:_root_i + 420] if _root_i >= 0 else ''
+    if 'position: fixed' in _root_css:
+        fails.append('🔴 卡片墙根节点又变成 fixed 全屏遮罩 —— 项目面板（z-index:200）会被盖住')
+    if 'height: 100%' not in _root_css or 'position: relative' not in _root_css:
+        fails.append('🔴 卡片墙不是撑满 main-content 的正常模块页（position:relative + height:100%）')
+    if '<tree-navigation v-if="!scenarioPickerVisible"' in app:
+        fails.append('🔴 卡片墙打开时又把左侧导航卸下了 —— 正常模块页应保留导航')
 
     # a③ 模块壳（2026-10-21 第一刀）：模块状态必须显式存在，且顶部有平级切换入口。
     #     旧形状是裸 `const scenarioMode = ref(false)` —— 世界页上的一个布尔，读作"遮罩"。

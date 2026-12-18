@@ -643,10 +643,16 @@ export const useProjectStore = defineStore('project', () => {
    * 两帧 rAF 的含义：第一帧把遮罩刷到屏幕上，第二帧确认它已经在合成器里。
    * Node 单测里没有 rAF → 直接 resolve，逻辑完全不变。
    */
-  function nextPaint() {
+  function nextPaint(fallbackMs = 250) {
     return new Promise((resolve) => {
       if (typeof requestAnimationFrame !== 'function') { resolve(); return; }
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      let done = false;
+      const finish = () => { if (done) return; done = true; resolve(); };
+      requestAnimationFrame(() => requestAnimationFrame(finish));
+      // 2026-12-18（窗口被遮住/最小化时 restoreLastProject 永不返回 —— 本会话实测）：
+      //   窗口被遮挡时 Chromium 停发 rAF，而 openProject 在两次 nextPaint 上 await 到永久。
+      //   兜底定时器让加载在 rAF 不触发时也能继续（可见时 rAF 仍在 16~32ms 先到，行为不变）。
+      setTimeout(finish, fallbackMs);
     });
   }
 

@@ -139,15 +139,19 @@ def source_gates():
     if 'window.__SKIP_SCENARIO_PICKER = true' not in runt_raw:
         fails.append('🔴 run_tests.py 的 MOCK_SCRIPT 没注入 __SKIP_SCENARIO_PICKER —— 30+ 既有用例会挡在卡片墙前')
 
-    # ── 2026-10-17 暮雨实测三条的修复闸门 ──────────────────────────────────
-    # b0 卡片墙必须盖全屏 —— 二测“依旧盖不住”的真因：fixed 节点仍在 main-content 内，
-    #    `.main-content > *` 的入场动画带 transform，动画期间 fixed 的包含块被改写成
-    #    main-content → 动画那 0.28 秒里左侧导航树可见。Teleport 到 body 是彻底解法。
-    if 'position: fixed' not in sp:
-        fails.append('🔴 卡片墙不是 position: fixed —— 盖不住全屏（暮雨一测）')
-    if '<Teleport to="body">' not in sp:
-        fails.append('🔴 卡片墙没 Teleport 到 body —— 入场动画的 transform 会在动画期间'
-                     '把 fixed 的包含块改写成 main-content，左侧导航树露出（暮雨二测）')
+    # ── 2026-12-18：卡片墙改为 main-content 内的正常模块页 ──────────────────
+    #    用户 12-17 安装版实测：全屏遮罩把项目面板（z-index:200）永久盖住，点“项目”
+    #    看起来像按钮死了。不许再退回全屏 fixed / Teleport 遮罩。
+    if '<Teleport' in sp:
+        fails.append('🔴 卡片墙又 Teleport 到 body 了 —— 回到整屏遮罩，项目面板会被永久盖住')
+    _root_i = sp.find('.scenario-picker {')
+    _root_css = sp[_root_i:_root_i + 420] if _root_i >= 0 else ''
+    if 'position: fixed' in _root_css:
+        fails.append('🔴 卡片墙根节点又变成 position: fixed 全屏遮罩 —— 项目面板会被盖住')
+    if 'position: relative' not in _root_css or 'height: 100%' not in _root_css:
+        fails.append('🔴 卡片墙根节点不是撑满 main-content 的模块页（position:relative + height:100%）')
+    if '<tree-navigation v-if="!scenarioPickerVisible"' in app:
+        fails.append('🔴 卡片墙打开时又把左侧导航卸下了 —— 它应是正常模块页，不是遮罩')
     # b1 全局烘焙进度行（“进入的时候有点卡（且没有任何加载提示）”）
     if 'sp-progress' not in sp or 'bakeTotal' not in sp:
         fails.append('🔴 卡片墙没有全局烘焙进度提示（进入卡顿且无反馈）')
@@ -268,11 +272,11 @@ JS_PICKER = r"""
     cardCount: cards.length,
     names: cards.map(c => ((c.querySelector('.sp-name') || {}).textContent || '').trim()),
     hooks: cards.map(c => ((c.querySelector('.sp-hook') || {}).textContent || '').trim()),
-    // 🔴 真·盖全屏的**结构判据**（2026-10-17 二测“左侧导航树依旧盖不住”）：
-    //    只断言 `position: fixed` 不够 —— fixed 在带 transform 的祖先里会退化成相对定位，
-    //    所以必须断言它**已经不在 .main-content 里**（Teleport 生效）。
+    // 2026-12-18：卡片墙是 main-content 内的正常模块页（不再 Teleport/fixed 遮罩）
     inMainContent: !!(picker && picker.closest('.main-content')),
     parentIsBody: !!(picker && picker.parentElement === document.body),
+    pickerPos: picker ? getComputedStyle(picker).position : null,
+    navVisible: !!document.querySelector('.tree-navigation'),
   };
   // 缩略图真烘了图：中心区域颜色数 > 1（纯色 = 烘焙没跑或底图没进）
   const cv = document.querySelector('[data-testid="sp-cards"] .sp-thumb canvas');
@@ -530,12 +534,15 @@ def run(cdp):
     # 缩略图必须真烘了图 —— 纯色 = 地形层没进（恒为 1 色）
     if (pk.get('thumbColors') or 0) < 4:
         fails.append(f"🔴 缩略图是纯色/近纯色（颜色数 {pk.get('thumbColors')}）—— 烘焙没跑或底图没进")
-    # Teleport 的**结构**判据（不是只看 CSS 里有没有 fixed）
-    if pk.get('inMainContent'):
-        fails.append('🔴 卡片墙 DOM 仍在 .main-content 内 —— 入场动画的 transform 期间 fixed 会退化，'
-                     '左侧导航树会露出（暮雨二测）')
-    if not pk.get('parentIsBody'):
-        fails.append('🔴 卡片墙的父节点不是 body（Teleport 没生效）')
+    # 卡片墙 = main-content 内的正常模块页（2026-12-18）
+    if not pk.get('inMainContent'):
+        fails.append('🔴 卡片墙不在 .main-content 内 —— 又变回盖在所有东西上的遮罩')
+    if pk.get('parentIsBody'):
+        fails.append('🔴 卡片墙被 Teleport 到 body 了 —— 回到整屏遮罩')
+    if pk.get('pickerPos') == 'fixed':
+        fails.append('🔴 卡片墙仍是 fixed 定位（会盖住左侧导航/面板）')
+    if not pk.get('navVisible'):
+        fails.append('🔴 卡片墙打开时左侧导航不在 DOM —— 正常模块页应保留导航')
 
     # ── c 点乙时代卡片 → 编辑器落在它上面 ──
     cc = _ev(cdp, JS_CLICK_CARD, '点乙时代卡片')

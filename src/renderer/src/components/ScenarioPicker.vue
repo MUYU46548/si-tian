@@ -1,11 +1,10 @@
 <template>
-  <!-- 🔴 Teleport 到 body（2026-10-17 暮雨二次实测“左侧导航树依旧盖不住”）：
-       卡片墙即使改成 position:fixed，DOM 上仍在 `.main-content` 内 —— 而
-       `.main-content > *` 的入场动画（view-fade-in）带 `transform`，
-       **动画期间 transform 会把 fixed 的包含块从视口改写成 main-content**，
-       于是露出的 0.28 秒里左侧导航树可见（用户看到的就是这个窗口期）。
-       Teleport 把节点挪到 body 下，任何祖先动画/层叠都够不到它。 -->
-  <Teleport to="body">
+  <!-- 历史剧本选择器 = 模块页（2026-12-18）：不再是 Teleport 到 body 的全屏 fixed 遮罩。
+       旧实现 z-index:5000 盖住视口 51px 以下所有区域，而项目面板等浮层是 z-index:200 ——
+       用户点“项目”时面板其实已经打开，却被卡片墙死死盖住，看起来就是“项目窗口永久隐藏、
+       按钮是死的”（用户 2026-12-17 安装版实测）。现在它和编辑器一样只是 `.main-content`
+       里的一个正常页面：左侧导航照常可见，面板按普通层级浮在页面之上。
+       背景与滚动都在本组件内（`.sp-bg` 用 absolute，不再 fixed 盖住别的模块）。 -->
   <div class="scenario-picker" data-testid="scenario-picker">
     <div class="sp-bg"></div>
     <div class="sp-inner">
@@ -108,7 +107,6 @@
       <div class="sp-foot-hint">点一张卡片直接进入该剧本的起始年 · “进入编辑器”打开地图编辑与剧本管理</div>
     </div>
   </div>
-  </Teleport>
 </template>
 
 <script setup>
@@ -248,6 +246,11 @@ function regCanvas(id, el) {
 
 async function bakeAll() {
   const list = cards.value;
+  // 2026-12-18（点“历史剧本”后冻结 ~0.9s）：旧实现把第一张卡的烘焙排在 nextTick 同一拍里，
+  //   300 省底图的缩略图（高度图栅格 + 路径）一次就占主线程几百毫秒 —— 用户看到的是整屏卡死，
+  //   连卡片墙都没画出来。先让出一帧把卡片（带“烘图中…”）画到屏幕上，再开始逐张烘。
+  if (list.length) await new Promise((res) => { rafId = requestAnimationFrame(res); });
+  if (dead) return;
   for (let i = 0; i < list.length; i++) {
     if (dead) return;
     const c = list[i];
@@ -278,21 +281,19 @@ onUnmounted(() => { dead = true; cancelAnimationFrame(rafId); });
 
 <style scoped>
 .scenario-picker {
-  /* 🔴 fixed 不是 absolute（2026-10-17 暮雨实测：左下角露出 tree-navigation）——
-     picker 原来是 `.main-content` 内的 absolute，而左侧导航树是 main-content 的**兄弟**节点，
-     absolute 盖不住兄弟 → 卡片墙左边缘外露出世界选择页的导航栏。fixed 视口定位直接盖全屏。 */
-  /* 🔴 2026-10-21 模块壳第二轮：顶栏现在**常驻**（模块页签要在卡片墙上也能点），
-     所以卡片墙从顶栏下沿开始铺，不再压住它。51px = 当前 .toolbar 的实测高度。 */
-  position: fixed; inset: 51px 0 0 0; z-index: 5000;
+  /* 正常模块页（2026-12-18）：占满 `.main-content` 自己的区域，不盖左侧导航、不盖浮层。
+     不再 fixed + z-index:5000（那会让项目面板 z-index:200 永远看不见、点不到）。 */
+  position: relative;
+  height: 100%;
+  width: 100%;
   display: flex; align-items: flex-start; justify-content: center;
-  overflow: auto;
+  overflow-y: auto; overflow-x: hidden;
   padding: 24px 0;
   background: #0a0d13;
 }
 .sp-bg {
-  /* 必须 fixed：picker 自身 overflow:auto，absolute 背景会跟着内容滚走，
-     滚到底部就露出后面的左侧导航/“SiTian”标题（暮雨 2026-10-19 二次实测）。 */
-  position: fixed; inset: 0;
+  /* 相对 picker 本身绝对定位：卡片墙内部滚动时背景不跟着滚走，也不会越界盖到导航/顶栏。 */
+  position: absolute; inset: 0;
   background: radial-gradient(1200px 500px at 50% -10%, #131a26 0%, #0a0d13 70%);
 }
 .sp-inner { position: relative; max-width: 1400px; width: 100%; padding: 30px 40px 40px; margin: 0 auto; }

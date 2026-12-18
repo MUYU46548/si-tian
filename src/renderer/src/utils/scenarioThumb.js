@@ -17,6 +17,7 @@
  *    所以“进卡片墙 → 改剧本 → 回卡片墙”这条路上路径缓存必然重建 —— 位图缓存放在**模块级**，
  *    跨实例存活（详见下方 CACHE 段注释）。
  */
+import { toRaw } from 'vue';
 import { buildHeightmapRaster } from './heightmapRaster.js';
 import { collapseReversedRiverPoints } from './riverRender.js';
 import { provinceRings } from './provinceShape.js';
@@ -85,23 +86,38 @@ function hRing(h, ring) {
 }
 
 /**
- * 缩略图内容签名（全量口径 —— 见上方纪律）。
- * @returns {string} 16 进制签名（空数据也给合法值：空底图的缩略图同样该被缓存）
+ * 底图部分签名（地形点列 + 高度图 + 河流）—— 同一张底图的 N 张卡共用。
+ *
+ * 2026-12-18（卡片墙 0.9s 冻结）：旧 signatureOf 每烤一张卡都把 300 省的每个顶点
+ * 重新走一遍 provinceRings + 哈希（实测 14 张卡里两张 300 省底图的卡就把主线程
+ * 占掉几百毫秒）；而底图部分与剧本无关，只需要算一次。
+ * 失效口径不变：缓存按 terrain / heightmap / rivers 的**引用**比对 —— 本仓几何写入
+ * 一律整体替换数组（与 fitToView 的 terrainBBox 缓存同一前提），改一个顶点也会换引用。
  */
-function signatureOf(baseMap, heightmap, tl, k, scenario) {
+const baseSigMemo = new WeakMap();           // baseMap -> { terrain, hm, hmH, rivers, sig }
+function baseSignatureOf(baseMap, heightmap) {
+  const bm = baseMap ? toRaw(baseMap) : null;
+  const hm = heightmap ? toRaw(heightmap) : (bm?.heightmap ? toRaw(bm.heightmap) : null);
+  const memo = bm ? baseSigMemo.get(bm) : null;
+  if (memo
+      && memo.terrain === bm.terrain
+      && memo.hm === hm
+      && memo.hmH === (hm && hm.h)
+      && memo.rivers === bm.rivers) {
+    return memo.sig;
+  }
   let h = 0x811c9dc5;
-  for (const prov of baseMap?.terrain || []) {
+  for (const prov of bm?.terrain || []) {
     h = hStr(h, prov?.id);
     h = hStr(h, prov?.kind);
     for (const ring of provinceRings(prov)) h = hRing(h, ring);
   }
-  const hm = heightmap || baseMap?.heightmap;
   if (hm?.h?.length) {
     h = hNum(h, hm.h.length);
     for (let i = 0; i < hm.h.length; i++) h = hNum(h, hm.h[i]);
     h = hNum(h, hm.grid?.spacing ?? 0);
   }
-  for (const rv of baseMap?.rivers || []) {
+  for (const rv of bm?.rivers || []) {
     const pts = rv?.points || [];
     h = hNum(h, pts.length);
     for (let i = 0; i < pts.length; i++) {
@@ -109,6 +125,17 @@ function signatureOf(baseMap, heightmap, tl, k, scenario) {
       h = hNum(h, pts[i]?.y ?? pts[i]?.[1]);
     }
   }
+  h = h >>> 0;
+  if (bm) baseSigMemo.set(bm, { terrain: bm.terrain, hm, hmH: hm && hm.h, rivers: bm.rivers, sig: h });
+  return h;
+}
+
+/**
+ * 缩略图内容签名（全量口径 —— 见上方纪律）。
+ * @returns {string} 16 进制签名（空数据也给合法值：空底图的缩略图同样该被缓存）
+ */
+function signatureOf(baseMap, heightmap, tl, k, scenario) {
+  let h = baseSignatureOf(baseMap, heightmap);
   for (const sc of tl?.scenarios || []) {
     h = hStr(h, sc?.id);
     h = hNum(h, Number(sc?.era?.startYear));
@@ -126,6 +153,8 @@ function signatureOf(baseMap, heightmap, tl, k, scenario) {
 
 /** 底图省份的合并包围盒（含高度图网格若存在）——所有剧本共用同一视野 */
 function worldBoundsOf(baseMap) {
+  // 2026-12-18：读几何一律走 toRaw —— 300 省的点列走响应式 get 陷阱实测占百余毫秒。
+  baseMap = baseMap ? toRaw(baseMap) : baseMap;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   const eat = (x, y) => {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -162,6 +191,9 @@ export function createThumbBaker() {
   function layerFor(key, baseMap, heightmap) {
     const hit = cache.get(key);
     if (hit) return hit;
+    // 2026-12-18：几何读 toRaw（见 worldBoundsOf 同上）；渲染时仍用原始对象，语义不变。
+    baseMap = baseMap ? toRaw(baseMap) : baseMap;
+    heightmap = heightmap ? toRaw(heightmap) : heightmap;
     const bounds = worldBoundsOf(baseMap);
     const scale = Math.min(THUMB_W / bounds.w, THUMB_H / bounds.h) * 0.94;
     const ox = (THUMB_W - bounds.w * scale) / 2 - bounds.minX * scale;

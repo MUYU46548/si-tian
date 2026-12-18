@@ -259,8 +259,8 @@
       </template>
     </div>
     
-    <div class="app-body" :class="{ 'scenario-picker-open': scenarioPickerVisible }">
-      <tree-navigation v-if="!scenarioPickerVisible" />
+    <div class="app-body">
+      <tree-navigation />
       <main class="main-content">
         <world-selector
           v-if="store.viewLevel === 'world' && !scenarioMode"
@@ -1692,7 +1692,15 @@ async function enterScenarioMode() {
   //    “同 key 覆盖”留给用户在剧本工具栏明确按下的“导入剧本数据（合并：同 key 覆盖）”。
   const result = await window.sitianAPI.loadScenarios();
   if (result?.success && result.data) {
-    store.importFromScenariosJson(result.data, { fillMissingOnly: true });
+    // 2026-12-18：项目态下画布事实源是项目文件，知识库缓存走 fillMissingOnly 只补缺。
+    // 两边 key 一个不缺时 importFromScenariosJson 是纯 no-op，但它仍会把整份缓存做一遍
+    // 日期迁移 / 账本归一（进卡片墙本来是 0.9s 长任务的一部分）。先做 O(key) 的缺键检查：
+    // 真缺才进合并，不缺就跳过（与 fillMissingOnly 的“已有的优先”语义一致）。
+    const incScenarios = result.data.scenarios || {};
+    const incBaseMaps = result.data.baseMaps || {};
+    const hasMissing = Object.keys(incScenarios).some((k) => !(k in (store.scenarios || {})))
+      || Object.keys(incBaseMaps).some((k) => !(k in (store.baseMaps || {})));
+    if (hasMissing) store.importFromScenariosJson(result.data, { fillMissingOnly: true });
   }
   // 卡片墙（2026-10-17 P0）：先选剧本再进编辑器。
   // harness 注入 `__SKIP_SCENARIO_PICKER` 时直达编辑器 —— 30+ 个既有用例的
@@ -2357,10 +2365,8 @@ async function clearCoordinateCache() {
   color: var(--text-primary);
 }
 
-/* 卡片墙是**独立模块**：打开时把全局工具栏和左侧导航从 DOM 卸下，
-   不靠 z-index/遮罩去“盖住”它们（那条路修过多次，仍会在滚动/层叠边界露底）。 */
-.app-body.scenario-picker-open { background: #0a0d13; }
-.app-body.scenario-picker-open .main-content { background: #0a0d13; }
+/* 卡片墙是 `.main-content` 里的正常模块页（2026-12-18）：左侧导航不再卸下，
+   也不再用全屏遮罩盖住其他模块/面板（旧 z-index:5000 曾把项目面板永久盖住）。 */
 
 /* 剧本域“走开了”浮标（2026-10-18 第十四修）：固定**左下角**（状态栏正上方）。
    ⚠️ 两条都是踩过的坑：
@@ -2573,8 +2579,7 @@ async function clearCoordinateCache() {
   border-bottom: 1px solid var(--toolbar-border);
   gap: 16px;
   position: relative;
-  /* 🔴 必须高于卡片墙（.scenario-picker 的 z-index:5000）：否则模块页签在选择剧本时
-     又被整块盖住，用户只能从退出按钮离开（2026-10-21 实测反馈）。 */
+  /* 高于所有模块页与面板（卡片墙已改为 main-content 内的正常页，不再靠 z-index 盖屏）。 */
   z-index: 6000;
 }
 

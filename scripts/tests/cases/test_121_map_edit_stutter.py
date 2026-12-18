@@ -276,6 +276,7 @@ JS_DRAG = r"""
   sm.render();
   await tick(40);
   out.blitsAfterUp = sm.strokeBaseStats.blits - st2.blits;
+  out.buildsAfterUp = sm.strokeBaseStats.builds - st2.builds;
   out.provCount = (s.baseMaps.case121.terrain || []).length;
   return JSON.stringify(out);
 })()
@@ -314,6 +315,11 @@ JS_SAFETY = r"""
   out.armedAfterData = !!sm.strokeBaseArmed;
   out.baseAfterData = !!sm.strokeBase;
   out.terrainAfterData = (s.baseMaps.case121.terrain || []).length;
+  // 2026-12-18：稳态不补建基帧 → 换数据后旧基帧必须作废；重新 arm 手势才按新数据重建
+  sm.beginStrokeBase();
+  sm.render();
+  out.baseAfterRearm = !!sm.strokeBase;
+  sm.endStrokeBase();
   // 收尾：把新省删掉（别把状态留给后面的用例）
   bm.terrain = bm.terrain.filter((p) => p.id !== 'pNew');
   sm.render();
@@ -387,15 +393,20 @@ def run(cdp):
                  % (drag.get('builds'), drag.get('blits'), drag.get('draftPts')))
     notes.append('c 等价：%s 个像素逐个比对，差异 %s'
                  % (drag.get('totalPixels'), drag.get('diffPixels')))
-    # ── f：抬手后手势收尾；稳态基帧保留（2026-11-29 起基帧不再只在手势期用）──
+    # ── f：抬手后手势收尾；稳态**不自动补建**基帧（2026-12-18 性能：进剧本/每次缩放停稳
+    #    都补建基帧 + 首贴实测 674ms）——底图基帧只在真正的手势期按需建 ──
     if drag.get('armedAfterUp'):
         fails.append('🔴 抬手后手势标志仍为真（begin/endStrokeBase 没配对）')
-    if not drag.get('baseAfterUp'):
-        fails.append('🔴 抬手后基帧被丢了（稳态复用是 5202b7c 的性能设计，不该丢）')
-    if (drag.get('blitsAfterUp') or 0) < 1:
-        fails.append('🔴 抬手后的普通 render 没贴基帧（稳态缓存没生效）')
-    notes.append('f 收尾：抬手后手势=%s / 稳态基帧=%s / 普通 render 贴图 %s 次'
-                 % (drag.get('armedAfterUp'), drag.get('baseAfterUp'), drag.get('blitsAfterUp')))
+    if drag.get('baseAfterUp'):
+        fails.append('🔴 抬手（且已 endStrokeBase() 清掉）后基帧又被稳态 render 补建了 —— '
+                     '开图/每次缩放停稳都会付一次离屏首贴（本机实测 674ms）')
+    if (drag.get('blitsAfterUp') or 0) != 0:
+        fails.append(f"🔴 抬手后的普通 render 仍在贴基帧（{drag.get('blitsAfterUp')} 次）—— 稳态不该有基帧")
+    if (drag.get('buildsAfterUp') or 0) != 0:
+        fails.append(f"🔴 抬手后的普通 render 又建了基帧（{drag.get('buildsAfterUp')} 次）—— 稳态不该建基帧")
+    notes.append('f 收尾：抬手后手势=%s / 稳态基帧=%s / 普通 render 贴图 %s 次 / 建基帧 %s 次'
+                 % (drag.get('armedAfterUp'), drag.get('baseAfterUp'),
+                    drag.get('blitsAfterUp'), drag.get('buildsAfterUp')))
 
     # ── d + e：两条安全阀 ──
     safe = _json(cdp, JS_SAFETY.replace('__SM__', SM).replace('__STORE__', STORE), '安全阀')
@@ -408,8 +419,10 @@ def run(cdp):
     if safe.get('armedBeforeData'):
         if safe.get('armedAfterData'):
             fails.append('🔴 底图几何换引用后手势标志仍为真（安全阀没跑）')
-        if not safe.get('baseAfterData'):
-            fails.append('🔴 底图几何换引用后基帧没重建（撤销/别的入口写入后会贴旧图）')
+        if safe.get('baseAfterData'):
+            fails.append('🔴 底图几何换引用后还留着旧基帧（撤销/别的入口写入后会贴旧图）')
+        if not safe.get('baseAfterRearm'):
+            fails.append('🔴 换数据后重新 arm 手势，基帧没按新数据重建')
     else:
         fails.append('🔴 安全阀判据起点不成立：arm 之后立刻就不是启用态了')
     if safe.get('terrainAfterData') != (safe.get('terrainBeforeData') or 0) + 1:
