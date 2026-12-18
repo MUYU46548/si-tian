@@ -3967,9 +3967,16 @@ function buildStrokeBase(key) {
 /** 有可用基帧就贴回来（平移按位移贴、缩放弃帧）；实现见 `scenario/p0Drag.js` */
 function blitStrokeBase() {
   const cv = canvas.value;
-  if (!cv || !paintShiftedStrokeBase(ctx.value, strokeBase, cameraX.value, cameraY.value,
+  if (!cv) return false;
+  // 2026-12-18：相机/缩放不匹配时**保留旧基帧**（运动期按比例贴；11× 全量重绘 ~900ms/帧，
+  //   见 wheelprof-out.txt），只有装不下新画布/DPR 变了才作废。
+  if (strokeBase) {
+    const unusable = strokeBase.w < cv.width || strokeBase.h < cv.height
+      || (strokeBase.dpr != null && strokeBase.dpr !== canvasDpr && (strokeBase.w !== cv.width || strokeBase.h !== cv.height));
+    if (unusable) endStrokeBase();
+  }
+  if (!paintShiftedStrokeBase(ctx.value, strokeBase, cameraX.value, cameraY.value,
     cameraScale.value, canvasDpr, cv.width, cv.height, SEA_FLAT_CSS, cameraSettle.motion)) {
-    if (strokeBase) endStrokeBase();
     return false;
   }
   if (strokeBase) strokeBase.warmed = true;
@@ -4469,14 +4476,9 @@ function renderFrame() {
   currentProf = null;
   recordFrameProbe(blitted, probeT0);
 
-  // 2026-12-18（性能：进剧本数秒冻结 / 每次缩放停稳又卡）：稳态不再自动补建基帧，只在
-  //   真正的手势期（strokeBaseArmed）建。
-  //   本机实测（1720×824 画布）：新离屏基帧的**第一次**贴图要 674ms（drawImage 同步栅格化，
-  //   Chrome + Intel ANGLE），旧逻辑在开图/换剧本/每次缩放停稳后都会补建基帧并在下一帧预热贴一次
-  //   → 用户体感“进剧本卡几秒、每次缩放都卡”。相机平移/缩放改为直接整帧重画：缓存热后
-  //   实测 14~26ms/帧（运动期标签/浮雕/小地图那些层本来就跳过）。
-  //   画笔/涂归属/河笔等数据编辑手势仍按需建基帧 —— 那些手势里每帧整图重画更贵。
-  if (!strokeBaseBuilding && strokeBaseArmed && !cameraSettle.motion && !blitted && !strokeBase) {
+  // 基帧缺失（首帧/换图/数据变更）→ 只补不贴；相机在动时不补。2026-12-18：相机变化不再丢基帧
+  //   （见 blitStrokeBase：留着给运动期贴图）；只有数据键变或基帧装不下画布才回到这里补建。
+  if (!strokeBaseBuilding && !cameraSettle.motion && !blitted && !strokeBase) {
     ensureStrokeBaseFrame({ ...baseFrameArgs(), buildOnly: true });
   }
 }
