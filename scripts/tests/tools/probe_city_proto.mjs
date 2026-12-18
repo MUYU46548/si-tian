@@ -783,6 +783,19 @@ if (args.includes('--culture-snap')) {
     forms[it.kind] = { n: (it.plan || []).length, rect: c.rect || 0, roof: c.roof || 0, dome: c.dome || 0, spire: c.spire || 0, torii: c.torii || 0, poly: c.poly || 0, plaza: c.plaza || 0, ell: c.ellipse || 0, tree: c.tree || 0 };
   }
   const m = measure(P);
+  // 街坊级结构（P16）：按 cell.dist 聚合（数量 / ring 均值范围 / 大院占比 / 殿堂·铺位数 / 离大清真寺距离）
+  const dist = {};
+  const gm = ((D.landmarks && D.landmarks.items) || []).find((it) => it.kind === 'yamen');
+  for (const c of D.cells) {
+    if (c.cover !== 'built' || !c.dist) continue;
+    const z = dist[c.dist] || (dist[c.dist] = { n: 0, ringSum: 0, ringMin: 9, ringMax: 0, estate: 0, halls: 0, stalls: 0, mosqueDMax: 0, mosqueDSum: 0 });
+    z.n++; z.ringSum += c.ring; z.ringMin = Math.min(z.ringMin, c.ring); z.ringMax = Math.max(z.ringMax, c.ring);
+    if (c.grow === 'estate') z.estate++;
+    if (c.teraHalls) z.halls += c.teraHalls;
+    if (c.souqStalls) z.stalls += c.souqStalls;
+    if (gm) { const dd = Math.hypot(c.cx - gm.cx, c.cy - gm.cy); z.mosqueDMax = Math.max(z.mosqueDMax, dd); z.mosqueDSum += dd; }
+  }
+  for (const z of Object.values(dist)) { z.ringMean = z.n ? z.ringSum / z.n : 0; z.mosqueDMean = z.n && gm ? z.mosqueDSum / z.n : 0; }
   const L = D.labels || {};
   const pois = (L.pois || []).slice(0, 3).map((p) => p[0]);
   const tower = (L.pois || [])[3] ? L.pois[3][0] : null;
@@ -794,7 +807,7 @@ if (args.includes('--culture-snap')) {
     orthShare: totLen ? peak / totLen : 0, ringShare: totLen ? ringLen / totLen : 0,
     blindRatio: m.blindRatio, blindN: (D.blind || []).length,
     lanes: (D.minor || []).length, mains: (D.major || []).length, trunks: (D.arterials || []).length,
-    segLen: Math.round(totLen), forms,
+    segLen: Math.round(totLen), forms, districts: D.districts || null, dist,
   };
   process.stdout.write(JSON.stringify(res) + '\n');
   process.exit(0);
@@ -810,6 +823,7 @@ if (args.includes('--culture-snap')) {
 //        ③ 环向度 western 最高 ④ 尽端巷比例 islamic 最高且 >8% ⑤ 宗地均面积 wa 最小（町家细碎）
 //        ⑥ 东方 = 既有观感基线（街区 499 / 宗地 3851 / 尽端巷 0%，文化倍率全 1 不改默认读数）
 //        ⑦ 同 seed 同文化两次加载哈希一致（可复现）
+//  街坊级结构（P16）：东方里坊坊墙+四门 / 和风武家地·町人地·寺町 / 伊斯兰清真寺旁巴扎街坊 / 西式不改（town）
 if (args.includes('--cultures')) {
   const seed = Number(opt('seed', 20261214));
   const NAMES = ['eastern', 'western', 'wa', 'islamic'];
@@ -844,6 +858,24 @@ if (args.includes('--cultures')) {
     islamic: (fm(by.islamic).yamen || {}).dome >= 3 && (fm(by.islamic).temple || {}).dome >= 1 && (fm(by.islamic).tower || {}).dome >= 1 && anyOp(by.islamic, 'spire') === 0 && anyOp(by.islamic, 'torii') === 0,
   };
   const formsOk = Object.values(formsTest).every(Boolean);
+  // 街坊级结构（P16）——
+  const dz = (s, k) => ((s.dist || {})[k]) || { n: 0, ringMean: 0, ringMin: 9, ringMax: 0, estate: 0, halls: 0, stalls: 0, mosqueDMax: 0 };
+  const wardsTest = {
+    // 东方 里坊：所有建成街区都成坊（fang）+ 每坊四面坊门（fangGates = 4×fang）
+    eastern: dz(by.eastern, 'fang').n === by.eastern.builtCells && by.eastern.districts && by.eastern.districts.fangGates === 4 * by.eastern.districts.fang,
+    // 和风 城下町分层：武家地内圈（ring 均值 < 町人地）+ 寺町外缘楔形带（ringMin≥0.75）+ 武家地多为大院（≥60%）
+    wa: dz(by.wa, 'buke').n >= 3 && dz(by.wa, 'machi').n >= 10 && dz(by.wa, 'teramachi').n >= 3
+      && dz(by.wa, 'buke').ringMean < dz(by.wa, 'machi').ringMean
+      && dz(by.wa, 'teramachi').ringMin >= 0.75
+      && dz(by.wa, 'buke').estate >= 0.6 * dz(by.wa, 'buke').n
+      && dz(by.wa, 'teramachi').halls >= 2 * dz(by.wa, 'teramachi').n,
+    // 伊斯兰：大清真寺旁巴扎街坊（全部 ≤118px、铺位 ≥2/坊）+ 其余住宅街坊 hara
+    islamic: dz(by.islamic, 'souq').n >= 2 && dz(by.islamic, 'souq').mosqueDMax > 0 && dz(by.islamic, 'souq').mosqueDMax <= 118
+      && dz(by.islamic, 'souq').stalls >= 2 * dz(by.islamic, 'souq').n && dz(by.islamic, 'hara').n >= 20,
+    // 西式：无街坊级改造（全 town）
+    western: dz(by.western, 'town').n >= 100 && !dz(by.western, 'fang').n && !dz(by.western, 'souq').n && !dz(by.western, 'teramachi').n && !dz(by.western, 'buke').n,
+  };
+  const wardsOk = Object.values(wardsTest).every(Boolean);
   const test = {
     distinct: new Set(snaps.map((s) => s.geomHash)).size === 4,
     vocab: snaps.every(vocabOk) && new Set(snaps.map(vocabText)).size === 4,
@@ -854,6 +886,7 @@ if (args.includes('--cultures')) {
     base: by.eastern.cells === 499 && by.eastern.lots === 3851 && by.eastern.blindRatio === 0,
     repro: rep.geomHash === by.western.geomHash && rep.lots === by.western.lots,
     forms: formsOk,
+    wards: wardsOk,
   };
   const bad = Object.values(test).filter((v) => !v).length;
   if (args.includes('--json')) { process.stdout.write(JSON.stringify({ snaps, test }) + '\n'); process.exit(0); }
@@ -866,6 +899,12 @@ if (args.includes('--cultures')) {
   console.log('地标形体（op 计数：圆顶/尖顶/鸟居/石垣poly/坡顶/墙基rect/广场/水池）：');
   for (const s of snaps) console.log(`  ${s.culture.padEnd(7)} ` + Object.entries(s.forms || {}).map(([k, v]) => `${k}[${v.dome}/${v.spire}/${v.torii}/${v.poly}/${v.roof}/${v.rect}/${v.plaza}/${v.ell}]`).join(' '));
   console.log(`判据（forms）：四套互异 ${formsTest.distinct ? '✓' : '✗'} · 东方 院落(roof≥6+泮池) ${formsTest.eastern ? '✓' : '✗'} · 西式 尖顶+十字 ${formsTest.western ? '✓' : '✗'} · 和风 鸟居+石垣天守 ${formsTest.wa ? '✓' : '✗'} · 伊斯兰 圆顶+宣礼塔 ${formsTest.islamic ? '✓' : '✗'} → 地标形体 ${formsOk ? '✓' : '✗'}`);
+  console.log('街坊级结构（P16；数量 / ring 均值 / 大院 / 殿堂 / 铺位 / 离清真寺最远）：');
+  for (const s of snaps) {
+    const parts = Object.entries(s.dist || {}).map(([k, z]) => `${k}×${z.n}(ring${z.ringMean.toFixed(2)}${z.estate ? `·大院${z.estate}` : ''}${z.halls ? `·殿${z.halls}` : ''}${z.stalls ? `·铺${z.stalls}` : ''}${z.mosqueDMax ? `·远${z.mosqueDMax.toFixed(0)}` : ''})`);
+    console.log(`  ${s.culture.padEnd(7)} ${parts.join(' ') || '（无区属）'}`);
+  }
+  console.log(`判据（wards）：东方 里坊坊墙+四门 ${wardsTest.eastern ? '✓' : '✗'} · 和风 武家地/町人地/寺町分层 ${wardsTest.wa ? '✓' : '✗'} · 伊斯兰 大清真寺旁巴扎街坊 ${wardsTest.islamic ? '✓' : '✗'} · 西式 不改(town) ${wardsTest.western ? '✓' : '✗'} → 街坊级结构 ${wardsOk ? '✓' : '✗'}`);
   console.log(bad ? `${bad} 项不达标` : '四文化形态读数达标');
   process.exit(args.includes('--gate') && bad ? 1 : 0);
 }

@@ -54,7 +54,8 @@
   - ~~**人口连续生长**~~ → 已做（P13：`CFG.pop` 人口滑块 0.15~1.0；`birthOf/lotBirth/formBirth` 按 `history.ts groupForm` 的 0.8 位置 + 0.2 哈希定入住序；没住人的街区画空园地；`--grow` 七项判据：单调/嵌套/几何不动/先城心/可复现/换 seed 不同/与绘制同源）
   - ~~**四文化形态**~~ → 已做（P14：`CFG.culture` 东方/西式/和风/伊斯兰；`CULTURE` 倍率表改生成器倾向——场权 wob/turn/ring/river/road、街距 lane/main/blk、尽端巷 blind、面宽 lotW、内院 court、大院 estate、词表与命名池；eastern 全 1 倍 = 既有基线；`--cultures` 七项判据：几何互异/词表互异/西式环向最高/伊斯兰尽端巷最高/和风宗地最细/东方=基线/可复现）
   - ~~**文化建筑层（地标形体）**~~ → 已做（P15：`landmarkPlan(kind,w,d)` 纯几何 op 表存 `item.plan`，`drawLandmarks → runLandmarkPlan` 与探针同读一份；东方=既有院落逐 op 等价（像素一致）· 西式=尖顶+十字/教堂/喷泉广场/钟楼 · 和风=鸟居/石垣天守三层檐/御殿池庭/町市 · 伊斯兰=圆顶大清真寺/经学院/巴扎棚廊/宣礼塔；`--cultures` 加「地标形体」判据）
-  - 下一层（未做）：街坊级结构（里坊坊墙/中轴宫城、和风武家地分层、大清真寺+巴扎街坊——动 `cellSites`/`classifyCells`）；P4 产品接线（暮雨 12-17 明确暂不做）
+  - ~~**街坊级结构**~~ → 已做（P16：`assignDistricts` 后贴 `cell.dist` 不改几何——东方 `fang` 每坊墙+四面门 · 和风 `buke`/`machi`/`teramachi`（武家屋敷/町家/寺町殿堂）· 伊斯兰 `souq`（清真寺旁有顶铺位）/`hara` · 西式 `town` 不改；`--cultures` 加「街坊级结构」判据；截图 `build/round-1218-wards/`）
+  - 仍未做：东方中轴宫城按坊排列（合并多坊的中轴格局）、hover 人口统计；P4 产品接线（暮雨 12-17 明确暂不做）
 
 ## 四、下一阶段要守的两条
 
@@ -83,6 +84,7 @@
 | **P13 生成器·人口连续生长** | **已做（2026-12-18）**：`CFG.pop` 人口滑块（0.15~1.0，默认 1.0）+ `?pop=`；`birthOf/lotBirth/formBirth`（抄 `history.ts groupForm/schedule`：0.8 位置 + 0.2 哈希的入住次序；整片形态大院一次建成）；未到入住人口的地块画空园地；状态栏 `人口 X（已建 a/b 户）`；探针 `--grow --gate` 七项判据（单调↑/嵌套/宗地几何不随人口变/先城心后墙根/同 seed 同 pop 可复现/换 seed 不同/与 drawBlocks 实际绘制同源） | `--grow --gate` 六档 32→468→1069→1876→3293→3851 户、平均 ring 0.064→0.572、整片 1→26；全既有闸门回归过；`build/round-1218-grow/pop-{0.3,0.5,0.75,1.0}.png`；满档与改前像素一致（仅 UI 文案变） | **完成** |
 | **P14 生成器·四文化形态** | **已做（2026-12-18）**：`CFG.culture`（eastern 默认/ western / wa / islamic）+ 面板「文化」下拉 + `?culture=`；`CULTURE` 表（场权 wob/turn/ring+reach/river/road · 街距 lane/main/blk · 尽端巷 blind · 面宽 lotW · 内院 court · 大院 estate · 词表 + 命名池/城名池）；**eastern 全 1 倍 = 既有基线**；`--cultures --gate` 七项判据 | 读数：西式 环向 61.6% 最高 / 伊斯兰 尽端巷 35.1% 最多+213 街区 / 和风 均宗地 51px² 最细+81 巷 / 东方 = 基线（499 街区·3851 宗地·几何哈希 `3f8c2170` 同 HEAD）；四文化词表互异（衙署…/市政厅…/御殿…/清真寺…）；截图 `build/round-1218-culture/culture-*.png` | **完成** |
 | **P15 文化建筑层·地标形体** | **已做（2026-12-18）**：`landmarkPlan(kind,w,d)` → `item.plan`（op：rect/roof/tree/plaza/ellipse/poly/dome/spire/torii），`drawLandmarks → runLandmarkPlan`；东方=既有院落逐 op 等价，西式=市政厅/教堂/钟楼三处尖顶+十字、喷泉广场；和风=鸟居+三重塔寺社、石垣天守三层层檐、御殿池庭；伊斯兰=清真寺 3 圆顶+净池、经学院四面伊万+圆顶、巴扎棚廊、宣礼塔叠层+圆顶；`--cultures` 加「地标形体」判据 | `forms` 判据全过（四套 op 签名互异 + 各文化定向断言）；东方重构后画布与 P14 逐像素一致（全文 diff 仅状态栏计时）；截图 `build/round-1218-forms/{p15-eastern,zoom-western,zoom-wa,zoom-islamic,full-*}.png`；全闸门回归过 | **完成** |
+| **P16 街坊级结构** | **已做（2026-12-18）**：`assignDistricts` 在 `classifyCells` 后给建成街区后贴 `cell.dist`（不改几何/cover/宗地）；东方 `fang` 坊墙+四面门、和风 `buke`/`machi`/`teramachi`（武家屋敷/町家/寺町殿堂）、伊斯兰 `souq`（清真寺 111px 内有顶铺位）/`hara`、西式 `town` 不改；整片形态按 `formBirth` 逐片入住；`--cultures` 加「街坊级结构」判据 | `wards` 判据全过：东方 346 坊/1384 门 · 和风 buke109(ring0.25/73 大院)/machi280/teramachi14(41 殿) · 伊斯兰 souq11(67 铺/≤111px)/hara120 · 西式全 town；东方画布比 P15 多 46674 像素坊墙线（预期，观感读数/几何哈希不漂）；截图 `build/round-1218-wards/{eastern,eastern-zoom,wa-zoom,islamic-zoom}.png` | **完成** |
 | **P4 接线** | 生成器进产品：把 `cellSites`/`rectifyCells`/`parcelsOf`/`buildCountry`/`buildWall` 迁进 `src/renderer/src/utils/cityPlan.js`，**px→米**（产品 CELL=16m、STEP=5m），出 UI 底稿 | 单测 `test_city_plan.js` 绿；产品出图与原型同 seed 同构 | 高：跨原型与产品；观感 P5~P10 已完成，**可提上**（用户暂不要） |
 
 **P0 改后遗留（记进交接 §6.23）**：街区四边率由生成方式决定（Voronoi 单元均边 ≈6），调场/街距/merge 治不了；

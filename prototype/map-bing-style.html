@@ -705,11 +705,12 @@ function buildCity() {
   extendCountryRoads(wall, suburb, country);    // 观感二轮：郊野路接到各门（从关厢末端往田野）
   const landmarks = buildLandmarks(wall, arterials, cells);   // 观感二轮：衙署/文庙/市集/鼓楼 真占地
   const greenStats = classifyCells(cells, wall, landmarks);   // 观感二轮：街区定性（建成/公园/园圃/墙根绿带）
+  const districts = assignDistricts(cells, wall, landmarks);  // P16 街坊级结构（里坊坊墙 / 武家地·町人地·寺町 / 清真寺旁巴扎街坊）
   const labels = buildLabels(cells, wall, suburb, landmarks);
   const waterMorph = buildWaterMorph();          // P3：江心洲 / 汊道 / 湿地（只加观感层，不改 nearRiver/urbanAt）
-  return { sites, cells, major: mainAll, minor: lanes, arterials, country, wall, labels, suburb, blind, waterMorph, landmarks, greenStats };
+  return { sites, cells, major: mainAll, minor: lanes, arterials, country, wall, labels, suburb, blind, waterMorph, landmarks, greenStats, districts };
 }
-let CITY_DATA = { sites: [], cells: [], major: [], minor: [], arterials: [], country: null, wall: null, labels: null, suburb: null, blind: [], waterMorph: null, channel: null, landmarks: null, greenStats: null };
+let CITY_DATA = { sites: [], cells: [], major: [], minor: [], arterials: [], country: null, wall: null, labels: null, suburb: null, blind: [], waterMorph: null, channel: null, landmarks: null, greenStats: null, districts: null };
 let PARCEL_DEBUG = 0;
 let BUILT_N = 0, LOT_N = 0;   // P13 人口生长：已建 / 总宗地（只统计建于城内街区的宗地）
 let LAST_BUILD_MS = 0;
@@ -1833,6 +1834,58 @@ function classifyCells(cells, wall, landmarks) {
     else if (cover === 'orchard') { st.orchard++; st.parkArea += area; }
     else { st.park++; st.parkArea += area; }
   }
+  return st;
+}
+/** 街坊级结构（P16；抄源 eastern/lifang 坊墙+坊门、wa/jokamachi 按身份分圈、islamic/medina 大清真寺+巴扎街坊）：
+ *  只在建成的街区上定"区属" cell.dist 与随附的街坊构件数，不改 cell 几何 / cover / 宗地。
+ *  东方 fang：每坊一圈坊墙 + 四面坊门（坊门数 = 坊的边数，矩形即 4）；
+ *  和风：武家地 buke（城心内圈 ring<0.38，大片武家屋敷）/ 町人地 machi（其余，窄面宽町家）/
+ *       寺町 teramachi（外缘一侧楔形带 ring≥0.78 且方位角在种子选中的一侧 ±0.62rad，寺院殿堂 teraHalls 座）；
+ *  伊斯兰：大清真寺（yamen 位地标）115px 内 = 巴扎街坊 souq（有顶铺位 souqStalls 个），其余 = 住宅街坊 hara；
+ *  西式：town（不改，既有有机街坊）。 */
+function assignDistricts(cells, wall, landmarks) {
+  const cul = CFG.culture || 'eastern';
+  const st = { culture: cul, fang: 0, fangGates: 0, buke: 0, machi: 0, teramachi: 0, teraHalls: 0, teraAng: 0, souq: 0, souqStalls: 0, hara: 0, town: 0 };
+  const built = cells.filter((c) => c.cover === 'built');
+  if (cul === 'eastern') {
+    for (const c of built) { c.dist = 'fang'; st.fang++; st.fangGates += (c.length >= 4 ? 4 : c.length); }
+    return st;
+  }
+  if (cul === 'wa') {
+    const sides = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
+    const ta = sides[Math.floor(ihash(7, 3, 1581) * 4)];   // 寺町在哪一侧（按种子抽，避开临江面看运气）
+    st.teraAng = ta;
+    for (const c of built) {
+      const dx = c.cx - CITY[0], dy = c.cy - CITY[1];
+      let da = Math.abs(Math.atan2(dy, dx) - ta); if (da > Math.PI) da = Math.PI * 2 - da;
+      if (c.ring >= 0.78 && da <= 0.62) {
+        const o = cellOBB(c, 3.4);
+        c.dist = 'teramachi';
+        c.teraHalls = (o.u1 - o.u0) > 46 ? 3 : 2;   // 寺町街区：2~3 座殿堂（不画民居）
+        st.teramachi++; st.teraHalls += c.teraHalls;
+      } else if (c.ring < 0.38) {
+        c.dist = 'buke'; st.buke++;                 // 武家地：城心内圈，大片武家屋敷（drawBlocks 强制大院画法）
+      } else {
+        c.dist = 'machi'; st.machi++;               // 町人地：町家窄面宽（CULTURE.wa.lotW 已收窄）
+      }
+    }
+    return st;
+  }
+  if (cul === 'islamic') {
+    const gm = ((landmarks && landmarks.items) || []).find((it) => it.kind === 'yamen');   // 大清真寺 = 伊斯兰的词表里的 yamen 位
+    for (const c of built) {
+      const d = gm ? Math.hypot(c.cx - gm.cx, c.cy - gm.cy) : 1e9;
+      if (gm && d <= 115) {
+        c.dist = 'souq';
+        c.souqStalls = 4 + Math.round(ihash(Math.round(c.cx), Math.round(c.cy), 1591) * 4);   // 铺位 4~8 个
+        st.souq++; st.souqStalls += c.souqStalls;
+      } else {
+        c.dist = 'hara'; st.hara++;
+      }
+    }
+    return st;
+  }
+  for (const c of built) { c.dist = 'town'; st.town++; }
   return st;
 }
 /** 主干线之间的交叉点（给鼓楼/钟楼找"离城心最近的主街十字"） */
@@ -3088,6 +3141,103 @@ function drawEstate(cell) {
   ctx.restore();
   return true;
 }
+/** 里坊坊墙（P16 东方）：每坊内缩一圈土墙 + 四面坊门（每边中点开口，深色门墩横跨墙线） */
+function drawFangWall(cell) {
+  const ring = insetConvex(cell, cell.cx, cell.cy, 1.7);
+  if (ring.length < 3) return;
+  ctx.lineCap = 'butt';
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length];
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+    const ux = dx / L, uy = dy / L, mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    const gap = Math.min(2.6, L * 0.16);
+    if (L > gap * 2 + 1.2) {
+      ctx.beginPath();
+      ctx.moveTo(a[0], a[1]); ctx.lineTo(mx - ux * gap, my - uy * gap);
+      ctx.moveTo(mx + ux * gap, my + uy * gap); ctx.lineTo(b[0], b[1]);
+      ctx.strokeStyle = '#8a7a60'; ctx.lineWidth = 1.45; ctx.stroke();
+    }
+    const nx = -uy, ny = ux;
+    ctx.beginPath();
+    ctx.moveTo(mx - nx * 1.6, my - ny * 1.6); ctx.lineTo(mx + nx * 1.6, my + ny * 1.6);
+    ctx.strokeStyle = '#5f4f3a'; ctx.lineWidth = 2.4; ctx.stroke();
+  }
+}
+/** 寺町街区（P16 和风）：街坊 = 寺院用地 —— 2~3 座殿堂（坡顶+脊线）+ 寺林，不画民居 */
+function drawTeraCell(cell) {
+  const o = cellOBB(cell, 3.4);
+  const len = o.u1 - o.u0, wid = o.v1 - o.v0;
+  if (len < 10 || wid < 6) return;
+  ctx.save();
+  ctx.beginPath(); cell.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath(); ctx.clip();
+  const g = obbRect(o, o.u0, o.u1, o.v0, o.v1);
+  ctx.beginPath(); g.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath();
+  ctx.fillStyle = '#e4e2d3'; ctx.fill();
+  const along = len >= wid;
+  const span = along ? len : wid, cross = along ? wid : len, mid = cross / 2;
+  const n = Math.max(2, cell.teraHalls || 2);
+  const m = 1.4, gg = 2.6;
+  const seg = (span - 2 * m - (n - 1) * gg) / n;
+  for (let k = 0; k < n; k++) {
+    const s0 = m + k * (seg + gg), s1 = s0 + seg;
+    const depth = Math.min(cross - 3.2, Math.max(5.5, cross * 0.56));
+    const c0 = mid - depth / 2, c1 = mid + depth / 2;
+    const r = along ? obbRect(o, o.u0 + s0, o.u0 + s1, o.v0 + c0, o.v0 + c1) : obbRect(o, o.u0 + c0, o.u0 + c1, o.v0 + s0, o.v0 + s1);
+    ctx.beginPath(); r.forEach((p, k2) => (k2 ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath();
+    ctx.fillStyle = '#b6926a'; ctx.fill();
+    ctx.strokeStyle = 'rgba(96,78,54,0.62)'; ctx.lineWidth = 0.7; ctx.stroke();
+    if (seg > 6) {
+      const cU = along ? o.u0 + (s0 + s1) / 2 : o.u0 + mid;
+      const cV = along ? o.v0 + mid : o.v0 + (s0 + s1) / 2;
+      const half = seg * 0.5 - 1.4;
+      const p1 = along ? [cU - half, cV] : [cU, cV - half], p2 = along ? [cU + half, cV] : [cU, cV + half];
+      ctx.beginPath();
+      ctx.moveTo(p1[0] * o.ux + p1[1] * o.nx, p1[0] * o.uy + p1[1] * o.ny);
+      ctx.lineTo(p2[0] * o.ux + p2[1] * o.nx, p2[0] * o.uy + p2[1] * o.ny);
+      ctx.strokeStyle = 'rgba(92,74,50,0.6)'; ctx.lineWidth = 0.7; ctx.stroke();
+    }
+  }
+  for (let k = 0; k < 3; k++) {
+    const du = o.u0 + 2.6 + ihash(k + 5, Math.round(cell.cx), 1582) * Math.max(1, len - 5.2);
+    const dv = o.v0 + 1.8 + ihash(k + 9, Math.round(cell.cy), 1583) * Math.max(1, wid - 3.6);
+    ctx.beginPath(); ctx.arc(du * o.ux + dv * o.nx, du * o.uy + dv * o.ny, 1.4 + ihash(k, Math.round(cell.cx), 1584) * 0.7, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(126,158,96,0.82)'; ctx.fill();
+  }
+  ctx.restore();
+}
+/** 巴扎街坊（P16 伊斯兰）：大清真寺旁的街坊 = 有顶铺位成排（4~8 个）+ 街脊，不画民居 */
+function drawSouqCell(cell) {
+  const o = cellOBB(cell, 3.2);
+  const len = o.u1 - o.u0, wid = o.v1 - o.v0;
+  if (len < 10 || wid < 6) return;
+  ctx.save();
+  ctx.beginPath(); cell.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath(); ctx.clip();
+  const g = obbRect(o, o.u0, o.u1, o.v0, o.v1);
+  ctx.beginPath(); g.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath();
+  ctx.fillStyle = '#e9e2cf'; ctx.fill();
+  const along = len >= wid;
+  const span = along ? len : wid, cross = along ? wid : len, mid = cross / 2;
+  const n = Math.max(2, cell.souqStalls || 4);
+  const slot = (span - 5) / n;
+  for (let k = 0; k < n; k++) {
+    const s = 2.5 + (k + 0.5) * slot;
+    const w2 = Math.max(2.6, slot * 0.66), h2 = Math.max(3, cross * 0.36);
+    const dv = mid + ((k % 2) ? 1 : -1) * cross * 0.2;
+    const r = along ? obbRect(o, o.u0 + s - w2 / 2, o.u0 + s + w2 / 2, o.v0 + dv - h2 / 2, o.v0 + dv + h2 / 2) : obbRect(o, o.u0 + dv - h2 / 2, o.u0 + dv + h2 / 2, o.v0 + s - w2 / 2, o.v0 + s + w2 / 2);
+    ctx.beginPath(); r.forEach((p, k2) => (k2 ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath();
+    ctx.fillStyle = (k % 2) ? '#cdb68f' : '#c4aa80'; ctx.fill();
+    ctx.strokeStyle = 'rgba(110,90,60,0.55)'; ctx.lineWidth = 0.6; ctx.stroke();
+  }
+  {
+    const p1 = along ? [o.u0 + 2.6, o.v0 + mid] : [o.u0 + mid, o.v0 + 2.6];
+    const p2 = along ? [o.u1 - 2.6, o.v0 + mid] : [o.u0 + mid, o.v1 - 2.6];
+    ctx.beginPath();
+    ctx.moveTo(p1[0] * o.ux + p1[1] * o.nx, p1[0] * o.uy + p1[1] * o.ny);
+    ctx.lineTo(p2[0] * o.ux + p2[1] * o.nx, p2[0] * o.uy + p2[1] * o.ny);
+    ctx.strokeStyle = 'rgba(120,100,70,0.55)'; ctx.lineWidth = 1.1; ctx.stroke();
+  }
+  ctx.restore();
+}
 function drawBlocks() {
   // 街区面：真实必应在这个缩放级别只有灰白街区 + 细路网。
   // 观感二轮：覆盖类型由 classifyCells 预先定好（cell.cover），不再在这里掷骰子；
@@ -3111,6 +3261,17 @@ function drawBlocks() {
     if (cover === 'belt') { belt.push(cell); continue; }
     const cx = cell.cx, cy = cell.cy;
     if (cover === 'park' || cover === 'orchard') { drawCellGreen(cell, cover, Math.round(cx) * 7 + Math.round(cy)); continue; }
+    // P16 街坊级结构：寺町街区（和风）画寺院殿堂；巴扎街坊（伊斯兰）画有顶铺位 —— 不画民居（整片形态，到入住人口才出现）
+    if (cell.dist === 'teramachi') {
+      cell.parcels = [];
+      if (pop < formBirth(cell, 1173)) { cell.grow = 'temple-pending'; drawVacant(cell); continue; }
+      drawTeraCell(cell); cell.grow = 'temple'; continue;
+    }
+    if (cell.dist === 'souq') {
+      cell.parcels = [];
+      if (pop < formBirth(cell, 1174)) { cell.grow = 'souq-pending'; drawVacant(cell); continue; }
+      drawSouqCell(cell); cell.grow = 'souq'; continue;
+    }
     const wi = (Math.round(cx * 3) * 73856093 ^ Math.round(cy * 5) * 19349663) >>> 0;
     ctx.beginPath();
     cell.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
@@ -3121,8 +3282,9 @@ function drawBlocks() {
     const dens = Math.max(0, Math.min(1, 1 - (cell.ring == null ? 0.6 : cell.ring) / 0.95));
     // 大院型街区：墙根/中圈多、城心少（城心挤的是排屋）—— 给建筑肌理一个层级；P14 和风武家屋敷多（estate 1.5）、伊斯兰少
     const CUL = cultureNow();
+    const buke = cell.dist === 'buke';   // P16 和风武家地（城心内圈）：一律大院（武家屋敷）画法
     const estateRate = (dens > 0.55 ? 0.05 : 0.12) * CUL.estate;
-    if (ihash(Math.round(cx) * 7, Math.round(cy) * 5, 1161) < estateRate && estateFits(cell)) {
+    if ((buke || ihash(Math.round(cx) * 7, Math.round(cy) * 5, 1161) < estateRate) && estateFits(cell)) {
       // 整片形态（P13）：到大院的入住人口（formBirth）一次建成；没到之前也是空园地
       cell.parcels = [];
       if (pop < formBirth(cell, 1172)) { cell.grow = 'estate-pending'; drawVacant(cell); continue; }
@@ -3158,6 +3320,10 @@ function drawBlocks() {
       }
       if (spills) ctx.restore();
     }
+  }
+  // P16 里坊（东方）：每个建成的坊一圈坊墙 + 四面坊门（画在街区层里 → 与屋顶一起被路走廊 mask 修剪）
+  if ((CFG.culture || 'eastern') === 'eastern') {
+    for (const cell of CITY_DATA.cells) if (cell.cover === 'built' && cell.dist === 'fang') drawFangWall(cell);
   }
   BUILT_N = builtN; LOT_N = lotN;
   // 墙根绿带（贴墙的碎单元）：裁在墙内，不留城外残块；填淡绿 + 树点
