@@ -51,6 +51,8 @@
 - ~~**城郭再细**：棱堡（P9 `drawBastion`）、城门外接路（`extendCountryRoads`）、门楼/闸楼楼层+斗拱（P11 `pavDetail`）~~ → 已做
 - ~~街区四边率（P8 `rectifyCells` → 100%）~~ → 已做
 - 生成器阶段（未轮到，观感>生成器>编辑器）：四文化形态、人口连续生长
+  - ~~**人口连续生长**~~ → 已做（P13：`CFG.pop` 人口滑块 0.15~1.0；`birthOf/lotBirth/formBirth` 按 `history.ts groupForm` 的 0.8 位置 + 0.2 哈希定入住序；没住人的街区画空园地；`--grow` 七项判据：单调/嵌套/几何不动/先城心/可复现/换 seed 不同/与绘制同源）
+  - **四文化形态**：未做（上游 `culture.ts` + `packs/classic/{western,eastern,wa,islamic}`）
 
 ## 四、下一阶段要守的两条
 
@@ -76,6 +78,7 @@
 | **P9 抄源收尾** | **已做（2026-12-17）**：棱堡 `drawBastion`（替方马面，画法层不动 towers）· 四坡顶屋脊 `drawRoofRidges`（只给大院大屋，低倍不成噪声）· 江岸两条等距水位痕（只画陆地侧）；城门外接路 `extendCountryRoads` 已等价实现不照搬 A*；Magna Urbis 分层已读、架构级不搬 | 城门近景 `build/backup-street-render-20261217/p9-gate.png` + 全图 `p9-full.png` 人眼看；`--look`/`--grain`/`--eras`/`--suburb`/`--p3`/`--p3b`/`--sweep` 全过；坑见 HANDOFF §6.34 | **完成** |
 | **P10 修「路砍断房子」** | **已做（2026-12-17）**：① `rectifyCells` 面积公式修正（原 = 2× 原胞 → 守恒，长宽比 1.81→2.79）；② `drawBlocksMasked` 街区层（含屋顶）离屏画 → 按路走廊 `destination-out` 擦穿 → 贴回 → 再画路 | `--grain` 四边 100% / 长宽比 2.79 / 均面积 1094；8× 图 `p10b-zoom8.png`（房子在路走廊边整齐切断，无白线穿屋顶）；`--look`/`--eras`/`--suburb`/`--p3`/`--p3b`/`--sweep` 全过；坑见 HANDOFF §6.35 | **完成** |
 | **P11 门楼/闸楼细部** | **已做（2026-12-17）**：`pavDetail` 楼层线 + 檐下斗拱小齿（闸楼 / 瓮城门楼 / 城楼各接一处），补 ROUTE「城郭再细」 | 9× 近景 `p11-gate.png`；`--p3 --gate` 五项全过 | **完成** |
+| **P13 生成器·人口连续生长** | **已做（2026-12-18）**：`CFG.pop` 人口滑块（0.15~1.0，默认 1.0）+ `?pop=`；`birthOf/lotBirth/formBirth`（抄 `history.ts groupForm/schedule`：0.8 位置 + 0.2 哈希的入住次序；整片形态大院一次建成）；未到入住人口的地块画空园地；状态栏 `人口 X（已建 a/b 户）`；探针 `--grow --gate` 七项判据（单调↑/嵌套/宗地几何不随人口变/先城心后墙根/同 seed 同 pop 可复现/换 seed 不同/与 drawBlocks 实际绘制同源） | `--grow --gate` 六档 32→468→1069→1876→3293→3851 户、平均 ring 0.064→0.572、整片 1→26；全既有闸门回归过；`build/round-1218-grow/pop-{0.3,0.5,0.75,1.0}.png`；满档与改前像素一致（仅 UI 文案变） | **完成** |
 | **P4 接线** | 生成器进产品：把 `cellSites`/`rectifyCells`/`parcelsOf`/`buildCountry`/`buildWall` 迁进 `src/renderer/src/utils/cityPlan.js`，**px→米**（产品 CELL=16m、STEP=5m），出 UI 底稿 | 单测 `test_city_plan.js` 绿；产品出图与原型同 seed 同构 | 高：跨原型与产品；观感 P5~P10 已完成，**可提上**（用户暂不要） |
 
 **P0 改后遗留（记进交接 §6.23）**：街区四边率由生成方式决定（Voronoi 单元均边 ≈6），调场/街距/merge 治不了；

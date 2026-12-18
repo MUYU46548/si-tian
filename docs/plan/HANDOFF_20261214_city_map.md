@@ -23,6 +23,8 @@
 > **四边率 9.3%→100% / 均边 5.95→4.00**，扇形羽毛纹消失；路网（流线/城门/桥）一行没动。A/B `ab-p8-core.png`（§5 / §6.33）。
 > **2026-12-17 词表 P12**：石/土/残告别共用经典池 —— 四档语义各自成词表（`ERA_WORDS` 的 POI/坊/官道/楼 + `EARTH_A/B`/`RUIN_A/B` 地名用字池），
 > `--eras` 词表判据改成四档各判 + **互异校验**（§6.36）。
+> **2026-12-18 生成器 P13（人口连续生长）**：`CFG.pop` 人口滑块（0.15~1.0，默认 1.0，`?pop=`）+ `birthOf/lotBirth/formBirth` 入住序
+> （抄 `history.ts groupForm`：0.8 位置 + 0.2 哈希；整片形态一次建成；没住人的街区画空园地）；`--grow` 七项判据（§5 / §6.37）。
 > **行号会随改动漂移**，按函数名检索，别按行号定位。
 
 ---
@@ -239,6 +241,20 @@ P3 余项读数（`probe_city_proto.mjs --p3b --gate`，默认 seed；`--p3b --j
 这些数字在状态栏直接打出来。**帧耗时涨到几十 ms 就是烘焙失效了**（有人把地物画回了 `render()`）。
 换 seed/骨架这些数字当然会变；要看"有没有改坏"用探针（`--sweep` / `--eras` / `--streets` 的闸门），不要死记数字。
 
+P13 生成器·人口连续生长（2026-12-18；`probe_city_proto.mjs --grow --gate`，默认 seed；`--grow --json` 给脚本）：
+
+| 人口 | 已建/总户 | 占比 | 平均 ring | 整片(建成/总) |
+|---|---|---|---|---|
+| 0.15 | 32 / 3851 | 0.8% | 0.064 | 1 / 26 |
+| 0.30 | 468 / 3851 | 12.2% | 0.164 | 1 / 26 |
+| 0.45 | 1069 / 3851 | 27.8% | 0.253 | 2 / 26 |
+| 0.60 | 1876 / 3851 | 48.7% | 0.366 | 7 / 26 |
+| 0.80 | 3293 / 3851 | 85.5% | 0.518 | 21 / 26 |
+| 1.00 | 3851 / 3851 | 100.0% | 0.572 | 26 / 26 |
+
+七项判据全过：单调递增 · 可见集合嵌套（prev ⊂ next）· 宗地几何哈希各档一致 `84cfc389`（= 已建不动）· 平均 ring↑（先城心后墙根）· 同 seed 同 pop 两次加载可见哈希一致 · 换 seed 不同 · 可见户数 == drawBlocks 实际画的 `BUILT_N`（与绘制同源）。
+截图 `build/round-1218-grow/pop-{0.3,0.5,0.75,1.0}.png`；满档（pop=1.0）与改前同机位图像素一致（`y≥300` 与 `x≥260,y≥64` 两区 diff 皆空），只状态栏/面板文案变。同 seed 同 pop 两次截图画布区（y≥70）原始像素 sha256 同为 `15676d81dcaf0bbf`（只有状态栏的 ms 计时数字不同）。
+
 ## 6. 坑（都踩过，别再踩）
 
 **6.1 `clipHalf` 的符号约定** —— 最高危。
@@ -454,6 +470,15 @@ P3 余项读数（`probe_city_proto.mjs --p3b --gate`，默认 seed；`--p3b --j
 - 🔴 **词表改了必须同步探针的 `VOCAB`**（`--eras` 判据硬比 `L.pois` 前三个 + 坊名前缀末字）；本轮顺带加了**互异校验**（四档 `vocabOf().text` 必须 4 个不同值），旧版三档共用时只有 2 个值、闸门会红。
 - 观感验证：土城（`era=earth`）看图 = 古坪/镇边里/清川里/草市/城隍庙/望楼；残城（`era=ruin`）看图 = 冷寨/冷川坊/荒门坊/野川坊/旧衙/残庙/废市/残楼。图 `build/backup-street-render-20261217/p12-earth.png` / `p12-ruin.png`。几何/标注避让未动（p3 判据照旧全过）。
 
+**6.37 P13 生成器·人口连续生长（2026-12-18）的坑**
+- 语义照上游 `settlement/history.ts`：`groupForm` 的入住先后 = `GROUP_ORDER 0.8 × 位置（近城心/近大路）` + `0.2 × 哈希`；`schedule` 里"整片形态"（大院/田野）一次建成、"民居"逐户入住；"加了城区却还没人住的街区仍是原来的田野" → 原型未到人口的地块画空园地（`#e3e8d4`），不铺空街坊。公式 `birthOf(ring, h) = min(1, 0.04 + 0.82 r + 0.14 h)`（`lotBirth` 逐户、`formBirth` 整片）。
+- 🔴 **同进程反复 `load()` 会卡死**（`--sweep` 注释早写过"同一进程里反复建 vm context 会把内存吃死"）：`--grow` 要 8 档快照，第一版进程内连调 8 次 `load()` → 12 分钟不返回。正解：每档一个子进程（`--grow-snap --pop X --seed N` 出 JSON），父进程只做判据。
+- **探针默认 seed 别写进 URL**：原来 `load()` 的 q 总带 `?seed=20261214`，`readUrl` 会再点一次「重生成」→ 每次 load 建两遍城（21s → 9.8s，读数一致）。默认 seed 省略即可（`SEED` 初值就是 20261214）。
+- **整片形态"能不能画"必须与人口无关**：`estateFits(cell)`（纯几何）抽出来给 `drawBlocks` / `drawEstate` 共用；否则 `pop<birth` 时没判过能不能画、`pop≥birth` 才退回普通宗地 → 同一格在各档归属不同，`--grow` 的总户数会随人口抖。
+- 判据口径与绘制同源：探针算 `lotBirth(cell,k) <= pop` 的户数必须 == `drawBlocks` 实际画的 `BUILT_N`（否则读数绿而画面没按它画）。`--grow` 六项之外的两项：整片形态（`cell.grow==='estate'`）与"同 seed 同 pop 再加载一次哈希一致"。
+- 满档（默认 `pop=1.0`）与改前像素一致：同机位截图 `y≥300` 与 `x≥260,y≥64` 两区零差异，只有状态栏（`人口 … 已建 … 户`）和面板多一行滑块。
+- 两次同 URL 截图的 PNG 文件字节不同（只差状态栏的 ms 计时数字），画布区（y≥70）原始像素 sha256 一致 —— "同图"比画布像素，不比 PNG 字节。
+
 ## 7. 抄源映射（改算法前先看这里，别自己发明）
 
 | 本文件 | 上游（`E:/CODE/CangKu/Temp/cartographer-src`，MIT） | 台账 |
@@ -470,8 +495,10 @@ P3 余项读数（`probe_city_proto.mjs --p3b --gate`，默认 seed；`--p3b --j
 | `makeBarbican`（瓮城/月城） | `src/settlement/walls.ts` `barbican`：门外再围外围（方/半圆），**外门 = 干道与外围的交点**（斜穿自然错位）；本原型改为跨壕外岸（D 形背水） | #6 |
 | `layoutLabels`（标注避让） | `src/render/atlas/svg/displayList.ts` `renderLabels`：已占包围盒 + 优先级，放不下就不画/挪位；OSM Carto 白晕 `lineWidth 3` | #6 / #10 |
 | `FIELD_COLOR` / `PAL` | OSM Carto 的 landuse 配色与道路描边习惯 | #10 |
+| 人口连续生长（P13：`birthOf`/`lotBirth`/`formBirth`、`drawBlocks` 按 `CFG.pop` 挑户） | `src/settlement/history.ts`：`groupForm`（`GROUP_ORDER 0.8` 位置 + `0.2` 哈希的入住先后）+ `schedule`（整片形态一次建成 / 民居逐户入住 / 没住人的街区仍是田野）+ 上游 `people.ts` 的"户"口径 | #6 |
 
-**没抄的部分（有明确上游先例）**：四文化形态（`culture.ts`）、人口连续生长（`history.ts`）——均属生成器阶段，观感路线未到。
+**没抄的部分（有明确上游先例）**：只剩四文化形态（`culture.ts` + `packs/classic/{western,eastern,wa,islamic}`）——生成器阶段下一项。
+（P13 已抄：人口连续生长 → `birthOf` / `lotBirth` / `formBirth` / `CFG.pop`，`--grow` 七项闸门。）
 （P3 已抄：瓮城 `barbican` → `makeBarbican`、标注避让 → `layoutLabels`。）
 （P9 抄源收尾 2026-12-17 已抄：棱堡 `bastioned` → `drawBastion`、屋脊 `roofLines` → `drawRoofRidges`、等距线 → 江岸水位痕；
  城门外接路原型 `extendCountryRoads` 已等价实现，上游 `routeGate` 的 A* 是给内墙/庄园门的，不照搬。）
@@ -513,7 +540,9 @@ P3 余项读数（`probe_city_proto.mjs --p3b --gate`，默认 seed；`--p3b --j
 2. **街区几何层（P0 遗留）**：街区四边率结构性 ~8%（§6.23）——要"方正街区/高四边率"需换几何（街区=路网面，或对齐站点行），
    不是场/街距参数能解；不阻塞 P3，但别在调参上继续磨四边率。
 3. **语义可配置**：`ERA_WORDS` 已按时代切 POI/坊街/路名 + 桥/关厢名；`NAME_A/NAME_B`（城/坊/江名用字）仍硬编码前现代，纯“世界观→词表”配置未做。
-4. **P4 接线**（观感稳定后再做）：生成器进产品 `cityPlan.js` + px→米（§8）。
+4. **生成器阶段**：**人口连续生长已做（P13，2026-12-18）** —— `CFG.pop` + `birthOf/lotBirth/formBirth` + `--grow` 七项闸门（§5 / §6.37）。
+   剩 **四文化形态**（上游 `culture.ts` + `packs/classic/{western,eastern,wa,islamic}`：西式有机港镇 / 东方里坊 / 和风城下町 / 伊斯兰麦地那；上游靠 `motifBias` + `plans` + 街区/民居盖法 + 词表区分）。
+5. **P4 接线**（观感稳定后再做）：生成器进产品 `cityPlan.js` + px→米（§8）。
 
 ## 10. 不许做的事
 

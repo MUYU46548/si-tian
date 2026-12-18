@@ -8,6 +8,8 @@
 //                                                                 # 街网形状读数（P0）：四岔口率/街区四边率/宗地沿街率/主街连续度/长宽比/同心偏置
 //   node scripts/tests/tools/probe_city_proto.mjs --suburb [--era stone|earth|ruin] [--json] [--gate]
 //                                                                 # P1 城郊过渡读数：关厢/墙外200px细地块覆盖率/残城缺口建成率
+//   node scripts/tests/tools/probe_city_proto.mjs --grow [--gate] [--json] [--seed N]
+//                                                                 # P13 生成器·人口连续生长：已建户数单调↑/嵌套/几何不动/先城心/可复现
 //   node scripts/tests/tools/probe_city_proto.mjs --look [--gate] [--json]
 //                                                                 # 观感二轮三读数：公共空间占比 / 核心vs外缘密度比 / 主干道对比度
 //   node scripts/tests/tools/probe_city_proto.mjs --sweep         # 多 seed × 三骨架，只出结论行
@@ -59,9 +61,10 @@ function el() {
 const byId = (id) => { if (!els.has(id)) els.set(id, el()); return els.get(id); };
 
 /** 跑一遍原型，拿到内部数据 */
-export function load({ seed = 20261214, skel = 'radial', curv = '', den = '', blk = '', era = '' } = {}) {
-  const q = `?seed=${seed}&skel=${skel}${curv ? `&curv=${curv}` : ''}${den ? `&den=${den}` : ''}${blk ? `&blk=${blk}` : ''}${era ? `&era=${era}` : ''}`;
-  const code = baseCode + '\n;globalThis.__P = { CITY_DATA, CITY, nearRiver, urbanAt, WALL, VIEW_HINT, LAKES, waterDist, landSegments, trimRuns: typeof trimRuns === \"undefined\" ? null : trimRuns, ROAD: typeof ROAD === \"undefined\" ? null : ROAD, cleanNetwork: typeof cleanNetwork === \"undefined\" ? null : cleanNetwork, wallSideStreet: typeof wallSideStreet === \"undefined\" ? null : wallSideStreet, parcelsOf: typeof parcelsOf === \"undefined\" ? null : parcelsOf, ihash: typeof ihash === \"undefined\" ? null : ihash, CFG: typeof CFG === \"undefined\" ? null : CFG, BRIDGES: typeof BRIDGES === \"undefined\" ? null : BRIDGES, heightAt: typeof heightAt === \"undefined\" ? null : heightAt, pointInPoly: typeof pointInPoly === \"undefined\" ? null : pointInPoly, RIVER_SAMPLES: typeof RIVER_SAMPLES === \"undefined\" ? null : RIVER_SAMPLES, riverWidth: typeof riverWidth === \"undefined\" ? null : riverWidth, inTrib: typeof inTrib === \"undefined\" ? null : inTrib, inLake: typeof inLake === \"undefined\" ? null : inLake, PAL: typeof PAL === \"undefined\" ? null : PAL, CITY_R: typeof CITY_R === \"undefined\" ? null : CITY_R };';
+export function load({ seed = 20261214, skel = 'radial', curv = '', den = '', blk = '', era = '', pop = '' } = {}) {
+  // 默认 seed 不写进 URL：readUrl 里 `seed` 会再点一次重生成（= 同进程多建一遍城，白花 ~10s）；数据完全一样
+  const q = `?skel=${skel}${seed !== 20261214 ? `&seed=${seed}` : ''}${curv ? `&curv=${curv}` : ''}${den ? `&den=${den}` : ''}${blk ? `&blk=${blk}` : ''}${era ? `&era=${era}` : ''}${pop !== '' ? `&pop=${pop}` : ''}`;
+  const code = baseCode + '\n;globalThis.__P = { CITY_DATA, CITY, nearRiver, urbanAt, WALL, VIEW_HINT, LAKES, waterDist, landSegments, trimRuns: typeof trimRuns === \"undefined\" ? null : trimRuns, ROAD: typeof ROAD === \"undefined\" ? null : ROAD, cleanNetwork: typeof cleanNetwork === \"undefined\" ? null : cleanNetwork, wallSideStreet: typeof wallSideStreet === \"undefined\" ? null : wallSideStreet, parcelsOf: typeof parcelsOf === \"undefined\" ? null : parcelsOf, ihash: typeof ihash === \"undefined\" ? null : ihash, CFG: typeof CFG === \"undefined\" ? null : CFG, BRIDGES: typeof BRIDGES === \"undefined\" ? null : BRIDGES, heightAt: typeof heightAt === \"undefined\" ? null : heightAt, pointInPoly: typeof pointInPoly === \"undefined\" ? null : pointInPoly, RIVER_SAMPLES: typeof RIVER_SAMPLES === \"undefined\" ? null : RIVER_SAMPLES, riverWidth: typeof riverWidth === \"undefined\" ? null : riverWidth, inTrib: typeof inTrib === \"undefined\" ? null : inTrib, inLake: typeof inLake === \"undefined\" ? null : inLake, PAL: typeof PAL === \"undefined\" ? null : PAL, CITY_R: typeof CITY_R === \"undefined\" ? null : CITY_R, lotBirth: typeof lotBirth === \"undefined\" ? null : lotBirth, formBirth: typeof formBirth === \"undefined\" ? null : formBirth, BUILT_N: typeof BUILT_N === \"undefined\" ? null : BUILT_N, LOT_N: typeof LOT_N === \"undefined\" ? null : LOT_N };';
   const sandbox = {
     console,
     Math, Date, Number, String, Object, Array, Float32Array, Uint8Array, Uint8ClampedArray, Map, Set, JSON, isNaN,
@@ -712,6 +715,93 @@ if (args.includes('--eras')) {
   if (vocabSeen.size !== 4) { bad++; console.log(`  ✗ 词表未随时代区分：${[...vocabSeen].join(' / ')}`); }
   console.log(bad ? `\n${bad} 项不达标` : '\n四档全部达标（尽端巷 土城 > 砖石城 ✓ · 词表四档互异 ✓）');
   process.exit(bad ? 1 : 0);
+}
+
+// ── --grow-snap：--grow 的单档快照（每档一个子进程：同进程反复建 vm context 会吃死内存，见 --sweep 注）──
+if (args.includes('--grow-snap')) {
+  const seed = Number(opt('seed', 20261214));
+  const pop = Number(opt('pop', '1'));
+  const { P } = load({ seed, pop });
+  const D = P.CITY_DATA;
+  const vis = [], rings = [];
+  let total = 0, estateTotal = 0, estateVis = 0;
+  for (let ci = 0; ci < D.cells.length; ci++) {
+    const c = D.cells[ci];
+    if (c.cover !== 'built') continue;
+    if (c.grow === 'estate' || c.grow === 'estate-pending') { estateTotal++; if (c.grow === 'estate') estateVis++; continue; }
+    if (!c.parcels) continue;
+    for (let k = 0; k < c.parcels.length; k++) {
+      total++;
+      if (P.lotBirth(c, k) <= pop) { vis.push(ci + ':' + k); rings.push(c.ring); }
+    }
+  }
+  let gh = 2166136261 >>> 0;
+  for (let ci = 0; ci < D.cells.length; ci++) {
+    const c = D.cells[ci];
+    if (c.cover !== 'built' || !c.parcels || !c.parcels.length) continue;
+    for (const lot of c.parcels) for (const p of lot) for (const v of p) gh = Math.imul(gh ^ (Math.round(v * 16) & 0xffff), 16777619) >>> 0;
+  }
+  let vh = 2166136261 >>> 0;
+  for (const k of vis) for (let i = 0; i < k.length; i++) vh = Math.imul(vh ^ k.charCodeAt(i), 16777619) >>> 0;
+  const meanRing = rings.length ? rings.reduce((s, r) => s + r, 0) / rings.length : 0;
+  process.stdout.write(JSON.stringify({ pop, seed, n: vis.length, total, meanRing, geomHash: gh.toString(16), visHash: vh.toString(16), estateTotal, estateVis, drawnN: P.BUILT_N != null ? P.BUILT_N : null, drawnLots: P.LOT_N != null ? P.LOT_N : null, vis }) + '\n');
+  process.exit(0);
+}
+
+// ── --grow：生成器 · 人口连续生长（P13）─────────────────────────────────────
+//  语义抄源 settlement/history.ts（groupForm / schedule）：住户按人口逐户入住、已建不动；
+//  没住人的街区仍是空园地；整片形态（大院街区）到点一次建成。
+//  判据：① 已建户数随人口单调↑且每档都有新增（满档 = 全部宗地）② 可见集合嵌套 prev ⊂ next
+//        ③ 宗地几何不随人口变（全部宗地坐标哈希各档一致 = 已建不动）
+//        ④ 先城心后墙根（可见户平均 ring 单调↑）⑤ 可复现：同 seed 同 pop 两次加载可见集合哈希一致、换 seed 不同
+//        ⑥ 与绘制同源：探针按 lotBirth 算的可见户数 == drawBlocks 实际画的 BUILT_N
+if (args.includes('--grow')) {
+  const seed = Number(opt('seed', 20261214));
+  const STEPS = [0.15, 0.3, 0.45, 0.6, 0.8, 1.0];
+  const snap = (pop, sd = seed) => {
+    const out = execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--grow-snap', '--seed', String(sd), '--pop', String(pop)], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    const r = JSON.parse(out.trim().split('\n').pop());
+    r.visSet = new Set(r.vis);
+    return r;
+  };
+  const snaps = STEPS.map((p) => snap(p));
+  const rep = snap(0.45);                         // 同 seed 同 pop 再跑一遍（可复现）
+  const repSeed = snap(0.45, seed + 1);           // 换 seed 应不同
+  const test = { mono: true, nested: true, geom: true, coreFirst: true, sameAsDrawn: true, full: true };
+  let bad = 0;
+  const fail = (k, msg) => { test[k] = false; bad++; console.log(`  ✗ ${msg}`); };
+  for (let i = 0; i < snaps.length; i++) {
+    const s = snaps[i];
+    if (s.drawnN != null && s.drawnN !== s.n) fail('sameAsDrawn', `人口 ${s.pop}：探针可见 ${s.n} ≠ 实际绘制 ${s.drawnN}`);
+    if (s.drawnLots != null && s.drawnLots !== s.total) fail('sameAsDrawn', `人口 ${s.pop}：宗地总数 ${s.total} ≠ 实际 ${s.drawnLots}`);
+    if (s.geomHash !== snaps[0].geomHash) fail('geom', `人口 ${s.pop}：宗地几何哈希 ${s.geomHash} ≠ ${snaps[0].geomHash}（已建动了）`);
+    if (i > 0) {
+      const p = snaps[i - 1];
+      if (!(s.n > p.n)) fail('mono', `人口 ${p.pop}→${s.pop}：已建 ${p.n}→${s.n} 没增加`);
+      let miss = 0; for (const k of p.vis) if (!s.visSet.has(k)) miss++;
+      if (miss) fail('nested', `人口 ${p.pop}→${s.pop}：有 ${miss} 户已建的消失了（不嵌套）`);
+      if (!(s.meanRing > p.meanRing)) fail('coreFirst', `人口 ${p.pop}→${s.pop}：平均 ring ${p.meanRing.toFixed(3)}→${s.meanRing.toFixed(3)} 没升（不是先城心后外围）`);
+    }
+  }
+  const last = snaps[snaps.length - 1];
+  if (last.n !== last.total) fail('full', `满档可见 ${last.n} ≠ 宗地总数 ${last.total}`);
+  const repro = rep.visHash === snaps[2].visHash && rep.n === snaps[2].n;
+  const seedDiff = repSeed.visHash !== rep.visHash;
+  if (!repro) { bad++; console.log(`  ✗ 可复现：同 seed 同 pop(0.45) 两次可见哈希 ${rep.visHash} ≠ ${snaps[2].visHash}`); }
+  if (!seedDiff) { bad++; console.log(`  ✗ 换 seed(${seed + 1}) 可见集合与 seed ${seed} 相同（${rep.visHash}）`); }
+  const res = {
+    seed, steps: snaps.map((s) => ({ pop: s.pop, built: s.n, total: s.total, ratio: s.total ? s.n / s.total : 0, meanRing: s.meanRing, estates: s.estateVis, estateTotal: s.estateTotal, geomHash: s.geomHash, visHash: s.visHash })),
+    repro, seedDiff, geomFixed: snaps.every((s) => s.geomHash === snaps[0].geomHash), test,
+  };
+  if (args.includes('--json')) { process.stdout.write(JSON.stringify(res) + '\n'); process.exit(0); }
+  console.log('── 生成器 · 人口连续生长读数（--grow）──');
+  console.log('人口   已建/总户        占比   平均ring  整片(final/总)  几何哈希   可见哈希');
+  for (const s of snaps) {
+    console.log(`${s.pop.toFixed(2)}  ${String(s.n).padStart(5)}/${String(s.total).padEnd(5)} ${(s.total ? (s.n / s.total) * 100 : 0).toFixed(1).padStart(5)}%  ${s.meanRing.toFixed(3)}     ${String(s.estateVis).padStart(3)}/${String(s.estateTotal).padEnd(3)}        ${s.geomHash.padEnd(10)} ${s.visHash}`);
+  }
+  console.log(`判据（grow）：单调递增 ${test.mono ? '✓' : '✗'} · 可见集合嵌套 ${test.nested ? '✓' : '✗'} · 宗地几何不随人口变(已建不动) ${test.geom ? '✓' : '✗'} · 先城心后墙根(平均ring↑) ${test.coreFirst ? '✓' : '✗'} · 可复现(同 seed 同 pop) ${repro ? '✓' : '✗'} · 换 seed 不同 ${seedDiff ? '✓' : '✗'} · 与绘制同源 ${test.sameAsDrawn ? '✓' : '✗'} · 满档全建 ${test.full ? '✓' : '✗'}`);
+  console.log(bad ? `${bad} 项不达标` : '人口连续生长读数达标');
+  process.exit(args.includes('--gate') && bad ? 1 : 0);
 }
 
 if (args.includes('--suburb')) {

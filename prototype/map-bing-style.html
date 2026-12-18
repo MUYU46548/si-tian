@@ -37,6 +37,7 @@
   <div class="panel">
     <div class="row"><label>骨架</label><select id="skeleton"><option value="radial">放射+环</option><option value="grid">网格</option><option value="mixed">混合</option></select></div>
     <div class="row"><label>时代</label><select id="era"><option value="stone">砖石城</option><option value="earth">土城</option><option value="ruin">残城</option><option value="open">开城</option></select></div>
+    <div class="row"><label>人口 <b id="vPop">1.00</b></label><input id="pop" type="range" min="0.15" max="1" step="0.05" value="1.00"></div>
     <div class="row"><label>弯曲度 <b id="vCurv">0.35</b></label><input id="curv" type="range" min="0" max="1" step="0.05" value="0.35"></div>
     <div class="row"><label>密度 <b id="vDen">1.0</b></label><input id="den" type="range" min="0.5" max="2" step="0.1" value="1.0"></div>
     <div class="row"><label>街区 <b id="vBlk">48</b></label><input id="blk" type="range" min="16" max="60" step="2" value="48"></div>
@@ -75,6 +76,7 @@ const CFG = {
   blockSize: 48,        // 支路网格斑块大小 px（P0 后 48：5 seed 街区长宽比中位 2.02~2.30）
   density: 1.0,         // 街道密度倍率
   era: 'stone',         // 时代：stone 砖石 / earth 土城（木栅+干壕+少门）/ ruin 残城（墙断成段）
+  pop: 1.0,             // 人口（P13 生成器）：0.15~1 逐户生长（城心早/墙根晚，已建不动），1 = 全部建满
   seed: SEED,
 };
 function ihash(x, y, t) {
@@ -702,6 +704,7 @@ function buildCity() {
 }
 let CITY_DATA = { sites: [], cells: [], major: [], minor: [], arterials: [], country: null, wall: null, labels: null, suburb: null, blind: [], waterMorph: null, channel: null, landmarks: null, greenStats: null };
 let PARCEL_DEBUG = 0;
+let BUILT_N = 0, LOT_N = 0;   // P13 人口生长：已建 / 总宗地（只统计建于城内街区的宗地）
 let LAST_BUILD_MS = 0;
 function regenCity() { const t0 = performance.now(); CITY_DATA = buildCity(); LAST_BUILD_MS = Math.round(performance.now() - t0); BAKE = null; render(); }
 
@@ -1690,6 +1693,20 @@ function nearLakePad(x, y, pad) {
 /** 归一化半径：0 = 城心，1 ≈ 城墙（与 urbanAt 的椭圆同轴；CITY_R*0.95 处 urbanAt≈0.115） */
 function ringNorm(x, y) {
   return Math.hypot((x - CITY[0]) / 1.18, (y - CITY[1]) / 0.92) / (CITY_R * 0.95);
+}
+/** 人口连续生长（P13，抄源 settlement/history.ts 的 groupForm / schedule）：
+ *  每户的"入住人口" = 0.8 × 位置（ring：城心早、墙根晚）+ 0.2 × 位置哈希（生长前沿参差，不一刀切）；
+ *  整片形态（大院街区）同法、换一个哈希位、到点一次建成。
+ *  pop >= birth 才算已建 —— 宗地几何本身与 pop 无关，所以人多了只会多出房子、已建的位置永远不动。 */
+function birthOf(ring, h) {
+  const r = Math.max(0, Math.min(1, ring == null ? 0.6 : ring));
+  return Math.min(1, 0.04 + 0.82 * r + 0.14 * h);
+}
+function lotBirth(cell, k) {
+  return birthOf(cell.ring, ihash(k + 1, Math.round(cell.cx) * 7 + Math.round(cell.cy) * 13, 1171));
+}
+function formBirth(cell, salt) {
+  return birthOf(cell.ring, ihash(Math.round(cell.cx) * 7 + 1, Math.round(cell.cy) * 5 + 3, salt));
 }
 /** 街区定性（观感二轮）：把"随机绿色矩形 / 空白格"换成有规则的覆盖类型。
  *  cover: built 建成 | park 公园 | orchard 园圃 | belt 墙根绿带（贴墙碎单元，绘制时裁到墙内）
@@ -2760,12 +2777,17 @@ function drawRoofRidges(rect) {
   ctx.restore();
 }
 
+/** 大院街区能不能画（纯几何判据，与人口无关；drawBlocks 与 drawEstate 共用一份） */
+function estateFits(cell) {
+  const o = cellOBB(cell, 3.4);
+  return o.u1 - o.u0 >= 10 && o.v1 - o.v0 >= 6;
+}
 /** 大院型街区（观感三轮）：不是一排排小宗地，而是"院墙内 2~3 进大屋 + 院子/小园 + 树"——
  *  给街区肌理一个层级（民居排屋 vs 大院），打破全是细碎屋顶的羽毛纹。 */
 function drawEstate(cell) {
+  if (!estateFits(cell)) return false;
   const o = cellOBB(cell, 3.4);
   const len = o.u1 - o.u0, wid = o.v1 - o.v0;
-  if (len < 10 || wid < 6) return false;
   ctx.save();
   ctx.beginPath();
   cell.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
@@ -2808,6 +2830,16 @@ function drawBlocks() {
   // 城心密（宗地小而密、着色深一档）、近墙疏（宗地大而浅）；贴墙碎单元做墙根绿带（裁到墙内）。
   const wall = CITY_DATA.wall;
   const belt = [];
+  const pop = CFG.pop == null ? 1 : CFG.pop;
+  let builtN = 0, lotN = 0;
+  // 尚未到入住人口的地块：照上游"加了城区却还没人住的街区仍是原来的田野"——画成空园地，不铺空街坊
+  const drawVacant = (cell) => {
+    ctx.beginPath();
+    cell.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+    ctx.closePath();
+    ctx.fillStyle = '#e3e8d4'; ctx.fill();
+    ctx.strokeStyle = 'rgba(176,192,158,0.5)'; ctx.lineWidth = 0.7; ctx.stroke();
+  };
   for (const cell of CITY_DATA.cells) {
     if (cell.length < 3) continue;
     const cover = cell.cover || 'out';
@@ -2825,16 +2857,25 @@ function drawBlocks() {
     const dens = Math.max(0, Math.min(1, 1 - (cell.ring == null ? 0.6 : cell.ring) / 0.95));
     // 大院型街区：墙根/中圈多、城心少（城心挤的是排屋）—— 给建筑肌理一个层级
     const estateRate = dens > 0.55 ? 0.05 : 0.12;
-    if (ihash(Math.round(cx) * 7, Math.round(cy) * 5, 1161) < estateRate && drawEstate(cell)) {
+    if (ihash(Math.round(cx) * 7, Math.round(cy) * 5, 1161) < estateRate && estateFits(cell)) {
+      // 整片形态（P13）：到大院的入住人口（formBirth）一次建成；没到之前也是空园地
       cell.parcels = [];
+      if (pop < formBirth(cell, 1172)) { cell.grow = 'estate-pending'; drawVacant(cell); continue; }
+      drawEstate(cell);
+      cell.grow = 'estate';
       continue;
     }
     if (!cell.parcels) { cell.parcels = parcelsOf(cell, cx, cy, (wi % 997) + 1, dens); PARCEL_DEBUG += cell.parcels.length; }
+    cell.grow = 'built';
     // 观感三轮（建筑语义）：宗地不整块涂灰 —— 每块地只画"屋顶"（最小外接矩形四边收 gap），
     // 屋顶之间露出街区底色 = 院落/巷缝；内院（court）一部分画成淡绿小院。城心屋顶挤、墙根松。
     const ROOF_TONES = ['#d8d0c1', '#d4ccbd', '#dbd3c5'];
     const gap = dens > 0.62 ? 1.0 : dens > 0.32 ? 1.15 : 1.3;
-    for (const lot of cell.parcels) {
+    for (let k = 0; k < cell.parcels.length; k++) {
+      const lot = cell.parcels[k];
+      lotN++;
+      if (pop < lotBirth(cell, k)) continue;   // 还没到这一户的入住人口（P13：按人口逐户入住，已建不动）
+      builtN++;
       let lx = 0, ly = 0;
       for (const p of lot) { lx += p[0] / lot.length; ly += p[1] / lot.length; }
       const isCourt = lot.court && ihash(Math.round(lx * 3), Math.round(ly * 3), 1151) < 0.42;
@@ -2853,6 +2894,7 @@ function drawBlocks() {
       if (spills) ctx.restore();
     }
   }
+  BUILT_N = builtN; LOT_N = lotN;
   // 墙根绿带（贴墙的碎单元）：裁在墙内，不留城外残块；填淡绿 + 树点
   if (belt.length && wall && wall.loop && wall.loop.length > 3) {
     ctx.save();
@@ -4235,7 +4277,7 @@ function render() {
   if (!BAKE) bakeStatic();
   ctx.drawImage(BAKE, 0, 0, BASE_W, BASE_H);
   drawLabels();
-  document.getElementById('stat').textContent = `时代 ${eraNow().name} · 街区 ${CITY_DATA.cells.length} · 主街 ${CITY_DATA.major.length} · 副街 ${CITY_DATA.minor.length} · 主干 ${CITY_DATA.arterials.length} · 田 ${CITY_DATA.country ? CITY_DATA.country.blocks.length : 0} · 村 ${CITY_DATA.country ? CITY_DATA.country.hamlets.length : 0} · 城门 ${CITY_DATA.wall ? CITY_DATA.wall.gates.length : 0} · 敌台 ${CITY_DATA.wall ? CITY_DATA.wall.towers.length : 0} · 壕 ${CITY_DATA.wall ? CITY_DATA.wall.moat.length : 0}段 · 生成 ${LAST_BUILD_MS}ms · 烘焙 ${BAKE_MS}ms · 帧 ${Math.round(performance.now() - tR)}ms · 宗地 ${PARCEL_DEBUG}`;
+  document.getElementById('stat').textContent = `时代 ${eraNow().name} · 人口 ${(CFG.pop == null ? 1 : CFG.pop).toFixed(2)}（已建 ${BUILT_N}/${LOT_N} 户） · 街区 ${CITY_DATA.cells.length} · 主街 ${CITY_DATA.major.length} · 副街 ${CITY_DATA.minor.length} · 主干 ${CITY_DATA.arterials.length} · 田 ${CITY_DATA.country ? CITY_DATA.country.blocks.length : 0} · 村 ${CITY_DATA.country ? CITY_DATA.country.hamlets.length : 0} · 城门 ${CITY_DATA.wall ? CITY_DATA.wall.gates.length : 0} · 敌台 ${CITY_DATA.wall ? CITY_DATA.wall.towers.length : 0} · 壕 ${CITY_DATA.wall ? CITY_DATA.wall.moat.length : 0}段 · 生成 ${LAST_BUILD_MS}ms · 烘焙 ${BAKE_MS}ms · 帧 ${Math.round(performance.now() - tR)}ms · 宗地 ${PARCEL_DEBUG}`;
 }
 function fit() {
   const s = document.getElementById('stage');
@@ -4269,6 +4311,8 @@ window.addEventListener('resize', fit);
 function regen() { regenCity(); }
 document.getElementById('skeleton').addEventListener('change', (e) => { CFG.skeleton = e.target.value; regen(); });
 document.getElementById('era').addEventListener('change', (e) => { CFG.era = e.target.value; regen(); });
+// 人口（P13）：只重画不重建城 —— 宗地几何不变，多出来的是"到这一户的入住人口"的房子
+document.getElementById('pop').addEventListener('input', (e) => { CFG.pop = Number(e.target.value); document.getElementById('vPop').textContent = CFG.pop.toFixed(2); BAKE = null; render(); });
 document.getElementById('curv').addEventListener('input', (e) => { CFG.curvature = Number(e.target.value); document.getElementById('vCurv').textContent = CFG.curvature.toFixed(2); regen(); });
 document.getElementById('den').addEventListener('input', (e) => { CFG.density = Number(e.target.value); document.getElementById('vDen').textContent = CFG.density.toFixed(1); regen(); });
 document.getElementById('blk').addEventListener('input', (e) => { CFG.blockSize = Number(e.target.value); document.getElementById('vBlk').textContent = CFG.blockSize; regen(); });
@@ -4285,6 +4329,7 @@ document.getElementById('regen').addEventListener('click', () => { SEED = Number
   if (q.get('curv')) apply('curv', 'curv', Number, 'input');
   if (q.get('den')) apply('den', 'den', Number, 'input');
   if (q.get('blk')) apply('blk', 'blk', Number, 'input');
+  if (q.get('pop')) apply('pop', 'pop', Number, 'input');
   if (q.get('seed')) { document.getElementById('seed').value = q.get('seed'); document.getElementById('regen').click(); }
 })();
 fit();
