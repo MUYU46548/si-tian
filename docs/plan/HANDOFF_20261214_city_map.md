@@ -31,7 +31,7 @@
 > **2026-12-18 文化建筑层 P15（地标形体）**：地标改**形体计划** `landmarkPlan(kind,w,d)`（纯几何 op 表 → `item.plan` 存 `CITY_DATA`，
 > `drawLandmarks → runLandmarkPlan` 执行、探针读同一份）；东方=既有院落画法逐 op 等价（画布与 P14 逐像素一致）· 西式=尖顶+十字/教堂/喷泉广场/钟楼 ·
 > 和风=鸟居/石垣天守三层檐/御殿池庭/町市 · 伊斯兰=圆顶大清真寺/经学院/巴扎棚廊/宣礼塔；`--cultures` 加「地标形体」判据（§5 / §6.39）。
-> **2026-12-18 街坊级结构 P16**：`assignDistricts` 只给建成街区定 `cell.dist`（不改几何/cover/宗地）——东方 **7 个大坊**（与坊名标注同锚点）边界墙+四面门 ·
+> **2026-12-18 街坊级结构 P16**：`assignDistricts` 只给建成街区定 `cell.dist`（不改几何/cover/宗地）——东方 **7 个大坊区属**（与坊名标注同锚点；坊墙绘制已撤销） ·
 > 和风 `buke` 内圈武家屋敷 / `machi` 町家 / `teramachi` 外缘寺町殿堂 · 伊斯兰 `souq` 清真寺旁有顶铺位 / `hara` 住宅 · 西式 `town` 不改；`--cultures` 加「街坊级结构」判据（§5 / §6.40）。
 > **行号会随改动漂移**，按函数名检索，别按行号定位。
 
@@ -138,7 +138,7 @@ CFG / SEED
 | 时代 | `CFG.era` `ERA` `eraNow` `ERA_WORDS` `eraWords` `WALL_PAL` `wallPal` `MOAT_PAL` | 墙形制/壕种类/门数/街宽倍率/完整度/开城拆墙（`ERA` 唯一来源）；`ERA_WORDS` = 时代词表（POI 名/坊-街后缀/官道-公路名/鼓楼-钟楼，只在默认文化 eastern 生效） |
 | 文化（P14） | `CFG.culture` `CULTURE` `cultureNow` `wordsNow` `namePoolOf` `nameAt` `cityNameAt` | 四文化形态：`CULTURE[c].field`（wob/turn/ring/ringReach/river/road）、`sep`（lane/main）、`blk`、`blind`、`lotW`、`court`、`estate` + `words`（POI/坊后缀/官道/楼）+ `pool`/`cities` 命名池；**eastern 全 1 倍 = 既有观感基线**（其它三族改形态倾向，不改城郭/时代） |
 | 地标形体（P15） | `landmarkPlan` `runLandmarkPlan` `lmPlotOps` `lmPlazaOp` `lmStallOps` | 文化地标形体计划：`CITY_DATA.landmarks.items[].plan` = 纯几何 op 列表（`rect/roof/tree/plaza/ellipse/poly/dome/spire/torii`）；`drawLandmarks` 逐 op 执行（探针 `--cultures` 读同一份）；只换形体，不改占地 `LM_SPEC`/选址 |
-| 街坊级结构（P16） | `assignDistricts` `drawFangWall` `drawTeraCell` `drawSouqCell` `CITY_DATA.districts` `cell.dist` | 只给建成街区定区属（不改几何/cover/宗地）：东方 `fang`（坊墙+四面门）· 和风 `buke`/`machi`/`teramachi`（殿堂 `teraHalls`）· 伊斯兰 `souq`（铺位 `souqStalls`）/`hara` · 西式 `town`；绘制接在 `drawBlocks` 内（与屋顶一起受路走廊 mask 修剪），整片形态按 `formBirth` 逐片入住 |
+| 街坊级结构（P16） | `assignDistricts` `drawTeraCell` `drawSouqCell` `CITY_DATA.districts` `cell.dist` | 只给建成街区定区属（不改几何/cover/宗地）：东方 `fang`（**7 大坊区属 + 坊名标注；坊墙绘制已撤销**）· 和风 `buke`/`machi`/`teramachi`（殿堂 `teraHalls`）· 伊斯兰 `souq`（铺位 `souqStalls`）/`hara` · 西式 `town`；和风/伊斯兰整片形态绘制接在 `drawBlocks` 内，按 `formBirth` 逐片入住 |
 | 地标·公共空间（P5） | `LM_SPEC` `LM_ROOF` `buildLandmarks` `arterialJunctions` `drawLandmarks` `drawYamen` `drawTemple` `drawMarket` `drawTower` `lmRect` `lmRoof` `lmTree` `lmPlot` | 沿主干街选址（离城心最近的主街=衙署、170px 环=文庙、主街十字旁=鼓楼、靠江=市集），OBB 不重叠；矩形院落/广场：墙、院、门、正殿、配殿、两庑、泮池、摊棚都按占地画（`CITY_DATA.landmarks`） |
 | 街区定性（P5） | `classifyCells` `ringNorm` `drawCellGreen` `cellAngle` | `cell.cover`：built 建成 / park 公园 / orchard 园圃 / belt 墙根绿带 / edge 墙外 / river 江面 / lm 地标 / out 城外；沿墙 20 扇区成片、滨江按江段成片、环湖 = 公园、中圈 64px 粗格成片园圃（`CITY_DATA.greenStats`） |
 | 密度梯度（P5） | `buildCity` 的 `grain` / `trunkGrain`、`parcelsOf(..., dens)` | 径向系数：城心 1.24 → 墙根 0.62（主干 1.10→0.76）；`parcelsOf` 的 dens 决定面宽（城心 ×0.72 / 墙根 ×1.32）、内院切片与宗地着色档 |
@@ -264,7 +264,7 @@ P13 生成器·人口连续生长（2026-12-18；`probe_city_proto.mjs --grow --
 | 1.00 | 3851 / 3851 | 100.0% | 0.572 | 26 / 26 |
 
 八项判据全过：单调递增 · 可见集合嵌套（prev ⊂ next）· 宗地几何哈希各档一致 `84cfc389`（= 已建不动）· 平均 ring↑（先城心后墙根）· 同 seed 同 pop 两次加载可见哈希一致 · 换 seed 不同 · 可见户数 == drawBlocks 实际画的 `BUILT_N`（与绘制同源）· 满档全建。
-截图 `build/round-1218-grow/pop-{0.3,0.5,0.75,1.0}.png`（旧入住序）；修正沿街连片后另见 `build/round-1218-fix-wards/fix-pop05.png`。同 seed 同 pop 两次截图画布区（y≥70）原始像素 sha256 旧版同为 `15676d81dcaf0bbf`（只有状态栏的 ms 计时数字不同）；满档与 P15 的像素差只来自 P16 的 7 大坊墙线，人口序不影响 pop=1 画面。
+截图 `build/round-1218-grow/pop-{0.3,0.5,0.75,1.0}.png`（旧入住序）；修正沿街连片后另见 `build/round-1218-fix-wards/fix-pop05.png`。同 seed 同 pop 两次截图画布区（y≥70）原始像素 sha256 旧版同为 `15676d81dcaf0bbf`（只有状态栏的 ms 计时数字不同）；P16 坊墙绘制撤销后，人口序不影响 pop=1 画面（东方画布与 P15 一致，仅 UI 文案变）。
 
 P14 生成器·四文化形态（2026-12-18；`probe_city_proto.mjs --cultures --gate`，默认 seed、pop=1；`--cultures --json` 给脚本）：
 
@@ -295,14 +295,14 @@ P16 街坊级结构（2026-12-18；同一 `--cultures --gate` 的「街坊级结
 
 | 文化 | 区属分布（建成街区） | 街坊构件 |
 |---|---|---|
-| eastern 东方 | `fang` ×346（建成街区数，全部归属 7 个大坊；ring 均值 0.56） | **7 个大坊**（与坊名标注同一锚点）边界墙 + 每坊四面门（`fang` = 7 · `fangGates` = 28）；不是每个小街区一圈墙 |
+| eastern 东方 | `fang` ×346（建成街区数，全部归属 7 个大坊；ring 均值 0.56） | **7 大坊区属 + 坊名标注**（同一 `labelAnchors` 锚点）；`fangGates` = 28 只是规划门数，**不绘制**——坊墙绘制已撤销 |
 | western 西式 | `town` ×329 | 不改（既有有机街坊） |
 | wa 和风 | `buke` ×109（ring 0.25）· `machi` ×280（ring 0.66）· `teramachi` ×14（ring 0.88，外缘楔形带） | 武家地 73/109 大院 · 寺町 41 座殿堂（2~3/坊），寺町街区不画民居 |
 | islamic 伊斯兰 | `souq` ×11（清真寺 111px 内，ring 0.17）· `hara` ×120 | 巴扎 67 个有顶铺位（4~8/坊），清真寺旁街区不画民居 |
 
-判据（wards）全过：东方**大坊数 5~20（实为 7）**、全部建成街区归属某坊且坊门 = 4×坊数（28）· 和风武家地 ring<町人地 + 寺町外缘（ringMin≥0.75）+ 武家地 ≥60% 大院 + 寺町 ≥2 殿/坊 · 伊斯兰巴扎全部 ≤118px 且 ≥2 铺/坊 + 住宅街坊 ≥20 · 西式全 `town` 无其它区属。`assignDistricts` 在 `classifyCells` 之后、`buildLabels` 之前调用，只读 `CFG.culture`/地标位置，**不改站点/街区几何/宗地/城郭/时代** → `--look`/`--grain` 等观感读数不漂。
+判据（wards）全过：东方**大坊数 5~20（实为 7）**、全部建成街区归属某坊、规划门数 = 4×坊数（28，不绘制）· 和风武家地 ring<町人地 + 寺町外缘（ringMin≥0.75）+ 武家地 ≥60% 大院 + 寺町 ≥2 殿/坊 · 伊斯兰巴扎全部 ≤118px 且 ≥2 铺/坊 + 住宅街坊 ≥20 · 西式全 `town` 无其它区属。`assignDistricts` 在 `classifyCells` 之后、`buildLabels` 之前调用，只读 `CFG.culture`/地标位置，**不改站点/街区几何/宗地/城郭/时代** → `--look`/`--grain` 等观感读数不漂。
 
-🔴 **2026-12-18 当晚修正**：初版把 346 块建成街区**每块都当成一个坊**画墙+门墩，放大后满城深色碎框，暮雨原话"像一坨恶心的虫卵"。改为 **7 个大坊**：坊墙只沿"相邻街区属于不同坊"的那条街画（向本坊内退 1.6px 免被路走廊 mask 擦掉），每坊按东南西北各挑一处边界段开门；坊名标注本来就用同一份 `labelAnchors(cells,7,150,140,CITY_R,981)`，现在墙与名字对得上。像素差从 46674 降到少量边界线：`build/round-1218-fix-wards/{fix,fix-zoom,fix-pop05}.png` 人眼看过，满城碎框消失、房子按街成排。
+🔴 **2026-12-18 当晚修正（最终态）**：初版把 346 块建成街区**每块都当成一个坊**画墙+门墩 → 满城深色碎框（暮雨："像一坨恶心的虫卵"）。试过三种画法都失败：①7 大坊按街区边中点比锚点 → 只剩断渣；②按 7 锚点的 Voronoi 直线画边界 → 斜切房子，比虫卵更糟；③只沿相邻街区 ward 不同的共享边画 → 矩形化后几乎没有共享边，等于不画。**最终撤销坊墙绘制层**：保留 7 大坊 `cell.dist` 区属 + 坊名标注（`labelAnchors(cells,7,150,140,CITY_R,981)`），`fangGates` 仅作数据规划值。人眼复核 `build/round-1218-fix5/{zoom,full}.png`：无深色碎线、房子沿街成排。
 
 ## 6. 坑（都踩过，别再踩）
 
@@ -535,7 +535,7 @@ P16 街坊级结构（2026-12-18；同一 `--cultures --gate` 的「街坊级结
 - `estateRate` 会被 `estate` 乘（和风 1.5 → 武家屋敷多）；`court` 是内院宅占比（伊斯兰 0.72）。两者只改观感概率，**不改宗地几何**；`estateFits` 仍与人口无关（P13 的坑）。
 - 词表优先级：`wordsNow()` —— 非 eastern 用 `CULTURE.words`，eastern 走 `eraWords()`；命名池 `namePoolOf/nameAt/cityNameAt` —— 非 eastern 走文化 `pool/cities`，eastern 照旧时代池 + 开城近现代池。**别把 culture 塞进 `ERA_WORDS`**（会打烂 P12 的四档互异校验 `--eras`）；`--eras` 只跑默认 culture，不受影响。
 - 探针 `--cultures` 每文化一个子进程（同 `--grow-snap` 的子进程坑）；读数从 `CITY_DATA` / `landSegments(l, 0, 0.14)` 现算，别读状态栏文字。`--culture-snap --file <旧版>` 可核对旧版基线哈希（eastern 与 HEAD 同为 `3f8c2170`）。
-- P14 当时未抄的下一层（**P15 已补地标形体、P16 已补街坊级结构**）：里坊坊墙已做（P16）、和风武家地/町人地/寺町分层已做（P16）、伊斯兰大清真寺旁巴扎街坊已做（P16）；**仍未抄**：东方中轴宫城按坊排列（现在是单座衙署院落 + 坊墙，没做宫城占多坊的中轴格局）。P14 本身只是**街网/街区/宗地/词表/命名**层面的四文化形态。
+- P14 当时未抄的下一层（**P15 已补地标形体、P16 已补街坊级结构**）：里坊坊墙已做（P16）、和风武家地/町人地/寺町分层已做（P16）、伊斯兰大清真寺旁巴扎街坊已做（P16）；**仍未抄**：东方中轴宫城按坊排列（现在是单座衙署院落 + 7 大坊区属/坊名（坊墙未绘制），没做宫城占多坊的中轴格局）。P14 本身只是**街网/街区/宗地/词表/命名**层面的四文化形态。
 
 **6.39 P15 文化建筑层（地标形体）的坑（2026-12-18）**
 - 形体 = **数据**（`CITY_DATA.landmarks.items[].plan` 的 op 表），不是各写一套 draw 函数：`drawLandmarks` 只做 `runLandmarkPlan(it.plan)`；`--cultures` 读同一份 `plan` 判"画家在画什么"——与 P7 的教训（计数绿≠画面对）互补：数据同源 + 人眼看图。
@@ -548,7 +548,7 @@ P16 街坊级结构（2026-12-18；同一 `--cultures --gate` 的「街坊级结
 
 **6.40 P16 街坊级结构的坑（2026-12-18）**
 - 区属是**后贴在建成街区上的标签**（`assignDistricts` 跑在 `classifyCells` 之后）：`cell.dist` 不改 `cell` 顶点/`cover`/`sites`/`parcels`/城郭。这样 P13/P14 的几何哈希、宗地数、`--look` 公共空间等既有读数都不漂；代价是区属无法反过来影响站点/街区几何（要改街坊形状必须另起一轮，别在这里偷改 `cellSites`）。
-- 🔴 **里坊 ≠ 每个小街区**：初版 `drawFangWall(cell)` 对 346 块建成街区各画一圈内缩墙+门墩 → 满城深色碎框（暮雨："像一坨恶心的虫卵"）。现 `drawFangWalls()` 只对 **7 个大坊**画边界：相邻街区 `ward` 不同的边才算墙（共享边去重），向本坊内退 1.6px；每坊四个方向各挑一条边界段做门（共 28）。坊墙仍画在 `drawBlocks` 街区层末尾与屋顶共用 mask——**别退回 `insetConvex(cell,1.7)` 的每街区版本**，也别把墙画在路中心（会被 mask 擦光）。
+- 🔴 **里坊坊墙这层画法已整体撤销，别再试着画回来**：现街区几何下，逐街区套框 = 虫卵碎框；按边中点比锚点 = 断渣；7 锚点 Voronoi 直线 = 斜切房子；相邻街区共享边匹配 = 几乎没有共享边（画不出来）。P16 只保留 **7 大坊 `cell.dist` 区属 + 坊名标注**，`fangGates=28` 是规划值不落笔。若以后真要做坊墙，得先让街区几何按坊边界重新生成（`cellSites`/`rectifyCells` 层），不是绘制层能补的。
 - 整片形态（寺町 `teramachi` / 巴扎 `souq`）必须先清 `cell.parcels = []` 再按 `formBirth(cell, salt)` 判人口；否则 `--grow` 的"宗地几何不随人口变"会因为空园地与被建街区混算而假红。两个新 salt 用 1173/1174，别和 P13 的 1172（大院）撞。
 - 🔴 **人口生长别用大比例纯哈希**：`0.14×ihash` 曾让同一坊东一户西一户，看着像虫卵散布；现 `lotBirth` 用 `0.85×沿街序号 + 0.15×微哈希`、`birthOf` 位置权重升到 0.88。判据仍全过，但六档读数变了（59/558/1100/1847/3217/3851）——别拿旧表当基线。
 - `--cultures` 的 `wards` 判据是硬编码四族（同 P12/VOCAB/P15 forms 纪律）：东方建成数用 `builtCells` 动态比（建成 346 ≠ 总 499），且**坊数必须 5~20**（防每街区一坊的虫卵病复发）、`fangCells === builtCells`、`fangGates === 4×fang`；新增文化要同步 `VOCAB`/forms/wards 三套断言。
@@ -573,9 +573,9 @@ P16 街坊级结构（2026-12-18；同一 `--cultures --gate` 的「街坊级结
 | 人口连续生长（P13：`birthOf`/`lotBirth`/`formBirth`、`drawBlocks` 按 `CFG.pop` 挑户） | `src/settlement/history.ts`：`groupForm`（`GROUP_ORDER 0.8` 位置 + `0.2` 哈希的入住先后）+ `schedule`（整片形态一次建成 / 民居逐户入住 / 没住人的街区仍是田野）+ 上游 `people.ts` 的"户"口径 | #6 |
 | 四文化形态（P14：`CULTURE` / `cultureNow` / `wordsNow` / `pool`+`cities` 命名池） | `packs/classic/{eastern,western,wa,islamic}/index.ts`（traits / motifBias / plans / lexicon）+ `islamic/style.ts streets(t)`（`streetMajor×2.3 / streetMinor×0.5 / blind .9` = derb 尽端巷）+ `settlement/tensor.ts fieldTraits`（motifBias：西式 concentric 1.3 / 东方 spine 1.4 / 和风 spine 1.5 / 伊斯兰 drift 2.2） | #6 |
 | 地标形体计划（P15：`landmarkPlan` / `runLandmarkPlan` / `lmPlotOps` / `lmPlazaOp` / `lmStallOps`） | `compose/chinese.ts` 中轴院落（东方，P5 已抄）+ `compose/core.ts` composer 思想；`packs/classic/wa/style.ts`（御殿/寺社/天守 `shiro`+`tenshu`）与 `jokamachi-build`（武家屋敷/町家）；`packs/classic/islamic/style.ts`（清真寺圆顶/经学院伊万/巴扎棚廊/宣礼塔 `medina`）；`packs/classic/western`（教堂/市政厅/钟楼尖顶） | #6 |
-| 街坊级结构（P16：`assignDistricts` / `drawFangWall` / `drawTeraCell` / `drawSouqCell`） | `packs/classic/eastern/lifang.ts`（坊墙 + 四面坊门）；`packs/classic/wa/jokamachi.ts` + `wa/build`（城下町按身份分圈：武家地 / 町人地 / 寺町）；`packs/classic/islamic/medina.ts` + `islamic/style.ts`（大清真寺周边巴扎铺廊 + 住宅坊） | #6 |
+| 街坊级结构（P16：`assignDistricts` / `drawTeraCell` / `drawSouqCell`） | `packs/classic/eastern/lifang.ts`（里坊分区思想；坊墙画法在本原型已撤销）；`packs/classic/wa/jokamachi.ts` + `wa/build`（城下町按身份分圈：武家地 / 町人地 / 寺町）；`packs/classic/islamic/medina.ts` + `islamic/style.ts`（大清真寺周边巴扎铺廊 + 住宅坊） | #6 |
 
-**没抄的部分**：东方中轴宫城按坊排列（要合并多坊做宫城中轴，不是单坊区属；见 §6.40）。街坊级结构的三项（里坊坊墙、和风武家地/町人地/寺町分层、伊斯兰大清真寺+巴扎街坊）已于 P16 吸收。
+**没抄的部分**：东方中轴宫城按坊排列（要合并多坊做宫城中轴，不是单坊区属；见 §6.40）。街坊级结构的三项里，**和风武家地/町人地/寺町分层、伊斯兰大清真寺+巴扎街坊**已于 P16 吸收；**东方里坊只吸收分区/坊名，坊墙绘制撤销**（见 §6.40）。
 （P13 已抄：人口连续生长 → `birthOf` / `lotBirth` / `formBirth` / `CFG.pop`，`--grow` 七项闸门；P14 已抄：四文化形态 → `CULTURE` 倍率表 + 词表/命名池，`--cultures` 七项闸门；P15 已抄：文化地标形体 → `landmarkPlan` op 表 + `runLandmarkPlan`，`--cultures` 加地标形体判据；P16 已抄：街坊级结构 → `cell.dist` 后贴标签 + 三套街坊画法，`--cultures` 加街坊判据。）
 （P3 已抄：瓮城 `barbican` → `makeBarbican`、标注避让 → `layoutLabels`。）
 （P9 抄源收尾 2026-12-17 已抄：棱堡 `bastioned` → `drawBastion`、屋脊 `roofLines` → `drawRoofRidges`、等距线 → 江岸水位痕；
@@ -618,7 +618,7 @@ P16 街坊级结构（2026-12-18；同一 `--cultures --gate` 的「街坊级结
 2. **街区几何层（P0 遗留）**：街区四边率结构性 ~8%（§6.23）——要"方正街区/高四边率"需换几何（街区=路网面，或对齐站点行），
    不是场/街距参数能解；不阻塞 P3，但别在调参上继续磨四边率。
 3. **语义可配置**：`ERA_WORDS` 已按时代切 POI/坊街/路名 + 桥/关厢名；`NAME_A/NAME_B`（城/坊/江名用字）仍硬编码前现代，纯“世界观→词表”配置未做。
-4. **生成器阶段**：四项都已做（2026-12-18）—— **人口连续生长 P13**（`CFG.pop` + `birthOf/lotBirth/formBirth` + `--grow` 七项，§5 / §6.37）· **四文化形态 P14**（`CFG.culture` + `CULTURE` + `--cultures` 七项，§5 / §6.38）· **文化建筑层 P15**（地标形体计划 `landmarkPlan`/`runLandmarkPlan` + `--cultures` 地标形体判据，§5 / §6.39）· **街坊级结构 P16**（`assignDistricts` 后贴 `cell.dist` + 坊墙/武家地·町人地·寺町/巴扎街坊，§5 / §6.40）。
+4. **生成器阶段**：四项都已做（2026-12-18）—— **人口连续生长 P13**（`CFG.pop` + `birthOf/lotBirth/formBirth` + `--grow` 七项，§5 / §6.37）· **四文化形态 P14**（`CFG.culture` + `CULTURE` + `--cultures` 七项，§5 / §6.38）· **文化建筑层 P15**（地标形体计划 `landmarkPlan`/`runLandmarkPlan` + `--cultures` 地标形体判据，§5 / §6.39）· **街坊级结构 P16**（`assignDistricts` 后贴 `cell.dist` + 7 大坊区属/坊名（坊墙绘制撤销）· 武家地·町人地·寺町 · 巴扎街坊，§5 / §6.40）。
    仍未做：东方中轴宫城按坊排列（合并多坊做宫城中轴）；hover 人口统计。
 5. **P4 接线**（观感稳定后再做；暮雨 2026-12-17 明确**暂不做**）：生成器进产品 `cityPlan.js` + px→米（§8）。
 
