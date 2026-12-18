@@ -5749,6 +5749,10 @@ const { onCanvasClick, triggerMapImport, triggerCoastlineRebuild, runBatchSubdiv
   tool,
   viewMode,
 });
-installLabelHover({ canvas, labelLayers, tool, cameraX, cameraY, cameraScale, viewMode, selectedScenario, render });
+/** 相机/工具/图层变化清掉了待移动/待新建状态时，状态栏里对应的回执也要一起清（2026-12-18）。 */
+function clearLabelHint() {
+  if (/^(?:已选中“|这里没有可移动的地名)/.test(provinceHint.value || '')) provinceHint.value = '';
+}
+installLabelHover({ canvas, labelLayers, tool, cameraX, cameraY, cameraScale, viewMode, selectedScenario, render, onClear: clearLabelHint });
 </script>
 <style scoped src="./scenario-map.css"></style>
