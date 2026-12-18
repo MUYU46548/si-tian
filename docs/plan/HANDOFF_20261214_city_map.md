@@ -25,6 +25,9 @@
 > `--eras` 词表判据改成四档各判 + **互异校验**（§6.36）。
 > **2026-12-18 生成器 P13（人口连续生长）**：`CFG.pop` 人口滑块（0.15~1.0，默认 1.0，`?pop=`）+ `birthOf/lotBirth/formBirth` 入住序
 > （抄 `history.ts groupForm`：0.8 位置 + 0.2 哈希；整片形态一次建成；没住人的街区画空园地）；`--grow` 七项判据（§5 / §6.37）。
+> **2026-12-18 生成器 P14（四文化形态）**：`CFG.culture`（eastern 默认 / western / wa / islamic，`?culture=`）+ 面板「文化」下拉；`CULTURE` 表
+> 只改生成器倾向（场权 wob/turn/ring/river/road + 街距 lane/main/blk + 尽端巷 blind + 面宽 lotW + 内院 court + 大院 estate + 词表与命名池）；
+> **eastern 全 1 倍 = 既有基线**（几何哈希 `3f8c2170` 与 HEAD 相同，默认画布像素一致）；`--cultures` 七项判据（§5 / §6.38）。
 > **行号会随改动漂移**，按函数名检索，别按行号定位。
 
 ---
@@ -127,7 +130,8 @@ CFG / SEED
 | 宗地 | `parcelsOf` | 内缩 → 每条临街边切前缘条带 → 垂直切面宽 → 内院二分 |
 | 郊野 | `buildCountry` `furlongAngle` `FIELD_COLOR` | 杜能圈用地/条田/林地/村落/郊野路 |
 | 桥 | `pairBridges` `riverFrame` | 跨江断头街配对成桥 |
-| 时代 | `CFG.era` `ERA` `eraNow` `ERA_WORDS` `eraWords` `WALL_PAL` `wallPal` `MOAT_PAL` | 墙形制/壕种类/门数/街宽倍率/完整度/开城拆墙（`ERA` 唯一来源）；`ERA_WORDS` = 词表（POI 名/坊-街后缀/官道-公路名/鼓楼-钟楼） |
+| 时代 | `CFG.era` `ERA` `eraNow` `ERA_WORDS` `eraWords` `WALL_PAL` `wallPal` `MOAT_PAL` | 墙形制/壕种类/门数/街宽倍率/完整度/开城拆墙（`ERA` 唯一来源）；`ERA_WORDS` = 时代词表（POI 名/坊-街后缀/官道-公路名/鼓楼-钟楼，只在默认文化 eastern 生效） |
+| 文化（P14） | `CFG.culture` `CULTURE` `cultureNow` `wordsNow` `namePoolOf` `nameAt` `cityNameAt` | 四文化形态：`CULTURE[c].field`（wob/turn/ring/ringReach/river/road）、`sep`（lane/main）、`blk`、`blind`、`lotW`、`court`、`estate` + `words`（POI/坊后缀/官道/楼）+ `pool`/`cities` 命名池；**eastern 全 1 倍 = 既有观感基线**（其它三族改形态倾向，不改城郭/时代） |
 | 地标·公共空间（P5） | `LM_SPEC` `LM_ROOF` `buildLandmarks` `arterialJunctions` `drawLandmarks` `drawYamen` `drawTemple` `drawMarket` `drawTower` `lmRect` `lmRoof` `lmTree` `lmPlot` | 沿主干街选址（离城心最近的主街=衙署、170px 环=文庙、主街十字旁=鼓楼、靠江=市集），OBB 不重叠；矩形院落/广场：墙、院、门、正殿、配殿、两庑、泮池、摊棚都按占地画（`CITY_DATA.landmarks`） |
 | 街区定性（P5） | `classifyCells` `ringNorm` `drawCellGreen` `cellAngle` | `cell.cover`：built 建成 / park 公园 / orchard 园圃 / belt 墙根绿带 / edge 墙外 / river 江面 / lm 地标 / out 城外；沿墙 20 扇区成片、滨江按江段成片、环湖 = 公园、中圈 64px 粗格成片园圃（`CITY_DATA.greenStats`） |
 | 密度梯度（P5） | `buildCity` 的 `grain` / `trunkGrain`、`parcelsOf(..., dens)` | 径向系数：城心 1.24 → 墙根 0.62（主干 1.10→0.76）；`parcelsOf` 的 dens 决定面宽（城心 ×0.72 / 墙根 ×1.32）、内院切片与宗地着色档 |
@@ -254,6 +258,19 @@ P13 生成器·人口连续生长（2026-12-18；`probe_city_proto.mjs --grow --
 
 七项判据全过：单调递增 · 可见集合嵌套（prev ⊂ next）· 宗地几何哈希各档一致 `84cfc389`（= 已建不动）· 平均 ring↑（先城心后墙根）· 同 seed 同 pop 两次加载可见哈希一致 · 换 seed 不同 · 可见户数 == drawBlocks 实际画的 `BUILT_N`（与绘制同源）。
 截图 `build/round-1218-grow/pop-{0.3,0.5,0.75,1.0}.png`；满档（pop=1.0）与改前同机位图像素一致（`y≥300` 与 `x≥260,y≥64` 两区 diff 皆空），只状态栏/面板文案变。同 seed 同 pop 两次截图画布区（y≥70）原始像素 sha256 同为 `15676d81dcaf0bbf`（只有状态栏的 ms 计时数字不同）。
+
+P14 生成器·四文化形态（2026-12-18；`probe_city_proto.mjs --cultures --gate`，默认 seed、pop=1；`--cultures --json` 给脚本）：
+
+| 文化 | 城名 | 街区 | 宗地 | 均宗地 px² | 巷/主/干 | 正交度 | 环向度 | 尽端巷% | 词表（POI·坊后缀·楼·官道） |
+|---|---|---|---|---|---|---|---|---|---|
+| eastern 东方（默认 = 基线） | 新昌 | 499 | 3851 | 72 | 72/26/8 | 30.6% | 37.5% | 0.0% | 衙署/文庙/市集·坊·鼓楼·官道/驿路 |
+| western 西式 | 圣洛 | 485 | 3437 | 80 | 59/26/8 | 17.6% | 61.6% | 3.5% | 市政厅/教堂/集市·区·钟楼·大道/商路 |
+| wa 和风 | 古川 | 576 | 5094 | 51 | 81/30/8 | 33.8% | 36.0% | 6.9% | 御殿/寺社/市·町·天守·街道/海道 |
+| islamic 伊斯兰 | 萨那 | 213 | 2751 | 96 | 34/16/8 | 24.6% | 27.9% | 35.1% | 清真寺/经学院/巴扎·坊·宣礼塔/商道/驼道 |
+
+七项判据全过：四文化宗地几何哈希互异（eastern `3f8c2170` = HEAD 基线）· 词表四套互异且字面正确（含城名/坊后缀/楼/官道）· 西式环向度最高（61.6% vs 27.9~37.5%）· 伊斯兰尽端巷最高且 >8%（35.1%，街坊大：213 街区最少）· 和风宗地最细（均 51px²，巷 81 条最多）· 东方 = 既有基线（499/3851/0%）· 同 seed 同文化两次加载哈希一致。
+口径：均宗地 = 城内 built 街区宗地多边形面积均值；正交度 = 街道方向 mod 90° 主峰 ±4° 的里程占比；环向度 = 段方向与城心切向 |cos|>0.9 的里程占比；尽端巷% = `blind` 里程 / 街网里程。
+截图 `build/round-1218-culture/culture-{eastern,western,wa,islamic}.png`（同机位 1×）+ `zoom-{wa,islamic}.png`（z=2.2）；eastern 画布区与改前像素一致（`y≥320` 与 `x≥260,y≥260` diff 皆空）。调参试过 eastern 改场权偏正交（turn .15 / road 1.4 → 正交度 38.2%）但会挪动既有基线读数，已回退为全 1 倍。
 
 ## 6. 坑（都踩过，别再踩）
 
@@ -479,6 +496,14 @@ P13 生成器·人口连续生长（2026-12-18；`probe_city_proto.mjs --grow --
 - 满档（默认 `pop=1.0`）与改前像素一致：同机位截图 `y≥300` 与 `x≥260,y≥64` 两区零差异，只有状态栏（`人口 … 已建 … 户`）和面板多一行滑块。
 - 两次同 URL 截图的 PNG 文件字节不同（只差状态栏的 ms 计时数字），画布区（y≥70）原始像素 sha256 一致 —— "同图"比画布像素，不比 PNG 字节。
 
+**6.38 P14 四文化形态（2026-12-18）的坑**
+- `CULTURE` 倍率表里 **eastern 必须全 1 倍**：任何不等于 1 的改动都会改默认城几何 → 观感基线（`--look/--grain/--eras/--suburb/--p3/--p3b/--sweep` 的读数与截图）一起漂。试过把 eastern 调成"里坊正交"（turn .15 / road 1.4 / ring .8 → 正交度 30.6→38.2%），基线读数被挪动 → 回退。**四文化 = 默认东方 + 新增西式/和风/伊斯兰三族**，不是重做东方。
+- 文化改的是**倾向倍率**、不另写生成器：场权 `wob/turn/ring/ringReach/river/road`（`buildField` 乘）；⚠️ `wob` 乘的是**底向权重**、`turn` 才乘**转向噪声幅值** —— 想让街更直要降 `turn`，降 `wob` 反而让环向/顺江/走廊压过底向（越调越乱）。街距 `sepLane = 19×lane`、`sepMain = 76×main`；`blockSize×blk`；尽端巷 `blindFrac = max(era==='earth'?0.42:0, CUL.blind)`；面宽 `lotW`（`parcelsOf`）；`court`/`estate`（`drawBlocks` 内院宅 / 大院型街区概率）。
+- `estateRate` 会被 `estate` 乘（和风 1.5 → 武家屋敷多）；`court` 是内院宅占比（伊斯兰 0.72）。两者只改观感概率，**不改宗地几何**；`estateFits` 仍与人口无关（P13 的坑）。
+- 词表优先级：`wordsNow()` —— 非 eastern 用 `CULTURE.words`，eastern 走 `eraWords()`；命名池 `namePoolOf/nameAt/cityNameAt` —— 非 eastern 走文化 `pool/cities`，eastern 照旧时代池 + 开城近现代池。**别把 culture 塞进 `ERA_WORDS`**（会打烂 P12 的四档互异校验 `--eras`）；`--eras` 只跑默认 culture，不受影响。
+- 探针 `--cultures` 每文化一个子进程（同 `--grow-snap` 的子进程坑）；读数从 `CITY_DATA` / `landSegments(l, 0, 0.14)` 现算，别读状态栏文字。`--culture-snap --file <旧版>` 可核对旧版基线哈希（eastern 与 HEAD 同为 `3f8c2170`）。
+- 未抄的下一层（别写进"已完成"）：**地标形体差异化**（西式教堂钟楼 / 和风天守 / 伊斯兰清真寺圆顶+宣礼塔 —— 现在只换词表名字，仍是同一套 4 处地标画法）、里坊坊墙与中轴宫城、和风方环武家地/町人地分层、伊斯兰大清真寺+巴扎的街坊结构。本轮是**街网/街区/宗地/词表/命名**层面的四文化形态。
+
 ## 7. 抄源映射（改算法前先看这里，别自己发明）
 
 | 本文件 | 上游（`E:/CODE/CangKu/Temp/cartographer-src`，MIT） | 台账 |
@@ -496,9 +521,10 @@ P13 生成器·人口连续生长（2026-12-18；`probe_city_proto.mjs --grow --
 | `layoutLabels`（标注避让） | `src/render/atlas/svg/displayList.ts` `renderLabels`：已占包围盒 + 优先级，放不下就不画/挪位；OSM Carto 白晕 `lineWidth 3` | #6 / #10 |
 | `FIELD_COLOR` / `PAL` | OSM Carto 的 landuse 配色与道路描边习惯 | #10 |
 | 人口连续生长（P13：`birthOf`/`lotBirth`/`formBirth`、`drawBlocks` 按 `CFG.pop` 挑户） | `src/settlement/history.ts`：`groupForm`（`GROUP_ORDER 0.8` 位置 + `0.2` 哈希的入住先后）+ `schedule`（整片形态一次建成 / 民居逐户入住 / 没住人的街区仍是田野）+ 上游 `people.ts` 的"户"口径 | #6 |
+| 四文化形态（P14：`CULTURE` / `cultureNow` / `wordsNow` / `pool`+`cities` 命名池） | `packs/classic/{eastern,western,wa,islamic}/index.ts`（traits / motifBias / plans / lexicon）+ `islamic/style.ts streets(t)`（`streetMajor×2.3 / streetMinor×0.5 / blind .9` = derb 尽端巷）+ `settlement/tensor.ts fieldTraits`（motifBias：西式 concentric 1.3 / 东方 spine 1.4 / 和风 spine 1.5 / 伊斯兰 drift 2.2） | #6 |
 
-**没抄的部分（有明确上游先例）**：只剩四文化形态（`culture.ts` + `packs/classic/{western,eastern,wa,islamic}`）——生成器阶段下一项。
-（P13 已抄：人口连续生长 → `birthOf` / `lotBirth` / `formBirth` / `CFG.pop`，`--grow` 七项闸门。）
+**没抄的部分**：地标形体差异化（教堂/天守/清真寺圆顶的院落画法）、里坊坊墙与中轴宫城、和风武家地/町人地分层、伊斯兰大清真寺+巴扎的街坊结构 —— 见 §6.38 末条（下一层再做）。
+（P13 已抄：人口连续生长 → `birthOf` / `lotBirth` / `formBirth` / `CFG.pop`，`--grow` 七项闸门；P14 已抄：四文化形态 → `CULTURE` 倍率表 + 词表/命名池，`--cultures` 七项闸门。）
 （P3 已抄：瓮城 `barbican` → `makeBarbican`、标注避让 → `layoutLabels`。）
 （P9 抄源收尾 2026-12-17 已抄：棱堡 `bastioned` → `drawBastion`、屋脊 `roofLines` → `drawRoofRidges`、等距线 → 江岸水位痕；
  城门外接路原型 `extendCountryRoads` 已等价实现，上游 `routeGate` 的 A* 是给内墙/庄园门的，不照搬。）
@@ -540,9 +566,8 @@ P13 生成器·人口连续生长（2026-12-18；`probe_city_proto.mjs --grow --
 2. **街区几何层（P0 遗留）**：街区四边率结构性 ~8%（§6.23）——要"方正街区/高四边率"需换几何（街区=路网面，或对齐站点行），
    不是场/街距参数能解；不阻塞 P3，但别在调参上继续磨四边率。
 3. **语义可配置**：`ERA_WORDS` 已按时代切 POI/坊街/路名 + 桥/关厢名；`NAME_A/NAME_B`（城/坊/江名用字）仍硬编码前现代，纯“世界观→词表”配置未做。
-4. **生成器阶段**：**人口连续生长已做（P13，2026-12-18）** —— `CFG.pop` + `birthOf/lotBirth/formBirth` + `--grow` 七项闸门（§5 / §6.37）。
-   剩 **四文化形态**（上游 `culture.ts` + `packs/classic/{western,eastern,wa,islamic}`：西式有机港镇 / 东方里坊 / 和风城下町 / 伊斯兰麦地那；上游靠 `motifBias` + `plans` + 街区/民居盖法 + 词表区分）。
-5. **P4 接线**（观感稳定后再做）：生成器进产品 `cityPlan.js` + px→米（§8）。
+4. **生成器阶段**：两项都已做（2026-12-18）—— **人口连续生长 P13**（`CFG.pop` + `birthOf/lotBirth/formBirth` + `--grow` 七项，§5 / §6.37）· **四文化形态 P14**（`CFG.culture` + `CULTURE` + `--cultures` 七项，§5 / §6.38）。剩的是"下一层"（见 §6.38 末条）：地标形体/院落/坊墙这类更细的文化建筑层。
+5. **P4 接线**（观感稳定后再做；暮雨 2026-12-17 明确**暂不做**）：生成器进产品 `cityPlan.js` + px→米（§8）。
 
 ## 10. 不许做的事
 

@@ -50,9 +50,10 @@
 - ~~**语义词表再扩**：开城已换近现代池，石/土/残仍用经典池~~ → 已做（P12：`ERA_WORDS` 四档各一套 + `EARTH_A/B`/`RUIN_A/B` 地名池，`--eras` 加四档词表互异校验）
 - ~~**城郭再细**：棱堡（P9 `drawBastion`）、城门外接路（`extendCountryRoads`）、门楼/闸楼楼层+斗拱（P11 `pavDetail`）~~ → 已做
 - ~~街区四边率（P8 `rectifyCells` → 100%）~~ → 已做
-- 生成器阶段（未轮到，观感>生成器>编辑器）：四文化形态、人口连续生长
+- 生成器阶段（观感>生成器>编辑器）：
   - ~~**人口连续生长**~~ → 已做（P13：`CFG.pop` 人口滑块 0.15~1.0；`birthOf/lotBirth/formBirth` 按 `history.ts groupForm` 的 0.8 位置 + 0.2 哈希定入住序；没住人的街区画空园地；`--grow` 七项判据：单调/嵌套/几何不动/先城心/可复现/换 seed 不同/与绘制同源）
-  - **四文化形态**：未做（上游 `culture.ts` + `packs/classic/{western,eastern,wa,islamic}`）
+  - ~~**四文化形态**~~ → 已做（P14：`CFG.culture` 东方/西式/和风/伊斯兰；`CULTURE` 倍率表改生成器倾向——场权 wob/turn/ring/river/road、街距 lane/main/blk、尽端巷 blind、面宽 lotW、内院 court、大院 estate、词表与命名池；eastern 全 1 倍 = 既有基线；`--cultures` 七项判据：几何互异/词表互异/西式环向最高/伊斯兰尽端巷最高/和风宗地最细/东方=基线/可复现）
+  - 下一层（未做）：地标形体/院落/坊墙等文化建筑层（§HANDOFF 6.38 末条）；P4 产品接线（暮雨 12-17 明确暂不做）
 
 ## 四、下一阶段要守的两条
 
@@ -79,6 +80,7 @@
 | **P10 修「路砍断房子」** | **已做（2026-12-17）**：① `rectifyCells` 面积公式修正（原 = 2× 原胞 → 守恒，长宽比 1.81→2.79）；② `drawBlocksMasked` 街区层（含屋顶）离屏画 → 按路走廊 `destination-out` 擦穿 → 贴回 → 再画路 | `--grain` 四边 100% / 长宽比 2.79 / 均面积 1094；8× 图 `p10b-zoom8.png`（房子在路走廊边整齐切断，无白线穿屋顶）；`--look`/`--eras`/`--suburb`/`--p3`/`--p3b`/`--sweep` 全过；坑见 HANDOFF §6.35 | **完成** |
 | **P11 门楼/闸楼细部** | **已做（2026-12-17）**：`pavDetail` 楼层线 + 檐下斗拱小齿（闸楼 / 瓮城门楼 / 城楼各接一处），补 ROUTE「城郭再细」 | 9× 近景 `p11-gate.png`；`--p3 --gate` 五项全过 | **完成** |
 | **P13 生成器·人口连续生长** | **已做（2026-12-18）**：`CFG.pop` 人口滑块（0.15~1.0，默认 1.0）+ `?pop=`；`birthOf/lotBirth/formBirth`（抄 `history.ts groupForm/schedule`：0.8 位置 + 0.2 哈希的入住次序；整片形态大院一次建成）；未到入住人口的地块画空园地；状态栏 `人口 X（已建 a/b 户）`；探针 `--grow --gate` 七项判据（单调↑/嵌套/宗地几何不随人口变/先城心后墙根/同 seed 同 pop 可复现/换 seed 不同/与 drawBlocks 实际绘制同源） | `--grow --gate` 六档 32→468→1069→1876→3293→3851 户、平均 ring 0.064→0.572、整片 1→26；全既有闸门回归过；`build/round-1218-grow/pop-{0.3,0.5,0.75,1.0}.png`；满档与改前像素一致（仅 UI 文案变） | **完成** |
+| **P14 生成器·四文化形态** | **已做（2026-12-18）**：`CFG.culture`（eastern 默认/ western / wa / islamic）+ 面板「文化」下拉 + `?culture=`；`CULTURE` 表（场权 wob/turn/ring+reach/river/road · 街距 lane/main/blk · 尽端巷 blind · 面宽 lotW · 内院 court · 大院 estate · 词表 + 命名池/城名池）；**eastern 全 1 倍 = 既有基线**；`--cultures --gate` 七项判据 | 读数：西式 环向 61.6% 最高 / 伊斯兰 尽端巷 35.1% 最多+213 街区 / 和风 均宗地 51px² 最细+81 巷 / 东方 = 基线（499 街区·3851 宗地·几何哈希 `3f8c2170` 同 HEAD）；四文化词表互异（衙署…/市政厅…/御殿…/清真寺…）；截图 `build/round-1218-culture/culture-*.png` | **完成** |
 | **P4 接线** | 生成器进产品：把 `cellSites`/`rectifyCells`/`parcelsOf`/`buildCountry`/`buildWall` 迁进 `src/renderer/src/utils/cityPlan.js`，**px→米**（产品 CELL=16m、STEP=5m），出 UI 底稿 | 单测 `test_city_plan.js` 绿；产品出图与原型同 seed 同构 | 高：跨原型与产品；观感 P5~P10 已完成，**可提上**（用户暂不要） |
 
 **P0 改后遗留（记进交接 §6.23）**：街区四边率由生成方式决定（Voronoi 单元均边 ≈6），调场/街距/merge 治不了；

@@ -10,6 +10,8 @@
 //                                                                 # P1 城郊过渡读数：关厢/墙外200px细地块覆盖率/残城缺口建成率
 //   node scripts/tests/tools/probe_city_proto.mjs --grow [--gate] [--json] [--seed N]
 //                                                                 # P13 生成器·人口连续生长：已建户数单调↑/嵌套/几何不动/先城心/可复现
+//   node scripts/tests/tools/probe_city_proto.mjs --cultures [--gate] [--json] [--seed N]
+//                                                                 # P14 生成器·四文化形态：东方/西式/和风/伊斯兰 形态与词表读数
 //   node scripts/tests/tools/probe_city_proto.mjs --look [--gate] [--json]
 //                                                                 # 观感二轮三读数：公共空间占比 / 核心vs外缘密度比 / 主干道对比度
 //   node scripts/tests/tools/probe_city_proto.mjs --sweep         # 多 seed × 三骨架，只出结论行
@@ -61,9 +63,9 @@ function el() {
 const byId = (id) => { if (!els.has(id)) els.set(id, el()); return els.get(id); };
 
 /** 跑一遍原型，拿到内部数据 */
-export function load({ seed = 20261214, skel = 'radial', curv = '', den = '', blk = '', era = '', pop = '' } = {}) {
+export function load({ seed = 20261214, skel = 'radial', curv = '', den = '', blk = '', era = '', pop = '', culture = '' } = {}) {
   // 默认 seed 不写进 URL：readUrl 里 `seed` 会再点一次重生成（= 同进程多建一遍城，白花 ~10s）；数据完全一样
-  const q = `?skel=${skel}${seed !== 20261214 ? `&seed=${seed}` : ''}${curv ? `&curv=${curv}` : ''}${den ? `&den=${den}` : ''}${blk ? `&blk=${blk}` : ''}${era ? `&era=${era}` : ''}${pop !== '' ? `&pop=${pop}` : ''}`;
+  const q = `?skel=${skel}${seed !== 20261214 ? `&seed=${seed}` : ''}${curv ? `&curv=${curv}` : ''}${den ? `&den=${den}` : ''}${blk ? `&blk=${blk}` : ''}${era ? `&era=${era}` : ''}${pop !== '' ? `&pop=${pop}` : ''}${culture ? `&culture=${culture}` : ''}`;
   const code = baseCode + '\n;globalThis.__P = { CITY_DATA, CITY, nearRiver, urbanAt, WALL, VIEW_HINT, LAKES, waterDist, landSegments, trimRuns: typeof trimRuns === \"undefined\" ? null : trimRuns, ROAD: typeof ROAD === \"undefined\" ? null : ROAD, cleanNetwork: typeof cleanNetwork === \"undefined\" ? null : cleanNetwork, wallSideStreet: typeof wallSideStreet === \"undefined\" ? null : wallSideStreet, parcelsOf: typeof parcelsOf === \"undefined\" ? null : parcelsOf, ihash: typeof ihash === \"undefined\" ? null : ihash, CFG: typeof CFG === \"undefined\" ? null : CFG, BRIDGES: typeof BRIDGES === \"undefined\" ? null : BRIDGES, heightAt: typeof heightAt === \"undefined\" ? null : heightAt, pointInPoly: typeof pointInPoly === \"undefined\" ? null : pointInPoly, RIVER_SAMPLES: typeof RIVER_SAMPLES === \"undefined\" ? null : RIVER_SAMPLES, riverWidth: typeof riverWidth === \"undefined\" ? null : riverWidth, inTrib: typeof inTrib === \"undefined\" ? null : inTrib, inLake: typeof inLake === \"undefined\" ? null : inLake, PAL: typeof PAL === \"undefined\" ? null : PAL, CITY_R: typeof CITY_R === \"undefined\" ? null : CITY_R, lotBirth: typeof lotBirth === \"undefined\" ? null : lotBirth, formBirth: typeof formBirth === \"undefined\" ? null : formBirth, BUILT_N: typeof BUILT_N === \"undefined\" ? null : BUILT_N, LOT_N: typeof LOT_N === \"undefined\" ? null : LOT_N };';
   const sandbox = {
     console,
@@ -715,6 +717,132 @@ if (args.includes('--eras')) {
   if (vocabSeen.size !== 4) { bad++; console.log(`  ✗ 词表未随时代区分：${[...vocabSeen].join(' / ')}`); }
   console.log(bad ? `\n${bad} 项不达标` : '\n四档全部达标（尽端巷 土城 > 砖石城 ✓ · 词表四档互异 ✓）');
   process.exit(bad ? 1 : 0);
+}
+
+// ── --culture-snap：--cultures 的单文化快照（每文化一个子进程，同 --grow 的道理）────────────────
+//  形状读数口径：城内街段 = landSegments(l, 0, 0.14)（与 --look/--grain 同）；
+//  orthShare = 街道方向 mod 90° 落在主向 ±8° 内的里程占比（正交度）；
+//  ringShare = 街道方向切向（与城心半径垂直，|cos|>0.9 ≈ ±26°）里程占比（环向度）；
+//  blindRatio = 尽端巷里程 / 街网里程（measure 同款）；meanLotArea = 宗地均面积（细碎度）。
+if (args.includes('--culture-snap')) {
+  const seed = Number(opt('seed', 20261214));
+  const culture = opt('culture', 'eastern');
+  const { P } = load({ seed, culture });
+  const D = P.CITY_DATA;
+  const HALFPI = Math.PI / 2;
+  const segs = [];
+  for (const arr of [D.arterials || [], D.major || [], D.minor || []]) {
+    for (const l of arr) for (const seg of P.landSegments(l, 0, 0.14)) {
+      for (let i = 0; i + 1 < seg.length; i++) {
+        const a = seg[i], b = seg[i + 1];
+        const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+        if (len < 2) continue;
+        segs.push([Math.atan2(dy, dx), len, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+      }
+    }
+  }
+  let totLen = 0, ringLen = 0;
+  const bins = new Array(90).fill(0);
+  for (const [ang, len, mx, my] of segs) {
+    totLen += len;
+    const rx = mx - P.CITY[0], ry = my - P.CITY[1], rl = Math.hypot(rx, ry) || 1;
+    const tang = Math.abs(Math.cos(ang) * (-ry / rl) + Math.sin(ang) * (rx / rl));
+    if (tang > 0.9) ringLen += len;
+    const m = ((ang % HALFPI) + HALFPI) % HALFPI;
+    bins[Math.min(89, Math.floor(m / HALFPI * 90))] += len;
+  }
+  let peak = 0;
+  for (let k = 0; k < 90; k++) { let sm = 0; for (let d = -4; d <= 4; d++) sm += bins[(k + d + 90) % 90]; if (sm > peak) peak = sm; }
+  // 街区 / 宗地
+  let builtCells = 0, lots = 0, lotArea = 0, estateCells = 0;
+  let gh = 2166136261 >>> 0;
+  const mix = (v) => { gh = Math.imul(gh ^ (Math.round(v * 16) & 0xffff), 16777619) >>> 0; };
+  for (const c of D.cells) {
+    if (c.length < 3) continue;
+    for (const p of c) { mix(p[0]); mix(p[1]); }
+    if (c.cover === 'built') {
+      builtCells++;
+      if (c.grow === 'estate') estateCells++;
+      if (c.parcels && c.parcels.length) {
+        for (const lot of c.parcels) {
+          lots++;
+          let a2 = 0;
+          for (let i = 0; i < lot.length; i++) { const p = lot[i], q = lot[(i + 1) % lot.length]; a2 += p[0] * q[1] - q[0] * p[1]; }
+          lotArea += Math.abs(a2) / 2;
+          for (const p of lot) { mix(p[0]); mix(p[1]); }
+        }
+      }
+    }
+  }
+  for (const l of (D.blind || [])) for (const p of l) { mix(p[0]); mix(p[1]); }
+  const m = measure(P);
+  const L = D.labels || {};
+  const pois = (L.pois || []).slice(0, 3).map((p) => p[0]);
+  const tower = (L.pois || [])[3] ? L.pois[3][0] : null;
+  const highway = (L.list || []).filter((x) => x.kind === 'highway').map((x) => x.t);
+  const ward = (L.wards && L.wards[0] ? L.wards[0][0] : '');
+  const res = {
+    seed, culture, city: L.city, ward: ward.slice(-1), pois, tower, highway,
+    geomHash: gh.toString(16), cells: D.cells.length, builtCells, estateCells, lots, meanLotArea: lots ? lotArea / lots : 0,
+    orthShare: totLen ? peak / totLen : 0, ringShare: totLen ? ringLen / totLen : 0,
+    blindRatio: m.blindRatio, blindN: (D.blind || []).length,
+    lanes: (D.minor || []).length, mains: (D.major || []).length, trunks: (D.arterials || []).length,
+    segLen: Math.round(totLen),
+  };
+  process.stdout.write(JSON.stringify(res) + '\n');
+  process.exit(0);
+}
+
+// ── --cultures：生成器 · 四文化形态（P14）──────────────────────────────────────
+//  语义抄源 packs/classic/{eastern,western,wa,islamic} + tensor.ts motifBias：
+//  eastern 东方里坊（既有基线）· western 西式同心环（绕教堂/市场成环）· wa 和风城下町（脊街 + 町家窄面宽 + 武家屋敷多）
+//  islamic 伊斯兰麦地那（街巷散漫 + 尽端巷 derb + 内院宅）
+//  判据：① 四文化同 seed 宗地几何哈希互异 ② 词表四套互异且字面正确（含城名/坊后缀/楼名/官道名）
+//        ③ 环向度 western 最高 ④ 尽端巷比例 islamic 最高且 >8% ⑤ 宗地均面积 wa 最小（町家细碎）
+//        ⑥ 东方 = 既有观感基线（街区 499 / 宗地 3851 / 尽端巷 0%，文化倍率全 1 不改默认读数）
+//        ⑦ 同 seed 同文化两次加载哈希一致（可复现）
+if (args.includes('--cultures')) {
+  const seed = Number(opt('seed', 20261214));
+  const NAMES = ['eastern', 'western', 'wa', 'islamic'];
+  const VOCAB = {
+    eastern: { pois: ['衙署', '文庙', '市集'], ward: '坊', tower: '鼓楼', highway: ['官道', '驿路'] },
+    western: { pois: ['市政厅', '教堂', '集市'], ward: '区', tower: '钟楼', highway: ['大道', '商路'] },
+    wa: { pois: ['御殿', '寺社', '市'], ward: '町', tower: '天守', highway: ['街道', '海道'] },
+    islamic: { pois: ['清真寺', '经学院', '巴扎'], ward: '坊', tower: '宣礼塔', highway: ['商道', '驼道'] },
+  };
+  const snap = (culture, sd = seed) => {
+    const out = execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--culture-snap', '--seed', String(sd), '--culture', culture], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    return JSON.parse(out.trim().split('\n').pop());
+  };
+  const snaps = NAMES.map((c) => snap(c));
+  const rep = snap('western');
+  const by = Object.fromEntries(snaps.map((s) => [s.culture, s]));
+  const vocabOk = (s) => {
+    const v = VOCAB[s.culture];
+    return v.pois.every((p, i) => s.pois[i] === p) && s.ward === v.ward && s.tower === v.tower
+      && v.highway.every((h, i) => s.highway[i] === h);
+  };
+  const vocabText = (s) => s.pois.join('/') + '·' + s.ward + '·' + s.tower + '·' + s.highway.join('/');
+  const test = {
+    distinct: new Set(snaps.map((s) => s.geomHash)).size === 4,
+    vocab: snaps.every(vocabOk) && new Set(snaps.map(vocabText)).size === 4,
+    ring: by.western.ringShare > snaps.filter((s) => s.culture !== 'western').reduce((mx, s) => Math.max(mx, s.ringShare), 0),
+    blind: by.islamic.blindRatio > 0.08 && snaps.every((s) => s.culture === 'islamic' || s.blindRatio <= by.islamic.blindRatio),
+    lot: by.wa.meanLotArea <= Math.min(...snaps.filter((s) => s.culture !== 'wa').map((s) => s.meanLotArea)),
+    // 东方 = 既有观感基线（P14 文化倍率全 1）：默认文化不许把已验收的观感基线挪动 —— 街区 499 / 宗地 3851 / 无尽端巷
+    base: by.eastern.cells === 499 && by.eastern.lots === 3851 && by.eastern.blindRatio === 0,
+    repro: rep.geomHash === by.western.geomHash && rep.lots === by.western.lots,
+  };
+  const bad = Object.values(test).filter((v) => !v).length;
+  if (args.includes('--json')) { process.stdout.write(JSON.stringify({ snaps, test }) + '\n'); process.exit(0); }
+  console.log('── 生成器 · 四文化形态读数（--cultures）──');
+  console.log('文化    城名   街区 宗地  均宗地px² 巷/主/干  正交度  环向度  尽端巷%  词表（POI·坊后缀·楼·官道）');
+  for (const s of snaps) {
+    console.log(`${s.culture.padEnd(7)} ${s.city.padEnd(4)} ${String(s.cells).padStart(4)} ${String(s.lots).padStart(4)}  ${s.meanLotArea.toFixed(0).padStart(7)}  ${String(s.lanes).padStart(3)}/${String(s.mains).padStart(3)}/${String(s.trunks).padStart(3)}  ${(s.orthShare * 100).toFixed(1).padStart(5)}%  ${(s.ringShare * 100).toFixed(1).padStart(5)}%  ${(s.blindRatio * 100).toFixed(1).padStart(6)}%  ${vocabText(s)}`);
+  }
+  console.log(`判据（cultures）：几何互异 ${test.distinct ? '✓' : '✗'} · 词表 ${test.vocab ? '✓' : '✗'} · 西式环向最高 ${test.ring ? '✓' : '✗'} · 伊斯兰尽端巷最高(>8%) ${test.blind ? '✓' : '✗'} · 和风宗地最细 ${test.lot ? '✓' : '✗'} · 东方=既有基线(499/3851/0%) ${test.base ? '✓' : '✗'} · 可复现 ${test.repro ? '✓' : '✗'}`);
+  console.log(bad ? `${bad} 项不达标` : '四文化形态读数达标');
+  process.exit(args.includes('--gate') && bad ? 1 : 0);
 }
 
 // ── --grow-snap：--grow 的单档快照（每档一个子进程：同进程反复建 vm context 会吃死内存，见 --sweep 注）──

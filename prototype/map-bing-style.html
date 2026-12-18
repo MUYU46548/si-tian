@@ -37,6 +37,7 @@
   <div class="panel">
     <div class="row"><label>骨架</label><select id="skeleton"><option value="radial">放射+环</option><option value="grid">网格</option><option value="mixed">混合</option></select></div>
     <div class="row"><label>时代</label><select id="era"><option value="stone">砖石城</option><option value="earth">土城</option><option value="ruin">残城</option><option value="open">开城</option></select></div>
+    <div class="row"><label>文化</label><select id="culture"><option value="eastern">东方·里坊</option><option value="western">西式·同心环</option><option value="wa">和风·城下町</option><option value="islamic">伊斯兰·麦地那</option></select></div>
     <div class="row"><label>人口 <b id="vPop">1.00</b></label><input id="pop" type="range" min="0.15" max="1" step="0.05" value="1.00"></div>
     <div class="row"><label>弯曲度 <b id="vCurv">0.35</b></label><input id="curv" type="range" min="0" max="1" step="0.05" value="0.35"></div>
     <div class="row"><label>密度 <b id="vDen">1.0</b></label><input id="den" type="range" min="0.5" max="2" step="0.1" value="1.0"></div>
@@ -76,6 +77,7 @@ const CFG = {
   blockSize: 48,        // 支路网格斑块大小 px（P0 后 48：5 seed 街区长宽比中位 2.02~2.30）
   density: 1.0,         // 街道密度倍率
   era: 'stone',         // 时代：stone 砖石 / earth 土城（木栅+干壕+少门）/ ruin 残城（墙断成段）
+  culture: 'eastern',   // 文化（P14 生成器）：eastern 东方 / western 西式 / wa 和风 / islamic 伊斯兰 —— 改形态倾向，不改城郭
   pop: 1.0,             // 人口（P13 生成器）：0.15~1 逐户生长（城心早/墙根晚，已建不动），1 = 全部建满
   seed: SEED,
 };
@@ -330,26 +332,28 @@ function buildField() {
   const C = 8;
   const W = Math.ceil(BASE_W / C) + 2, H = Math.ceil(BASE_H / C) + 2;
   const fx = new Float32Array(W * H), fy = new Float32Array(W * H);
-  const ringW = CFG.skeleton === 'grid' ? 0.25 : 2.0;   // 网格骨架：环向压到很低
+  const FU = cultureNow().field;
+  const ringW = (CFG.skeleton === 'grid' ? 0.25 : 2.0) * FU.ring;   // 网格骨架：环向压到很低；文化倍率（P14）
   const guideSegs = [];   // 干道走廊引导（官道/驿路）：近路一两排街顺路走
   for (const h of HIGHWAYS) for (let i = 0; i + 1 < h.pts.length; i++) guideSegs.push([h.pts[i], h.pts[i + 1]]);
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const x = (i - 0.5) * C, y = (j - 0.5) * C;
     let sx = 0, sy = 0;
     const add = (w, th) => { sx += w * Math.cos(2 * th); sy += w * Math.sin(2 * th); };
-    // 1) 底向：慢摆动（整城大弧，压小）+ 片区朝向（中频转向：几十条街一片、片与片方向不同）
-    add(0.6 + 0.5 * CFG.curvature,
-      GRAIN0 + (fbm(x / 420, y / 420, 701, 3) - 0.5) * (0.15 + 0.5 * CFG.curvature)
-      + (fbm(x / 230, y / 230, 703, 3) - 0.5) * (1.6 * CFG.curvature));
+    // 1) 底向：慢摆动（整城大弧，压小）+ 片区朝向（中频转向：几十条街一片、片与片方向不同）；P14 文化倍率（wob/turn）
+    add((0.6 + 0.5 * CFG.curvature) * FU.wob,
+      GRAIN0 + (fbm(x / 420, y / 420, 701, 3) - 0.5) * (0.15 + 0.5 * CFG.curvature) * FU.turn
+      + (fbm(x / 230, y / 230, 703, 3) - 0.5) * (1.6 * CFG.curvature) * FU.turn);
     // 2) 老城环向：只在老城核里（reach 0.18·CITY_R ≈ 94px，一两圈）；原 exp(-r/0.58·CITY_R) 覆盖整城 → 满城洋葱圈
+    //    P14：西式 ring 2.1× + reach 2.0×（绕教堂/市场成环）；伊斯兰压到 0.45×
     const dx = x - CITY[0], dy = y - CITY[1], r = Math.hypot(dx, dy) || 1;
-    if (r < CITY_R * 1.2) add(ringW * Math.exp(-r / (CITY_R * 0.18)), Math.atan2(dy, dx) + Math.PI / 2);
+    if (r < CITY_R * 1.2) add(ringW * Math.exp(-r / (CITY_R * 0.18 * FU.ringReach)), Math.atan2(dy, dx) + Math.PI / 2);
     // 3) 顺江：只有紧贴江岸的一两排街顺岸（decay 55px）；之前 130px 让全城都沿江弯成绕城同心弧
     const nr = nearRiver(x, y);
     if (nr.d < 160) {
       const a = RIVER_SAMPLES[Math.max(0, nr.i - 3)];
       const b = RIVER_SAMPLES[Math.min(RIVER_SAMPLES.length - 1, nr.i + 3)];
-      add(1.8 * Math.exp(-nr.d / 55), Math.atan2(b[1] - a[1], b[0] - a[0]));
+      add(1.8 * FU.river * Math.exp(-nr.d / 55), Math.atan2(b[1] - a[1], b[0] - a[0]));
     }
     // 4) 干道走廊：官道/驿路带状引导（抄上游 tensor.ts buildField 的 road term：沿路方向 × exp(-d/reach)）
     let bd = 1e9, bx = 0, by = 0;
@@ -357,7 +361,7 @@ function buildField() {
       const sd = segDist([x, y], ga, gb);
       if (sd.d < bd) { bd = sd.d; bx = gb[0] - ga[0]; by = gb[1] - ga[1]; }
     }
-    if (bd < 240) add(2.4 * Math.exp(-bd / 110), Math.atan2(by, bx));
+    if (bd < 240) add(2.4 * FU.road * Math.exp(-bd / 110), Math.atan2(by, bx));
     fx[j * W + i] = sx; fy[j * W + i] = sy;
   }
   blurArr(fx, W, H, 2, 3); blurArr(fy, W, H, 2, 3);   // 抹平碎走向，流线才长得长、拐得缓
@@ -648,6 +652,7 @@ function rectifyCells(cells, shrink = 0.94) {
 function buildCity() {
   buildField();
   const dense = CFG.density;
+  const CUL = cultureNow();     // P14 文化形态：街距/街区/尽端巷倍率（eastern 全 1 = 既有基线）
   // 街距随片区疏密浮动（P0）+ 观感二轮：**城心密、近墙疏** —— 按归一化半径乘一个径向系数
   // （1 → 墙根；grain 越大 = 街距越小 = 街区越碎越密）。原来只有随机片区疏密，核心与墙根一样疏。
   const grain = (x, y) => {
@@ -656,24 +661,26 @@ function buildCity() {
   };
   // 观感三轮（层级语义）：**窄而密 = 巷（副街），宽而疏 = 主街** —— 和真实道路层级一致。
   // 旧版是反的：密族（19px 间距）画成 2.6px 白色"主街"，疏族（76px）画成 1.15px 细线 → 密处粗、疏处细。
-  const sepLane = (x, y) => 19 / (dense * grain(x, y));   // 巷距（密族，长边方向）
-  const sepMain = (x, y) => 76 / (dense * grain(x, y));   // 主街距（疏族，横切方向）
+  // P14：和风巷密（lane 0.8）、伊斯兰主街疏（main 1.5，街坊大）+ 巷略密（0.92）
+  const sepLane = (x, y) => (19 * CUL.sep.lane) / (dense * grain(x, y));   // 巷距（密族，长边方向）
+  const sepMain = (x, y) => (76 * CUL.sep.main) / (dense * grain(x, y));   // 主街距（疏族，横切方向）
   const laneAll = traceStreamlines(0, sepLane, new PtHash(Math.max(12, sepLane(CITY[0], CITY[1]) * 0.5)));
   const mainAll = traceStreamlines(1, sepMain, new PtHash(Math.max(12, sepMain(CITY[0], CITY[1]) * 0.5)));
-  // 土城：从密族（巷）里抽 ~42% 改成尽端巷（只从路口伸一截，不画通、不切街区）—— 胡同/尽端巷形态
+  // 尽端巷：土城时代抽 42%（胡同）；P14 加上文化：伊斯兰 derb（blind 0.6，街坊里尽端巷组织），其余文化小比例
   const blindBase = [];
   let lanes = laneAll;
-  if (CFG.era === 'earth') {
+  const blindFrac = Math.max(CFG.era === 'earth' ? 0.42 : 0, CUL.blind);
+  if (blindFrac > 0) {
     lanes = [];
     for (const l of laneAll) {
       const m = l[l.length >> 1];
-      (ihash(Math.round(m[0]), Math.round(m[1]), 926) < 0.42 ? blindBase : lanes).push(l);
+      (ihash(Math.round(m[0]), Math.round(m[1]), 926) < blindFrac ? blindBase : lanes).push(l);
     }
   }
   joinEnds(mainAll, lanes, 24);   // 主街端头接到巷（丁字口）—— 与旧版同拓扑，街坊几何不变
   // 站点去重的最小间距 = 0.62(ok 的系数) × 0.75 × 基准街距（基准街距 = √(巷距×主街距)，对应上游 sep=spacing×0.8/1.2）
   const baseSep = (x, y) => Math.sqrt(sepLane(x, y) * sepMain(x, y));
-  const sites = cellSites(lanes, mainAll, CFG.blockSize / dense, (x, y) => baseSep(x, y) * 0.465);   // 街区滑块：块长（横街的疏密）
+  const sites = cellSites(lanes, mainAll, CFG.blockSize * CUL.blk / dense, (x, y) => baseSep(x, y) * 0.465);   // 街区滑块：块长（横街的疏密）
   const cells = rectifyCells(voronoi(sites, [0, 0, BASE_W, BASE_H]));   // P8：Voronoi → 矩形街区几何层
   BRIDGES = pairBridges([...mainAll, ...lanes]);
   // 主干 = 主街的子集（连同它跨江的对岸主街一起提级，过桥后不突然变窄）
@@ -691,7 +698,7 @@ function buildCity() {
     arterialSet.clear(); for (const l of an) arterialSet.add(l);
   }
   const arterials = [...arterialSet].filter((l) => mainAll.includes(l));
-  const blind = blindBase.length ? blindAlleys(blindBase, [...mainAll, ...lanes], CFG.blockSize * 0.8) : [];
+  const blind = blindBase.length ? blindAlleys(blindBase, [...mainAll, ...lanes], CFG.blockSize * 0.8 * (CUL.blind >= 0.4 ? 0.8 : 1)) : [];
   const country = buildCountry();
   const wall = buildWall(arterials);            // 城郭：门要开在主干大街上，所以传 arterials
   const suburb = buildSuburb(wall, country);    // P1：关厢 + 残城缺口溢出 / 遗址公园
@@ -913,6 +920,52 @@ const ERA_WORDS = {
 };
 const eraWords = () => ERA_WORDS[CFG.era] || ERA_WORDS.stone;
 const eraNow = () => ERA[CFG.era] || ERA.stone;
+
+// ── 四文化形态（P14 生成器，抄源 packs/classic/{eastern,western,wa,islamic} + tensor.ts motifBias）──
+// 文化只改生成器倾向：场权（底向摆动 wob / 片区转向 turn=drift / 环向 ring+达距 ringReach / 顺江 river / 脊街 road）
+// + 街距（巷 lane / 主街 main / 街区 blk）+ 尽端巷抽取比例 blind + 临街面宽 lotW + 内院占比 court + 大院倍率 estate
+// + 词表（POI / 坊街后缀 / 官道 / 楼）与命名池。时代只管城郭形制；只有 eastern 走 ERA_WORDS（开城近现代池不变）。
+// eastern 全 1 倍 ＝ 既有基线（默认不走任何倍率，既有读数一像素不动）。
+const CULTURE = {
+  eastern: {
+    name: '东方', desc: '里坊·四合院',
+    field: { wob: 1, turn: 1, ring: 1, ringReach: 1, river: 1, road: 1 },
+    sep: { lane: 1, main: 1 }, blk: 1, blind: 0, lotW: 1, court: 0.42, estate: 1, words: null, pool: null, cities: null,
+  },
+  western: {
+    // 中世纪欧洲：绕教堂/市场成环（motifBias concentric 1.3）· 长排屋 + 后院 · 教堂/市政厅/钟楼
+    name: '西式', desc: '同心环·教堂与广场',
+    field: { wob: 0.9, turn: 0.85, ring: 2.1, ringReach: 2.0, river: 0.95, road: 0.75 },
+    sep: { lane: 1.0, main: 1.05 }, blk: 1.0, blind: 0.05, lotW: 1.05, court: 0.30, estate: 1.0,
+    words: { poi: ['市政厅', '教堂', '集市'], ward: '区', highway: ['大道', '商路'], tower: '钟楼' },
+    cities: ['圣洛', '枫丹', '蒙马', '贝桑', '诺曼', '阿维', '都灵', '里昂', '布鲁', '热那'],
+    pool: [['圣', '洛', '蒙', '贝', '诺', '枫', '阿', '纽', '布', '里', '热', '科', '马', '瓦', '伊', '萨'],
+           ['洛', '伦', '丹', '蒙', '桑', '曼', '维', '灵', '鲁', '昂', '那', '堡', '港', '桥', '坡', '湾']],
+  },
+  wa: {
+    // 和风城下町：脊街（spine 1.5）· 町家面宽窄（lotW 0.72）· 武家屋敷大院多（estate 1.5）· 天守/寺社/御殿
+    name: '和风', desc: '城下町·町家武家',
+    field: { wob: 0.7, turn: 0.75, ring: 0.85, ringReach: 0.9, river: 1.15, road: 1.9 },
+    sep: { lane: 0.8, main: 0.95 }, blk: 0.9, blind: 0.1, lotW: 0.72, court: 0.28, estate: 1.5,
+    words: { poi: ['御殿', '寺社', '市'], ward: '町', highway: ['街道', '海道'], tower: '天守' },
+    cities: ['古川', '小松', '浅草', '柳原', '松风', '竹下', '梅园', '白川', '本乡', '樱井'],
+    pool: [['古', '小', '浅', '柳', '松', '竹', '梅', '白', '本', '樱', '青', '石', '高', '丸', '堺', '吉'],
+           ['川', '松', '草', '原', '风', '下', '园', '乡', '井', '山', '田', '屋', '森', '家', '野', '浦']],
+  },
+  islamic: {
+    // 伊斯兰麦地那：街巷散漫（drift 2.2）· 街坊大巷密（主街距 ×1.5）· 尽端巷 derb（blind 0.6）· 内院住宅（court 0.72）
+    name: '伊斯兰', desc: '麦地那·内院与尽端巷',
+    field: { wob: 1.55, turn: 3.0, ring: 0.45, ringReach: 0.8, river: 0.75, road: 0.55 },
+    sep: { lane: 0.92, main: 1.5 }, blk: 1.15, blind: 0.6, lotW: 0.94, court: 0.72, estate: 0.8,
+    words: { poi: ['清真寺', '经学院', '巴扎'], ward: '坊', highway: ['商道', '驼道'], tower: '宣礼塔' },
+    cities: ['萨那', '大马', '巴士', '苏丹', '阿勒', '哈桑', '麦地', '拉卡', '菲斯', '突尼'],
+    pool: [['萨', '大', '巴', '苏', '阿', '哈', '麦', '拉', '菲', '突', '开', '马', '沙', '塔', '伊', '科'],
+           ['那', '马', '士', '丹', '勒', '桑', '地', '卡', '斯', '尼', '罗', '腊', '拉', '布', '兰', '尔']],
+  },
+};
+const cultureNow = () => CULTURE[CFG.culture] || CULTURE.eastern;
+/** 标注词表：非东方文化用自己的词表（时代只管城郭形制）；东方（默认）照旧随时代切 ERA_WORDS */
+const wordsNow = () => cultureNow().words || eraWords();
 const WALL_PAL = {
   stone: { case: '#7e7462', face: '#f2e9d4', tower: '#f4eddb', post: '#f5efdd', bridge: '#eae3d0', roof: '#a88f73' },
   // 土城：夯土色（无石芯），木栅用深褐虚线压在外沿
@@ -2633,9 +2686,9 @@ function parcelsOf(cell, cx, cy, seed, dens = 0.5) {
     const strip = clipHalf(rest, o, [-nx, -ny]);   // 靠这条街的一条（进深 = depth）
     rest = clipHalf(rest, o, [nx, ny]);            // 剩下的内院
     if (strip.length < 3) continue;
-    // 沿街切成小宗地（临街宽度 5~9px；城心收窄 0.72×、墙根放宽 1.32×）
+    // 沿街切成小宗地（临街宽度 5~9px；城心收窄 0.72×、墙根放宽 1.32×；P14 和风町家窄面宽 ×0.72）
     const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-    const lotW = (5.5 + ihash(e, seed, 901) * 3.5) * (1.32 - 0.60 * dens);
+    const lotW = (5.5 + ihash(e, seed, 901) * 3.5) * (1.32 - 0.60 * dens) * cultureNow().lotW;
     // 切口要垂直于临街边：bands 的"条"顺着它的 ang 方向延长，所以这里传 ang + 90°，
     // 切出来才是"面宽 5~9px、进深 = 条带深度"的宅基地（传 ang 会顺着街切成一条条长带）
     const lots = bands(strip, ang + Math.PI / 2, lotW, (k) => (ihash(k, seed + e, 902) - 0.5) * 0.7);
@@ -2855,8 +2908,9 @@ function drawBlocks() {
     ctx.fill();
     // 宗地：沿街切的宅基地（缓存在 cell 上，拖动不重算）
     const dens = Math.max(0, Math.min(1, 1 - (cell.ring == null ? 0.6 : cell.ring) / 0.95));
-    // 大院型街区：墙根/中圈多、城心少（城心挤的是排屋）—— 给建筑肌理一个层级
-    const estateRate = dens > 0.55 ? 0.05 : 0.12;
+    // 大院型街区：墙根/中圈多、城心少（城心挤的是排屋）—— 给建筑肌理一个层级；P14 和风武家屋敷多（estate 1.5）、伊斯兰少
+    const CUL = cultureNow();
+    const estateRate = (dens > 0.55 ? 0.05 : 0.12) * CUL.estate;
     if (ihash(Math.round(cx) * 7, Math.round(cy) * 5, 1161) < estateRate && estateFits(cell)) {
       // 整片形态（P13）：到大院的入住人口（formBirth）一次建成；没到之前也是空园地
       cell.parcels = [];
@@ -2878,7 +2932,7 @@ function drawBlocks() {
       builtN++;
       let lx = 0, ly = 0;
       for (const p of lot) { lx += p[0] / lot.length; ly += p[1] / lot.length; }
-      const isCourt = lot.court && ihash(Math.round(lx * 3), Math.round(ly * 3), 1151) < 0.42;
+      const isCourt = lot.court && ihash(Math.round(lx * 3), Math.round(ly * 3), 1151) < CUL.court;   // 内院宅占比：伊斯兰 0.72 / 和风 0.28
       const roof = lotRoofRect(lot, gap);
       if (!roof) continue;
       const spills = roof.some((p) => !pointInPoly(lot, p[0], p[1]));
@@ -3957,16 +4011,24 @@ const RUIN_B = ['城', '邑', '台', '陵', '丘', '墟', '垣', '垒', '堡', '
 // 开城（P3 余项）：地名用字换近现代词 —— 街/坊/桥/河不再用"临/望/瑞/锦"那套前现代字样
 const OPEN_BASES = ['新民', '和平', '建设', '新华', '中山', '民生', '复兴', '振华', '光明', '团结', '胜利', '幸福', '长乐', '永兴', '文华', '朝阳', '太平', '吉祥', '如意', '德胜', '金城', '玉带', '永安', '兴隆'];
 const OPEN_CITIES = ['新安', '永和', '复兴', '民安', '和平', '长乐', '康泰', '光明', '大同', '同和', '兴华', '永安', '永泰'];
-/** 时代名池：stone 经典 / earth 边堡 / ruin 废城 / open 近现代 */
-const namePoolOf = () => (CFG.era === 'earth' ? [EARTH_A, EARTH_B] : CFG.era === 'ruin' ? [RUIN_A, RUIN_B] : [NAME_A, NAME_B]);
+/** 命名池（P14 文化）：非东方文化用自己的用字池；默认（东方）按时代：stone 经典 / earth 边堡 / ruin 废城 / open 近现代 */
+const namePoolOf = () => {
+  const c = cultureNow();
+  if (c.pool) return c.pool;
+  return CFG.era === 'earth' ? [EARTH_A, EARTH_B] : CFG.era === 'ruin' ? [RUIN_A, RUIN_B] : [NAME_A, NAME_B];
+};
 const nameAt = (i) => {
-  if (CFG.era === 'open') return OPEN_BASES[(ihash(i, 1, 972) * OPEN_BASES.length) | 0];
+  if (!cultureNow().pool && CFG.era === 'open') return OPEN_BASES[(ihash(i, 1, 972) * OPEN_BASES.length) | 0];
   const [A, B] = namePoolOf();
   return A[(ihash(i, 1, 972) * A.length) | 0] + B[(ihash(i, 2, 973) * B.length) | 0];
 };
-const cityNameAt = () => (CFG.era === 'open'
-  ? OPEN_CITIES[(ihash(1, 7, 975) * OPEN_CITIES.length) | 0]
-  : nameAt(1));
+const cityNameAt = () => {
+  const c = cultureNow();
+  if (c.cities) return c.cities[(ihash(1, 7, 975) * c.cities.length) | 0];
+  return CFG.era === 'open'
+    ? OPEN_CITIES[(ihash(1, 7, 975) * OPEN_CITIES.length) | 0]
+    : nameAt(1);
+};
 
 /** 标注锚点：从真实街区里挑（跟着城形走，不是硬编码坐标），保证互相隔开 */
 function labelAnchors(cells, n, minSep, rMin, rMax, salt) {
@@ -4047,7 +4109,7 @@ function layoutLabels(cands) {
   return { total: cands.length, placed, dropped, moved, ovBefore, ovAfter };
 }
 function buildLabels(cells, wall, suburb, landmarks) {
-  const EW = eraWords(), cands = [];
+  const EW = wordsNow(), cands = [];
   const add = (o) => { o.prio = o.prio || 50; cands.push(o); return o; };
   const cityName = cityNameAt();
   // 城名
@@ -4277,7 +4339,7 @@ function render() {
   if (!BAKE) bakeStatic();
   ctx.drawImage(BAKE, 0, 0, BASE_W, BASE_H);
   drawLabels();
-  document.getElementById('stat').textContent = `时代 ${eraNow().name} · 人口 ${(CFG.pop == null ? 1 : CFG.pop).toFixed(2)}（已建 ${BUILT_N}/${LOT_N} 户） · 街区 ${CITY_DATA.cells.length} · 主街 ${CITY_DATA.major.length} · 副街 ${CITY_DATA.minor.length} · 主干 ${CITY_DATA.arterials.length} · 田 ${CITY_DATA.country ? CITY_DATA.country.blocks.length : 0} · 村 ${CITY_DATA.country ? CITY_DATA.country.hamlets.length : 0} · 城门 ${CITY_DATA.wall ? CITY_DATA.wall.gates.length : 0} · 敌台 ${CITY_DATA.wall ? CITY_DATA.wall.towers.length : 0} · 壕 ${CITY_DATA.wall ? CITY_DATA.wall.moat.length : 0}段 · 生成 ${LAST_BUILD_MS}ms · 烘焙 ${BAKE_MS}ms · 帧 ${Math.round(performance.now() - tR)}ms · 宗地 ${PARCEL_DEBUG}`;
+  document.getElementById('stat').textContent = `时代 ${eraNow().name} · 文化 ${cultureNow().name} · 人口 ${(CFG.pop == null ? 1 : CFG.pop).toFixed(2)}（已建 ${BUILT_N}/${LOT_N} 户） · 街区 ${CITY_DATA.cells.length} · 主街 ${CITY_DATA.major.length} · 副街 ${CITY_DATA.minor.length} · 主干 ${CITY_DATA.arterials.length} · 田 ${CITY_DATA.country ? CITY_DATA.country.blocks.length : 0} · 村 ${CITY_DATA.country ? CITY_DATA.country.hamlets.length : 0} · 城门 ${CITY_DATA.wall ? CITY_DATA.wall.gates.length : 0} · 敌台 ${CITY_DATA.wall ? CITY_DATA.wall.towers.length : 0} · 壕 ${CITY_DATA.wall ? CITY_DATA.wall.moat.length : 0}段 · 生成 ${LAST_BUILD_MS}ms · 烘焙 ${BAKE_MS}ms · 帧 ${Math.round(performance.now() - tR)}ms · 宗地 ${PARCEL_DEBUG}`;
 }
 function fit() {
   const s = document.getElementById('stage');
@@ -4311,6 +4373,7 @@ window.addEventListener('resize', fit);
 function regen() { regenCity(); }
 document.getElementById('skeleton').addEventListener('change', (e) => { CFG.skeleton = e.target.value; regen(); });
 document.getElementById('era').addEventListener('change', (e) => { CFG.era = e.target.value; regen(); });
+document.getElementById('culture').addEventListener('change', (e) => { CFG.culture = e.target.value; regen(); });
 // 人口（P13）：只重画不重建城 —— 宗地几何不变，多出来的是"到这一户的入住人口"的房子
 document.getElementById('pop').addEventListener('input', (e) => { CFG.pop = Number(e.target.value); document.getElementById('vPop').textContent = CFG.pop.toFixed(2); BAKE = null; render(); });
 document.getElementById('curv').addEventListener('input', (e) => { CFG.curvature = Number(e.target.value); document.getElementById('vCurv').textContent = CFG.curvature.toFixed(2); regen(); });
@@ -4326,6 +4389,7 @@ document.getElementById('regen').addEventListener('click', () => { SEED = Number
   };
   if (q.get('skel')) apply('skeleton', 'skel', String, 'change');
   if (q.get('era')) apply('era', 'era', String, 'change');
+  if (q.get('culture')) apply('culture', 'culture', String, 'change');
   if (q.get('curv')) apply('curv', 'curv', Number, 'input');
   if (q.get('den')) apply('den', 'den', Number, 'input');
   if (q.get('blk')) apply('blk', 'blk', Number, 'input');
