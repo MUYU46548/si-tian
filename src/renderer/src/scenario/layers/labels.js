@@ -521,6 +521,10 @@ export function createLabelLayers() {
     pending: null,         // { key, band, gen, refs, nums, timer }
     lastKey: '',
     lastEntry: null,       // 最近一次就绪的档 plan：跨档构建期当占位（不空窗）
+    bg: null,              // 后台邻档预建（空闲时机）：{ key, band, gen, t0, stateMs, timer, timerKind }
+    currentBand: null,     // 当前档（用于后台预建结果命中/取消）
+    prebuildBase: null,    // { view, band }：当前档，邻档预建的基准
+    prebuildTimer: null,
     bmpCache: new Map(),   // 直排/横排整条标签位图
     glyphCache: new Map(), // 弯排逐字位图
     dumpSig: '',
@@ -551,12 +555,14 @@ export function createLabelLayers() {
       p.timer = setTimeout(protoWarmChunk, 0);
     } else {
       p.running = false; p.done = true; p.timer = null;
+      protoOverviewPrebuild();
     }
   }
   function protoWarmStart(view) {
     if (typeof window === 'undefined' || !window.__SITIAN_LABEL_PROTO__) return;
     const terrain = view && view.terrain;
     if (!Array.isArray(terrain) || !terrain.length) return;
+    protoWarm.view = view;
     if (protoWarm.terrain === terrain) return;
     if (protoWarm.timer) clearTimeout(protoWarm.timer);
     protoWarm.terrain = terrain;
@@ -2338,15 +2344,188 @@ export function createLabelLayers() {
       maxStepMs: Math.round((p.maxStepMs || 0) * 10) / 10,
       buildMs, bakeMs: Math.round(bake.ms * 10) / 10,
     };
-    proto.plans.set(p.key, entry);
+    protoRememberPlan(entry);
     proto.lastEntry = entry;
-    if (proto.plans.size > 4) {
-      const oldest = proto.plans.keys().next().value;
-      if (oldest && oldest !== p.key) proto.plans.delete(oldest);
-    }
     if (typeof window !== 'undefined' && typeof window.__SITIAN_RENDER__ === 'function') {
       try { window.__SITIAN_RENDER__(); } catch (_) { /* 忽略 */ }
     }
+  }
+
+  // 2026-12-18：把一个档的整图 plan 放进后台空闲分片构建（邻档预建 / 总览档预建共用）。
+  function protoStartBg(view, band) {
+    if (typeof window === 'undefined' || !window.__SITIAN_LABEL_PROTO__) return false;
+    if (proto.bg || proto.pending || !view || !band) return false;
+    if (proto.currentBand && proto.currentBand.id === band.id && proto.lastKey === protoKeyFor(view, band)) return false;
+    const key = protoKeyFor(view, band);
+    if (key === proto.lastKey || proto.plans.has(key)) return false;
+    const cv = protoMakeCanonical(view, band.canonical);
+    if (!cv) return false;
+    let st = null;
+    const tS = nowMs();
+    try { st = buildPlanState(cv.canon, { quiet: true }); } catch (_) { st = null; }
+    if (!st || st.cached) return false;
+    const stateMs = Math.round((nowMs() - tS) * 10) / 10;
+    proto.bg = { key, band, gen: planWork(st), t0: nowMs(), stateMs, timer: null, timerKind: '' };
+    protoBgSchedule(proto.bg);
+    return true;
+  }
+
+  // 2026-12-18：总览/低档时预热“最低的省名档”（wheel 进省名档第一格就落在这档），首个省名档不空窗。
+  function protoOverviewPrebuild() {
+    if (typeof window === 'undefined' || !window.__SITIAN_LABEL_PROTO__) return;
+    const view = protoWarm.view;
+    if (!view || !Array.isArray(view.terrain) || !view.terrain.length) return;
+    if (protoActive(view)) return;
+    if (proto.bg || proto.pending) return;
+    if (proto.prebuildTimer) return;
+    const sMin = protoTierScaleFor(view.terrain);
+    const b0 = protoBandForScale(sMin, sMin);
+    if (!b0) return;
+    const key = protoKeyFor(view, b0);
+    if (proto.plans.has(key) || proto.overviewPrebuildFor === key) return;
+    proto.overviewPrebuildFor = key;
+    proto.prebuildTimer = setTimeout(() => {
+      proto.prebuildTimer = null;
+      const v = protoWarm.view;
+      if (!v || protoActive(v) || proto.currentBand || proto.pending || !window.__SITIAN_LABEL_PROTO__) return;
+      const sm = protoTierScaleFor(v.terrain);
+      const bb = protoBandForScale(sm, sm);
+      if (bb) protoStartBg(v, bb);
+    }, 700);
+  }
+
+  // 2026-12-18：档缓存最多 6 档（当前 + 左右邻档 + 回退余量）；各档共享同一份字形/直排位图缓存。
+  function protoRememberPlan(entry) {
+    proto.plans.set(entry.key, entry);
+    if (proto.plans.size <= 6) return;
+    for (const k of Array.from(proto.plans.keys())) {
+      if (proto.plans.size <= 6) break;
+      if (k === entry.key) continue;
+      if (proto.lastEntry && k === proto.lastEntry.key) continue;
+      if (proto.lastKey === k) continue;
+      proto.plans.delete(k);
+    }
+  }
+
+  function protoCancelBg() {
+    const b = proto.bg;
+    if (!b) return;
+    proto.bg = null;
+    try {
+      if (b.timer != null) {
+        if (b.timerKind === 'idle' && typeof cancelIdleCallback === 'function') cancelIdleCallback(b.timer);
+        else clearTimeout(b.timer);
+      }
+    } catch (_) { /* 忽略 */ }
+  }
+
+  function protoBandNeighbors(view, band) {
+    const sMin = protoTierScaleFor(view.terrain);
+    const out = [];
+    if (band.hi < 50 - 1e-9) {
+      const nb = protoBandForScale(band.hi + 1e-9, sMin);
+      if (nb && nb.id !== band.id) out.push(nb);
+    }
+    if (band.lo > sMin + 1e-6) {
+      const pb = protoBandForScale(band.lo - 1e-4, sMin);
+      if (pb && pb.id !== band.id) out.push(pb);
+    }
+    return out;
+  }
+
+  // 2026-12-18：空闲时预建左右邻档的 plan（requestIdleCallback；无则 setTimeout 30ms），
+  //   用户真正跨档时直接命中缓存，不再等 0.4–2.5s；交互/前台构建时自动让路。
+  //   每个 4–8ms 片跑一次 gen.next()；单步最重 ~50–80ms（单省 fit/几何，已由预热/几何缓存摊薄）。
+  function protoBgArm(b, run) {
+    if (typeof requestIdleCallback === 'function' && (typeof document === 'undefined' || !document.hidden)) {
+      b.timerKind = 'idle';
+      b.timer = requestIdleCallback(run, { timeout: 400 });
+    } else {
+      b.timerKind = 'to';
+      b.timer = setTimeout(run, 20);
+    }
+  }
+  function protoBgSchedule(b) {
+    const run = (deadline) => {
+      if (proto.bg !== b) return;
+      b.timer = null; b.timerKind = '';
+      const t0 = nowMs();
+      const budget = deadline && typeof deadline.timeRemaining === 'function'
+        ? Math.max(4, Math.min(8, deadline.timeRemaining())) : 5;
+      let done = false, res = null;
+      try {
+        while (nowMs() - t0 < budget) {
+          const r = b.gen.next();
+          if (r.done) { done = true; res = r.value; break; }
+          if (deadline && typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() <= 0) break;
+        }
+      } catch (_) {
+        if (proto.bg === b) proto.bg = null;
+        return;
+      }
+      if (done) {
+        if (proto.bg === b) proto.bg = null;
+        const plan = Array.isArray(res) ? res : [];
+        const genMs = Math.round((nowMs() - b.t0) * 10) / 10;
+        let bake = { ms: 0 };
+        try { bake = protoBakePlan(plan); } catch (_) { /* 忽略 */ }
+        const entry = {
+          key: b.key, band: b.band, plan,
+          stateMs: b.stateMs, genMs,
+          buildMs: Math.round((b.stateMs + genMs) * 10) / 10,
+          bakeMs: Math.round(((bake && bake.ms) || 0) * 10) / 10,
+          bg: true,
+        };
+        protoRememberPlan(entry);
+        // 用户此刻正好已切到这一档：重绘取用；否则只进缓存，跨档时直接命中
+        if (proto.currentBand && proto.currentBand.id === b.band.id) {
+          if (typeof window !== 'undefined' && typeof window.__SITIAN_RENDER__ === 'function') {
+            try { window.__SITIAN_RENDER__(); } catch (_) { /* 忽略 */ }
+          }
+        }
+        const base = proto.prebuildBase;
+        if (base && proto.currentBand && proto.currentBand.id === base.band.id) {
+          protoKickPrebuild(base.view, base.band, true);
+        }
+        return;
+      }
+      protoBgArm(b, run);
+    };
+    protoBgArm(b, run);
+  }
+
+  function protoKickPrebuild(view, band, force) {
+    if (!view || !band) return;
+    if (typeof window === 'undefined' || !window.__SITIAN_LABEL_PROTO__) return;
+    const base = proto.prebuildBase;
+    const same = !!base && !!base.band && base.band.id === band.id;
+    if (!same) {
+      proto.prebuildBase = { view, band, done: false };
+      if (proto.prebuildTimer) { clearTimeout(proto.prebuildTimer); proto.prebuildTimer = null; }
+      // 后台正在建的档若已不是新当前档的邻档，取消，避免白算
+      if (proto.bg) {
+        const nbs = protoBandNeighbors(view, band);
+        if (!nbs.some((nb) => nb.id === proto.bg.band.id)) protoCancelBg();
+      }
+    } else if (!force) {
+      if (base.done || proto.prebuildTimer || proto.bg) return;
+    }
+    if (proto.prebuildTimer) return;
+    const baseBandId = (proto.prebuildBase && proto.prebuildBase.band && proto.prebuildBase.band.id) || '';
+    proto.prebuildTimer = setTimeout(() => {
+      proto.prebuildTimer = null;
+      const cur = proto.prebuildBase;
+      if (!cur || !cur.band || cur.band.id !== baseBandId) return;
+      if (proto.bg || proto.pending) return;
+      if (!proto.currentBand || proto.currentBand.id !== cur.band.id) return;
+      for (const nb of protoBandNeighbors(cur.view, cur.band)) {
+        const key = protoKeyFor(cur.view, nb);
+        if (key === proto.lastKey || proto.plans.has(key)) continue;
+        if (proto.bg && proto.bg.key === key) return;
+        if (protoStartBg(cur.view, nb)) return;
+      }
+      cur.done = true;
+    }, 220);
   }
 
   function protoStart(view, band, key) {
@@ -2373,8 +2552,28 @@ export function createLabelLayers() {
     const sMin = protoTierScaleFor(view.terrain);
     const band = protoBandForScale(view.cameraScale, sMin);
     if (!band) return false;
+    proto.currentBand = band;
     const key = protoKeyFor(view, band);
     let entry = proto.plans.get(key);
+    // 2026-12-18：后台正好在建用户切到的这一档 → 提升为前台立即算完；后台在算别的档 → 取消让路。
+    if (!entry && proto.bg && proto.bg.key === key) {
+      const b = proto.bg;
+      proto.bg = null;
+      try {
+        if (b.timer != null) {
+          if (b.timerKind === 'idle' && typeof cancelIdleCallback === 'function') cancelIdleCallback(b.timer);
+          else clearTimeout(b.timer);
+        }
+      } catch (_) { /* 忽略 */ }
+      proto.pending = {
+        key, band, gen: b.gen, t0: b.t0, stateMs: b.stateMs, timer: null,
+        steps: 0, workMs: 0, maxStepMs: 0,
+      };
+      try { protoPump(); } catch (_) { /* 忽略 */ }
+      entry = proto.plans.get(key);
+    } else if (!entry && proto.bg && proto.bg.key !== key) {
+      protoCancelBg();
+    }
     if (!entry) {
       if (proto.pending && proto.pending.key !== key) {
         if (proto.pending.timer) clearTimeout(proto.pending.timer);
@@ -2387,6 +2586,7 @@ export function createLabelLayers() {
       // 档首次构建期间：有上一档就绪 plan 就先用它占位（不空窗），就绪后 protoPump 触发重绘换新。
       protoSetInfo(view, band, {
         planReady: false, pending: true, placeholder: !!proto.lastEntry,
+        bg: !!proto.bg,
         stateMs: proto.pending && proto.pending.key === key ? proto.pending.stateMs : null,
       });
       if (proto.lastEntry) {
@@ -2396,6 +2596,8 @@ export function createLabelLayers() {
         };
         protoDrawPlan(c, view, proto.lastEntry);
       }
+      // 首次进省名档、还没有任何已就绪档时暂不画字（交回旧路径会同时触发旧 plan 重排、把构建拖慢一倍）；
+      // 就绪后 protoPump 触发重绘补上；总览时会预建最低省名档，常规 wheel 进档直接命中。
       return true;
     }
     proto.lastKey = key;
@@ -2405,6 +2607,7 @@ export function createLabelLayers() {
       labelCount: entry.plan.length, buildMs: entry.buildMs, bakeMs: entry.bakeMs,
       stateMs: entry.stateMs, genMs: entry.genMs,
       workMs: entry.workMs, steps: entry.steps, maxStepMs: entry.maxStepMs,
+      bg: !!proto.bg, cachedBands: proto.plans.size, prebuilt: !!entry.bg,
     });
     lastPlanView = {
       cameraX: view.cameraX, cameraY: view.cameraY, scale: view.cameraScale,
@@ -2412,6 +2615,7 @@ export function createLabelLayers() {
     };
     protoDrawPlan(c, view, entry);
     protoWriteDump(view, entry);
+    protoKickPrebuild(view, band, false);
     return true;
   }
 
