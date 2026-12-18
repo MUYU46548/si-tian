@@ -11,7 +11,7 @@
 //   注册顺序是行为的一部分（见 SFC 里 onMounted 的注释），搬进来就会改顺序。
 
 import { formatDate } from '../../utils/scenarioTimeline';
-import { scenarioMetaText } from '../../utils/scenarioGroups';
+import { scenarioGroupIdOf, scenarioMetaText } from '../../utils/scenarioGroups';
 
 export function createTimelineActions(ctx) {
   const {
@@ -27,6 +27,8 @@ export function createTimelineActions(ctx) {
     tlEra,
     tlPlaying,
     viewMode,
+    baseMapKey,
+    activeGroupId,
   } = ctx;
 
 /** 面板里的输入被拒（越界年份等）：拒绝必须有回音 —— 静默吞掉等于用户以为改成功了 */
@@ -77,7 +79,7 @@ function scenarioMeta(s) {
  * 年份取 `timeline.years[idx].start`（而非 `s.era.startYear`）：与轨道、播放同一口径，
  * 避免"列表说 2044、游标落到 2043"这种只有对齐时才发现的不一致。
  */
-function selectScenarioAt(s) {
+function selectScenarioAt(s, opts) {
   const idx = sortedScenarios.value.findIndex((x) => x && s && x.id === s.id);
   if (idx < 0) return false;
   tlPlaying.value = false;
@@ -90,8 +92,19 @@ function selectScenarioAt(s) {
   }
   // 从底图编辑里点列表 = 想去看/改政治版图 → 顺带切到剧本模式（否则改了看不见）
   if (viewMode.value !== 'scenario') viewMode.value = 'scenario';
-  render();
+  if (!(opts && opts.silent)) render();
   return true;
+}
+
+/** 2026-12-18：卡片墙带来的初始剧本在**首帧之前**落定（切底图/组 + 静默选中）。
+ *  返回 true = 已选中（首帧直接就是该剧本）；false = 数据没到，延用旧定时器兜底。 */
+function applyInitialScenario(id) {
+  if (!id) return false;
+  const s = store.scenarios?.[id];
+  if (s?.ownerKey && store.baseMaps?.[s.ownerKey] && s.ownerKey !== baseMapKey.value) baseMapKey.value = s.ownerKey;
+  if (s) activeGroupId.value = scenarioGroupIdOf(s);
+  const target = sortedScenarios.value.find((x) => x && x.id === id);
+  return target ? selectScenarioAt(target, { silent: true }) : false;
 }
 
 /**
@@ -153,5 +166,6 @@ function resetTimelineToStart() {
     onDiplomacySetDate,
     daysInMonthOf,
     resetTimelineToStart,
+    applyInitialScenario,
   };
 }

@@ -4655,6 +4655,13 @@ onMounted(async () => {
   }
   if (!cvs) return;
   ctx.value = cvs.getContext('2d');
+  // 地图衬线：首帧前先等它（300ms 没等到就先画、回来再补一帧）；此时还没挂 ResizeObserver，
+  // 不会在等待期间触发“未适屏”的 render（test_61 的首帧判据）。
+  const mapFont = ensureMapFont();
+  let mapFontLoaded = false;
+  mapFont.then(() => { mapFontLoaded = true; }, () => {});
+  await Promise.race([mapFont, new Promise((r) => setTimeout(r, 300))]);
+  if (!mapFontLoaded) mapFont.then(() => { try { renderOnNextFrame(); } catch { void 0; } });
   setRasterRefineHandler(() => render(), () => (baseMapKey.value ? store.getHeightmapFor(baseMapKey.value) : null));
   // 浮雕底图写回项目的唯一出口（2026-12-03）：烘完一张就把 data URL 交给 store，
   // 保存时随项目落盘 —— 下次开图直接解码贴图，不再现烘。
@@ -4666,7 +4673,6 @@ onMounted(async () => {
   // 只能拿到"cameraMotion=true"的帧（标签层整层跳过，看起来像标签没画）。这里清标志 + 立即重绘。
   window.__SITIAN_CAMERA_SETTLE__ = () => { settleCamera(); };
   installCameraHook((x, y, s) => { cameraX.value = Number(x) || 0; cameraY.value = Number(y) || 0; cameraScale.value = Math.max(0.1, Math.min(50, Number(s) || 1)); settleCamera(); });
-  ensureMapFont().then(() => { try { render(); } catch { void 0; } }); // 地图打开时懒加载地图衬线，加载完补一帧（启动页不触发）
   // P0: 恢复上次使用的底图键（全局配置）——但只在**当前项目里确实存在**这张底图时才用
   if (window.sitianAPI?.getCurrentBaseMapKey) {
     const savedKey = await window.sitianAPI.getCurrentBaseMapKey();
@@ -4700,6 +4706,9 @@ onMounted(async () => {
   resizeObserver = new ResizeObserver(handleResize);
   resizeObserver.observe(wrap);
 
+  // 2026-12-18：初始剧本在首帧前落定（旧实现首帧无剧本、320ms 后重画 → 多一张 ~800ms 全量帧）
+  resetGroupForBaseMap();
+  const initialScenarioApplied = applyInitialScenario(props.initialScenarioId);
   lastFitKey = baseMapKey.value;
   lastFitCount = baseMap.value?.terrain?.length || 0;
   // 🔴 先算镜位、再画第一帧（P-0 实测）：不这么做，首帧用的是未适屏相机 (0,0,1)，
@@ -4718,7 +4727,6 @@ onMounted(async () => {
   }, 250);
 
   // 剧本集：数据到了才定"当前是哪一组"（落到第一条剧本所在的组；全空则默认组）
-  resetGroupForBaseMap();
   // 数据**晚于挂载**到达（scenarios.json / 导入项目）时兜底：当前组一条都没有、别的组有 → 跟过去。
   // 只在这条“当前组为空”的窄条件下切，用户手动切到空组不会被弹走（空组是合法状态）。
   watch(allSortedScenarios, (list) => {
@@ -4728,20 +4736,11 @@ onMounted(async () => {
     }
   }, { deep: false });
 
-  // 时间轴游标落到第一个剧本（数据可能刚由 scenarios.json 异步载入）
-  resetTimelineToStart();
-  setTimeout(resetTimelineToStart, 300);
+  // 时间轴游标落到第一个剧本（数据可能刚由 scenarios.json 异步载入）；初始剧本已落定就别再覆盖它
+  if (!initialScenarioApplied) { resetTimelineToStart(); setTimeout(resetTimelineToStart, 300); }
 
-  // 卡片墙带来的初始剧本（2026-10-17 P0）：选中它 + 落到它的起始年。
-  // 🔴 必须排在上面 300ms 的 resetTimelineToStart **之后**（320ms）—— 排前面会被它盖回第一个剧本。
-  //    卡片可能来自**另一张底图**：先切 baseMapKey（sortedScenarios 按它过滤，不切就找不到）。
-  if (props.initialScenarioId) {
-    const s = store.scenarios?.[props.initialScenarioId];
-    if (s?.ownerKey && store.baseMaps?.[s.ownerKey] && s.ownerKey !== baseMapKey.value) {
-      baseMapKey.value = s.ownerKey;
-    }
-    // 卡片可能来自**别的剧本集**：先切到它那一组，否则 320ms 后按当前组找不到它
-    if (s) activeGroupId.value = scenarioGroupIdOf(s);
+  // 卡片墙初始剧本没在首帧落定（数据晚到）时的兜底：320ms 后再试
+  if (props.initialScenarioId && !initialScenarioApplied) {
     setTimeout(() => {
       const target = sortedScenarios.value.find((x) => x && x.id === props.initialScenarioId);
       if (target) selectScenarioAt(target);
@@ -4897,12 +4896,12 @@ watch(baseMap, () => {
   render();
 });
 // ── N1.5：时间轴 / 播放 / 切片点（函数体逐字搬出，ref 与 watch 仍在上面）──
-const { onPanelReject, onSaveSlicePoint, onTimelineSelectScenario, scenarioMeta, selectScenarioAt, onTimelineSetYear, onDiplomacySetDate, daysInMonthOf, resetTimelineToStart } = createTimelineActions({
+const { onPanelReject, onSaveSlicePoint, onTimelineSelectScenario, scenarioMeta, selectScenarioAt, onTimelineSetYear, onDiplomacySetDate, daysInMonthOf, resetTimelineToStart, applyInitialScenario } = createTimelineActions({
   askText,
   render,
   selectedPolity,
   selectedScenario,
-  sortedScenarios,
+  sortedScenarios, baseMapKey, activeGroupId,
   statusMsg,
   store,
   timeline,
