@@ -11,9 +11,10 @@
 // （省图是位图 + 颜色查找，边界另叠矢量）。
 //
 // ── 口径（改这里之前必读）──────────────────────────────────────────────
-// ① **只在“大图 + 适屏档”用**：省数 < `MIN_PROVINCES`（默认 2000）不烘；相机放大到
-//    超过位图精度（`needPpu > ppu * 1.05`）也不烘 —— 那时逐省矢量更清楚，而且放大后
-//    大部分省在裁剪区外，本来就不慢（1 万省放大档实测 28~69ms）。
+// ① **只在“大图”用**：省数 < `MIN_PROVINCES`（默认 2000）不烘；没有旧位图时，相机
+//    放大到超过位图精度（`needPpu > ppu * 1.05`）也不烘 —— 那时逐省矢量更清楚。
+//    有旧位图时允许按比例拉伸复用最多 `MAX_STRETCH` 倍（2026-12-18：1 万省放大到 124%
+//    若丢掉位图，整帧退回 1 万省矢量填充，native 光栅数秒级）。
 // ② **失效键全部取自对象引用**：地形数组 / 当前剧本对象 / `ownership` 字典 / `polities` 数组 /
 //    `timeline.scenarios` 数组 + 纪元号 + 日期 + 差异档 + 底图档 + 水洗值。
 //    这些写口一律换新对象（`ownershipCommand` → `execute` 换剧本对象），所以“引用没变 =
@@ -33,7 +34,7 @@ const MIN_PROVINCES = 2000;
 const MIN_W = 512;
 const MAX_W = 2048;
 const STEP = 128;          // 烘焙宽度按 128 一档（别为取整把像素量翻倍）
-const MAX_STRETCH = 1.5;   // 位图最多被拉大这么多倍（再大就交给逐省矢量，见口径 ④）
+const MAX_STRETCH = 2;     // 位图最多被拉大这么多倍（2026-12-18：1.5 在 1 万省 124% 机位刚好够不着，停稳帧退回矢量填充数秒）
 
 let slot = null;           // { key, ppu, canvas, minX, minY, w, h, provinces, ms }
 
@@ -126,19 +127,23 @@ export function provinceFillBitmap(view, terrain, paint) {
   const scale = Number(view.cameraScale) || 1;
   const need = Math.max(MIN_W, Math.min(MAX_W, Math.ceil((rect.w * scale) / STEP) * STEP));
   const needPpu = need / rect.w;
-  // ① 放大超过位图精度 → 不烘（逐省矢量更清楚，而且放大后大部分省在裁剪区外，本来就不慢）
+  // ① 2026-12-18（1 万省滚动缩放：停稳整帧 native 数秒）：先判断**手里已有的位图能不能复用**。
+  //    旧顺序先按 `scale > needPpu * 1.05` 拒绝，而 `need` 被 MAX_W=2048 封顶；
+  //    1 万省从适屏放大到 124% 时位图只被拉伸 ~1.5 倍，却被这条拒掉 → 整帧退回 1 万省矢量填充
+  //    （本机 CPU profile：JS 191ms / native 27.6s；改后停稳帧 provinces.fill 0.1ms）。复用上限是
+  //    MAX_STRETCH=2 倍（2026-12-18 由 1.5 上调），超过才退回逐省矢量。
+  if (slot && slot.key === key) {
+    if (scale <= slot.ppu * MAX_STRETCH && slot.ppu >= needPpu / MAX_STRETCH) return slot;
+    return null;
+  }
+  // ① 没有可复用的位图：放大超过位图精度 → 不烘（逐省矢量更清楚，而且放大后大部分省在裁剪区外，本来就不慢）
   if (scale > needPpu * 1.05) return null;
   // ④ 复用口径（2026-11-16 定稿）：**同键 + 手里这张够宽（允许拉大到 MAX_STRETCH 倍）→ 复用；
   //    不够宽 → 返回 null 走逐省矢量，不重烘。**
   //    为什么不再“重烘一张更清楚的”：滚轮 1.15 一格（`helpers.js#zoomFactor`），旧口径几乎每格
   //    都触发整幅重烘 —— 1 万省实测 284ms（那一帧 348ms）；而放大档的逐省矢量只有 28~69ms
   //    （Skia 按裁剪区把屏外省剔掉）。重烘纯亏。
-  //    代价：放大到 1.5 倍以上就没有位图了（这时本来就该看矢量细节），缩回去自动复用原来那张。
-  if (slot && slot.key === key) {
-    if (slot.ppu >= needPpu / MAX_STRETCH) return slot;
-    return null;
-  }
-
+  //    代价：放大到 2 倍以上就没有位图了（这时本来就该看矢量细节），缩回去自动复用原来那张。
   const ppu = needPpu;
   const cw = Math.max(1, Math.round(rect.w * ppu));
   const ch = Math.max(1, Math.round(rect.h * ppu));

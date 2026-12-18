@@ -3975,8 +3975,10 @@ function blitStrokeBase() {
       || (strokeBase.dpr != null && strokeBase.dpr !== canvasDpr && (strokeBase.w !== cv.width || strokeBase.h !== cv.height));
     if (unusable) endStrokeBase();
   }
+  // 2026-12-18（1 万省缩放停稳 native 2.5~4s）：大图基帧比例 ≤1.75 倍内停稳也贴图（略软、不再整帧重画），超过才重建。
+  const allowSettleScale = cameraSettle.motion || ((baseMap.value?.terrain?.length || 0) >= 2000 && strokeBase && cameraScale.value <= strokeBase.camScale * 1.75);
   if (!paintShiftedStrokeBase(ctx.value, strokeBase, cameraX.value, cameraY.value,
-    cameraScale.value, canvasDpr, cv.width, cv.height, SEA_FLAT_CSS, cameraSettle.motion)) {
+    cameraScale.value, canvasDpr, cv.width, cv.height, SEA_FLAT_CSS, allowSettleScale)) {
     return false;
   }
   if (strokeBase) strokeBase.warmed = true;

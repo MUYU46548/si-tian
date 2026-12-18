@@ -152,10 +152,15 @@ function fakeTerrain(n) {
   const bakesBeforeOff = window.__SITIAN_PROV_BITMAP_STAT__.bakes;
   M.provinceFillBitmap(view({ showBiomes: false, date: { y: 1310 }, timeline: tl2 }), big2, () => { calls.push('paint8'); });
   ok('反证：关掉群系图层也会重烘（键含该开关）', window.__SITIAN_PROV_BITMAP_STAT__.bakes === bakesBeforeOff + 1 && calls.includes('paint8'));
-  // 放大到超过 1.5 倍拉伸 → 交给逐省矢量，**不许再重烘**（重烘 284ms，矢量只要 28~69ms）
+  // 2026-12-18：1 万省适屏→124% 时，旧位图只被拉伸 ~1.5 倍；2 倍拉伸内必须复用，不再退回逐省矢量
   const bakesBeforeZoom = window.__SITIAN_PROV_BITMAP_STAT__.bakes;
-  const far2 = view({ cameraScale: 10, date: { y: 1310 }, timeline: tl2 });
-  ok('④ 放大超过 1.5 倍拉伸 → 返回 null（走逐省矢量）', M.provinceFillBitmap(far2, big2, () => { calls.push('paint9'); }) === null);
+  const edge = view({ cameraScale: 10.2, date: { y: 1310 }, timeline: tl2 });
+  const bEdge = M.provinceFillBitmap(edge, big2, () => { calls.push('paintEdge'); });
+  ok('④ 2 倍拉伸内（1 万省 124% 机位）复用旧位图、不重烘',
+     bEdge !== null && !calls.includes('paintEdge') && window.__SITIAN_PROV_BITMAP_STAT__.bakes === bakesBeforeZoom);
+  // 放大到超过 2 倍拉伸 → 交给逐省矢量，**不许再重烘**
+  const far2 = view({ cameraScale: 12, date: { y: 1310 }, timeline: tl2 });
+  ok('④ 放大超过 2 倍拉伸 → 返回 null（走逐省矢量）', M.provinceFillBitmap(far2, big2, () => { calls.push('paint9'); }) === null);
   ok('④ 这一档也没有重烘（bakes 不动、画法没跑）',
      window.__SITIAN_PROV_BITMAP_STAT__.bakes === bakesBeforeZoom && !calls.includes('paint9'));
 
