@@ -18,14 +18,15 @@
 // 鈿狅笍 缂撳瓨锛堟帓甯冪粨璁猴級蹇呴』**鎸夊疄渚?*锛氬畠鏄?鐩告満 + 鏁版嵁寮曠敤"鐨勫嚱鏁帮紝璺ㄥ疄渚嬪叡浜細鎷垮埌鍒汉鐨勫浘銆?
 
 import {
-  PROVINCE_LABEL_STYLE, POLITY_LABEL_STYLE,
+  PROVINCE_LABEL_STYLE, POLITY_LABEL_STYLE, PROVINCE_NAME_MIN_SCREEN_WIDTH,
   ringAreaCentroid, labelFitsOnScreen, LABEL_MIN_AREA_PX, polityNameFloorFor,
 } from '../../utils/polityLabels';
 import { drawStyledLabel, fontString, drawTextAlongPath } from '../../utils/labelStyles';
 import { layoutTextAlongPath, slicePathAroundPoint, pathLength } from '../../utils/textOnPath';
 import { layoutLabels, labelRetryPasses, dropRiversCoveredBy, rectsOverlap } from '../../utils/labelLayout';
 import { dropOverlaps } from '../../utils/labelEngine';
-import { detailCaps } from '../../utils/labelZoom';
+import { detailCaps, rawZoomDetail, labelFontScale } from '../../utils/labelZoom';
+import { protoBandForScale } from '../../utils/labelProtoTiers';
 import {
   scenarioLabelTextStyle, burgLabelTextStyle, riverLabelTextStyle, terrainLabelTextStyle,
 } from '../../utils/mapTextStyles';
@@ -512,6 +513,18 @@ function drawnLabelBox(view, p, scale, measure) {
 export function createLabelLayers() {
   let planCanvas = null;
   let planCache = { refs: null, nums: null, plan: [] };
+  // 2026-12-18（C 单档原型 · 省名档）：固定落点/路径 + 按档显示集与字号 + 文字预烘。
+  // 只在 `window.__SITIAN_LABEL_PROTO__` 为真且当前是省名档（polityLabelTier === 'province'）时
+  // 接管 drawPolity；默认关，旧路径与所有测试原样。
+  const proto = {
+    plans: new Map(),      // key -> { plan, band, canonScale, stats }
+    pending: null,         // { key, band, gen, refs, nums, timer }
+    lastKey: '',
+    bmpCache: new Map(),   // 直排/横排整条标签位图
+    glyphCache: new Map(), // 弯排逐字位图
+    dumpSig: '',
+    info: null,
+  };
   // 2026-12-11：手工标签覆盖（scenario.labelOverrides，世界坐标）。键 = plan 条目的 `key`。
   // 引用一变就丢 plan 缓存（覆盖位置变了必须重算，否则拖完还画旧位置）。
   let userOverrides = null;
@@ -521,6 +534,10 @@ export function createLabelLayers() {
     if (next === userOverrides) return;
     userOverrides = next;
     planCache = { refs: null, nums: null, plan: [] };
+    proto.plans.clear();
+    proto.lastKey = '';
+    proto.pending = null;
+    proto.dumpSig = '';
   }
 
   // 2026-11-29锛堟彁閫燂級锛氶噺瀛楃粨鏋滄寜 (瀛椾綋涓? 瀛楄窛, 鏂囨湰) 缂撳瓨 鈥斺€?CJK 24MB 瀛椾綋鐨?measureText
@@ -641,7 +658,8 @@ export function createLabelLayers() {
   }
 
   /** 鍥涙。鏍囩鐨勫€欓€変笌鎺掑竷缁撹锛堜笘鐣屽潗鏍囷級銆傜紦瀛橀敭 = 鐩告満鏁板€?+ 鏁版嵁寮曠敤 */
-  function buildPlanState(view) {
+  function buildPlanState(view, opts = {}) {
+    const quiet = !!opts.quiet;
     if (view.mode !== 'scenario') return { cached: true, plan: [] };
     const planT0 = (typeof performance !== 'undefined' ? performance.now() : 0);
     let tLabels = planT0;
@@ -691,13 +709,13 @@ export function createLabelLayers() {
       && refs.every((r, i) => r === planCache.refs[i]);
     const sameNums = planCache.nums && planCache.nums.length === nums.length
       && nums.every((n, i) => n === planCache.nums[i]);
-    if (sameRefs && sameNums) return { cached: true, plan: planCache.plan };
+    if (!quiet && sameRefs && sameNums) return { cached: true, plan: planCache.plan };
 
     const scale = view.cameraScale;
     const W = view.w;
     const H = view.h;
     // 2026-12-11：命中测试用（点击“字”拖标签时，要拿这一帧的相机/尺度复算文字盒）
-    lastPlanView = { cameraX: view.cameraX, cameraY: view.cameraY, scale, W, H, plan: null };
+    if (!quiet) lastPlanView = { cameraX: view.cameraX, cameraY: view.cameraY, scale, W, H, plan: null };
     const detail = view.labelDetail();
     const caps = detailCaps(detail);
     const fontScale = view.labelScale();
@@ -801,6 +819,7 @@ export function createLabelLayers() {
     return {
       view, refs, nums, planT0, tLabels, scale, W, H, detail, caps, fontScale,
       toScreen, worldRect, cands, burgsRef, riversRef, collectedLabels,
+      quiet,
     };
   }
 
@@ -812,7 +831,7 @@ export function createLabelLayers() {
   function* planWork(st) {
     const {
       view, scale, W, H, caps, fontScale, toScreen, worldRect, cands,
-      burgsRef, riversRef, planT0, tLabels, refs, nums, collectedLabels,
+      burgsRef, riversRef, planT0, tLabels, refs, nums, collectedLabels, quiet,
     } = st;
     if (collectedLabels) {
       let provSeen = 0, provCurved = 0, provDropped = 0, fitForced = 0;
@@ -1098,7 +1117,7 @@ export function createLabelLayers() {
         yield;
       }
       // 鎺掗殰鍙ｏ紙鍙鎽樿锛夛細杩欎竴妗ｇ湅鍒板嚑涓渷鍚嶃€佸嚑涓蛋寮帓銆佸嚑涓涓㈠純
-      if (typeof window !== 'undefined') {
+      if (!quiet && typeof window !== 'undefined') {
         window.__SITIAN_LABEL_STATS__ = {
           tier: view.polityLabelTier, provinces: provSeen, curved: provCurved,
           dropped: provDropped, fitForced,
@@ -1107,7 +1126,7 @@ export function createLabelLayers() {
       }
     }
     // 鈶?鍩庨晣鍚嶏紙鍦嗙偣鍙充晶浼樺厛锛屾斁涓嶄笅鎹㈠乏/涓?涓嬶紱鍦嗙偣鏈韩鏄殰纰嶇墿锛?
-    if (typeof window !== 'undefined') {
+    if (!quiet && typeof window !== 'undefined') {
       window.__SITIAN_LABEL_BURGDBG__ = {
         capsBurgs: caps.burgs, showPlaceNames: !!view.showPlaceNames, showBurgs: !!view.showBurgs,
         burgsLen: burgsRef ? burgsRef.length : 0,
@@ -1115,7 +1134,7 @@ export function createLabelLayers() {
     }
     if (caps.burgs >= 0 && view.showPlaceNames && view.showBurgs && burgsRef && burgsRef.length) {
       for (const lb of collectBurgLabels(burgsRef, { tier: caps.burgs, rect: worldRect })) {
-        if (typeof window !== 'undefined') {
+        if (!quiet && typeof window !== 'undefined') {
           window.__SITIAN_LABEL_BURGDBG__.collected = (window.__SITIAN_LABEL_BURGDBG__.collected || 0) + 1;
         }
         const sp = toScreen(lb.x, lb.y);
@@ -1137,7 +1156,7 @@ export function createLabelLayers() {
     }
 
     // 鈶?娌冲悕锛堣创娌充笂鏂癸紝鍏舵涓嬫柟 鈥斺€?娌冲悕鍘嬫渤鏄渶闅捐鐨勪竴绉嶏級
-    if (typeof window !== 'undefined') {
+    if (!quiet && typeof window !== 'undefined') {
       window.__SITIAN_LABEL_RIVERDBG__ = {
         capsRivers: caps.rivers, showPlaceNames: !!view.showPlaceNames,
         showRiverBase: !!view.showRiverBase, riversLen: riversRef ? riversRef.length : 0,
@@ -1145,7 +1164,7 @@ export function createLabelLayers() {
     }
     if (caps.rivers >= 0 && view.showPlaceNames && view.showRiverBase && riversRef && riversRef.length) {
       for (const lb of collectRiverLabels(riversRef, { tier: caps.rivers, rect: worldRect })) {
-        if (typeof window !== 'undefined') {
+        if (!quiet && typeof window !== 'undefined') {
           window.__SITIAN_LABEL_RIVERDBG__.collected = (window.__SITIAN_LABEL_RIVERDBG__.collected || 0) + 1;
         }
         const sp = toScreen(lb.x, lb.y);
@@ -1207,7 +1226,7 @@ export function createLabelLayers() {
     const labelPad = (typeof window !== 'undefined' && Number.isFinite(window.__SITIAN_LABEL_PAD__))
       ? Math.max(0, Number(window.__SITIAN_LABEL_PAD__))
       : 4;
-    const blockDbg = (typeof window !== 'undefined' && window.__SITIAN_LABEL_PLAN_DUMP__) ? [] : null;
+    const blockDbg = (!quiet && typeof window !== 'undefined' && window.__SITIAN_LABEL_PLAN_DUMP__) ? [] : null;
     if (blockDbg) window.__SITIAN_LABEL_BLOCKDBG__ = blockDbg;
     const placed0 = layoutLabels(cands, {
       measure, bounds, pad: labelPad, reserve,
@@ -1365,7 +1384,7 @@ export function createLabelLayers() {
     }
     const placedFinal = dropRiversCoveredBy(placed, forcedProvinceBoxes);
     // 5.2脳 涓㈠瓧璇婃柇锛氭帓甯冮樁娈靛埌搴曚涪浜嗗灏戠渷鍚嶏紙cands 鈫?placed锛屽惈寮哄埗鏀惧叆鐨勶級
-    if (typeof window !== 'undefined' && window.__SITIAN_LABEL_STATS__) {
+    if (!quiet && typeof window !== 'undefined' && window.__SITIAN_LABEL_STATS__) {
       const pc = cands.filter((c) => c.kind === 'province').length;
       const pp = placedFinal.filter((p) => p.kind === 'province').length;
       window.__SITIAN_LABEL_STATS__.placed = pp + forced.length;
@@ -1397,7 +1416,7 @@ export function createLabelLayers() {
       rings: p.rings || null,
     }));
     plan.push(...forced);
-    if (typeof window !== 'undefined') {
+    if (!quiet && typeof window !== 'undefined') {
       // 2026-12-15（排障）：候选里有、但最终 plan 里没有的（按 kind|text 比对）——
       // 非省候选（capital/town/river/polity）被 layout 丢掉时没有任何记录，只能靠这个查。
       const keptSig = new Set(plan.map((p) => String(p.kind) + '|' + String(p.text)));
@@ -1449,7 +1468,7 @@ export function createLabelLayers() {
     if (typeof window === 'undefined' || !window.__SITIAN_LABEL_NO_DEDUPE__) {
       const boxes = new Map();
       const kept0 = [];
-      const droppedDiag = (typeof window !== 'undefined' && window.__SITIAN_LABEL_PLAN_DUMP__) ? [] : null;
+      const droppedDiag = (!quiet && typeof window !== 'undefined' && window.__SITIAN_LABEL_PLAN_DUMP__) ? [] : null;
       if (droppedDiag) window.__SITIAN_LABEL_DROPPED__ = droppedDiag;
       const noteDrop = (p, why) => {
         if (!droppedDiag) return;
@@ -1491,8 +1510,8 @@ export function createLabelLayers() {
         // 2026-12-15（卡 #3 川川 13px / #6 茶崖 无字）：**可诊断**——上一轮加兜底时读不到
         // “fit 试了哪些点、每个点缩到几号字、为什么不算”，只能猜，结果整版回滚。
         // 这里把每一次 fitAt 的输入/结果记进 `window.__SITIAN_LABEL_FITDBG__[text]`（只在排障口开时）。
-        const dbgOn = (typeof window !== 'undefined' && window.__SITIAN_LABEL_FITDBG__) ? window.__SITIAN_LABEL_FITDBG__ : null;
-        const dbgTgt = (typeof window !== 'undefined' && window.__SITIAN_LABEL_FITDBG_TARGETS__) || null;
+        const dbgOn = (!quiet && typeof window !== 'undefined' && window.__SITIAN_LABEL_FITDBG__) ? window.__SITIAN_LABEL_FITDBG__ : null;
+        const dbgTgt = (!quiet && typeof window !== 'undefined' && window.__SITIAN_LABEL_FITDBG_TARGETS__) || null;
         const wantDbg = !!dbgOn && (!Array.isArray(dbgTgt) || dbgTgt.indexOf(String(p.text || '')) >= 0);
         const dbg = wantDbg ? {
           text: String(p.text || ''), kind: p.kind, fs0, lines: Array.isArray(p.lines) ? p.lines.length : 0,
@@ -1814,12 +1833,14 @@ export function createLabelLayers() {
       plan.length = 0;
       plan.push(...kept);
     }
-    planCache = { refs, nums, plan };
-    if (lastPlanView) lastPlanView.plan = plan;
+    if (!quiet) {
+      planCache = { refs, nums, plan };
+      if (lastPlanView) lastPlanView.plan = plan;
+    }
     // 鍙璇婃柇鍙ｏ紙2026-12-07锛夛細鎶?鏈€缁堢湡鐨勪細鐢诲嚭鏉ョ殑 plan"闇插嚭鏉ワ紝渚涙帓闅滆剼鏈煡
     // "鏌愬嚑涓瓧鍒板簳鏄皝鎺掔殑銆佹槸涓嶆槸 forced銆佽惤鐐瑰湪涓嶅湪宸︽爮搴曚笅"銆?
     // 涔嬪墠鍙兘闈犳埅鍥剧寽锛岀粫浜嗗緢澶氬集璺?鈥斺€?杩欎釜鍙ｄ笉鍙備笌娓叉煋锛屽紓甯镐篃涓嶅奖鍝嶆湰甯с€?
-    if (typeof window !== 'undefined' && window.__SITIAN_LABEL_PLAN_DUMP__) {
+    if (!quiet && typeof window !== 'undefined' && window.__SITIAN_LABEL_PLAN_DUMP__) {
       try {
         // 2026-12-11：dump 必须给**真正画出来的位置**。label 的落点在 `drawPlanned` 里还会被
         // `clampLabelToCanvas` 夹回画布一次；只 dump 排布坐标，运行期判据就会把“夹完才叠”
@@ -1865,7 +1886,7 @@ export function createLabelLayers() {
         };
       } catch (_) { /* 诊断不影响渲染 */ }
     }
-    if (typeof window !== 'undefined' && window.__SITIAN_LABEL_STATS__
+    if (!quiet && typeof window !== 'undefined' && window.__SITIAN_LABEL_STATS__
       && typeof performance !== 'undefined') {
       const tEnd = performance.now();
       window.__SITIAN_LABEL_STATS__.planMs = Math.round((tEnd - planT0) * 10) / 10;
@@ -1874,6 +1895,453 @@ export function createLabelLayers() {
       window.__SITIAN_LABEL_STATS__.layoutMs = Math.round((tEnd - tFit) * 10) / 10;
     }
     return plan;
+  }
+
+  // ══════════════════════════════════════════════════════════════════
+  // 2026-12-18（C 单档原型 · 省名档）：固定世界锚点/路径 + 按档显示集与字号 + 文字预烘
+  //   · 只在 `window.__SITIAN_LABEL_PROTO__` 且当前 `polityLabelTier === 'province'` 时由
+  //     drawPolity 接管；默认关 → 旧路径、导出、其他标注档一个字都不动。
+  //   · 每个缩放档（cameraScale 固定边界，见 utils/labelProtoTiers.js）只算一次 whole-map
+  //     的省名 plan：落点/路径/字号/显示集都在档边界定死；档内平移/缩放只按相机变换贴预烘位图。
+  //   · 原型只给“一个真实项目、一个档（省名档）”的证据；不铺开到势力名/简称档、城镇/河名/地形注记。
+  // ══════════════════════════════════════════════════════════════════
+  const protoTierScaleCache = new WeakMap();
+  function protoTierScaleFor(terrain) {
+    if (!Array.isArray(terrain) || !terrain.length) return 0.87;
+    const hit = protoTierScaleCache.get(terrain);
+    if (hit !== undefined) return hit;
+    let area = 0, n = 0;
+    for (const prov of terrain) {
+      if (!prov || prov.kind === 'sea') continue;
+      const pts = Array.isArray(prov.points) ? prov.points : null;
+      if (!pts || pts.length < 3) continue;
+      const a = Math.abs(ringAreaCentroid(pts).area);
+      if (!Number.isFinite(a) || a <= 0) continue;
+      area += a; n += 1;
+    }
+    const avgW = n > 0 ? Math.sqrt(area / n) : 0;
+    const s = avgW > 0 ? PROVINCE_NAME_MIN_SCREEN_WIDTH / avgW : 0.87;
+    protoTierScaleCache.set(terrain, s);
+    return s;
+  }
+
+  const protoBBoxCache = new WeakMap();
+  function protoTerrainBBox(terrain) {
+    if (!Array.isArray(terrain) || !terrain.length) return null;
+    const hit = protoBBoxCache.get(terrain);
+    if (hit !== undefined) return hit;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const prov of terrain) {
+      for (const r of provinceRings(prov)) {
+        for (const q of (r && r.points) || []) {
+          const x = Array.isArray(q) ? Number(q[0]) : Number(q && q.x);
+          const y = Array.isArray(q) ? Number(q[1]) : Number(q && q.y);
+          if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    const box = Number.isFinite(minX)
+      ? { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY } : null;
+    protoBBoxCache.set(terrain, box);
+    return box;
+  }
+
+  function protoActive(view) {
+    return typeof window !== 'undefined' && !!window.__SITIAN_LABEL_PROTO__
+      && !!view && view.mode === 'scenario'
+      && view.polityLabelTier === 'province'
+      && !!view.showProvinceNames
+      && Array.isArray(view.terrain) && view.terrain.length > 0;
+  }
+
+  const protoObjIds = new WeakMap();
+  let protoObjSeq = 0;
+  function protoObjId(o) {
+    if (!o || typeof o !== 'object') return String(o);
+    let id = protoObjIds.get(o);
+    if (!id) { id = ++protoObjSeq; protoObjIds.set(o, id); }
+    return 'o' + id;
+  }
+
+  function protoKeyFor(view, band) {
+    const bm = view.baseMap || {};
+    return [
+      band.id, String(band.canonical),
+      protoObjId(view.terrain), protoObjId(bm), protoObjId(bm.rivers || null),
+      protoObjId(bm.terrainLabels || null),
+      protoObjId(userOverrides || null),
+      view.showTerrainNames ? 1 : 0, view.showNamedProvincesOnly ? 1 : 0,
+      view.showLabels ? 1 : 0,
+    ].join('|');
+  }
+
+  function protoMakeCanonical(view, S) {
+    const bbox = protoTerrainBBox(view.terrain);
+    if (!bbox) return null;
+    const PAD = 160;
+    const W0 = Math.max(64, Math.ceil(bbox.w * S) + PAD * 2);
+    const H0 = Math.max(64, Math.ceil(bbox.h * S) + PAD * 2);
+    const camX0 = PAD - bbox.minX * S;
+    const camY0 = PAD - bbox.minY * S;
+    let mw = 0;
+    try { mw = Number(view.mapWorldSize && view.mapWorldSize().w) || 0; } catch (e) { mw = 0; }
+    const ratio0 = mw > 0 ? (W0 / S) / mw : 1;
+    const canon = {
+      ...view,
+      cameraX: camX0, cameraY: camY0, cameraScale: S, w: W0, h: H0,
+      px: (v) => v / S,
+      screenToWorld: (sx, sy) => ({ x: (sx - camX0) / S, y: (sy - camY0) / S }),
+      uiOccluders: [],
+      showLabels: true,
+      showPlaceNames: false, showBurgs: false, showRiverBase: false,
+      showPolityLabels: false, showProvinceNames: true,
+      showTerrainNames: !!view.showTerrainNames,
+      showNamedProvincesOnly: !!view.showNamedProvincesOnly,
+      polityLabelTier: 'province',
+      labelDetail: () => rawZoomDetail(ratio0),
+      labelScale: () => labelFontScale(ratio0),
+    };
+    return { canon, W0, H0 };
+  }
+
+  function protoStyleKey(style, highlight) {
+    const s = style || {};
+    return [
+      s.fontFamily || '', Number(s.fontSize) || 0, s.weight || '', s.color || '',
+      Number(s.letterSpacingEm) || 0,
+      s.stroke && s.stroke.enabled ? `${s.stroke.color}|${s.stroke.width}` : '',
+      s.shadow && s.shadow.enabled ? `${s.shadow.color}|${s.shadow.blur}` : '',
+      s.background && s.background.enabled
+        ? `${s.background.color}|${s.background.opacity}|${s.background.padding}` : '',
+      s.lockScreenSize ? 1 : 0, highlight ? 1 : 0,
+    ].join('\u0002');
+  }
+
+  function protoDpr() {
+    const d = typeof window !== 'undefined' ? Number(window.devicePixelRatio) : 1;
+    return Math.min(2, Math.max(1, Number.isFinite(d) && d > 0 ? d : 1));
+  }
+
+  function protoBakeStraight(text, lines, style, highlight, dpr) {
+    const lineArr = Array.isArray(lines) && lines.length ? lines.map((l) => String(l)) : null;
+    const key = 'S\u0001' + [text, lineArr ? lineArr.join('\u0003') : '', protoStyleKey(style, highlight), dpr].join('\u0001');
+    const hit = proto.bmpCache.get(key);
+    if (hit) return hit;
+    const m = lineArr && lineArr.length > 1
+      ? measureTextBlockWithStyle(lineArr, style)
+      : measureTextWithStyle(text, style);
+    const strokeW = style && style.stroke && style.stroke.enabled ? (Number(style.stroke.width) || 0) : 0;
+    const blur = style && style.shadow && style.shadow.enabled ? (Number(style.shadow.blur) || 0) : 0;
+    const bgPad = style && style.background && style.background.enabled
+      ? (Number(style.background.padding ?? 3) * 1.4) : 0;
+    const margin = Math.ceil(strokeW / 2 + blur + bgPad + 4);
+    const w = Math.max(1, Math.ceil((Number(m.w) || 0) + margin * 2));
+    const h = Math.max(1, Math.ceil((Number(m.h) || 0) + margin * 2));
+    const cvs = document.createElement('canvas');
+    cvs.width = Math.max(1, Math.round(w * dpr));
+    cvs.height = Math.max(1, Math.round(h * dpr));
+    const mc = cvs.getContext('2d');
+    mc.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawStyledLabel(mc, text, w / 2, h / 2, style, {
+      align: 'center', baseline: 'middle', screenScale: 1,
+      highlight: !!highlight, lines: lineArr || undefined,
+    });
+    const out = { canvas: cvs, w, h, mW: Number(m.w) || 0, mH: Number(m.h) || 0, dpr };
+    if (proto.bmpCache.size > 4000) proto.bmpCache.clear();
+    proto.bmpCache.set(key, out);
+    return out;
+  }
+
+  function protoBakeGlyph(ch, style, dpr) {
+    const key = 'G\u0001' + [ch, protoStyleKey(style, false), dpr].join('\u0001');
+    const hit = proto.glyphCache.get(key);
+    if (hit) return hit;
+    const m = measureTextWithStyle(ch, style);
+    const mw = Math.max(1, (Number(m.w) || 0) - 6);
+    const mh = Math.max(1, Number(m.h) || 0);
+    const strokeW = style && style.stroke && style.stroke.enabled ? (Number(style.stroke.width) || 0) : 0;
+    const blur = style && style.shadow && style.shadow.enabled ? (Number(style.shadow.blur) || 0) : 0;
+    const margin = Math.ceil(strokeW / 2 + blur + 4);
+    const w = Math.max(1, Math.ceil(mw + margin * 2));
+    const h = Math.max(1, Math.ceil(mh + margin * 2));
+    const cvs = document.createElement('canvas');
+    cvs.width = Math.max(1, Math.round(w * dpr));
+    cvs.height = Math.max(1, Math.round(h * dpr));
+    const mc = cvs.getContext('2d');
+    mc.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawStyledLabel(mc, ch, w / 2, h / 2, style, {
+      align: 'center', baseline: 'middle', screenScale: 1,
+    });
+    const out = { canvas: cvs, w, h, mW: mw, mH: mh, dpr };
+    if (proto.glyphCache.size > 4000) proto.glyphCache.clear();
+    proto.glyphCache.set(key, out);
+    return out;
+  }
+
+  function protoBakePlan(plan) {
+    const t0 = nowMs();
+    const dpr = protoDpr();
+    for (const p of plan) {
+      if (!p || p.kind !== 'province' || !p.style) continue;
+      const bake = { curved: false };
+      if (Array.isArray(p.spine) && p.spine.length >= 3) {
+        bake.curved = true;
+        bake.widths = new Map();
+        bake.glyphs = new Map();
+        for (const ch of Array.from(String(p.text || ''))) {
+          if (!ch) continue;
+          if (!bake.widths.has(ch)) bake.widths.set(ch, Math.max(2, measureTextWithStyle(ch, p.style).w - 6));
+          if (!bake.glyphs.has(ch)) bake.glyphs.set(ch, protoBakeGlyph(ch, p.style, dpr));
+        }
+        const m = measureTextWithStyle(String(p.text || ''), p.style);
+        bake.mW = Number(m.w) || 0;
+        bake.mH = Number(m.h) || 0;
+      } else {
+        bake.bmp = protoBakeStraight(String(p.text || ''), p.lines || null, p.style, !!p.highlight, dpr);
+        bake.mW = bake.bmp.mW;
+        bake.mH = bake.bmp.mH;
+      }
+      p._protoBake = bake;
+    }
+    return { ms: nowMs() - t0 };
+  }
+
+  function protoDrawCurved(c, view, p, scale) {
+    const bake = p._protoBake;
+    if (!bake || !bake.curved || !Array.isArray(p.spine)) return null;
+    const scr = p.spine.map((q) => ({
+      x: view.cameraX + (Number(q && q.x) || 0) * scale,
+      y: view.cameraY + (Number(q && q.y) || 0) * scale,
+    }));
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const q of scr) {
+      if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x;
+      if (q.y < minY) minY = q.y; if (q.y > maxY) maxY = q.y;
+    }
+    const cull = maxX < -60 || minX > view.w + 60 || maxY < -60 || minY > view.h + 60;
+    const layout = layoutTextAlongPath(String(p.text || ''), scr, {
+      fontSize: Number(p.style && p.style.fontSize) || 12,
+      letterSpacing: 1.5, maxTiltDeg: 55,
+      measure: (ch) => (bake.widths.get(ch) !== undefined
+        ? bake.widths.get(ch)
+        : Math.max(2, (Number(p.style && p.style.fontSize) || 12) * 0.9)),
+    });
+    const chars = Array.from(String(p.text || ''));
+    const ok = layout.ok && layout.placed.length >= chars.length && layout.placed.length > 0;
+    if (cull || !ok) return null;
+    for (const g of layout.placed) {
+      const bmp = bake.glyphs.get(g.ch);
+      if (!bmp) continue;
+      const wx = (g.x - view.cameraX) / scale;
+      const wy = (g.y - view.cameraY) / scale;
+      const wWorld = bmp.w / scale, hWorld = bmp.h / scale;
+      c.save();
+      c.globalAlpha = 1;
+      c.translate(wx, wy);
+      c.rotate(Number(g.angle) || 0);
+      c.drawImage(bmp.canvas, -wWorld / 2, -hWorld / 2, wWorld, hWorld);
+      c.restore();
+    }
+    let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+    for (const g of layout.placed) {
+      if (g.x < bx0) bx0 = g.x; if (g.x > bx1) bx1 = g.x;
+      if (g.y < by0) by0 = g.y; if (g.y > by1) by1 = g.y;
+    }
+    const pad = Math.max(4, (Number(p.style && p.style.fontSize) || 12) * 0.75);
+    return { x0: bx0 - pad, y0: by0 - pad, x1: bx1 + pad, y1: by1 + pad };
+  }
+
+  function protoScreenBoxFor(view, p, scale) {
+    const bake = p._protoBake;
+    if (!bake) return null;
+    if (bake.curved) {
+      const scr = p.spine.map((q) => ({
+        x: view.cameraX + (Number(q && q.x) || 0) * scale,
+        y: view.cameraY + (Number(q && q.y) || 0) * scale,
+      }));
+      const layout = layoutTextAlongPath(String(p.text || ''), scr, {
+        fontSize: Number(p.style && p.style.fontSize) || 12,
+        letterSpacing: 1.5, maxTiltDeg: 55,
+        measure: (ch) => (bake.widths.get(ch) !== undefined
+          ? bake.widths.get(ch)
+          : Math.max(2, (Number(p.style && p.style.fontSize) || 12) * 0.9)),
+      });
+      if (!layout.ok || !layout.placed.length) return null;
+      let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+      for (const g of layout.placed) {
+        if (g.x < bx0) bx0 = g.x; if (g.x > bx1) bx1 = g.x;
+        if (g.y < by0) by0 = g.y; if (g.y > by1) by1 = g.y;
+      }
+      const pad = Math.max(4, (Number(p.style && p.style.fontSize) || 12) * 0.75);
+      return { x0: bx0 - pad, y0: by0 - pad, x1: bx1 + pad, y1: by1 + pad };
+    }
+    const bmp = bake.bmp;
+    if (!bmp) return null;
+    const cx = view.cameraX + (Number(p.wx) || 0) * scale;
+    const cy = view.cameraY + (Number(p.wy) || 0) * scale;
+    const rot = Number(p.rotate) || 0;
+    const co = Math.abs(Math.cos(rot)), si = Math.abs(Math.sin(rot));
+    const bw = bmp.w * co + bmp.h * si, bh = bmp.w * si + bmp.h * co;
+    return { x0: cx - bw / 2, y0: cy - bh / 2, x1: cx + bw / 2, y1: cy + bh / 2 };
+  }
+
+  function protoDrawPlan(c, view, entry) {
+    const scale = view.cameraScale;
+    if (!(scale > 0)) return;
+    const W = view.w, H = view.h;
+    for (const p of entry.plan) {
+      const bake = p._protoBake;
+      if (!bake) continue;
+      if (bake.curved) { protoDrawCurved(c, view, p, scale); continue; }
+      const bmp = bake.bmp;
+      if (!bmp) continue;
+      const sx = view.cameraX + (Number(p.wx) || 0) * scale;
+      const sy = view.cameraY + (Number(p.wy) || 0) * scale;
+      const rot = Number(p.rotate) || 0;
+      const co = Math.abs(Math.cos(rot)), si = Math.abs(Math.sin(rot));
+      const halfW = (bmp.w * co + bmp.h * si) / 2;
+      const halfH = (bmp.w * si + bmp.h * co) / 2;
+      if (sx + halfW < -8 || sx - halfW > W + 8 || sy + halfH < -8 || sy - halfH > H + 8) continue;
+      const wWorld = bmp.w / scale, hWorld = bmp.h / scale;
+      c.save();
+      c.globalAlpha = 1;
+      c.translate(p.wx, p.wy);
+      if (rot) c.rotate(rot);
+      c.drawImage(bmp.canvas, -wWorld / 2, -hWorld / 2, wWorld, hWorld);
+      c.restore();
+    }
+  }
+
+  function protoWriteDump(view, entry) {
+    if (typeof window === 'undefined' || !window.__SITIAN_LABEL_PLAN_DUMP__) return;
+    const scale = view.cameraScale;
+    const sig = entry.key + '|' + Math.round((view.cameraX || 0) * 10) + '|'
+      + Math.round((view.cameraY || 0) * 10) + '|' + scale.toFixed(5) + '|' + view.w + 'x' + view.h;
+    const curMeta = window.__SITIAN_LABEL_PLAN_DUMP_META__;
+    if (sig === proto.dumpSig && curMeta && curMeta.__proto === true) return;
+    proto.dumpSig = sig;
+    try {
+      const W = view.w, H = view.h;
+      window.__SITIAN_LABEL_PLAN_DUMP__ = entry.plan.map((p) => {
+        const bake = p._protoBake || {};
+        const sx = (Number(p.wx) || 0) * scale + view.cameraX;
+        const sy = (Number(p.wy) || 0) * scale + view.cameraY;
+        const box = protoScreenBoxFor(view, p, scale);
+        return {
+          kind: p.kind, text: String(p.text || '').slice(0, 12), forced: !!p.forced,
+          key: p.key || null, fs: p.style && p.style.fontSize,
+          fs0: (p.fs0 || (p.style && p.style.fontSize)),
+          moved: !!(p.moved || p.fs0),
+          wx: p.wx, wy: p.wy, sx, sy, cx: sx, cy: sy,
+          w: Number(bake.mW) || 0, h: Number(bake.mH) || 0,
+          lines: Array.isArray(p.lines) ? p.lines.length : 0,
+          spine: Array.isArray(p.spine) ? p.spine.length : 0,
+          rotate: Number(p.rotate) || 0,
+          box: box ? [box.x0, box.y0, box.x1, box.y1] : null,
+          tbox: null,
+          anchorIn: (sx >= -2 && sx <= W + 2 && sy >= -2 && sy <= H + 2),
+          polyOk: null, dx: 0, dy: 0,
+        };
+      });
+      window.__SITIAN_LABEL_PLAN_DUMP_META__ = {
+        scale, cameraX: view.cameraX, cameraY: view.cameraY, w: W, h: H,
+        t: (typeof performance !== 'undefined' ? performance.now() : Date.now()),
+        __proto: true,
+      };
+    } catch (_) { /* 诊断不影响渲染 */ }
+  }
+
+  function protoSetInfo(view, band, extra) {
+    if (typeof window === 'undefined') return;
+    proto.info = {
+      enabled: true, tier: 'province',
+      band: { id: band.id, lo: band.lo, hi: band.hi, canonical: band.canonical },
+      cameraScale: view.cameraScale, ...extra,
+    };
+    window.__SITIAN_LABEL_PROTO_INFO__ = proto.info;
+  }
+
+  function protoPump() {
+    const p = proto.pending;
+    if (!p) return;
+    const t0 = nowMs();
+    let done = false, res = null;
+    while (nowMs() - t0 < 7) {
+      const r = p.gen.next();
+      if (r.done) { done = true; res = r.value; break; }
+    }
+    if (!done) {
+      p.timer = setTimeout(protoPump, 0);
+      return;
+    }
+    proto.pending = null;
+    const plan = Array.isArray(res) ? res : [];
+    const buildMs = Math.round((nowMs() - p.t0) * 10) / 10;
+    let bake = { ms: 0 };
+    try { bake = protoBakePlan(plan); } catch (e) { console.error('[labelProto] bake failed', e); }
+    const entry = {
+      key: p.key, band: p.band, plan,
+      buildMs, bakeMs: Math.round(bake.ms * 10) / 10,
+    };
+    proto.plans.set(p.key, entry);
+    if (proto.plans.size > 4) {
+      const oldest = proto.plans.keys().next().value;
+      if (oldest && oldest !== p.key) proto.plans.delete(oldest);
+    }
+    if (typeof window !== 'undefined' && typeof window.__SITIAN_RENDER__ === 'function') {
+      try { window.__SITIAN_RENDER__(); } catch (_) { /* 忽略 */ }
+    }
+  }
+
+  function protoStart(view, band, key) {
+    const cv = protoMakeCanonical(view, band.canonical);
+    if (!cv) return null;
+    const st = buildPlanState(cv.canon, { quiet: true });
+    if (!st || st.cached) return null;
+    const gen = planWork(st);
+    proto.pending = { key, band, gen, t0: nowMs(), timer: null };
+    if (typeof window !== 'undefined') {
+      protoSetInfo(view, band, { planReady: false, pending: true });
+    }
+    protoPump();
+    return proto.pending;
+  }
+
+  function drawProtoProvince(c, view) {
+    if (!protoActive(view)) return false;
+    const sMin = protoTierScaleFor(view.terrain);
+    const band = protoBandForScale(view.cameraScale, sMin);
+    if (!band) return false;
+    const key = protoKeyFor(view, band);
+    let entry = proto.plans.get(key);
+    if (!entry) {
+      if (proto.pending && proto.pending.key !== key) {
+        if (proto.pending.timer) clearTimeout(proto.pending.timer);
+        proto.pending = null;
+      }
+      if (!proto.pending) {
+        try { protoStart(view, band, key); } catch (e) { console.error('[labelProto] start failed', e); return false; }
+      }
+      // 2026-12-18：已接管就不再交回旧路径（否则旧 plan 在后台继续算、还会把 dump/meta 盖回去）。
+      // 档首次构建期间该档省名暂缺，就绪后 protoPump 触发重绘补上。
+      return true;
+    }
+    proto.lastKey = key;
+    protoSetInfo(view, band, {
+      planReady: true, pending: false, key,
+      labelCount: entry.plan.length, buildMs: entry.buildMs, bakeMs: entry.bakeMs,
+    });
+    lastPlanView = {
+      cameraX: view.cameraX, cameraY: view.cameraY, scale: view.cameraScale,
+      W: view.w, H: view.h, plan: entry.plan,
+    };
+    protoDrawPlan(c, view, entry);
+    protoWriteDump(view, entry);
+    return true;
   }
 
   function samePlanKeys(a, b) {
@@ -2096,6 +2564,10 @@ export function createLabelLayers() {
       if (!view.showProvinceNames) return;
     }
     if (view.mode !== 'scenario') return;
+    // 2026-12-18（C 单档原型）：省名档且显式开开关时走固定落点 + 按档 + 位图贴图；默认关。
+    if (protoActive(view)) {
+      if (drawProtoProvince(c, view)) return;
+    }
     // 2026-11-29锛堥珮棰戝钩绉?缂╂斁锛夛細鐩告満绉诲姩鏈熶笉閲嶆帓锛岀洿鎺ョ敾**涓婁竴娆″畬鏁?plan** 鈥斺€?
     // 涓栫晫鍧愭爣娌″彉锛岃窡鐫€鐩告満骞崇Щ/缂╂斁锛涚渷鍚嶄笉鍐嶆暣灞傛秷澶便€傚仠绋冲悗 140ms 鐨?settles 鍐嶉噸鎺掋€?
     const cached = useCachedPlan && planCache.plan && planCache.plan.length ? planCache.plan : null;
