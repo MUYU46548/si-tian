@@ -520,11 +520,51 @@ export function createLabelLayers() {
     plans: new Map(),      // key -> { plan, band, canonScale, stats }
     pending: null,         // { key, band, gen, refs, nums, timer }
     lastKey: '',
+    lastEntry: null,       // 最近一次就绪的档 plan：跨档构建期当占位（不空窗）
     bmpCache: new Map(),   // 直排/横排整条标签位图
     glyphCache: new Map(), // 弯排逐字位图
     dumpSig: '',
     info: null,
   };
+  // 2026-12-18：省名几何（平滑环/OBB/内切点/脊线）预热 —— 与缩放无关，可在任意档后台分片算好，
+  //   这样首次进省名档只付 layout（~0.7–1.2s），不再把 ~3s 几何一起算在档首构建里。
+  const protoWarm = { terrain: null, running: false, done: false, i: 0, timer: null };
+  function protoWarmChunk() {
+    const p = protoWarm;
+    if (!p.running || !Array.isArray(p.terrain)) return;
+    const terrain = p.terrain;
+    const t0 = nowMs();
+    while (p.i < terrain.length && nowMs() - t0 < 6) {
+      const prov = terrain[p.i++];
+      if (!prov || prov.kind === 'sea') continue;
+      try {
+        const r0 = provinceRings(prov)[0];
+        if (!r0 || r0.kind === 'sea' || !Array.isArray(r0.points) || r0.points.length < 3) continue;
+        const pts = ringPointsForRender(r0);
+        if (!pts || pts.length < 3) continue;
+        ringWorldInfo(pts);
+        principalAxisAngle(pts);
+        provinceGeometry(pts);
+      } catch (_) { /* 预热失败只影响首次构建耗时，不影响渲染 */ }
+    }
+    if (p.i < terrain.length) {
+      p.timer = setTimeout(protoWarmChunk, 0);
+    } else {
+      p.running = false; p.done = true; p.timer = null;
+    }
+  }
+  function protoWarmStart(view) {
+    if (typeof window === 'undefined' || !window.__SITIAN_LABEL_PROTO__) return;
+    const terrain = view && view.terrain;
+    if (!Array.isArray(terrain) || !terrain.length) return;
+    if (protoWarm.terrain === terrain) return;
+    if (protoWarm.timer) clearTimeout(protoWarm.timer);
+    protoWarm.terrain = terrain;
+    protoWarm.running = true;
+    protoWarm.done = false;
+    protoWarm.i = 0;
+    protoWarm.timer = setTimeout(protoWarmChunk, 0);
+  }
   // 2026-12-11：手工标签覆盖（scenario.labelOverrides，世界坐标）。键 = plan 条目的 `key`。
   // 引用一变就丢 plan 缓存（覆盖位置变了必须重算，否则拖完还画旧位置）。
   let userOverrides = null;
@@ -2261,6 +2301,7 @@ export function createLabelLayers() {
       enabled: true, tier: 'province',
       band: { id: band.id, lo: band.lo, hi: band.hi, canonical: band.canonical },
       cameraScale: view.cameraScale, ...extra,
+      warm: protoWarm.done ? 'done' : (protoWarm.running ? 'running' : 'idle'),
     };
     window.__SITIAN_LABEL_PROTO_INFO__ = proto.info;
   }
@@ -2271,7 +2312,12 @@ export function createLabelLayers() {
     const t0 = nowMs();
     let done = false, res = null;
     while (nowMs() - t0 < 7) {
+      const ts = nowMs();
       const r = p.gen.next();
+      const stepMs = nowMs() - ts;
+      p.steps = (p.steps || 0) + 1;
+      p.workMs = (p.workMs || 0) + stepMs;
+      if (stepMs > p.maxStepMs) p.maxStepMs = stepMs;
       if (r.done) { done = true; res = r.value; break; }
     }
     if (!done) {
@@ -2280,14 +2326,20 @@ export function createLabelLayers() {
     }
     proto.pending = null;
     const plan = Array.isArray(res) ? res : [];
-    const buildMs = Math.round((nowMs() - p.t0) * 10) / 10;
+    const genMs = Math.round((nowMs() - p.t0) * 10) / 10;
+    const buildMs = Math.round((p.stateMs + genMs) * 10) / 10;
     let bake = { ms: 0 };
     try { bake = protoBakePlan(plan); } catch (e) { console.error('[labelProto] bake failed', e); }
     const entry = {
       key: p.key, band: p.band, plan,
+      stateMs: p.stateMs, genMs,
+      workMs: Math.round((p.workMs || 0) * 10) / 10,
+      steps: p.steps || 0,
+      maxStepMs: Math.round((p.maxStepMs || 0) * 10) / 10,
       buildMs, bakeMs: Math.round(bake.ms * 10) / 10,
     };
     proto.plans.set(p.key, entry);
+    proto.lastEntry = entry;
     if (proto.plans.size > 4) {
       const oldest = proto.plans.keys().next().value;
       if (oldest && oldest !== p.key) proto.plans.delete(oldest);
@@ -2300,12 +2352,17 @@ export function createLabelLayers() {
   function protoStart(view, band, key) {
     const cv = protoMakeCanonical(view, band.canonical);
     if (!cv) return null;
+    const tS = nowMs();
     const st = buildPlanState(cv.canon, { quiet: true });
     if (!st || st.cached) return null;
+    const stateMs = Math.round((nowMs() - tS) * 10) / 10;
     const gen = planWork(st);
-    proto.pending = { key, band, gen, t0: nowMs(), timer: null };
+    proto.pending = {
+      key, band, gen, t0: nowMs(), stateMs, timer: null,
+      steps: 0, workMs: 0, maxStepMs: 0,
+    };
     if (typeof window !== 'undefined') {
-      protoSetInfo(view, band, { planReady: false, pending: true });
+      protoSetInfo(view, band, { planReady: false, pending: true, stateMs });
     }
     protoPump();
     return proto.pending;
@@ -2327,13 +2384,27 @@ export function createLabelLayers() {
         try { protoStart(view, band, key); } catch (e) { console.error('[labelProto] start failed', e); return false; }
       }
       // 2026-12-18：已接管就不再交回旧路径（否则旧 plan 在后台继续算、还会把 dump/meta 盖回去）。
-      // 档首次构建期间该档省名暂缺，就绪后 protoPump 触发重绘补上。
+      // 档首次构建期间：有上一档就绪 plan 就先用它占位（不空窗），就绪后 protoPump 触发重绘换新。
+      protoSetInfo(view, band, {
+        planReady: false, pending: true, placeholder: !!proto.lastEntry,
+        stateMs: proto.pending && proto.pending.key === key ? proto.pending.stateMs : null,
+      });
+      if (proto.lastEntry) {
+        lastPlanView = {
+          cameraX: view.cameraX, cameraY: view.cameraY, scale: view.cameraScale,
+          W: view.w, H: view.h, plan: proto.lastEntry.plan,
+        };
+        protoDrawPlan(c, view, proto.lastEntry);
+      }
       return true;
     }
     proto.lastKey = key;
+    proto.lastEntry = entry;
     protoSetInfo(view, band, {
       planReady: true, pending: false, key,
       labelCount: entry.plan.length, buildMs: entry.buildMs, bakeMs: entry.bakeMs,
+      stateMs: entry.stateMs, genMs: entry.genMs,
+      workMs: entry.workMs, steps: entry.steps, maxStepMs: entry.maxStepMs,
     });
     lastPlanView = {
       cameraX: view.cameraX, cameraY: view.cameraY, scale: view.cameraScale,
@@ -2564,6 +2635,8 @@ export function createLabelLayers() {
       if (!view.showProvinceNames) return;
     }
     if (view.mode !== 'scenario') return;
+    // 2026-12-18：开关打开后先分片预热省名几何（与缩放无关）——首进省名档只付 layout。
+    protoWarmStart(view);
     // 2026-12-18（C 单档原型）：省名档且显式开开关时走固定落点 + 按档 + 位图贴图；默认关。
     if (protoActive(view)) {
       if (drawProtoProvince(c, view)) return;
