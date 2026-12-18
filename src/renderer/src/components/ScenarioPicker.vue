@@ -127,7 +127,7 @@
  * ④ **空态分流**（P0-3）：项目里有底图 → 引导建剧本；**没有底图** → 引导先导 .map
  *    （旧实现只有前者：纯新项目照做也建不出东西，"点了没反应"的观感又回来了）。
  */
-import { ref, computed, onMounted, onUnmounted, nextTick, reactive } from 'vue';
+import { ref, computed, onMounted, onUnmounted, nextTick, reactive, toRaw } from 'vue';
 import Icon from './Icon.vue';
 import { useGeodataStore } from '../store/geodata.js';
 import { buildTimeline } from '../utils/scenarioTimeline.js';
@@ -141,7 +141,11 @@ const baker = createThumbBaker();
 
 /** 卡片数据 = 全部剧本（跨底图/跨剧本集），按起始年升序；每张卡记自己的底图 key、剧本集与组内下标 */
 const cards = computed(() => {
-  const all = store.scenarios || {};
+  // 2026-12-18（点“历史剧本”后主线程 ~0.9s 有 ~0.5s 花在 Vue 响应式 get 上）：
+  //   cards 是纯派生读，底图几何/剧本归属在这里只读不改；逐省逐点走 reactive get 已经实测
+  //   吃掉 127ms（signedArea 内部）+ 面板渲染里的同类读取。整份 computed 用 toRaw 读，
+  //   只在 store.scenarios / baseMaps / scenarioGroups 的**对象/数组引用**变化时重算。
+  const all = toRaw(store.scenarios) || {};
   // 按“底图 + 剧本集”分组 buildTimeline：谱系/易主是**同一条时间线内**的语义。
   // 2026-10-25 起只按底图分组已经不够 —— 同一张底图上可以有多条互不相干的时间线，
   // 混在一起 buildTimeline 会让岁序、谱系继承、开局态势全部错位（且不报错）。
@@ -166,14 +170,13 @@ const cards = computed(() => {
     //    逐条剧本现算面积 = 同一份净面积被算 N 遍，400 省 × 10 剧本实测 597.7ms，
     //    是“第二次进卡片墙仍要 1 秒”的真凶（缩略图那时已全命中缓存）。
     //    ⚠️ 刻意**不跨渲染缓存**这份索引：几何改了就该重算，缓存只会换来"面积悄悄是旧的"。
-    const terrain = store.baseMaps?.[ownerKey]?.terrain || [];
+    const baseMap = store.baseMaps?.[ownerKey] ? toRaw(store.baseMaps[ownerKey]) : null;
+    const terrain = baseMap?.terrain || [];
     const areaOf = provinceAreaIndex(terrain);
     tl.scenarios.forEach((sc) => {
       const id = sc.id;
-      const baseMap = store.baseMaps?.[ownerKey] || null;
       const k = tl.scenarios.indexOf(sc);
-      const sit = baseMap?.terrain?.length
-        ? openingSituation(tl, k, baseMap.terrain, { areaOf }) : null;
+      const sit = terrain.length ? openingSituation(tl, k, terrain, { areaOf }) : null;
       out.push({
         id, ownerKey, k, tl, groupId,
         testId: id.replace(/[^\w一-龥-]/g, '_').slice(-40),

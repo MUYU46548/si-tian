@@ -203,7 +203,11 @@ export function createThumbBaker() {
     let raster = null;
     const hm = heightmap || baseMap?.heightmap;
     if (hm?.grid?.points?.length && hm.h?.length) {
-      raster = buildHeightmapRaster(hm, 'landsea', { shade: 1 });
+      // 2026-12-18（卡片墙入口 ~0.5–0.9s 冻结）：旧调用没给 bakeWidth，默认按 BAKE_BASE_WIDTH=4096
+      //   烘一张只会画进 680×400 缩略图的层 —— 粗档 410 宽同步烘完被用上，剩下的 4096 宽精修在
+      //   卡片墙打开后继续在后台烧 ~387ms（CPU profile：Ue=heightmapRaster.fillRows 387ms）。
+      //   缩略图只需 680 宽：按 THUMB_W 同步烘，既比旧粗档清晰，又不再有后台 4096 宽精修。
+      raster = buildHeightmapRaster(hm, 'landsea', { shade: 1, bakeWidth: THUMB_W, progressive: null });
     }
 
     // 🔴 Path2D 只建一次（每张卡复用）——2026-10-17 暮雨实测“进入的时候有点卡”：
