@@ -1748,16 +1748,19 @@ function nearLakePad(x, y, pad) {
 function ringNorm(x, y) {
   return Math.hypot((x - CITY[0]) / 1.18, (y - CITY[1]) / 0.92) / (CITY_R * 0.95);
 }
-/** 人口连续生长（P13，抄源 settlement/history.ts 的 groupForm / schedule）：
- *  每户的"入住人口" = 0.8 × 位置（ring：城心早、墙根晚）+ 0.2 × 位置哈希（生长前沿参差，不一刀切）；
- *  整片形态（大院街区）同法、换一个哈希位、到点一次建成。
+/** 人口连续生长（P13，抄源 settlement/history.ts 的 groupForm / schedule；2026-12-18 修"虫卵式乱长"）：
+ *  每户的"入住人口" = 0.88 × 位置（ring：城心早、墙根晚）+ 0.09 × 沿街序号（一个街区从一头往另一头连片填，
+ *  不是随机撒点）+ 0.03 起始；只留一点点哈希抖动，使前沿不是刀切直线。整片形态同法、到点一次建成。
  *  pop >= birth 才算已建 —— 宗地几何本身与 pop 无关，所以人多了只会多出房子、已建的位置永远不动。 */
 function birthOf(ring, h) {
   const r = Math.max(0, Math.min(1, ring == null ? 0.6 : ring));
-  return Math.min(1, 0.04 + 0.82 * r + 0.14 * h);
+  return Math.min(1, 0.03 + 0.88 * r + 0.09 * h);
 }
 function lotBirth(cell, k) {
-  return birthOf(cell.ring, ihash(k + 1, Math.round(cell.cx) * 7 + Math.round(cell.cy) * 13, 1171));
+  const n = cell.parcels ? cell.parcels.length : 1;
+  const t = n > 1 ? k / (n - 1) : 0.5;
+  // 85% 沿街连片序号 + 15% 微抖动：同一坊里房子按街排推进，不再东一户西一户
+  return birthOf(cell.ring, 0.85 * t + 0.15 * ihash(k + 1, Math.round(cell.cx) * 7 + Math.round(cell.cy) * 13, 1171));
 }
 function formBirth(cell, salt) {
   return birthOf(cell.ring, ihash(Math.round(cell.cx) * 7 + 1, Math.round(cell.cy) * 5 + 3, salt));
@@ -1845,10 +1848,22 @@ function classifyCells(cells, wall, landmarks) {
  *  西式：town（不改，既有有机街坊）。 */
 function assignDistricts(cells, wall, landmarks) {
   const cul = CFG.culture || 'eastern';
-  const st = { culture: cul, fang: 0, fangGates: 0, buke: 0, machi: 0, teramachi: 0, teraHalls: 0, teraAng: 0, souq: 0, souqStalls: 0, hara: 0, town: 0 };
+  const st = { culture: cul, fang: 0, fangCells: 0, fangGates: 0, buke: 0, machi: 0, teramachi: 0, teraHalls: 0, teraAng: 0, souq: 0, souqStalls: 0, hara: 0, town: 0 };
   const built = cells.filter((c) => c.cover === 'built');
   if (cul === 'eastern') {
-    for (const c of built) { c.dist = 'fang'; st.fang++; st.fangGates += (c.length >= 4 ? 4 : c.length); }
+    // 里坊 = 7 个大坊（与标注同一份锚点、坊名对得上），不是每块小街区一圈墙。
+    // 上一版给 346 块建成街区各画一圈 → 满城深色碎框 = "虫卵"，这就是用户看到的病根。
+    const anchors = labelAnchors(cells, 7, 150, 140, CITY_R * 1.0, 981);
+    const wardAt = (x, y) => {
+      let bi = 0, bd = 1e18;
+      for (let i = 0; i < anchors.length; i++) {
+        const d = Math.hypot(x - anchors[i][0], y - anchors[i][1]);
+        if (d < bd) { bd = d; bi = i; }
+      }
+      return bi;
+    };
+    for (const c of built) { c.dist = 'fang'; c.ward = wardAt(c.cx, c.cy); st.fangCells++; }
+    st.fang = anchors.length; st.fangGates = 4 * anchors.length; st.anchors = anchors;
     return st;
   }
   if (cul === 'wa') {
@@ -3141,26 +3156,65 @@ function drawEstate(cell) {
   ctx.restore();
   return true;
 }
-/** 里坊坊墙（P16 东方）：每坊内缩一圈土墙 + 四面坊门（每边中点开口，深色门墩横跨墙线） */
-function drawFangWall(cell) {
-  const ring = insetConvex(cell, cell.cx, cell.cy, 1.7);
-  if (ring.length < 3) return;
-  ctx.lineCap = 'butt';
-  for (let i = 0; i < ring.length; i++) {
-    const a = ring[i], b = ring[(i + 1) % ring.length];
-    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
-    const ux = dx / L, uy = dy / L, mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
-    const gap = Math.min(2.6, L * 0.16);
-    if (L > gap * 2 + 1.2) {
-      ctx.beginPath();
-      ctx.moveTo(a[0], a[1]); ctx.lineTo(mx - ux * gap, my - uy * gap);
-      ctx.moveTo(mx + ux * gap, my + uy * gap); ctx.lineTo(b[0], b[1]);
-      ctx.strokeStyle = '#8a7a60'; ctx.lineWidth = 1.45; ctx.stroke();
+/** 里坊坊墙（P16 东方）：7 个大坊的**边界**才是墙——沿两个不同坊的街区之间那条街画，
+ *  不是每个小街区套一圈。墙向本坊内退 1.6px（免得被路走廊 mask 擦掉）；每坊四个方向各挑一条边界段开口做坊门。 */
+function drawFangWalls() {
+  const D = CITY_DATA.districts;
+  if (!D || !D.anchors || D.anchors.length < 2) return;
+  const A = D.anchors;
+  const wardAt = (x, y) => {
+    let bi = 0, bd = 1e18;
+    for (let i = 0; i < A.length; i++) {
+      const d = Math.hypot(x - A[i][0], y - A[i][1]);
+      if (d < bd) { bd = d; bi = i; }
     }
-    const nx = -uy, ny = ux;
+    return bi;
+  };
+  // 收集坊边界段（每条共享边只留一次），同时按四个方向给每坊挑一处门
+  const edges = [], seen = new Set();
+  const gatePick = A.map(() => [0, 1, 2, 3].map(() => null));
+  for (const cell of CITY_DATA.cells) {
+    if (cell.cover !== 'built' || cell.ward == null) continue;
+    for (let i = 0; i < cell.length; i++) {
+      const a = cell[i], b = cell[(i + 1) % cell.length];
+      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      if (wardAt(mx, my) === cell.ward) continue;
+      const key = [[a[0], a[1]].map((v) => v.toFixed(1)).join(','), [b[0], b[1]].map((v) => v.toFixed(1)).join(',')].sort().join('|');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+      let nx = -dy / L, ny = dx / L;
+      if ((cell.cx - mx) * nx + (cell.cy - my) * ny < 0) { nx = -nx; ny = -ny; }   // 法向朝本坊内
+      const e = { a, b, mx, my, nx, ny, L, key, ward: cell.ward };
+      edges.push(e);
+      const ang = Math.atan2(my - A[cell.ward][1], mx - A[cell.ward][0]);
+      const dir = ((Math.round(ang / (Math.PI / 2)) % 4) + 4) % 4;
+      const want = dir * Math.PI / 2;
+      let da = Math.abs(Math.atan2(Math.sin(ang - want), Math.cos(ang - want)));
+      if (da > Math.PI) da = Math.PI * 2 - da;
+      if (!gatePick[cell.ward][dir] || da < gatePick[cell.ward][dir].da) gatePick[cell.ward][dir] = { key, da };
+    }
+  }
+  const gates = new Set();
+  for (const row of gatePick) for (const g of row) if (g) gates.add(g.key);
+  ctx.lineCap = 'butt';
+  for (const e of edges) {
+    const ax = e.a[0] + e.nx * 1.6, ay = e.a[1] + e.ny * 1.6;
+    const bx = e.b[0] + e.nx * 1.6, by = e.b[1] + e.ny * 1.6;
+    const ux = (bx - ax) / e.L, uy = (by - ay) / e.L;
+    const gap = gates.has(e.key) ? Math.min(3.2, e.L * 0.18) : 0;
     ctx.beginPath();
-    ctx.moveTo(mx - nx * 1.6, my - ny * 1.6); ctx.lineTo(mx + nx * 1.6, my + ny * 1.6);
-    ctx.strokeStyle = '#5f4f3a'; ctx.lineWidth = 2.4; ctx.stroke();
+    if (gap) {
+      ctx.moveTo(ax, ay); ctx.lineTo(ax + (bx - ax) / 2 - ux * gap, ay + (by - ay) / 2 - uy * gap);
+      ctx.moveTo(ax + (bx - ax) / 2 + ux * gap, ay + (by - ay) / 2 + uy * gap); ctx.lineTo(bx, by);
+    } else { ctx.moveTo(ax, ay); ctx.lineTo(bx, by); }
+    ctx.strokeStyle = '#8a7a60'; ctx.lineWidth = 1.15; ctx.stroke();
+    if (gap) {
+      const gx = e.mx + e.nx * 1.6, gy = e.my + e.ny * 1.6;
+      ctx.beginPath();
+      ctx.moveTo(gx - e.nx * 2.4, gy - e.ny * 2.4); ctx.lineTo(gx + e.nx * 2.4, gy + e.ny * 2.4);
+      ctx.strokeStyle = '#5f4f3a'; ctx.lineWidth = 2.1; ctx.stroke();
+    }
   }
 }
 /** 寺町街区（P16 和风）：街坊 = 寺院用地 —— 2~3 座殿堂（坡顶+脊线）+ 寺林，不画民居 */
@@ -3321,10 +3375,8 @@ function drawBlocks() {
       if (spills) ctx.restore();
     }
   }
-  // P16 里坊（东方）：每个建成的坊一圈坊墙 + 四面坊门（画在街区层里 → 与屋顶一起被路走廊 mask 修剪）
-  if ((CFG.culture || 'eastern') === 'eastern') {
-    for (const cell of CITY_DATA.cells) if (cell.cover === 'built' && cell.dist === 'fang') drawFangWall(cell);
-  }
+  // P16 里坊（东方）：7 个大坊的边界墙 + 四面坊门（沿街、向坊内退 1.6px，避免被路走廊 mask 擦掉）
+  if ((CFG.culture || 'eastern') === 'eastern') drawFangWalls();
   BUILT_N = builtN; LOT_N = lotN;
   // 墙根绿带（贴墙的碎单元）：裁在墙内，不留城外残块；填淡绿 + 树点
   if (belt.length && wall && wall.loop && wall.loop.length > 3) {

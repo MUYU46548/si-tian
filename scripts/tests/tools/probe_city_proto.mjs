@@ -861,8 +861,11 @@ if (args.includes('--cultures')) {
   // 街坊级结构（P16）——
   const dz = (s, k) => ((s.dist || {})[k]) || { n: 0, ringMean: 0, ringMin: 9, ringMax: 0, estate: 0, halls: 0, stalls: 0, mosqueDMax: 0 };
   const wardsTest = {
-    // 东方 里坊：所有建成街区都成坊（fang）+ 每坊四面坊门（fangGates = 4×fang）
-    eastern: dz(by.eastern, 'fang').n === by.eastern.builtCells && by.eastern.districts && by.eastern.districts.fangGates === 4 * by.eastern.districts.fang,
+    // 东方 里坊：7 个大坊（不是每街区一坊）+ 所有建成街区归属某坊 + 每坊四面坊门（fangGates = 4×fang）
+    eastern: dz(by.eastern, 'fang').n === by.eastern.builtCells && by.eastern.districts
+      && by.eastern.districts.fang >= 5 && by.eastern.districts.fang <= 20
+      && by.eastern.districts.fangCells === by.eastern.builtCells
+      && by.eastern.districts.fangGates === 4 * by.eastern.districts.fang,
     // 和风 城下町分层：武家地内圈（ring 均值 < 町人地）+ 寺町外缘楔形带（ringMin≥0.75）+ 武家地多为大院（≥60%）
     wa: dz(by.wa, 'buke').n >= 3 && dz(by.wa, 'machi').n >= 10 && dz(by.wa, 'teramachi').n >= 3
       && dz(by.wa, 'buke').ringMean < dz(by.wa, 'machi').ringMean
@@ -902,7 +905,8 @@ if (args.includes('--cultures')) {
   console.log('街坊级结构（P16；数量 / ring 均值 / 大院 / 殿堂 / 铺位 / 离清真寺最远）：');
   for (const s of snaps) {
     const parts = Object.entries(s.dist || {}).map(([k, z]) => `${k}×${z.n}(ring${z.ringMean.toFixed(2)}${z.estate ? `·大院${z.estate}` : ''}${z.halls ? `·殿${z.halls}` : ''}${z.stalls ? `·铺${z.stalls}` : ''}${z.mosqueDMax ? `·远${z.mosqueDMax.toFixed(0)}` : ''})`);
-    console.log(`  ${s.culture.padEnd(7)} ${parts.join(' ') || '（无区属）'}`);
+    const fang = s.districts && s.districts.fang ? ` [大坊${s.districts.fang}·门${s.districts.fangGates}]` : '';
+    console.log(`  ${s.culture.padEnd(7)} ${parts.join(' ') || '（无区属）'}${fang}`);
   }
   console.log(`判据（wards）：东方 里坊坊墙+四门 ${wardsTest.eastern ? '✓' : '✗'} · 和风 武家地/町人地/寺町分层 ${wardsTest.wa ? '✓' : '✗'} · 伊斯兰 大清真寺旁巴扎街坊 ${wardsTest.islamic ? '✓' : '✗'} · 西式 不改(town) ${wardsTest.western ? '✓' : '✗'} → 街坊级结构 ${wardsOk ? '✓' : '✗'}`);
   console.log(bad ? `${bad} 项不达标` : '四文化形态读数达标');
