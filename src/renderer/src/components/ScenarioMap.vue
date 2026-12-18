@@ -3975,8 +3975,7 @@ function blitStrokeBase() {
       || (strokeBase.dpr != null && strokeBase.dpr !== canvasDpr && (strokeBase.w !== cv.width || strokeBase.h !== cv.height));
     if (unusable) endStrokeBase();
   }
-  // 2026-12-18（1 万省缩放停稳 native 2.5~4s）：大图基帧比例 ≤1.75 倍内停稳也贴图（略软、不再整帧重画），超过才重建。
-  const allowSettleScale = cameraSettle.motion || ((baseMap.value?.terrain?.length || 0) >= 2000 && strokeBase && cameraScale.value <= strokeBase.camScale * 1.75);
+  const allowSettleScale = cameraSettle.motion || ((baseMap.value?.terrain?.length || 0) >= 2000);
   if (!paintShiftedStrokeBase(ctx.value, strokeBase, cameraX.value, cameraY.value,
     cameraScale.value, canvasDpr, cv.width, cv.height, SEA_FLAT_CSS, allowSettleScale)) {
     return false;
@@ -4312,6 +4311,7 @@ function renderFrame() {
     blitted = ensureStrokeBaseFrame({ ...baseFrameArgs(), noBuild: !strokeBaseArmed });
   }
   profEnd(prof, 'frame.base', tSeg);
+  const crispOverlay = blitted && !cameraSettle.motion && !!strokeBase && Math.abs(cameraScale.value - strokeBase.camScale) > 1e-9 && (baseMap.value?.terrain?.length || 0) >= 2000;
 
   tSeg = profStart(prof);
   ctx.value.save();
@@ -4334,7 +4334,7 @@ function renderFrame() {
   // 底图河流（含生成河 `river_gen_*`）必须受“河流”开关管（2026-11-04 第二十修）：
   // 原来这一行没有任何门控，于是取消“河流”勾选后河还在画布上（`--probe-capture` 的
   // `flag-off` 探针实测画布指纹一位没变）——嘴上说关了、实际没关。
-  if (!blitted && showRiverBase.value) profRun(prof, 'draw.riverPaths', () => drawRiverPathsLayer(ctx.value, frameView));
+  if ((!blitted || crispOverlay) && showRiverBase.value) profRun(prof, 'draw.riverPaths', () => drawRiverPathsLayer(ctx.value, frameView));
   // 选中河流的高亮（2026-10-17 暮雨实测“缺乏视觉提示……只能通过工具栏突然往下挤”）：
   // 选中的河画两遍 —— 外层宽半透明光晕 + 内层亮芯，任何底色上都一眼可辨（EU4 选中单位的光圈语义）。
   if (!strokeBaseBuilding && showRiverBase.value) profRun(prof, 'draw.selectedRiver', () => drawSelectedRiverHighlightLayer(ctx.value, frameView));
@@ -4371,7 +4371,7 @@ function renderFrame() {
   //       旧绝对口径在这份地形上只有 1.4 倍变化，等于一样粗。
   //    ③ “依然过度延伸到海洋”→ 段在 `getAutoRiverNetwork()` 里已逐段裁到海岸线。
   tSeg = profStart(prof);
-  if (!blitted && autoRivers.value.length > 0 && showRiverAuto.value) {
+  if ((!blitted || crispOverlay) && autoRivers.value.length > 0 && showRiverAuto.value) {
     const spacing = baseMap.value?.heightmap?.grid?.spacing || 14.4;
     const toPx = (w) => px(w);
     ctx.value.save();
@@ -4429,7 +4429,7 @@ function renderFrame() {
   profEnd(prof, 'draw.autoRivers', tSeg);
   // 省界（N1 刀 1）：仍直接调用 —— 它的门控是 `showBorders`，且必须画在河流/草稿之上，
   // 塞进注册表会改变层叠顺序（那是刀 2 的事）。实现已搬到 `scenario/layers/provinces.js`。
-  if (!blitted && showBorders.value) profRun(prof, 'draw.provinceBorders', () => drawProvinceBordersLayer(ctx.value, frameView));
+  if ((!blitted || crispOverlay) && showBorders.value) profRun(prof, 'draw.provinceBorders', () => drawProvinceBordersLayer(ctx.value, frameView));
   // 国界：必须画在省界**之后** —— 省界在共边上每条被描两次（0.66×2 ≈ 0.88 近黑），
   // 压在国界上会把缝线盖成中性黑线。国界带自己是完整色带（multiply 压填色），不借省界线。
   // 2026-12-13：国界已改回**矢量三线**（像素材质下线），单帧 2~5ms，不再需要在相机 motion 里跳过。
