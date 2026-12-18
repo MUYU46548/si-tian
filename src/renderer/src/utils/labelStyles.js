@@ -331,6 +331,20 @@ export function importPresets(raw) {
   return keys;
 }
 
+// 2026-12-18（《文本动态显示改进建议》§二A 5）：`drawStyledLabel` 每帧对每行量宽；结果只取决于
+//   “字体串 + 字距 + 文本”，没必要每帧重问 layout。按这个键存 Map（上限 8000 条，满了整体清）。
+const labelMeasureCache = new Map();
+function cachedLabelWidth(ctx, text) {
+  const ls = 'letterSpacing' in ctx ? (ctx.letterSpacing || '0px') : '';
+  const key = `${ctx.font}\u0001${ls}\u0001${text}`;
+  const hit = labelMeasureCache.get(key);
+  if (hit !== undefined) return hit;
+  const w = ctx.measureText(text).width;
+  if (labelMeasureCache.size >= 8000) labelMeasureCache.clear();
+  labelMeasureCache.set(key, w);
+  return w;
+}
+
 // ===== 渲染 =====
 /**
  * 组装 CSS font 字符串
@@ -409,7 +423,7 @@ export function drawStyledLabel(ctx, text, x, y, style, opts = {}) {
   ctx.textAlign = align;
   ctx.textBaseline = baseline;
   let width = 0;
-  for (const l of lines) width = Math.max(width, ctx.measureText(l).width);
+  for (const l of lines) width = Math.max(width, cachedLabelWidth(ctx, l));
 
   // 背景条（半透明底衬）
   if (style.background?.enabled) {
