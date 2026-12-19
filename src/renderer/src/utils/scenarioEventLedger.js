@@ -87,7 +87,7 @@ const RELATION_CAMP = {
 // `directed` = 有方向（actors[0] → actors[1]）；其余类型在**所有配对**上对称生效
 // `instant`  = 一次性事件（`to` 无意义；给了只 warn，不报错 —— 用户可能想记“和约有效期”，
 //              那就该用 alliance/friendship 这类有窗口的类型）
-/** 好感/观点（opinion）值域：-200 ~ +200（EU4 外交：关系的上限与下限为 +200 / -200，离线 wiki `外交` 页原文）
+/** 好感/观点（opinion）值域：-200 ~ +200（离线百科 `外交` 页：关系的上限与下限为 +200 / -200）
  *  只对 `type === 'opinion'` 的事件生效 */
 export const OPINION_MIN = -200;
 export const OPINION_MAX = 200;
@@ -120,11 +120,11 @@ export const EVENT_TYPES = {
   },
   opinion: {
     // 2026-12-19（用户：要看好感度视图）：有方向的数值好感 —— actors[0] 对 actors[1] 的好感，
-    // 值放在 `data.value`（-200 ~ 200，EU4 观点上下限）；不改关系（effect: null），只供好感度视图/外交动作查询。
+    // 值放在 `data.value`（-200 ~ 200，观点上下限）；不改关系（effect: null），只供好感度视图/外交动作查询。
     label: '好感', effect: null, directed: true, instant: false, minActors: 2,
   },
   royal_marriage: {
-    // 2026-12-19（EU4 式外交，wiki `王室联姻`）：双方有联姻 → 互相 +25 关系；不占关系矩阵标签（effect null）
+    // 2026-12-19（外交动作，wiki `王室联姻`）：双方有联姻 → 互相 +25 关系；不占关系矩阵标签（effect null）
     label: '王室联姻', effect: null, directed: false, instant: false, minActors: 2,
   },
   royal_marriage_end: {
@@ -143,14 +143,14 @@ export const EVENT_TYPES = {
     // 2026-12-19（wiki `宣战理由`）：有方向的 1 年宣战理由（如被侮辱后）；effect null，不进关系矩阵
     label: '宣战理由', effect: null, directed: true, instant: false, minActors: 2,
   },
-  // ── EU4 外交 v2（2026-12-19）：战争分数 / 国势 / 和约条款 ─────────────────────
+  // ── 外交 v2（2026-12-19）：战争分数 / 国势 / 和约条款 ─────────────────────
   war_score: {
     // 有方向的战争分数：actors[0] 对 actors[1]，值在 data.value（-100 ~ 100）；effect null
     // 宣战时写一条 0 覆盖上一场战争的旧分数；和约按它决定可用条款与停战年数。
     label: '战争分数', effect: null, directed: true, instant: false, minActors: 2,
   },
   stability: {
-    // 稳定度增减（单个国家，data.delta；一次性）。EU4：-3 时不能宣战
+    // 稳定度增减（单个国家，data.delta；一次性）。规则：-3 时不能宣战
     label: '稳定度', effect: null, directed: false, instant: true, minActors: 1,
   },
   war_exhaustion: {
@@ -162,7 +162,7 @@ export const EVENT_TYPES = {
     label: '侵略扩张', effect: null, directed: false, instant: true, minActors: 1,
   },
   prestige: {
-    // 威望增减（单个国家，data.delta；一次性）；EU4 范围 -100 ~ +100
+    // 威望增减（单个国家，data.delta；一次性）；范围 -100 ~ +100
     label: '威望', effect: null, directed: false, instant: true, minActors: 1,
   },
   war_reparations: {

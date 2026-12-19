@@ -416,7 +416,7 @@ function submitBatch() {
   }
 }
 
-// ── EU4 式外交动作（2026-12-19；数值/规则抄自本机离线 EU4 wiki，见 utils/diplomacyActions.js 文件头）──
+// ── 外交动作（2026-12-19；数值/规则取自本机离线百科，见 utils/diplomacyActions.js 文件头）──
 // 状态全部由账本推导（diploState：观点 / 战争 / 同盟 / 联姻 / 附庸 / 宿敌 / 停战 / 宣战理由）。
 // 每个动作产出 0..N 条事件草稿 → store.addTimelineEvents（一条撤销）。
 const diploCtx = computed(() => ({
@@ -564,13 +564,13 @@ function runDiploAction(act) {
         <span v-if="scenario && !events.length" class="text-[11px] text-amber-200">该剧本没有时间线事件</span>
       </div>
 
-      <!-- EU4 式外交（2026-12-19 用户要求）：状态徽标 + 分组动作。数值/规则抄自本机离线 EU4 WIKI
+      <!-- 外交动作（2026-12-19 用户要求）：状态徽标 + 分组动作。数值/规则取自本机离线百科
            （build/eu4-wiki/）；状态全部由账本推导；动作经 store.addTimelineEvents 一次写入（一条撤销）。 -->
       <div v-if="polities.length >= 2" class="mb-3 rounded-lg border border-slate-700 bg-slate-800/60 p-3" data-testid="diplomacy-actions">
         <div class="mb-2 flex flex-wrap items-center gap-2">
-          <span class="text-[12px] font-semibold text-slate-200">EU4 式外交</span>
+          <span class="text-[12px] font-semibold text-slate-200">外交动作</span>
           <span class="text-[11px] text-slate-400">{{ nameA }} × {{ nameB }} · {{ dateText }}</span>
-          <span class="text-[10px] text-slate-500">数值取自本机离线 EU4 WIKI（粗模型；未建模项见悬停/卡片说明）</span>
+          <span class="text-[10px] text-slate-500">数值取自本机离线百科（粗模型；未建模项见悬停/卡片说明）</span>
         </div>
         <div class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-300" data-testid="diplomacy-status">
           <span>观点：{{ nameA }} 对 {{ nameB }} <b data-testid="diplo-op-ab">{{ diploNow.opAB.known ? diploNow.opAB.value : 0 }}</b>

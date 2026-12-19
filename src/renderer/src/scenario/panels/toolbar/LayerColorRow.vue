@@ -19,7 +19,7 @@
       <label class="check-label"><input type="checkbox" :checked="showLabels" @change="$emit('update:showLabels', $event.target.checked)" /> 标签</label>
       <label class="check-label" title="显示导入的城镇名 / 河流名（导入的地图数据常是英文名；默认关闭，需要时再开）"><input type="checkbox" :checked="showPlaceNames" data-testid="toggle-place-names" @change="$emit('update:showPlaceNames', $event.target.checked)" /> 自动地名</label>
       <label class="check-label" title="显示“地形注记”里的山系/海域名（沿走向排字）。生成地形时会按种子自动起名（只补空）；也可以在里面自己改名或手画一条"><input type="checkbox" :checked="showTerrainNames" data-testid="toggle-terrain-names" @change="onTerrainNamesChange" /> 地形名</label>
-      <label class="check-label" title="EU4 式分级标注：缩小看势力名（可简称），放大再加上省名"><input type="checkbox" :checked="showPolityLabels" data-testid="toggle-polity-labels" @change="$emit('update:showPolityLabels', $event.target.checked)" /> 势力名</label>
+      <label class="check-label" title="分级标注：缩小看势力名（可简称），放大再加上省名"><input type="checkbox" :checked="showPolityLabels" data-testid="toggle-polity-labels" @change="$emit('update:showPolityLabels', $event.target.checked)" /> 势力名</label>
       <label class="check-label" title="放大到最详档时显示省名（未命名的省显示“新省份 N”，是改名的线索）"><input type="checkbox" :checked="showProvinceNames" data-testid="toggle-province-names" @change="$emit('update:showProvinceNames', $event.target.checked)" /> 省名</label>
       <label class="check-label" title="只显示你自己起过名的省 —— 程序生成的“新省份 N”整层不画（415 省项目里通常只有几十个有真名，其余会把画面糊满）"><input type="checkbox" :checked="showNamedProvincesOnly" data-testid="toggle-named-provinces" @change="$emit('update:showNamedProvincesOnly', $event.target.checked)" /> 仅已命名省</label>
       <button @click="$emit('toggleLayerPanel')" title="图层锁定设置" :class="{ active: layerPanelOpen }"><Icon name="lock" :size="13"/>锁定图层</button>

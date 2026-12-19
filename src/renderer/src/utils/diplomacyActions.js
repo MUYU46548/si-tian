@@ -1,7 +1,7 @@
-// utils/diplomacyActions.js — EU4 式外交动作（粗模型 v1，2026-12-19）
+// utils/diplomacyActions.js — 外交动作（粗模型 v1，2026-12-19）
 //
-// 用户 2026-12-19：“账本视图没多大意义。我要的就是 EU4 式那种复杂外交系统（其实也没多复杂，
-// 很粗糙，而且本机就有离线版 WIKI）。” —— 本模块按本机离线 EU4 wiki（`E:\Games\EU4_WIKI_1.37\wiki`，
+// 用户 2026-12-19：“账本视图没多大意义。我要的就是那种复杂外交系统（其实也没多复杂，
+// 很粗糙，而且本机就有离线版 WIKI）。” —— 本模块按本机离线百科（`E:\Games\EU4_WIKI_1.37\wiki`，
 // 已抽到 `build/eu4-wiki/*.txt`）的数值把“看得见、点得动、有后果”的外交动作做出来；仍落在
 // `scenario.timelineEvents` 同一条账本里（不新建第二套数据），面板交给 `store.addTimelineEvents`
 // 一次写入（一条撤销）。
@@ -16,7 +16,7 @@
 //   · 停战：5 年（wiki `停战`：无条件和平 5 年；公式 5 + 0.1×战争分数）；停战期内禁止宣战
 //   · 宣战：有宣战理由（casus_belli）标出来；无理由也能宣战但回执写明“无理由宣战（稳定度/侵略扩张未建模）”
 //   · 提议附庸：乙对甲观点 ≥ +100（粗门槛；原版靠实力/关系综合）
-//   · 宿敌上限 3（EU4 惯例；离线页是重定向页，未在抽取文本里给出数字）
+//   · 宿敌上限 3（策略游戏惯例；离线页是重定向页，未在抽取文本里给出数字）
 //   · 外交关系限额 4（wiki `外交关系限额`）：已有协定（同盟/联姻/附庸）的不同国家数超过 4 只提示
 //
 // ── v2（2026-12-19）：战争分数 / 和约条款 / 国势 ──────────────────────────────
@@ -30,7 +30,7 @@
 //   · 关系良好宣战惩罚（wiki 战争 1.24）：被宣战国对宣战方观点 >100 → 稳定度 -1、厌战度 +1；
 //     >150 → 稳定度 -2、厌战度 +2
 //   · 国势由账本推导：stability / war_exhaustion / aggressive_expansion / prestige 事件的 data.delta 累计
-//     （稳定度 -3~+3，-3 时不能宣战；威望 -100~+100；厌战度 0~20 为 EU4 惯例）
+//     （稳定度 -3~+3，-3 时不能宣战；威望 -100~+100；厌战度 0~20 为策略游戏惯例）
 //
 // 明确未建：外交官、外交点数、金钱/收入（赔款只记账不扣钱）、包围网（AE 只累计不触发）、
 // 联统/继承、贸易/通行、盟友召唤/参战、割让省份（省份无发展度，和平条款只做非割地项）、战争目标/战争热情。
@@ -47,7 +47,7 @@ const YEAR = (atDate) => {
 const S = (x) => (x === null || x === undefined ? '' : String(x));
 const clampOp = (v) => Math.max(OPINION_MIN, Math.min(OPINION_MAX, v));
 const actorsOf = (ev) => (Array.isArray(ev && ev.actors) ? ev.actors.map(S) : []);
-/** EU4 国势边界（wiki：稳定度 -3 时不能宣战；威望 -100~+100；厌战度 0~20 为 EU4 惯例） */
+/** 国势边界（百科：稳定度 -3 时不能宣战；威望 -100~+100；厌战度 0~20 为策略游戏惯例） */
 export const STABILITY_MIN = -3;
 export const STABILITY_MAX = 3;
 export const PRESTIGE_MIN = -100;
@@ -278,7 +278,7 @@ export function getDiploActions(ctx) {
     '终止：乙对甲观点 -75（wiki 王室联姻；稳定/威望惩罚未建模）');
   add('rival', '王朝', '选定宿敌', !st.rivals && rivalsA.length < 3 && !st.allied && !st.atWar,
     st.rivals ? '已是宿敌' : rivalsA.length >= 3 ? '宿敌已满 3 个' : st.allied ? '不能把盟友选作宿敌' : st.atWar ? '战争中不能选定宿敌' : '',
-    '把乙设为甲的宿敌（关系变成“竞争”；EU4 惯例最多 3 个宿敌）');
+    '把乙设为甲的宿敌（关系变成“竞争”；最多 3 个宿敌）');
 
   // ── 战争 ───────────────────────────────────────────────────────────────
   const statsA = st.statsA;
@@ -288,7 +288,7 @@ export function getDiploActions(ctx) {
   add('declare_war', '战争', '宣战', !st.atWar && !st.truce && statsA.stability > STABILITY_MIN,
     st.atWar ? '已经在战争中'
       : st.truce ? `停战中（至 ${st.truce.until && st.truce.until.y ? st.truce.until.y : '?'}）`
-        : statsA.stability <= STABILITY_MIN ? `稳定度 ${statsA.stability}（EU4：稳定度 -3 不能宣战）` : '',
+        : statsA.stability <= STABILITY_MIN ? `稳定度 ${statsA.stability}（稳定度 -3 不能宣战）` : '',
     (st.cbAB ? '有宣战理由：按已有 casus_belli 代号宣战；开战后关系变“敌对”'
       : '无理由宣战：稳定度 -2、厌战度 +2、侵略扩张 +30（wiki 宣战理由 1.35 / 战争 1.24；外交理念减半未建模）；开战后关系变“敌对”')
       + (attitudePen ? attitudePen : ''));

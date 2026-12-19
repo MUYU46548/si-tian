@@ -105,7 +105,7 @@
         {{ busy ? '生成中…' : '应用所选（一条撤销）' }}
       </button>
       <button class="fmg-btn" :disabled="busy" data-testid="cells-generate"
-        title="用 cells 引擎生成省与势力（按地图大小给 EU4 密度：约 35×35 世界单位一省；一条 Ctrl+Z 可撤回）"
+        title="用 cells 引擎生成省与势力（按地图大小给省份密度：约 35×35 世界单位一省；一条 Ctrl+Z 可撤回）"
         @click="generateCells">
         生成省（cells）
       </button>

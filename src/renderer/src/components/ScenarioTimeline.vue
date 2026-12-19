@@ -60,7 +60,7 @@
 
       <span class="tl-grp"><span class="tl-grp-label">变化图层</span>
         <button :class="{ active: diffMode === 'eu4' }" data-testid="tl-diff-eu4"
-                title="EU4 式斜线占领：旧主底色 + 新主斜线（易主落定后出现）"
+                title="斜线占领：旧主底色 + 新主斜线（易主落定后出现）"
                 @click="emit('update:diffMode', 'eu4')">斜线占领</button>
         <button :class="{ active: diffMode === 'outline' }" data-testid="tl-diff-outline"
                 title="只给谱系变化省加白描边"
