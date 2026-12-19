@@ -42,6 +42,14 @@ const SMOOTH = Number(arg('smooth', 5)) || 5;   // 省界/海岸 Chaikin 次数
 const RDP_EPS = Number(arg('rdp', 1.5)) || 1.5; // 平滑后按世界单位简化（控体积，10% 档 0.15px）
 const LAND = Number(arg('land', 0.46)) || 0.46;
 const UNOWNED_SHARE = Math.max(0, Number(arg('unowned-share', 0.08)) || 0); // 0 = 不要无主区
+// 2026-12-19：EU4 式海区（近海/远海）。`--sea-area 0` = 生成无海区的对照场景。
+const SEA_AREA = (() => {
+  const v = arg('sea-area', '');
+  if (v === '') return 18;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 18;
+})();
+const SEA_COAST_DEPTH = Number(arg('sea-coast-depth', 3)) || 3;
 
 const TMP = path.join(ROOT, 'build', '_unit-tmp', `cells-scene-${process.pid}-${Date.now()}`);
 fs.cpSync(path.join(SRC, 'provinceGen'), path.join(TMP, 'provinceGen'), { recursive: true });
@@ -141,6 +149,7 @@ async function main() {
   const { buildTerrain } = await imp('provinceGen/terrain.js');
   const { growProvinces } = await imp('provinceGen/provinces.js');
   const { buildProvinceBorders, buildProvinceRings, buildCoastRings } = await imp('provinceGen/borders.js');
+  const { growSeaZones, buildSeaZoneGeometry } = await imp('provinceGen/seaZones.js');
   const { provinceAdjacency, growPolities, polityAdjacency } = await imp('provinceGen/polities.js');
   const { buildScenarioPayload } = await imp('provinceGen/scenario.js');
   const { generateNames } = await imp('provinceGen/names.js');
@@ -163,10 +172,18 @@ async function main() {
   const borders = buildProvinceBorders(cells, provinces.labels, { smoothIters: SMOOTH });
   const rings = buildProvinceRings(cells, provinces.labels, borders);
   const coastRings = buildCoastRings(cells, provinces.labels, { smoothIters: SMOOTH });
+  const sea = growSeaZones(cells, terrain, {
+    coastalDepth: SEA_COAST_DEPTH,
+    zoneArea: SEA_AREA,
+    provinceCount: provinces.count,
+    rng: rngOf(SEED + 5),
+  });
+  const seaGeo = buildSeaZoneGeometry(cells, sea, { smoothIters: SMOOTH });
   // 平滑后 RDP：磨掉台阶但保住形状；同时把 JSON 体积压回可写范围
   for (const rs of rings.rings) for (let i = 0; i < rs.length; i++) rs[i] = simplifyRing(rs[i], RDP_EPS);
   for (let i = 0; i < coastRings.length; i++) coastRings[i] = simplifyRing(coastRings[i], RDP_EPS);
-  console.log(`[4/6] rings/coast ${Date.now() - t3}ms · ${rings.rings.length} 环 / ${coastRings.length} 海岸`);
+  for (const rs of seaGeo.rings.rings) for (let i = 0; i < rs.length; i++) rs[i] = simplifyRing(rs[i], RDP_EPS);
+  console.log(`[4/6] rings/coast ${Date.now() - t3}ms · ${rings.rings.length} 环 / ${coastRings.length} 海岸 / 海区 ${sea.count}（近海 ${sea.stats.coastalZones} / 远海 ${sea.stats.deepZones}）`);
 
   const padj = provinceAdjacency(cells, provinces.labels, provinces.count);
   // 2026-12-02：产品加权生长（strengthBias=1）—— 少数大国 + 大量小国，不再事后合并
@@ -303,9 +320,12 @@ async function main() {
   // ── 6. 名称 + 写 .sitian ──
   const provNames = generateNames({ count: provinces.count, seed: SEED + 3, kind: 'province' });
   const polNames = generateNames({ count: pol.count, seed: SEED + 4, kind: 'polity' });
+  const seaNames = generateNames({ count: sea.count, seed: SEED + 5, kind: 'sea' });
   const payload = buildScenarioPayload({
     cells, terrain, provinces, polities: { ...pol, polityOf: merged, sizes: Int32Array.from(size) },
     rings, coastRings,
+    sea, seaRings: seaGeo.rings,
+    seaNameOf: (i) => seaNames[i] || `海域 ${i + 1}`,
     provinceNameOf: (i) => provNames[i] || `新省 ${i + 1}`,
     polityNameOf: (k) => polNames[k] || `势力 ${k + 1}`,
     colorOfProvince: (i) => colorOfPol(merged[i] >= 0 ? merged[i] : 0),
@@ -315,6 +335,7 @@ async function main() {
   const ownedIds = new Set(Object.keys(payload.ownership));
   let unownedInTerrain = 0;
   for (const prov of payload.terrain) {
+    if (prov.kind === 'sea') continue;
     if (ownedIds.has(prov.id)) continue;
     prov.biome = 'alpine';
     prov.color = '#d8d2c2';
@@ -357,9 +378,17 @@ async function main() {
     grid: { w: cells.cellsX, h: cells.cellsY, cells: cells.count },
     provinces: {
       total: payload.terrain.length,
+      land: payload.terrain.filter((p) => p.kind !== 'sea').length,
       requested: PROVINCES,
       grew: provinces.count,
       cellsPerProvince: +(cells.count / Math.max(1, provinces.count)).toFixed(1),
+    },
+    seaZones: {
+      total: payload.terrain.filter((p) => p.kind === 'sea').length,
+      coastal: sea.stats.coastalZones,
+      deep: sea.stats.deepZones,
+      coastalDepth: SEA_COAST_DEPTH,
+      zoneArea: SEA_AREA,
     },
     polities: { total: payload.polities.length, requested: POLITIES, big: bigSeeds.length, bigSizes, smallMedian: smallSizes[Math.floor(smallSizes.length / 2)] || 0 },
     colors: { used: col.colors, sameColorAdjacent: sameColorAdj },

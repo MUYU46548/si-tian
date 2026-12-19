@@ -21,6 +21,18 @@ import { buildClimateInputs, deriveLayers } from '../heightMath';
 import { detectBasinLakes, classifyLakesByClimate } from '../lakes';
 import { deriveCultureLayers } from '../cultureDerive';
 
+/** 环面积绝对值（海区环排序用：外环最大，其余是岛屿/飞地洞） */
+function ringAbsArea(ring) {
+  if (!Array.isArray(ring) || ring.length < 3) return 0;
+  let s = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[j], b = ring[i];
+    if (!a || !b) continue;
+    s += a.x * b.y - b.x * a.y;
+  }
+  return Math.abs(s) / 2;
+}
+
 /**
  * @param {object} o
  * @param {object} o.cells `buildCells` 产物
@@ -32,6 +44,9 @@ import { deriveCultureLayers } from '../cultureDerive';
  * @param {(k:number)=>string} o.polityNameOf
  * @param {(i:number)=>string} o.colorOfProvince
  * @param {(k:number)=>string} o.colorOfPolity
+ * @param {object} [o.sea] `growSeaZones` 产物（2026-12-19：EU4 式海区：近海/远海）
+ * @param {object} [o.seaRings] `buildSeaZoneGeometry` 的 `rings`（每海区多环）
+ * @param {(k:number)=>string} [o.seaNameOf] 海区名（缺省“海域 N”）
  * @returns {{heightmap:object, terrain:Array, polities:Array, ownership:object, meta:object}}
  */
 export function buildScenarioPayload(o) {
@@ -67,6 +82,40 @@ export function buildScenarioPayload(o) {
     outTerrain.push(prov);
     const pol = polities.polityOf[p];
     if (pol >= 0) ownership[prov.id] = `cellpol_${pol}`;
+  }
+
+  // ── 海区（2026-12-19，用户：“EU4 式的海洋省份（近海和远海等）”）──────────
+  // 在陆地省之后追加 `kind:'sea'` 的省对象：id `cellsea_N`、`seaKind: 'coastal'|'deep'`。
+  // 不进 ownership（海不是谁的领土）。环按面积从大到小排：第 1 环 = 外环（含图幅边），
+  // 其余 = 岛屿/陆地造成的洞（evenodd 填色时真空）。
+  const sea = o.sea && o.sea.count > 0 ? o.sea : null;
+  const seaZoneIds = [];
+  let seaCoastalZones = 0;
+  let seaDeepZones = 0;
+  if (sea && o.seaRings && Array.isArray(o.seaRings.rings)) {
+    const nameOfSea = o.seaNameOf || ((k) => `海域 ${k + 1}`);
+    for (let k = 0; k < sea.count; k++) {
+      const rs = (o.seaRings.rings[k] || []).filter((r) => Array.isArray(r) && r.length >= 3);
+      if (!rs.length) continue;
+      rs.sort((a, b) => ringAbsArea(b) - ringAbsArea(a));
+      const main = rs[0];
+      const extraRings = rs.slice(1).map((r) => ({
+        points: r.map((q) => ({ x: q.x, y: q.y })),
+        preSmoothed: true,
+      }));
+      const prov = {
+        id: `cellsea_${k}`,
+        name: nameOfSea(k),
+        points: main.map((q) => ({ x: q.x, y: q.y })),
+        preSmoothed: true,
+        kind: 'sea',
+        seaKind: sea.kinds && sea.kinds[k] === 'coastal' ? 'coastal' : 'deep',
+      };
+      if (extraRings.length) prov.extraRings = extraRings;
+      outTerrain.push(prov);
+      seaZoneIds.push(prov.id);
+      if (prov.seaKind === 'coastal') seaCoastalZones++; else seaDeepZones++;
+    }
   }
 
   const outPolities = [];
@@ -181,6 +230,11 @@ export function buildScenarioPayload(o) {
       polities: outPolities.length,
       coastRings: landFeatures.length,
       landCells,
+      seaZones: sea ? {
+        total: seaZoneIds.length,
+        coastal: seaCoastalZones,
+        deep: seaDeepZones,
+      } : null,
       width: cells.width,
       height: cells.height,
       spacing: cells.spacing,

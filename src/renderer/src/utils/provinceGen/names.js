@@ -48,6 +48,18 @@ const POLITY_B = [
 /** 重名时插的中字 */
 const POLITY_MID = ['东', '西', '南', '北', '上', '下', '大', '小', '新', '故', '中', '内', '外'];
 
+/** 海域名首字：方位 / 水色 / 海况 / 海兽（2026-12-19：EU4 式海省） */
+const SEA_A = [
+  '北', '南', '东', '西', '青', '碧', '玄', '苍', '白', '赤', '云', '雾', '风', '霜', '月', '星',
+  '天', '龙', '鲸', '鲲', '鹏', '珊', '琉', '沧', '溟', '瀚', '澄', '澜', '潮', '汐', '汀', '洲',
+];
+
+/** 海域名尾字：海 / 洋 / 湾 / 峡… */
+const SEA_B = ['海', '洋', '湾', '峡', '滩', '洲', '浦', '港', '澜', '汐', '溟', '泽'];
+
+/** 重名时插的中字（远/近 + 方位/新旧） */
+const SEA_MID = ['东', '西', '南', '北', '上', '下', '大', '小', '新', '故', '远', '近', '外', '内'];
+
 /** mulberry32（与生成器其它层同款：确定性、无依赖） */
 function makeRng(seed) {
   let a = (Number(seed) || 0) >>> 0;
@@ -60,6 +72,7 @@ function makeRng(seed) {
 }
 
 function pool(kind) {
+  if (kind === 'sea') return { A: SEA_A, B: SEA_B, M: SEA_MID };
   if (kind === 'polity') return { A: POLITY_A, B: POLITY_B, M: POLITY_MID };
   return { A: PROVINCE_A, B: PROVINCE_B, M: PROVINCE_MID };
 }
@@ -67,14 +80,14 @@ function pool(kind) {
 /**
  * 生成 `count` 个**互不重复**的地名。
  *
- * @param {{count:number, seed?:number, kind?:'province'|'polity'}} o
+ * @param {{count:number, seed?:number, kind?:'province'|'polity'|'sea'}} o
  * @returns {string[]}
  */
 export function generateNames(o = {}) {
   const count = Math.max(0, Math.floor(Number(o.count) || 0));
-  const kind = o.kind === 'polity' ? 'polity' : 'province';
+  const kind = o.kind === 'polity' || o.kind === 'sea' ? o.kind : 'province';
   const { A, B, M } = pool(kind);
-  const rng = makeRng((Number(o.seed) || 7) + (kind === 'polity' ? 101 : 0));
+  const rng = makeRng((Number(o.seed) || 7) + (kind === 'polity' ? 101 : (kind === 'sea' ? 211 : 0)));
   const used = new Set();
   const out = [];
   // guard：碰撞多时别死循环（上限 = 目标数 × 40；正常规模远达不到）

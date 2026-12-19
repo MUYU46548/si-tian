@@ -34,11 +34,13 @@ function assert(cond, msg) { if (!cond) throw new Error(msg || 'assertion failed
 
 function makeCtx() {
   const calls = { fill: 0, stroke: 0, setLineDash: 0 };
+  const styles = [];
   return {
     calls,
+    styles,
     globalAlpha: 1, fillStyle: '', strokeStyle: '', lineWidth: 1,
     fill() { calls.fill += 1; },
-    stroke() { calls.stroke += 1; },
+    stroke() { calls.stroke += 1; styles.push(String(this.strokeStyle)); },
     setLineDash() { calls.setLineDash += 1; },
     save() {}, restore() {}, beginPath() {}, closePath() {},
     moveTo() {}, lineTo() {}, arc() {},
@@ -155,8 +157,16 @@ async function main() {
       .replace(/'\.\.\/\.\.\/utils\/colorMix'/g, "'./colorMix.js'"));
   fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'colorMix.js'),
     path.join(tmp, 'colorMix.js'));
+  // 2026-12-19：政治档 EU4 式海区线从配色单源 `scenarioPalette.js` 取色（SEA_ZONE_BORDER_COLOR）。
+  fs.writeFileSync(path.join(tmp, 'provinces.js'),
+    fs.readFileSync(path.join(tmp, 'provinces.js'), 'utf8')
+      .replace(/'\.\.\/\.\.\/utils\/scenarioPalette\.js'/g, "'./scenarioPalette.js'"));
+  fs.writeFileSync(path.join(tmp, 'scenarioPalette.js'),
+    fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'scenarioPalette.js'), 'utf8')
+      .replace(/'\.\/colorMix'/g, "'./colorMix.js'"));
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
   const P = await import(pathToFileURL(path.join(tmp, 'provinces.js')).href);
+  const PAL = await import(pathToFileURL(path.join(tmp, 'scenarioPalette.js')).href);
 
   check('a sea + landsea（政治默认）：不填、不描、不设虚线', () => {
     const c = makeCtx();
@@ -247,6 +257,27 @@ async function main() {
     const src = fs.readFileSync(SRC, 'utf8');
     assert(/skipSea\s*&&\s*rp\.kind\s*===\s*'sea'/.test(src), '省界层没有跳过海省');
     return 'ok';
+  });
+
+  // 2026-12-19（用户：“我最终要的是 EU4 式的海洋省份（对海洋进行分区，分为近海和远海等）”）：
+  // 海-海共边在政治档必须有一条**淡线**（不是 12-02 的虚线格纸，也不是整层不画）。
+  check('m 省界层 两相邻海省 + landsea：描 1 次海区淡线（EU4 式海区分区）', () => {
+    const c = makeCtx();
+    const sea2 = { id: 'sea2', kind: 'sea' };
+    P.drawProvinceBordersLayer(c, makeBorderView('landsea', [sea, sea2]));
+    assert(c.calls.stroke === 1, `两相邻海省应描 1 次海区线，实际 ${c.calls.stroke}`);
+    assert(c.styles[0] === PAL.SEA_ZONE_BORDER_COLOR, `海区线颜色不是配色单源：${c.styles[0]}`);
+    return '1 stroke · SEA_ZONE_BORDER_COLOR';
+  });
+
+  check('n 源码闸门：海区线只能取海-海共边（seaOnly）且只在 landsea 档', () => {
+    const src = fs.readFileSync(SRC, 'utf8').replace(/\r\n/g, '\n');
+    assert(/pickProvinceBorderEdges\(index, terrain, \{ seaOnly: true \}\)/.test(src),
+      '海区线没有走 `seaOnly`（会把陆-海海岸也描成海区线）');
+    assert(/view\.rasterLayer === 'landsea'[^\n]*canBatch[^\n]*!view\.altStraight/.test(src),
+      '海区线没有只限 landsea 档');
+    assert(!/seaShared\.path[^\n]*setLineDash/.test(src), '海区线又用回虚线了（六边形格纸口径）');
+    return 'seaOnly / landsea / 无虚线';
   });
 
   // 2026-12-02 dc84744 改向：世界档**照画省界但压淡**（EU4 口径），不再整层不画。判据随之改。

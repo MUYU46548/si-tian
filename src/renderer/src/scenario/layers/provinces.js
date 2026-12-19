@@ -23,6 +23,7 @@ import { renderEdgeIndexFor, edgeIndexFor } from '../../utils/vertexSharing.js';
 import { provinceRings, ringPointsForRender } from '../../utils/provinceShape.js';
 import { pickProvinceBorderEdges } from '../../utils/provinceBorderEdges.js';
 import { extendChainEndsToCoast } from '../../utils/borderChainToCoast.js';
+import { SEA_ZONE_BORDER_COLOR } from '../../utils/scenarioPalette.js';
 
 /** 颜色是否不透明（半透明色描边会变成可见的深色轮廓线） */
 export function isOpaqueColor(col) {
@@ -971,8 +972,43 @@ export function drawProvinceBordersLayer(c, view) {
       c.stroke(path);
     }
   }
+  // 2026-12-19：政治档的 **EU4 式海区线**（用户：“EU4 式的海洋省份（近海和远海等）”）。
+  // 只描海-海共边（`seaOnly`），海岸边仍归海岸层、陆-海不描；海区填色仍由 landsea 栅格负责。
+  // 与陆省界分开一套线宽/颜色：淡、细、无虚线，不是 12-02 那种六边形虚线格纸。
+  if (view.rasterLayer === 'landsea' && canBatch && !view.altStraight) {
+    const seaShared = sharedSeaZoneBorderPath(terrain);
+    if (seaShared.path && seaShared.edges > 0) {
+      c.save();
+      c.globalAlpha = faint ? 0.7 : 0.85;
+      c.strokeStyle = SEA_ZONE_BORDER_COLOR;
+      c.lineWidth = view.px(0.85 * (faint ? 0.85 : 1));
+      c.lineJoin = 'round';
+      c.lineCap = 'round';
+      c.stroke(seaShared.path);
+      c.restore();
+    }
+  }
   c.restore();
   }
+}
+
+let _seaBorderSharedCache = { terrain: null, noSmooth: null, path: null, edges: 0 };
+function sharedSeaZoneBorderPath(terrain) {
+  const noSmooth = (typeof window !== 'undefined' && !!window.__RING_NO_SMOOTH__) ? 1 : 0;
+  const hit = _seaBorderSharedCache;
+  if (hit.terrain === terrain && hit.noSmooth === noSmooth) return hit;
+  const index = renderEdgeIndexFor(terrain);
+  const edges = pickProvinceBorderEdges(index, terrain, { seaOnly: true });
+  const path = (typeof Path2D === 'function') ? new Path2D() : null;
+  if (path) {
+    for (let i = 0; i < edges.length; i++) {
+      const e = edges[i];
+      path.moveTo(e.a.x, e.a.y);
+      path.lineTo(e.b.x, e.b.y);
+    }
+  }
+  _seaBorderSharedCache = { terrain, noSmooth, path, edges: edges.length };
+  return _seaBorderSharedCache;
 }
 
 /**

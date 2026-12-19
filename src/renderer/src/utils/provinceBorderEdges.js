@@ -16,11 +16,15 @@
  * @param {Map<string, {a:{x:number,y:number}, b:{x:number,y:number}, provs:number[]}>} index
  *        `renderEdgeIndexFor(terrain)` 的结果
  * @param {Array<{kind?:string}>} terrain `baseMap.terrain`
- * @param {{skipSea?:boolean}} [opts] `skipSea` = landsea 档（海省边不画）
+ * @param {{skipSea?:boolean, seaOnly?:boolean}} [opts]
+ *        `skipSea` = landsea 档（海省边不画）；
+ *        `seaOnly` = 只取**海-海共边**（2026-12-19：政治档的 EU4 式海区线单独一条淡线，
+ *        与陆省界分开描；陆-海与海-陆仍归海岸层）
  * @returns {Array<{a:{x:number,y:number}, b:{x:number,y:number}, provs:number[]}>}
  */
 export function pickProvinceBorderEdges(index, terrain, opts = {}) {
   const skipSea = opts.skipSea === true;
+  const seaOnly = opts.seaOnly === true;
   const out = [];
   if (!index || typeof index.values !== 'function') return out;
   const list = Array.isArray(terrain) ? terrain : [];
@@ -32,6 +36,11 @@ export function pickProvinceBorderEdges(index, terrain, opts = {}) {
       const p = list[pi];
       if (!p || p.kind === 'sea') allLand = false;
       else allSea = false;
+    }
+    if (seaOnly) {
+      // 2026-12-19：只要海-海共边（政治档海区线）；陆-海/陆-陆都不算
+      if (allSea) out.push(e);
+      continue;
     }
     // 陆-陆：省界（要画）
     // 海-海：只有非 landsea 档才画（与旧口径一致）

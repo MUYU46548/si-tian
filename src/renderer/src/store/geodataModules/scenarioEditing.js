@@ -11,6 +11,7 @@ import { buildCells } from '../../utils/provinceGen/cells';
 import { buildTerrain } from '../../utils/provinceGen/terrain';
 import { growProvinces } from '../../utils/provinceGen/provinces';
 import { buildProvinceBorders, buildProvinceRings, buildCoastRings } from '../../utils/provinceGen/borders';
+import { growSeaZones, buildSeaZoneGeometry } from '../../utils/provinceGen/seaZones';
 import { provinceAdjacency, growPolities } from '../../utils/provinceGen/polities';
 import { buildScenarioPayload } from '../../utils/provinceGen/scenario';
 import { generateNames } from '../../utils/provinceGen/names';
@@ -5379,6 +5380,15 @@ export function createScenarioEditingModule(ctx) {
     const rings = buildProvinceRings(cells, provinces.labels, borders);
     // 海岸环：同一批 cell 边（陆地↔海），给产品的海岸描边/海深掩膜用
     const coastRings = buildCoastRings(cells, provinces.labels, { smoothIters: borderSmooth, noiseAmp: borderNoise });
+    // 海洋分区（2026-12-19，用户：「EU4 式的海洋省份（近海和远海等）」）：
+    // 与陆地省同一批 cells 共边、同一套平滑参数；`seaZoneArea: 0` 可整档关掉。
+    const sea = growSeaZones(cells, terrain, {
+      coastalDepth: genParam(opts, 'seaCoastalDepth'),
+      zoneArea: genParam(opts, 'seaZoneArea'),
+      provinceCount: provinces.count,
+      rng: createFmgRandom(seed + 5),
+    });
+    const seaGeo = buildSeaZoneGeometry(cells, sea, { smoothIters: borderSmooth, noiseAmp: borderNoise });
     const padj = provinceAdjacency(cells, provinces.labels, provinces.count);
     // 2026-12-02：加权生长 —— 少数大国 + 大量小国（旧 BFS 等速，300 势力一样大）
     // 2026-12-11（用户 S03）：「无主」是**生成时的可选参数**，不写死。默认 0（向后兼容
@@ -5417,6 +5427,7 @@ export function createScenarioEditingModule(ctx) {
     // 确定性：同一 seed 同一批名字；数量按**实际长出来的**省/势力算（空省种子/孤立省会多出势力）。
     const provinceNames = generateNames({ count: provinces.count, seed: seed + 3, kind: 'province' });
     const polityNames = generateNames({ count: polities.count, seed: seed + 4, kind: 'polity' });
+    const seaNames = generateNames({ count: sea.count, seed: seed + 5, kind: 'sea' });
 
     const PROV_COLORS = ['#b9776b', '#c79a5f', '#c9bf6d', '#8fae7b', '#6fa79a', '#6f8dbf',
       '#8a7dbf', '#b0799f', '#8f8470', '#7fb0c2', '#a8b56b'];
@@ -5437,6 +5448,9 @@ export function createScenarioEditingModule(ctx) {
     const payload = buildScenarioPayload({
       cells, terrain, provinces, polities, rings,
       coastRings,
+      sea,
+      seaRings: seaGeo.rings,
+      seaNameOf: (i) => seaNames[i] || `海域 ${i + 1}`,
       provinceNameOf: (i) => provinceNames[i] || `新省 ${i + 1}`,
       polityNameOf: (k) => polityNames[k] || `势力 ${k + 1}`,
       colorOfProvince: (i) => PROV_COLORS[i % PROV_COLORS.length],
@@ -5508,7 +5522,9 @@ export function createScenarioEditingModule(ctx) {
       baseMapKey,
       scenarioId,
       stats: payload.meta,
-      message: `已生成 ${payload.meta.provinces} 省 / ${payload.meta.polities} 势力（一条 Ctrl+Z 可撤回）`,
+      message: `已生成 ${payload.meta.provinces - ((payload.meta.seaZones && payload.meta.seaZones.total) || 0)} 省`
+        + `${payload.meta.seaZones && payload.meta.seaZones.total ? ` + ${payload.meta.seaZones.total} 海区（近海 ${payload.meta.seaZones.coastal} / 远海 ${payload.meta.seaZones.deep}）` : ''}`
+        + ` / ${payload.meta.polities} 势力（一条 Ctrl+Z 可撤回）`,
     };
   }
 

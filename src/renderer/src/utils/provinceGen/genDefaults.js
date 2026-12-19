@@ -53,6 +53,10 @@ export const CELLS_GEN_DEFAULTS = Object.freeze({
   borderNoise: 0.16,          // 省界噪声 = spacing × 该值
   borderSmooth: 2,            // 边界平滑层数
 
+  // ── 海洋分区（2026-12-19：EU4 式海省 —— 近海 / 远海）──────────────────
+  seaCoastalDepth: 3,         // 离岸多少格以内算“近海”（BFS 步数；其余 = 远海）
+  seaZoneArea: 18,            // 每个海区约等于几个陆地省的面积（0 = 不生成海区）
+
   // ── 势力与配色 ─────────────────────────────────────────────────────────
   strengthBias: 1,            // 1 = 加权生长（少数大国 + 大量小国）；0 = 等速
   unowned: 0,                 // 无主省比例（0 = 全归属）
