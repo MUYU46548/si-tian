@@ -660,10 +660,12 @@
           </button>
         </div>
       </div>
-      <!-- 没有可用底图：说清现状 + 差异 + 去处（不是“点了没反应”）
-           P-0 实测：只读态（未打开项目）时底图导入被写闸门拒绝 → 底图永远进不来，
-           此时画布是空的，用户必须知道原因是“没开项目”而不是“程序卡住了”。 -->
-      <div v-if="!baseMap" class="scenario-empty-hint" data-testid="scenario-empty-hint">
+      <!-- 没有可用底图：说清现状 + 差异 + 去处（不是“点了没反应”）；底图还没解析完时先显示载入中（2026-12-19：之前在这里闪“还没有底图”+新建按钮，用户以为是没建底图，实际只是首进慢） -->
+      <div v-if="!baseMap && baseMapResolving" class="scenario-empty-hint scenario-loading-hint" data-testid="scenario-loading-hint" role="status" aria-live="polite">
+        <p class="eh-title">正在载入底图…</p>
+        <p class="eh-line">项目已经打开，地图正在绘制；请稍候，不用新建底图。</p>
+      </div>
+      <div v-else-if="!baseMap" class="scenario-empty-hint" data-testid="scenario-empty-hint">
         <template v-if="store.isReadOnly">
           <p class="eh-title">只读：没有可用底图</p>
           <p class="eh-line">
@@ -677,9 +679,7 @@
             剧本画在底图上（省份 → 归属 → 时期）。先导入一份 <b>.map</b> 底图
             （Azgaar 这类地图软件导出的文件），也可以直接画一张空底图。
           </p>
-          <!-- 🔴 这里必须有**按钮**，不能只写"用上方“+”"（P0-3，2026-10-17 第三轮）：
-               “+”在“更多”面板里 = 提示指向一个用户当刻**看不见**的入口 ——
-               本项目已在行星视图踩过同一条（交接文档 §2.2“.map 导入入口不可达”）。 -->
+          <!-- 🔴 这里必须有**按钮**，不能只写"用上方“+”"（P0-3；交接文档 §2.2“.map 导入入口不可达”）。 -->
           <div class="eh-actions">
             <button class="eh-btn primary" data-testid="empty-import-map"
                     :disabled="store.isReadOnly"
@@ -693,9 +693,7 @@
         </template>
       </div>
 
-      <!-- 有底图、但一个省都没有：把“第一笔怎么落”摆在画布中央（2026-10-22 用户实测）。
-           他说"可以建空底图了，但是不知道怎么写，使用手册看不懂"——手册里写的“主行画省份”
-           其实要先切“底图编辑”，日常模式里根本没有这个按钮。 -->
+      <!-- 有底图、但一个省都没有：把“第一笔怎么落”摆在画布中央（2026-10-22 用户实测：“可以建空底图了，但是不知道怎么写”） -->
       <div v-if="baseMap && provinceCount === 0 && tool === 'select' && !emptyHintDismissed && !batchBusy && !renderPaused"
            class="empty-province-hint" data-testid="empty-province-hint">
         <button class="eph-close" data-testid="empty-province-dismiss" title="先不看这张提示（随时可用左上“底图编辑”回来）"
@@ -1724,6 +1722,7 @@ const terrainModeTitle = computed(() => {
 
 /** 解绑：行星那份不动，本底图回到“没有地形” */
 const baseMapKey = ref('');   // 空 = 当前项目还没有底图（onMounted 里解析：上次的 → 项目里第一张 → 空）
+const baseMapResolving = ref(true);   // 2026-12-19：解析中 ≠ 没有底图（避免首进时把“慢”显示成“还没有底图”）
 const selectedScenario = ref(null);
 // ⚠️ 势力对象必须随数据**自愈重指向**：`updatePolity`（改名/简称）、撤销、导入都会整体替换
 //    `polities` 数组 → 持有旧对象会让“改完名界面还显示旧名”，而且**不报错**。
@@ -4656,7 +4655,7 @@ onMounted(async () => {
     // 尺寸/倍率只有一处实现（helpers.applyCanvasSize）；本文件行数有 6,120 硬闸，不许再长
     applyCanvasSize();
   }
-  if (!cvs) return;
+  if (!cvs) { baseMapResolving.value = false; return; }
   ctx.value = cvs.getContext('2d');
   // 地图衬线：首帧前先等它（300ms 没等到就先画、回来再补一帧）；此时还没挂 ResizeObserver，
   // 不会在等待期间触发“未适屏”的 render（test_61 的首帧判据）。
@@ -4723,6 +4722,7 @@ onMounted(async () => {
   } else {
     render();
   }
+  baseMapResolving.value = false;   // 首帧已经画完（这段同步渲染期间 DOM 仍显示“正在载入底图…”）
   // 布局定稿（时间轴面板占位会让画布变矮）后再补一次适屏；用户一交互就交给用户
   initialFitPending = true;
   settleFitTimer = setTimeout(() => {

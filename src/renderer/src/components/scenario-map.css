@@ -721,6 +721,20 @@
 .scenario-empty-hint .eh-btn.primary { background: #1f6feb; border-color: #1f6feb; color: #fff; }
 .scenario-empty-hint .eh-btn.primary:hover:not(:disabled) { filter: brightness(1.12); }
 .scenario-empty-hint .eh-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+/* 2026-12-19 首进剧本载入提示（data-testid=scenario-loading-hint）：转圈说明“在载入，不是没底图” */
+.scenario-loading-hint .eh-title::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  border: 2px solid rgba(148, 163, 184, 0.35);
+  border-top-color: #7fb0ff;
+  border-radius: 50%;
+  vertical-align: -1px;
+  animation: scenario-loading-spin 0.8s linear infinite;
+}
+@keyframes scenario-loading-spin { to { transform: rotate(360deg); } }
 /* 空底图上的“第一笔”提示卡（2026-10-22） */
 .empty-province-hint {
   position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);

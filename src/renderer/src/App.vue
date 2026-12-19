@@ -285,6 +285,11 @@
           @open-project="handleOpenProject"
         />
 
+        <!-- 2026-12-19：进历史剧本先切模块并显示“正在读取”，不再让点击静默等 loadScenarios 回来 -->
+        <div v-if="scenarioEntering" class="scenario-loading" data-testid="scenario-loading" role="status" aria-live="polite">
+          <span class="scenario-loading-dot" aria-hidden="true"></span>正在读取历史剧本，请稍候…
+        </div>
+
         <scenario-picker
           v-if="scenarioMode && scenarioPickerVisible"
           @edit="handlePickerEdit"
@@ -593,6 +598,7 @@ const scenarioMode = computed({
 const scenarioPickerVisible = ref(false);
 const scenarioInitialId = ref('');
 const scenarioOpenManager = ref(false);
+const scenarioEntering = ref(false);   // 2026-12-19：loadScenarios 期间的等待态（有可见反馈，不显示假的空态）
 // 换剧本保活（2026-12-19）：同底图卡片复用同一 ScenarioMap 实例；跨底图/退出模块靠 key 递增重挂。
 const scenarioMapInstanceKey = ref(0);
 const scenarioMapOwnerKey = ref('');
@@ -664,7 +670,7 @@ async function handleSimpleEnterScenario(payload = {}) {
 //
 // 所以剧本域的第一层（world）才是编辑器该出现的**唯一**层级：
 const scenarioEditorVisible = computed(
-  () => scenarioMode.value && !scenarioPickerVisible.value && store.viewLevel === 'world'
+  () => scenarioMode.value && !scenarioPickerVisible.value && !scenarioEntering.value && store.viewLevel === 'world'
 );
 // “走开了”= 还在剧本域，但编辑器被上面这道门卸下了 → 必须给回程浮标（见模板）。
 const scenarioSteppedOut = computed(
@@ -1695,31 +1701,40 @@ async function enterScenarioMode() {
   // 否则卡片墙选完剧本 → pickerVisible=false、viewLevel 仍是 planet → ScenarioMap 因层级门
   // 不挂载，用户看到的是"已离开历史剧本编辑器"的假态（模块进不去，只能靠浮标救）。
   if (store.viewLevel !== 'world') store.backToWorld();
+  // 2026-12-19：先切进剧本域并显示“正在读取历史剧本…”，再等 loadScenarios —— 旧实现等待期间
+  // 仍停在世界选择页，用户点了像没反应；ScenarioEditorVisible 在 entering 期间必须为 false。
+  if (scenarioEntering.value) return;
+  scenarioInitialId.value = '';
+  scenarioOpenManager.value = false;
+  scenarioPickerVisible.value = false;
+  scenarioMode.value = true;
+  scenarioEntering.value = true;
   // 从**知识库缓存**（<库>/.sitian/scenarios.json）载入剧本。
   // 🔴 必须走 `fillMissingOnly`（只补缺）：项目态下画布事实源是项目文件，
   //    库里同名的剧本 / 底图**不许**覆盖项目里已经编辑过的那一份 ——
   //    旧实现走默认的“新值赢”合并，紧接着 `saveScenarios()` 把覆盖结果推给项目并落盘，
   //    于是“每次启动后第一次点‘历史剧本’”都会把用户的剧本与底图编辑**静默回退**。
   //    “同 key 覆盖”留给用户在剧本工具栏明确按下的“导入剧本数据（合并：同 key 覆盖）”。
-  const result = await window.sitianAPI.loadScenarios();
-  if (result?.success && result.data) {
-    // 2026-12-18：项目态下画布事实源是项目文件，知识库缓存走 fillMissingOnly 只补缺。
-    // 两边 key 一个不缺时 importFromScenariosJson 是纯 no-op，但它仍会把整份缓存做一遍
-    // 日期迁移 / 账本归一（进卡片墙本来是 0.9s 长任务的一部分）。先做 O(key) 的缺键检查：
-    // 真缺才进合并，不缺就跳过（与 fillMissingOnly 的“已有的优先”语义一致）。
-    const incScenarios = result.data.scenarios || {};
-    const incBaseMaps = result.data.baseMaps || {};
-    const hasMissing = Object.keys(incScenarios).some((k) => !(k in (store.scenarios || {})))
-      || Object.keys(incBaseMaps).some((k) => !(k in (store.baseMaps || {})));
-    if (hasMissing) store.importFromScenariosJson(result.data, { fillMissingOnly: true });
+  try {
+    const result = await window.sitianAPI.loadScenarios();
+    if (result?.success && result.data) {
+      // 2026-12-18：项目态下画布事实源是项目文件，知识库缓存走 fillMissingOnly 只补缺。
+      // 两边 key 一个不缺时 importFromScenariosJson 是纯 no-op，但它仍会把整份缓存做一遍
+      // 日期迁移 / 账本归一（进卡片墙本来是 0.9s 长任务的一部分）。先做 O(key) 的缺键检查：
+      // 真缺才进合并，不缺就跳过（与 fillMissingOnly 的“已有的优先”语义一致）。
+      const incScenarios = result.data.scenarios || {};
+      const incBaseMaps = result.data.baseMaps || {};
+      const hasMissing = Object.keys(incScenarios).some((k) => !(k in (store.scenarios || {})))
+        || Object.keys(incBaseMaps).some((k) => !(k in (store.baseMaps || {})));
+      if (hasMissing) store.importFromScenariosJson(result.data, { fillMissingOnly: true });
+    }
+  } finally {
+    // 卡片墙（2026-10-17 P0）：先选剧本再进编辑器。
+    // harness 注入 `__SKIP_SCENARIO_PICKER` 时直达编辑器 —— 30+ 个既有用例的
+    // “点历史剧本 → ScenarioMap 挂载”路径逐字不变（同免责声明种子的跳过开关手法）。
+    scenarioEntering.value = false;
+    scenarioPickerVisible.value = !window.__SKIP_SCENARIO_PICKER;
   }
-  // 卡片墙（2026-10-17 P0）：先选剧本再进编辑器。
-  // harness 注入 `__SKIP_SCENARIO_PICKER` 时直达编辑器 —— 30+ 个既有用例的
-  // “点历史剧本 → ScenarioMap 挂载”路径逐字不变（同免责声明种子的跳过开关手法）。
-  scenarioInitialId.value = '';
-  scenarioOpenManager.value = false;
-  scenarioPickerVisible.value = !window.__SKIP_SCENARIO_PICKER;
-  scenarioMode.value = true;
 }
 
 /** 卡片墙选中一张卡 / 点“进入编辑器”/ 空态“新建剧本” */
@@ -2593,6 +2608,26 @@ async function clearCoordinateCache() {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* 2026-12-19 进历史剧本的读取等待（data-testid=scenario-loading）：点击后立刻有可见反馈 */
+.scenario-loading {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #c7d2de;
+  font-size: 14px;
+}
+.scenario-loading-dot {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(148, 163, 184, 0.35);
+  border-top-color: #7fb0ff;
+  border-radius: 50%;
+  animation: scenario-loading-spin 0.8s linear infinite;
+}
+@keyframes scenario-loading-spin { to { transform: rotate(360deg); } }
 
 .toolbar {
   display: flex;
