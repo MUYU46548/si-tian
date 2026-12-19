@@ -937,7 +937,10 @@ export function createLabelLayers() {
       // 瀹佸彲鎸夐潰绉暀 N 涓ぇ鐨勶紝鍏朵綑涓㈠純锛堢敤鎴凤細绯婃垚涓€鐗囨瘮涓嶆樉绀烘洿绯燂級銆?
       const provCands = labels.filter((l) => l.kind === 'province');
       const cap = Math.max(60, Math.min(400, Math.round((W * H) / 9000)));
-      if (provCands.length > cap) {
+      // 2026-12-19（用户：方块省里明明有空间写字却不显示，隔壁却写得下）：
+      // 原型（quiet 窗口 plan）不再用“取面积最大的前 N 个”做一刀切候选上限 ——
+      // 省名是否显示交给 fit/避让（写不下才不画），不许同样大小的省随机丢一半。
+      if (!quiet && provCands.length > cap) {
         const keep = new Set(provCands.slice()
           .sort((a, b) => (Number(b.area) || 0) - (Number(a.area) || 0))
           .slice(0, cap));
