@@ -1,4 +1,4 @@
-﻿// utils/diplomacyActions.js — EU4 式外交动作（粗模型 v1，2026-12-19）
+// utils/diplomacyActions.js — EU4 式外交动作（粗模型 v1，2026-12-19）
 //
 // 用户 2026-12-19：“账本视图没多大意义。我要的就是 EU4 式那种复杂外交系统（其实也没多复杂，
 // 很粗糙，而且本机就有离线版 WIKI）。” —— 本模块按本机离线 EU4 wiki（`E:\Games\EU4_WIKI_1.37\wiki`，
@@ -240,7 +240,7 @@ export function buildDiploActionDraft(actionId, ctx) {
       const cap = st.aIsSuzerainOfB ? 200 : 100;
       const to = Math.min(cap, nextV(vA, 25));
       drafts.push(opDraft(a, b, to, year));
-      return { ok: true, id: actionId, drafts, message: text({ a: na, b: nb, from: vA, to }) };
+      return { ok: true, id: actionId, drafts, message: text({ a: na, b: nb, from: vA, to, cap }) };
     }
     case 'gift': {
       const to = nextV(vA, 25);

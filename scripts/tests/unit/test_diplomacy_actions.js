@@ -79,6 +79,7 @@ function runTests() {
   check('a2 改善关系 +25 / 一般上限 +100 / 附庸上限 +200；赠送礼物 +25；观点夹在 ±200', () => {
     let e = [];
     for (let i = 0; i < 4; i++) { const r = run(e, 'A', 'B', 100 + i, 'improve'); e = r.events; }
+    assert(/上限 100/.test(run([], 'A', 'B', 100, 'improve').msg), '改善关系的回执必须写明上限（不能出现 undefined）');
     assert(L.opinionBetween(e, 'A', 'B', at(110)).value === 100, `4 次改善应到上限 100，实际 ${L.opinionBetween(e, 'A', 'B', at(110)).value}`);
     assert(act(ctx(e, 'A', 'B', 110), 'improve').enabled === false, '到上限后改善关系必须禁用');
     let g = run(e, 'A', 'B', 111, 'gift');
