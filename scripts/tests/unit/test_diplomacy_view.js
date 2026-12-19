@@ -50,8 +50,9 @@ function checkLedgerLogic() {
   assert(L.EVENT_TYPES.opinion.effect === null, 'opinion 的 effect 必须是 null（不改关系）');
   const ok1 = L.makeEvent({ type: 'opinion', actors: ['A', 'B'], from: '100', data: { value: 42 } }, { existing: [] });
   assert(ok1.ok && ok1.event.data.value === 42, `合法好感事件应通过：${JSON.stringify(ok1.errors)}`);
-  const badVal = L.validateEvent({ type: 'opinion', actors: ['A', 'B'], from: '100', data: { value: 200 } });
-  assert(badVal.errors.some((e) => e.includes('超出范围')), '好感 200 必须被拒（-100~100）');
+  const badVal = L.validateEvent({ type: 'opinion', actors: ['A', 'B'], from: '100', data: { value: 300 } });
+  assert(L.OPINION_MIN === -200 && L.OPINION_MAX === 200, '好感/观点值域必须是 -200 ~ 200（EU4 wiki 外交）');
+  assert(badVal.errors.some((e) => e.includes('超出范围')), '好感 300 必须被拒（-200~200）');
   const badNaN = L.validateEvent({ type: 'opinion', actors: ['A', 'B'], from: '100' });
   assert(badNaN.errors.some((e) => e.includes('数值')), '超过 100 或没给 value 必须报错');
   const undirected = L.validateEvent({ type: 'opinion', actors: ['A'], from: '100', data: { value: 1 } });
@@ -95,7 +96,7 @@ function checkPanelSource(panel) {
   const mm = panel.match(/const MATRIX_MAX = (\d+)/);
   assert(mm && Number(mm[1]) >= 14, `MATRIX_MAX 必须 ≥ 14（用户项目 14 个势力，旧 12 导致矩阵消失），实际 ${mm && mm[1]}`);
   // 类型清单仍从 EVENT_TYPE_LIST 派生（不手抄）
-  assert(/EVENT_TYPE_LIST[\s\S]{0,120}\.map\(/.test(panel), '类型清单必须从 EVENT_TYPE_LIST 派生');
+  assert(/EVENT_TYPE_LIST[\s\S]{0,400}\.map\(/.test(panel), '类型清单必须从 EVENT_TYPE_LIST 派生');
   // 旧能力不许丢
   for (const id of ['diplomacy-panel', 'diplomacy-a', 'diplomacy-b', 'diplomacy-matrix', 'diplomacy-type',
     'diplomacy-add', 'diplomacy-close']) {

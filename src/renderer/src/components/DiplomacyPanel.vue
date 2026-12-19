@@ -30,6 +30,10 @@ import {
   OPINION_MIN, OPINION_MAX,
 } from '../utils/scenarioEventLedger';
 import { polityName, polityColor, formatDate } from '../utils/scenarioTimeline';
+import {
+  getDiploActions, buildDiploActionDraft, diploState, diploRelationPartners,
+  DIPLO_ACTION_GROUPS,
+} from '../utils/diplomacyActions';
 
 /** 矩阵上限：超过这个数就不画（表格可滚动；2026-12-19 从 12 提到 40 —— 用户的验收项目有 14 个势力，
     旧上限让关系矩阵整个消失，用户以为“根本没有外交视图”） */
@@ -231,7 +235,7 @@ function shortName(p) {
 // 类型清单从 EVENT_TYPE_LIST 取（不含“独立”：它是有方向的一次性事件，语义容易录反，
 // 真要录可以在后续把“甲/乙谁从谁独立”单独做成一句白话，而不是塞进同一排下拉）。
 const COMPOSE_TYPES = EVENT_TYPE_LIST
-  .filter((id) => id !== 'independence' && id !== 'opinion')
+  .filter((id) => !['independence', 'opinion', 'royal_marriage', 'royal_marriage_end', 'truce', 'break_alliance', 'casus_belli'].includes(id))
   .map((id) => ({ id, label: typeLabel(id) }));
 
 const draftType = ref('alliance');
@@ -343,7 +347,9 @@ function submitOpinion() {
 
 // ── 批量编辑外交关系（2026-12-19 用户要求）──────────────────────────────────
 // 固定甲、勾选多位乙 → 每位各记一条同类型/同起止的事件；整批一次写入 = 一条撤销。
-const BATCH_TYPES = EVENT_TYPE_LIST.map((id) => ({ id, label: typeLabel(id) }));
+const BATCH_TYPES = EVENT_TYPE_LIST
+  .filter((id) => !['independence', 'royal_marriage', 'royal_marriage_end', 'truce', 'break_alliance', 'casus_belli'].includes(id))
+  .map((id) => ({ id, label: typeLabel(id) }));
 const batchType = ref('alliance');
 const batchA = ref('');
 const batchB = ref([]);
@@ -405,6 +411,36 @@ function submitBatch() {
   } else {
     batchOk.value = false;
     batchMsg.value = `没有写入：${((r && r.errors) || []).join('；') || '未知原因'}`;
+  }
+}
+
+// ── EU4 式外交动作（2026-12-19；数值/规则抄自本机离线 EU4 wiki，见 utils/diplomacyActions.js 文件头）──
+// 状态全部由账本推导（diploState：观点 / 战争 / 同盟 / 联姻 / 附庸 / 宿敌 / 停战 / 宣战理由）。
+// 每个动作产出 0..N 条事件草稿 → store.addTimelineEvents（一条撤销）。
+const diploCtx = computed(() => ({
+  events: events.value, aId: aId.value, bId: bId.value, atDate: queryDate.value,
+  polities: polities.value, relationLimit: 4, nameOf: (id) => polityName(scenario.value, id),
+}));
+const diploNow = computed(() => diploState(events.value, aId.value, bId.value, queryDate.value));
+const diploActions = computed(() => getDiploActions(diploCtx.value));
+const diploActionGroups = DIPLO_ACTION_GROUPS;
+const relationLimitNow = computed(() => ({
+  used: diploRelationPartners(events.value, aId.value, queryDate.value, polities.value).length,
+  limit: 4,
+}));
+const actionMsg = ref('');
+const actionOk = ref(true);
+function runDiploAction(act) {
+  if (!props.scenarioId || !act || !act.enabled) return;
+  const r = buildDiploActionDraft(act.id, diploCtx.value);
+  if (!r.ok) { actionOk.value = false; actionMsg.value = r.message; return; }
+  const wr = store.addTimelineEvents(props.scenarioId, r.drafts);
+  if (wr && wr.ok) {
+    actionOk.value = true;
+    actionMsg.value = `${r.message} · 已写入（一条撤销，Ctrl+Z 可撤回）`;
+  } else {
+    actionOk.value = false;
+    actionMsg.value = `没有写入：${((wr && wr.errors) || []).join('；') || '未知原因'}`;
   }
 }
 </script>
@@ -512,6 +548,44 @@ function submitBatch() {
         <span v-if="scenario && !events.length" class="text-[11px] text-amber-200">该剧本没有时间线事件</span>
       </div>
 
+      <!-- EU4 式外交（2026-12-19 用户要求）：状态徽标 + 分组动作。数值/规则抄自本机离线 EU4 WIKI
+           （build/eu4-wiki/）；状态全部由账本推导；动作经 store.addTimelineEvents 一次写入（一条撤销）。 -->
+      <div v-if="polities.length >= 2" class="mb-3 rounded-lg border border-slate-700 bg-slate-800/60 p-3" data-testid="diplomacy-actions">
+        <div class="mb-2 flex flex-wrap items-center gap-2">
+          <span class="text-[12px] font-semibold text-slate-200">EU4 式外交</span>
+          <span class="text-[11px] text-slate-400">{{ nameA }} × {{ nameB }} · {{ dateText }}</span>
+          <span class="text-[10px] text-slate-500">数值取自本机离线 EU4 WIKI（粗模型；未建模项见悬停/卡片说明）</span>
+        </div>
+        <div class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-300" data-testid="diplomacy-status">
+          <span>观点：{{ nameA }} 对 {{ nameB }} <b data-testid="diplo-op-ab">{{ diploNow.opAB.known ? diploNow.opAB.value : 0 }}</b>
+            · {{ nameB }} 对 {{ nameA }} <b data-testid="diplo-op-ba">{{ diploNow.opBA.known ? diploNow.opBA.value : 0 }}</b></span>
+          <span v-if="diploNow.atWar" class="rounded bg-rose-900/60 px-1.5 py-0.5 text-rose-200" data-testid="diplo-flag-war">战争中</span>
+          <span v-if="diploNow.allied" class="rounded bg-emerald-900/60 px-1.5 py-0.5 text-emerald-200" data-testid="diplo-flag-alliance">同盟</span>
+          <span v-if="diploNow.married" class="rounded bg-fuchsia-900/60 px-1.5 py-0.5 text-fuchsia-200" data-testid="diplo-flag-marriage">王室联姻</span>
+          <span v-if="diploNow.aIsSuzerainOfB" class="rounded bg-amber-900/60 px-1.5 py-0.5 text-amber-200">甲是乙的宗主</span>
+          <span v-if="diploNow.aIsVassalOfB" class="rounded bg-amber-900/60 px-1.5 py-0.5 text-amber-200">甲是乙的藩属</span>
+          <span v-if="diploNow.rivals" class="rounded bg-orange-900/60 px-1.5 py-0.5 text-orange-200" data-testid="diplo-flag-rival">宿敌</span>
+          <span v-if="diploNow.truce" class="rounded bg-slate-700 px-1.5 py-0.5 text-slate-200" data-testid="diplo-flag-truce">停战至 {{ diploNow.truce.until ? diploNow.truce.until.y : '' }}</span>
+          <span v-if="diploNow.cbAB" class="rounded bg-sky-900/60 px-1.5 py-0.5 text-sky-200" data-testid="diplo-flag-cb">甲有对乙的宣战理由（至 {{ diploNow.cbAB.until ? diploNow.cbAB.until.y : '' }}）</span>
+          <span v-if="diploNow.cbBA" class="rounded bg-sky-900/60 px-1.5 py-0.5 text-sky-200">乙有对甲的宣战理由（至 {{ diploNow.cbBA.until ? diploNow.cbBA.until.y : '' }}）</span>
+          <span class="text-slate-500" data-testid="diplo-relation-limit">外交关系 {{ relationLimitNow.used }} / {{ relationLimitNow.limit }}</span>
+        </div>
+        <div class="space-y-1.5" data-testid="diplo-action-list">
+          <div v-for="g in diploActionGroups" :key="'dg-' + g" class="flex flex-wrap items-center gap-1.5">
+            <span class="w-8 shrink-0 text-[10px] text-slate-500">{{ g }}</span>
+            <button v-for="act in diploActions.filter((x) => x.group === g)" :key="'da-' + act.id" type="button"
+                    class="cursor-pointer rounded border px-2 py-0.5 text-[11px] disabled:cursor-not-allowed disabled:opacity-35"
+                    :class="act.id === 'declare_war' ? 'border-rose-700 bg-rose-900/40 text-rose-200 hover:bg-rose-900/70' : 'border-slate-600 bg-slate-800 text-slate-200 hover:bg-slate-700'"
+                    :disabled="!act.enabled" :title="act.enabled ? act.desc : (act.reason || act.desc)"
+                    :data-testid="'diplo-act-' + act.id" @click="runDiploAction(act)">{{ act.label }}</button>
+          </div>
+        </div>
+        <div class="mt-1 text-[10px] leading-relaxed text-slate-500" data-testid="diplo-action-hint">
+          {{ (diploActions.find((x) => x.enabled) || {}).desc || '当前没有可执行的动作 —— 看按钮悬停里的原因' }}
+        </div>
+        <div v-if="actionMsg" class="mt-1 text-[11px] leading-relaxed" :class="actionOk ? 'text-emerald-300' : 'text-rose-300'" data-testid="diplo-action-msg">{{ actionMsg }}</div>
+      </div>
+
       <!-- 补录一条关系（A1，2026-11-05）：读与写在同一块面板里 —— 看的是事件账本，
            递进去的也是同一条账本（store.addTimelineEvent = 唯一写口，一条 undo） -->
       <div
@@ -604,9 +678,9 @@ function submitBatch() {
             </span>
             <label class="flex flex-col gap-0.5 text-[11px] text-slate-400">
               好感数值
-              <input v-model="opinionValue" type="number" min="-100" max="100" step="5"
+              <input v-model="opinionValue" type="number" :min="OPINION_MIN" :max="OPINION_MAX" step="5"
                      class="w-20 rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-100"
-                     data-testid="diplomacy-opinion-input" title="好感数值 -100 ~ 100" />
+                     data-testid="diplomacy-opinion-input" title="好感数值 -200 ~ 200" />
             </label>
             <label class="flex flex-col gap-0.5 text-[11px] text-slate-400">
               方向
@@ -671,9 +745,9 @@ function submitBatch() {
             </select>
           </label>
           <label v-if="batchType === 'opinion'" class="flex flex-col gap-0.5 text-[11px] text-slate-400">好感数值
-            <input v-model="batchValue" type="number" min="-100" max="100" step="5"
+            <input v-model="batchValue" type="number" :min="OPINION_MIN" :max="OPINION_MAX" step="5"
                    class="w-20 rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-100"
-                   data-testid="diplomacy-batch-value" title="-100 ~ 100" />
+                   data-testid="diplomacy-batch-value" title="-200 ~ 200" />
           </label>
           <label class="flex flex-col gap-0.5 text-[11px] text-slate-400">起（年）
             <input v-model="batchFrom" type="number"

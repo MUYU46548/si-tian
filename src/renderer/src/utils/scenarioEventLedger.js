@@ -87,9 +87,10 @@ const RELATION_CAMP = {
 // `directed` = 有方向（actors[0] → actors[1]）；其余类型在**所有配对**上对称生效
 // `instant`  = 一次性事件（`to` 无意义；给了只 warn，不报错 —— 用户可能想记“和约有效期”，
 //              那就该用 alliance/friendship 这类有窗口的类型）
-/** 好感（opinion）值域：-100（死敌）~ 100（铁杆）；只对 `type === 'opinion'` 的事件生效 */
-export const OPINION_MIN = -100;
-export const OPINION_MAX = 100;
+/** 好感/观点（opinion）值域：-200 ~ +200（EU4 外交：关系的上限与下限为 +200 / -200，离线 wiki `外交` 页原文）
+ *  只对 `type === 'opinion'` 的事件生效 */
+export const OPINION_MIN = -200;
+export const OPINION_MAX = 200;
 
 export const EVENT_TYPES = {
   war: {
@@ -119,8 +120,28 @@ export const EVENT_TYPES = {
   },
   opinion: {
     // 2026-12-19（用户：要看好感度视图）：有方向的数值好感 —— actors[0] 对 actors[1] 的好感，
-    // 值放在 `data.value`（-100 ~ 100）；不改关系（effect: null），只供好感度视图查询。
+    // 值放在 `data.value`（-200 ~ 200，EU4 观点上下限）；不改关系（effect: null），只供好感度视图/外交动作查询。
     label: '好感', effect: null, directed: true, instant: false, minActors: 2,
+  },
+  royal_marriage: {
+    // 2026-12-19（EU4 式外交，wiki `王室联姻`）：双方有联姻 → 互相 +25 关系；不占关系矩阵标签（effect null）
+    label: '王室联姻', effect: null, directed: false, instant: false, minActors: 2,
+  },
+  royal_marriage_end: {
+    // 终止王室联姻（wiki：目标对本国 -75 关系；稳定/威望惩罚本模型未建）
+    label: '终止联姻', effect: null, directed: false, instant: true, minActors: 2,
+  },
+  truce: {
+    // 2026-12-19（wiki `停战`）：停战期内不可再宣战；无条件和平 5 年（5 + 0.1×战争分数）
+    label: '停战', effect: null, directed: false, instant: false, minActors: 2,
+  },
+  break_alliance: {
+    // 2026-12-19（wiki `同盟`）：废除同盟 = 中立关系覆盖 + 5 年停战 + 双方 -50 观点（观点由动作额外写 opinion 事件）
+    label: '断盟', effect: RELATIONS.NEUTRAL, directed: false, instant: true, minActors: 2,
+  },
+  casus_belli: {
+    // 2026-12-19（wiki `宣战理由`）：有方向的 1 年宣战理由（如被侮辱后）；effect null，不进关系矩阵
+    label: '宣战理由', effect: null, directed: true, instant: false, minActors: 2,
   },
 };
 
