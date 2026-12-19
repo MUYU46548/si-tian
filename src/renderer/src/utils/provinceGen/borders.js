@@ -274,6 +274,59 @@ export function smoothChain(points, closed = false, iters = 2, opts = {}) {
 }
 
 /**
+ * 链级 RDP 简化（2026-12-19）：一条共边链**只简化一次**，两侧省拿的是同一份点。
+ *
+ * 为什么不能在环上做：验收夹具 `make_cells_accept_scene.mjs` 原来对每个省环各自
+ * `simplifyRing(rdp)` —— 两侧省锚点不同 → 共边被简化成两串不同的点 →
+ * `buildEdgeIndex` 认不出是共边 → 海区线/省界突然断掉（实测 1600×1000 场景：
+ * 1227 条海区共边里有 205 处悬空端；链级简化后为 0）。链级简化保留链端点（交点），
+ * 所以两岸/三叉点仍与相邻链逐位相同。
+ */
+function rdpOpen(pts, eps) {
+  const n = pts.length;
+  if (n <= 2 || !(eps > 0)) return pts.slice();
+  const keep = new Uint8Array(n);
+  keep[0] = 1;
+  keep[n - 1] = 1;
+  const stack = [[0, n - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    if (b <= a + 1) continue;
+    const A = pts[a], B = pts[b];
+    const dx = B.x - A.x, dy = B.y - A.y;
+    const den = dx * dx + dy * dy;
+    let maxD2 = -1, idx = -1;
+    for (let i = a + 1; i < b; i++) {
+      const P = pts[i];
+      let d2;
+      if (den < 1e-12) d2 = (P.x - A.x) ** 2 + (P.y - A.y) ** 2;
+      else {
+        const t = Math.max(0, Math.min(1, ((P.x - A.x) * dx + (P.y - A.y) * dy) / den));
+        d2 = (P.x - (A.x + t * dx)) ** 2 + (P.y - (A.y + t * dy)) ** 2;
+      }
+      if (d2 > maxD2) { maxD2 = d2; idx = i; }
+    }
+    if (idx > 0 && maxD2 > eps * eps) {
+      keep[idx] = 1;
+      stack.push([a, idx], [idx, b]);
+    }
+  }
+  const out = [];
+  for (let i = 0; i < n; i++) if (keep[i]) out.push(pts[i]);
+  return out;
+}
+
+/** 链级简化入口：开链保留两端；闭链首尾重合（简化后去重尾点、不足 3 点退回原环） */
+export function simplifyChain(points, closed, eps) {
+  if (!(eps > 0) || !Array.isArray(points) || points.length < 3) return points;
+  if (!closed) return rdpOpen(points, eps);
+  const loop = points.concat([points[0]]);
+  const s = rdpOpen(loop, eps);
+  s.pop();
+  return s.length >= 3 ? s : points;
+}
+
+/**
  * 省界全链：取边 → 接链 → 每链平滑一次。链上带两侧的省号与格号（组装环要用）。
  */
 export function buildProvinceBorders(cells, labels, o = {}) {
@@ -284,9 +337,11 @@ export function buildProvinceBorders(cells, labels, o = {}) {
   const raw = chainEdges(edges);
   const iters = Number.isFinite(o.smoothIters) ? o.smoothIters : 1;
   const amp = Number.isFinite(o.noiseAmp) ? o.noiseAmp : 0;
+  const rdpEps = Number.isFinite(o.rdpEps) ? Math.max(0, o.rdpEps) : 0;
   let pts = 0;
   const chains = raw.map((ch) => {
-    const points = smoothChain(ch.points, ch.closed, iters, { amplitude: amp });
+    const smoothed = smoothChain(ch.points, ch.closed, iters, { amplitude: amp });
+    const points = rdpEps > 0 ? simplifyChain(smoothed, ch.closed, rdpEps) : smoothed;
     pts += points.length;
     const seg = edges[ch.segs[0]] || null;
     return {
@@ -476,6 +531,7 @@ export function buildProvinceRings(cells, labels, borders) {
 export function buildCoastRings(cells, labels, o = {}) {
   const smoothIters = o.smoothIters == null ? 1 : o.smoothIters;
   const amp = Number.isFinite(o.noiseAmp) ? o.noiseAmp : 0;
+  const rdpEps = Number.isFinite(o.rdpEps) ? Math.max(0, o.rdpEps) : 0;
   const tc = withMapBoundarySegments(cells, labels);
   const { edges } = provinceBorderEdges(tc, labels);
   // 2026-12-19：跳过图幅边界段 —— 陆地顶到图幅边时那是地图边缘，不是海岸线。
@@ -484,7 +540,9 @@ export function buildCoastRings(cells, labels, o = {}) {
   const rings = [];
   for (const ch of chains) {
     if (!ch || !ch.points || ch.points.length < 4) continue;
-    rings.push(ch.closed ? smoothChain(ch.points, true, smoothIters, { amplitude: amp }) : ch.points.slice());
+    let pts = ch.closed ? smoothChain(ch.points, true, smoothIters, { amplitude: amp }) : ch.points.slice();
+    if (rdpEps > 0) pts = simplifyChain(pts, ch.closed, rdpEps);
+    rings.push(pts);
   }
   return rings;
 }

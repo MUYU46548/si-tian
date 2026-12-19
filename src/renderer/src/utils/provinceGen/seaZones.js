@@ -320,9 +320,10 @@ export function buildSeaZoneGeometry(cells, sea, o = {}) {
   }
   const iters = Number.isFinite(o.smoothIters) ? o.smoothIters : 1;
   const amp = Number.isFinite(o.noiseAmp) ? o.noiseAmp : 0;
+  const rdpEps = Number.isFinite(o.rdpEps) ? Math.max(0, o.rdpEps) : 0;
   // 2026-12-19：`buildProvinceBorders` 内部会补图幅边界段（withMapBoundarySegments），
   // 这里不再自己补 —— 否则重复追加边界段。
-  const borders = buildProvinceBorders(cells, sea.labels, { smoothIters: iters, noiseAmp: amp });
+  const borders = buildProvinceBorders(cells, sea.labels, { smoothIters: iters, noiseAmp: amp, rdpEps });
   const rings = buildProvinceRings(cells, sea.labels, borders);
   return { borders, rings };
 }

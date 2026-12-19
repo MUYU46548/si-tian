@@ -39,7 +39,13 @@ const PROVINCES = Number(arg('provinces', 5228)) || 5228;
 const POLITIES = Number(arg('polities', 300)) || 300;
 const SEED = Number(arg('seed', 7)) || 7;
 const SMOOTH = Number(arg('smooth', 5)) || 5;   // 省界/海岸 Chaikin 次数
-const RDP_EPS = Number(arg('rdp', 1.5)) || 1.5; // 平滑后按世界单位简化（控体积，10% 档 0.15px）
+// 平滑后按世界单位简化（控体积，10% 档 0.15px）；`--rdp 0` = 不简化（与产品生成一致，画质验收用）
+const RDP_EPS = (() => {
+  const v = arg('rdp', '');
+  if (v === '') return 1.5;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(0, n) : 1.5;
+})();
 const LAND = Number(arg('land', 0.46)) || 0.46;
 const UNOWNED_SHARE = Math.max(0, Number(arg('unowned-share', 0.08)) || 0); // 0 = 不要无主区
 // 2026-12-19 返工（S1=B）：EU4 式海区 = 完整大多边形（近海/内海/远海只是属性）。
@@ -118,37 +124,6 @@ function colorGraph(n, adj, paletteSize = 40) {
   return { color, colors: used };
 }
 
-function rdp(pts, eps) {
-  if (!pts || pts.length < 3) return pts ? pts.slice() : [];
-  const a = pts[0], b = pts[pts.length - 1];
-  let maxD = -1, idx = 0;
-  const dx = b.x - a.x, dy = b.y - a.y;
-  const den = dx * dx + dy * dy;
-  for (let i = 1; i < pts.length - 1; i++) {
-    const p = pts[i];
-    let d;
-    if (den < 1e-12) d = (p.x - a.x) ** 2 + (p.y - a.y) ** 2;
-    else {
-      const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / den));
-      d = (p.x - (a.x + t * dx)) ** 2 + (p.y - (a.y + t * dy)) ** 2;
-    }
-    if (d > maxD) { maxD = d; idx = i; }
-  }
-  if (maxD > eps * eps) {
-    const left = rdp(pts.slice(0, idx + 1), eps);
-    const right = rdp(pts.slice(idx), eps);
-    return left.slice(0, -1).concat(right);
-  }
-  return [a, b];
-}
-function simplifyRing(ring, eps) {
-  if (!ring || ring.length < 4) return ring;
-  const closed = ring.concat([ring[0]]);
-  const s = rdp(closed, eps);
-  s.pop();
-  return s.length >= 3 ? s : ring;
-}
-
 async function main() {
   const { buildCells } = await imp('provinceGen/cells.js');
   const { buildTerrain } = await imp('provinceGen/terrain.js');
@@ -179,19 +154,18 @@ async function main() {
   console.log(`[3/6] provinces ${Date.now() - t2}ms · ${provinces.count}（每省约 ${(cells.count / provinces.count).toFixed(1)} 格）`);
 
   const t3 = Date.now();
-  const borders = buildProvinceBorders(cells, provinces.labels, { smoothIters: SMOOTH });
+  // 2026-12-19：RDP 改到**链级**（borders.js#simplifyChain，一条共边链只简化一次）——
+  // 旧写法逐环 simplifyRing 会把相邻两省共边简化成两串不同的点，buildEdgeIndex 认不出共边
+  // → 海区线/省界断掉（1600×1000 场景实测 205 处悬空端）。链级简化两侧拿同一份点。
+  const borders = buildProvinceBorders(cells, provinces.labels, { smoothIters: SMOOTH, rdpEps: RDP_EPS });
   const rings = buildProvinceRings(cells, provinces.labels, borders);
-  const coastRings = buildCoastRings(cells, provinces.labels, { smoothIters: SMOOTH });
+  const coastRings = buildCoastRings(cells, provinces.labels, { smoothIters: SMOOTH, rdpEps: RDP_EPS });
   const sea = growSeaZones(cells, terrain, {
     zoneArea: SEA_AREA,
     provinceCount: provinces.count,
     rng: rngOf(SEED + 5),
   });
-  const seaGeo = buildSeaZoneGeometry(cells, sea, { smoothIters: SMOOTH });
-  // 平滑后 RDP：磨掉台阶但保住形状；同时把 JSON 体积压回可写范围
-  for (const rs of rings.rings) for (let i = 0; i < rs.length; i++) rs[i] = simplifyRing(rs[i], RDP_EPS);
-  for (let i = 0; i < coastRings.length; i++) coastRings[i] = simplifyRing(coastRings[i], RDP_EPS);
-  for (const rs of seaGeo.rings.rings) for (let i = 0; i < rs.length; i++) rs[i] = simplifyRing(rs[i], RDP_EPS);
+  const seaGeo = buildSeaZoneGeometry(cells, sea, { smoothIters: SMOOTH, rdpEps: RDP_EPS });
   console.log(`[4/6] rings/coast ${Date.now() - t3}ms · ${rings.rings.length} 环 / ${coastRings.length} 海岸 / 海区 ${sea.count}（近海 ${sea.stats.coastalZones} / 内海 ${sea.stats.inlandZones} / 远海 ${sea.stats.openZones}）`);
 
   const padj = provinceAdjacency(cells, provinces.labels, provinces.count);
