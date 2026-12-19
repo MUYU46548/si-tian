@@ -77,7 +77,7 @@
 
 | 命令 | 什么时候用 |
 |---|---|
-| `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare a b]` | 像素基线对拍。**只在验收/发版点重立**（见下「基线政策」）。**当前基线 = `v20261219a`**（`hash a3c74094` / `hashNoLabels 83d3b10` / `riverHash c256286c`；2026-12-19 验收点重立：正式地图图框 + 图外桌面色（南北极线/字只在全球图 `heightmap.mapScope=1` 画）+ `fitToView` 改按 heightmap 整幅图幅取景 + 政治档海区线；这枚 fixture 不跑 cells 生成器，边缘摆动/高纬破碎不进基线）。作废：`v20261216a` / `v20261210a` / `v20261207d` / `v20261207c` / `v20261207a` / `v20261206f` 及更早。 |
+| `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare a b]` | 像素基线对拍。**只在验收/发版点重立**（见下「基线政策」）。**最近一次 = `v20261219a`**（`hash a3c74094` / `hashNoLabels 83d3b10` / `riverHash c256286c`；2026-12-19 验收点重立：正式地图图框 + 图外桌面色（南北极线/字只在全球图 `heightmap.mapScope=1` 画）+ `fitToView` 改按 heightmap 整幅图幅取景 + 政治档海区线；这枚 fixture 不跑 cells 生成器，边缘摆动/高纬破碎不进基线）。**2026-12-19 晚国界带改画法后已作废，待下次验收点重立**（同一天不立第二个 tag）。作废：`v20261216a` / `v20261210a` / `v20261207d` / `v20261207c` / `v20261207a` / `v20261206f` 及更早。 |
 | `python scripts/tests/tools/shot_real_project.py --zoom N --focus center` | 真实项目截图（只读）。**日常观感验收的主力**：同机位拍改前/改后两串，自己 `read_image` 看 |
 | `python scripts/tests/tools/probe_scale_frames.py --project <f> --key <k>` | 规模帧时间（开图 / 暖帧 / 平移 / 放大），性能账唯一入口 |
 | `python scripts/tests/tools/probe_toolbar_row_styles.py [--compare]` | 动工具栏 CSS 前留底、改完对拍（84 个按钮 computedStyle） |
