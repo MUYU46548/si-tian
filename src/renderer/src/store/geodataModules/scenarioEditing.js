@@ -1520,10 +1520,16 @@ export function createScenarioEditingModule(ctx) {
       order: (base?.order || 0) + 1,
       description: overrides.description || '',
       sourceNote: overrides.sourceNote || '',
-      polities: overrides.polities || base?.polities || [],
+      polities: overrides.polities || JSON.parse(JSON.stringify(base?.polities || [])),
       ownership: JSON.parse(JSON.stringify(base?.ownership || {})),
       labels: JSON.parse(JSON.stringify(base?.labels || [])),
       markers: JSON.parse(JSON.stringify(base?.markers || [])),
+      // 2026-12-19（用户：基于上个剧本的节点拷贝做下一个时间节点）：外交/好感账本也随“继承上一时代”
+      // 整份深拷贝（绝对年份照旧；上一代到期的事件自然失效）。changeEvents 仍不继承（日期落在上一代
+      // 区间，见上一条注释）。polities 也改成深拷贝 —— 旧实现与上一剧本共用同一数组引用。
+      ...(Array.isArray(base?.timelineEvents) && base.timelineEvents.length
+        ? { timelineEvents: JSON.parse(JSON.stringify(base.timelineEvents)) }
+        : {}),
       createdAt: now,
       updatedAt: now,
       ...overrides,
@@ -2597,6 +2603,45 @@ export function createScenarioEditingModule(ctx) {
     // 落盘由 applyTimelineEvents 统一调度（undo / redo 同一条防抖）——这里不再同步 saveScenarios()：
     // 8MB 项目一次同步导出要 100ms+，录入一条事件不该卡一下（与涂归属 2026-10-20 的口径一致）。
     return { ok: true, event: r.event, events: r.events, warnings: r.warnings || [] };
+  }
+
+  /**
+   * 批量录入多条历史事件（**一条 undo**；2026-12-19 外交视图“批量编辑关系”）。
+   * 全有或全无：任何一条校验不过就整体拒绝并逐条点名（半批写进去比不写更难查）。
+   * 一条 `execute` → 撤销/保存同走 `applyTimelineEvents`（与单条录入同一落盘链）。
+   */
+  function addTimelineEvents(scenarioId, drafts) {
+    const scenario = scenarios.value[scenarioId];
+    if (!scenario) return { ok: false, errors: ['剧本不存在'], warnings: [] };
+    const list = Array.isArray(drafts) ? drafts : [];
+    if (!list.length) return { ok: false, errors: ['没有要录入的事件'], warnings: [] };
+    const before = timelineEventsOf(scenario).slice();
+    let working = { ...scenario, timelineEvents: before };
+    const created = [];
+    const errors = [];
+    const warnings = [];
+    for (let i = 0; i < list.length; i++) {
+      const r = appendEvent(working, list[i], {
+        polities: scenario.polities || [],
+        era: scenario.era || {},
+        nameOf: (id) => polityNameOf(scenario, id),
+      });
+      if (!r.ok) {
+        errors.push(`第 ${i + 1} 条：${(r.errors || []).join('；')}`);
+        continue;
+      }
+      working = { ...working, timelineEvents: r.events };
+      created.push(r.event);
+      for (const w of (r.warnings || [])) warnings.push(`第 ${i + 1} 条：${w}`);
+    }
+    if (errors.length) return { ok: false, errors, warnings };
+    execute({
+      type: 'add-timeline-events',
+      label: `批量录入事件（${created.length} 条）`,
+      undo: () => applyTimelineEvents(scenarioId, before, false),
+      redo: () => applyTimelineEvents(scenarioId, working.timelineEvents, true),
+    });
+    return { ok: true, events: working.timelineEvents, added: created, warnings };
   }
 
   /**
@@ -5600,6 +5645,7 @@ export function createScenarioEditingModule(ctx) {
     // 事件账本（2026-10-22，三刀序列·第一刀）：外交/战争/同盟的录入、修改、删除与只读查询
     // （全部一条 undo；校验/排序/关系计算在 utils/scenarioEventLedger.js）
     addTimelineEvent, updateTimelineEvent, removeTimelineEvent, setTimelineEvents,
+    addTimelineEvents,
     queryRelationAt, auditTimelineEvents,
     // 切片书签（项目级时间点）：CRUD 各走一条 undo；区间归属运行时判定、不落盘
     slicePoints, sanitizeSlicePoints,

@@ -87,6 +87,10 @@ const RELATION_CAMP = {
 // `directed` = 有方向（actors[0] → actors[1]）；其余类型在**所有配对**上对称生效
 // `instant`  = 一次性事件（`to` 无意义；给了只 warn，不报错 —— 用户可能想记“和约有效期”，
 //              那就该用 alliance/friendship 这类有窗口的类型）
+/** 好感（opinion）值域：-100（死敌）~ 100（铁杆）；只对 `type === 'opinion'` 的事件生效 */
+export const OPINION_MIN = -100;
+export const OPINION_MAX = 100;
+
 export const EVENT_TYPES = {
   war: {
     label: '战争', effect: RELATIONS.ENEMY, directed: false, instant: false, minActors: 2,
@@ -112,6 +116,11 @@ export const EVENT_TYPES = {
   custom: {
     // 记事**不是**一次性事件：“大旱 1348 ~ 1352”是有起止的（只是不改关系）
     label: '记事', effect: null, directed: false, instant: false, minActors: 1,
+  },
+  opinion: {
+    // 2026-12-19（用户：要看好感度视图）：有方向的数值好感 —— actors[0] 对 actors[1] 的好感，
+    // 值放在 `data.value`（-100 ~ 100）；不改关系（effect: null），只供好感度视图查询。
+    label: '好感', effect: null, directed: true, instant: false, minActors: 2,
   },
 };
 
@@ -201,6 +210,11 @@ export function validateEvent(ev, opts = {}) {
     if (t.directed && actors.length !== 2) {
       errors.push(`${t.label} 是**有方向**的：必须且只能有 2 个参与方（第一位 = 宗主 / 原主）`);
     }
+  }
+  if (type === 'opinion') {
+    const v = ev && ev.data !== undefined && ev.data !== null ? Number(ev.data.value) : NaN;
+    if (!Number.isFinite(v)) errors.push('好感必须带数值（data.value，-100 ~ 100）');
+    else if (v < OPINION_MIN || v > OPINION_MAX) errors.push(`好感数值 ${v} 超出范围（${OPINION_MIN} ~ ${OPINION_MAX}）`);
   }
 
   const from = parseBoundary(ev.from);
@@ -434,6 +448,76 @@ export function relationsAt(events, atDate, { polityIds = null } = {}) {
     for (const b of Object.keys(matrix[a])) pairs.push(matrix[a][b]);
   }
   return { pairs, byPolity: matrix };
+}
+
+/** 一条好感事件的数值（越界夹紧；非数值返回 null） */
+export function opinionValueOf(ev) {
+  const raw = ev && ev.data ? Number(ev.data.value) : NaN;
+  if (!Number.isFinite(raw)) return null;
+  return Math.max(OPINION_MIN, Math.min(OPINION_MAX, raw));
+}
+
+/**
+ * “`atDate` 这一刻，A 对 B 的好感”—— 与 `relationBetween` 同一套时间语义：
+ * 升序遍历，最后一条仍生效的 opinion 事件获胜；没有就返回 `known:false / value:0`。
+ */
+export function opinionBetween(events, a, b, atDate) {
+  const pa = a === null || a === undefined ? '' : String(a);
+  const pb = b === null || b === undefined ? '' : String(b);
+  const none = { value: 0, since: null, until: null, eventId: null, title: '', type: null, known: false };
+  if (!pa || !pb || pa === pb) return { ...none };
+  const at = parseBoundary(atDate);
+  if (!at) return { ...none };
+  let best = null;
+  let bestValue = 0;
+  for (const ev of sortEvents(events)) {
+    if (!ev || ev.type !== 'opinion' || !isActiveAt(ev, at)) continue;
+    const actors = asActorList(ev.actors);
+    if (actors.length !== 2 || actors[0] !== pa || actors[1] !== pb) continue;
+    const v = opinionValueOf(ev);
+    if (v === null) continue;
+    best = ev;
+    bestValue = v;
+  }
+  if (!best) return { ...none };
+  return {
+    value: bestValue,
+    since: normalizeDate(best.from),
+    until: best.to ? normalizeDate(best.to) : null,
+    eventId: best.id !== undefined ? String(best.id) : null,
+    title: best.title || '',
+    type: best.type,
+    known: true,
+  };
+}
+
+/**
+ * 某日全部生效的好感（只含有事件的**方向**）。
+ * @returns {{byPolity: Object}} `{ 甲: { 乙: { value, since, until, eventId, title, type } } }`
+ */
+export function opinionsAt(events, atDate, { polityIds = null } = {}) {
+  const allow = polityIds ? new Set((polityIds || []).map(String)) : null;
+  const byPolity = {};
+  for (const ev of sortEvents(events)) {
+    if (!ev || ev.type !== 'opinion' || !isActiveAt(ev, atDate)) continue;
+    const actors = asActorList(ev.actors);
+    if (actors.length !== 2) continue;
+    const [a, b] = actors;
+    if (a === b) continue;
+    if (allow && (!allow.has(a) || !allow.has(b))) continue;
+    const v = opinionValueOf(ev);
+    if (v === null) continue;
+    if (!byPolity[a]) byPolity[a] = {};
+    byPolity[a][b] = {
+      a, b, value: v,
+      since: normalizeDate(ev.from),
+      until: ev.to ? normalizeDate(ev.to) : null,
+      eventId: ev.id !== undefined ? String(ev.id) : null,
+      title: ev.title || '',
+      type: ev.type,
+    };
+  }
+  return { byPolity };
 }
 
 /** 事件是否“有有效期窗口”（战争/同盟/臣属…）；和约/独立/记事是一次性或纯记录 */

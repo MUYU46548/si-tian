@@ -163,7 +163,7 @@
           <textarea v-model="newScenario.hook" :disabled="readOnly" placeholder="可选 —— 选剧本卡片上的一句话钩子，如：五雄歃血为盟又彼此提防" rows="2"></textarea>
         </div>
         <div class="form-row checkbox">
-          <label>继承上一时代：</label>
+          <label title="把本组上一剧本的省份归属 / 势力 / 标注 / 标记 / 外交与好感事件整份复制过来（易主日期不继承，按新剧本重新推算）">继承上一时代：</label>
           <input type="checkbox" v-model="newScenario.inherit" :disabled="readOnly" />
         </div>
         <div class="form-actions">

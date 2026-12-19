@@ -26,12 +26,14 @@ import { useGeodataStore } from '../store/geodata';
 import Icon from './Icon.vue';
 import {
   RELATIONS, RELATION_LABELS, typeLabel, formatEventSpan, timelineEventsOf,
-  activeEventsAt, relationsAt, EVENT_TYPE_LIST,
+  activeEventsAt, relationsAt, EVENT_TYPE_LIST, opinionBetween, opinionsAt,
+  OPINION_MIN, OPINION_MAX,
 } from '../utils/scenarioEventLedger';
 import { polityName, polityColor, formatDate } from '../utils/scenarioTimeline';
 
-/** 矩阵上限：超过这个数就不画（12×12 已经很密，再多只会挤成一团） */
-const MATRIX_MAX = 12;
+/** 矩阵上限：超过这个数就不画（表格可滚动；2026-12-19 从 12 提到 40 —— 用户的验收项目有 14 个势力，
+    旧上限让关系矩阵整个消失，用户以为“根本没有外交视图”） */
+const MATRIX_MAX = 40;
 const NEUTRAL_LABEL = RELATION_LABELS[RELATIONS.NEUTRAL];
 
 const props = defineProps({
@@ -229,7 +231,7 @@ function shortName(p) {
 // 类型清单从 EVENT_TYPE_LIST 取（不含“独立”：它是有方向的一次性事件，语义容易录反，
 // 真要录可以在后续把“甲/乙谁从谁独立”单独做成一句白话，而不是塞进同一排下拉）。
 const COMPOSE_TYPES = EVENT_TYPE_LIST
-  .filter((id) => id !== 'independence')
+  .filter((id) => id !== 'independence' && id !== 'opinion')
   .map((id) => ({ id, label: typeLabel(id) }));
 
 const draftType = ref('alliance');
@@ -277,11 +279,139 @@ function submitDraft() {
     draftMsg.value = `没有记下：${why}`;
   }
 }
+
+// ── 好感度视图（2026-12-19 用户要求：要看好感度视图）────────────────────────
+// 好感 = 账本里的 `opinion` 事件（有方向、数值放 data.value，-100 ~ 100）；查询走 ledger 的
+// opinionBetween / opinionsAt（唯一实现，与关系查询同一套日期窗口）。
+const opinionPair = computed(() => {
+  const none = { value: 0, known: false, since: null, until: null, eventId: null, title: '', type: null };
+  if (!scenario.value || aId.value === '' || bId.value === '' || sameId(aId.value, bId.value)) return { a2b: none, b2a: none };
+  return {
+    a2b: opinionBetween(events.value, aId.value, bId.value, queryDate.value),
+    b2a: opinionBetween(events.value, bId.value, aId.value, queryDate.value),
+  };
+});
+const opinionMatrix = computed(() => opinionsAt(events.value, queryDate.value, { polityIds: polities.value.map((p) => p.id) }));
+function opinionCell(rowId, colId) {
+  const row = opinionMatrix.value.byPolity[String(rowId)];
+  return (row && row[String(colId)]) || null;
+}
+function opinionCellValue(rowId, colId) {
+  const c = opinionCell(rowId, colId);
+  return c ? c.value : null;
+}
+function opinionCellStyle(rowId, colId) {
+  const v = opinionCellValue(rowId, colId);
+  if (v === null || v === 0) return { color: '#64748b', background: 'transparent' };
+  return v > 0
+    ? { color: '#86efac', background: 'rgba(22,101,52,.28)' }
+    : { color: '#fca5a5', background: 'rgba(127,29,29,.30)' };
+}
+function opinionCellTitle(row, col) {
+  const c = opinionCell(row.id, col.id);
+  const val = c ? c.value : 0;
+  const tail = c
+    ? `（${typeLabel(c.type)}${c.title ? `“${c.title}”` : ''} ${formatEventSpan({ from: c.since, to: c.until })}）`
+    : '（没有好感记录 = 0）';
+  return `${row.name || row.id} 对 ${col.name || col.id} 的好感 ${val}${tail}\n点这里把这一对设为甲 / 乙`;
+}
+const opinionValue = ref(0);
+const opinionDir = ref('a2b');
+const opinionMsg = ref('');
+const opinionOk = ref(true);
+function submitOpinion() {
+  if (!props.scenarioId || aId.value === '' || bId.value === '' || sameId(aId.value, bId.value)) return;
+  const value = Number(opinionValue.value);
+  if (!Number.isFinite(value) || value < OPINION_MIN || value > OPINION_MAX) {
+    opinionOk.value = false;
+    opinionMsg.value = `好感数值要在 ${OPINION_MIN} ~ ${OPINION_MAX} 之间`;
+    return;
+  }
+  const drafts = [];
+  const base = { type: 'opinion', from: fromYear.value, to: toYear.value, data: { value } };
+  if (opinionDir.value === 'a2b' || opinionDir.value === 'both') drafts.push({ ...base, actors: [aId.value, bId.value] });
+  if (opinionDir.value === 'b2a' || opinionDir.value === 'both') drafts.push({ ...base, actors: [bId.value, aId.value] });
+  const r = store.addTimelineEvents(props.scenarioId, drafts);
+  if (r && r.ok) {
+    opinionOk.value = true;
+    opinionMsg.value = `已记下 ${r.added.length} 条好感（${nameA.value} ↔ ${nameB.value} = ${value}，沿用上方起/止年份）· 按 Ctrl+Z 可撤回`;
+  } else {
+    opinionOk.value = false;
+    opinionMsg.value = `没有记下：${((r && r.errors) || []).join('；') || '未知原因'}`;
+  }
+}
+
+// ── 批量编辑外交关系（2026-12-19 用户要求）──────────────────────────────────
+// 固定甲、勾选多位乙 → 每位各记一条同类型/同起止的事件；整批一次写入 = 一条撤销。
+const BATCH_TYPES = EVENT_TYPE_LIST.map((id) => ({ id, label: typeLabel(id) }));
+const batchType = ref('alliance');
+const batchA = ref('');
+const batchB = ref([]);
+const batchValue = ref(0);
+const batchFrom = ref('');
+const batchTo = ref('');
+const batchMsg = ref('');
+const batchOk = ref(true);
+const batchTargets = computed(() => polities.value.filter((p) => !sameId(p.id, batchA.value)));
+const batchFromYear = computed(() => {
+  const n = Number(batchFrom.value);
+  return Number.isFinite(n) && n !== 0 ? Math.trunc(n) : year.value;
+});
+const batchToYear = computed(() => {
+  const n = Number(batchTo.value);
+  return Number.isFinite(n) && n !== 0 ? Math.trunc(n) : null;
+});
+const batchHint = computed(() => {
+  if (batchType.value === 'vassalage') return '臣属有方向：甲 = 宗主，勾选的每一位都是甲的下属（藩属）';
+  if (batchType.value === 'opinion') return '好感有方向：甲对勾选的每一位写入同一个数值（-100 ~ 100）';
+  if (batchType.value === 'peace') return '和约是一次性事件：只按起始年生效，止年不生效';
+  if (batchType.value === 'independence') return '独立有方向：甲 = 原主，勾选的每一位从甲独立出去';
+  return '甲与勾选的每一位各记一条；类型与起止相同，一次性写入（一条撤销）';
+});
+watch([() => idsOf(polities.value).map(String).join('|'), () => batchA.value], () => {
+  const ids = idsOf(polities.value);
+  if (!ids.some((id) => sameId(id, batchA.value))) {
+    batchA.value = aId.value !== '' && ids.some((id) => sameId(id, aId.value)) ? aId.value : (ids[0] ?? '');
+  }
+  batchB.value = (batchB.value || []).filter((id) => ids.some((x) => sameId(x, id)) && !sameId(id, batchA.value));
+}, { immediate: true });
+function batchSelectAll() { batchB.value = batchTargets.value.map((p) => p.id); }
+function batchClear() { batchB.value = []; }
+function submitBatch() {
+  if (!props.scenarioId || batchA.value === '') return;
+  const targets = (batchB.value || []).filter((id) => !sameId(id, batchA.value) && polities.value.some((p) => sameId(p.id, id)));
+  if (!targets.length) {
+    batchOk.value = false;
+    batchMsg.value = '先勾选至少一位“另一方”势力';
+    return;
+  }
+  const value = Number(batchValue.value);
+  if (batchType.value === 'opinion' && (!Number.isFinite(value) || value < OPINION_MIN || value > OPINION_MAX)) {
+    batchOk.value = false;
+    batchMsg.value = `好感数值要在 ${OPINION_MIN} ~ ${OPINION_MAX} 之间`;
+    return;
+  }
+  const drafts = targets.map((b) => ({
+    type: batchType.value,
+    actors: [batchA.value, b],
+    from: batchFromYear.value,
+    to: batchToYear.value,
+    data: batchType.value === 'opinion' ? { value } : undefined,
+  }));
+  const r = store.addTimelineEvents(props.scenarioId, drafts);
+  if (r && r.ok) {
+    batchOk.value = true;
+    batchMsg.value = `已批量记下 ${r.added.length} 条（${typeLabel(batchType.value)}）· 一条撤销可整批撤回`;
+  } else {
+    batchOk.value = false;
+    batchMsg.value = `没有写入：${((r && r.errors) || []).join('；') || '未知原因'}`;
+  }
+}
 </script>
 
 <template>
   <div
-    class="w-[min(780px,calc(100vw-3rem))] max-h-[calc(100vh-8rem)] overflow-auto rounded-xl border border-slate-600 bg-slate-900/95 p-4 text-[13px] text-slate-200 shadow-2xl"
+    class="w-[min(1040px,calc(100vw-3rem))] max-h-[calc(100vh-8rem)] overflow-auto rounded-xl border border-slate-600 bg-slate-900/95 p-4 text-[13px] text-slate-200 shadow-2xl"
     data-testid="diplomacy-panel"
   >
     <!-- 头部：标题 + 能力徽标 + 当前剧本 -->
@@ -456,6 +586,130 @@ function submitDraft() {
         >{{ draftMsg }}</div>
       </div>
 
+      <!-- 好感度视图（2026-12-19 用户要求）：有方向数值好感 + 全势力好感矩阵（查询走 ledger 的
+           opinionBetween / opinionsAt；写入仍只经 store.addTimelineEvents = 一条撤销） -->
+      <div class="mb-3 rounded-lg border border-slate-700 bg-slate-800/40 p-3" data-testid="diplomacy-opinion">
+        <div class="mb-2 flex flex-wrap items-center gap-2">
+          <span class="text-[12px] font-semibold text-slate-200">好感度视图 · {{ dateText }}</span>
+          <span class="text-[11px] text-slate-400">行 = 谁看，列 = 看谁；没记 = 0（范围 {{ OPINION_MIN }} ~ {{ OPINION_MAX }}）</span>
+        </div>
+        <div v-if="polities.length < 2" class="text-[11px] text-slate-400" data-testid="diplomacy-opinion-hint">
+          这个剧本还不到两个势力，没有可看的好感配对。
+        </div>
+        <template v-else>
+          <div class="mb-2 flex flex-wrap items-end gap-x-3 gap-y-2" data-testid="diplomacy-opinion-form">
+            <span class="text-[11px] text-slate-300">
+              {{ nameA }} 对 {{ nameB }}：<b data-testid="diplomacy-opinion-a2b">{{ opinionPair.a2b.known ? opinionPair.a2b.value : 0 }}</b>
+              · {{ nameB }} 对 {{ nameA }}：<b data-testid="diplomacy-opinion-b2a">{{ opinionPair.b2a.known ? opinionPair.b2a.value : 0 }}</b>
+            </span>
+            <label class="flex flex-col gap-0.5 text-[11px] text-slate-400">
+              好感数值
+              <input v-model="opinionValue" type="number" min="-100" max="100" step="5"
+                     class="w-20 rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-100"
+                     data-testid="diplomacy-opinion-input" title="好感数值 -100 ~ 100" />
+            </label>
+            <label class="flex flex-col gap-0.5 text-[11px] text-slate-400">
+              方向
+              <select v-model="opinionDir" class="cursor-pointer rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-200"
+                      data-testid="diplomacy-opinion-dir" title="好感是有方向的：谁对谁">
+                <option value="a2b">甲 → 乙</option>
+                <option value="b2a">乙 → 甲</option>
+                <option value="both">双向都记</option>
+              </select>
+            </label>
+            <button type="button" class="cursor-pointer rounded border border-sky-600 bg-sky-700/60 px-3 py-1 text-xs font-semibold text-sky-50 hover:bg-sky-700"
+                    data-testid="diplomacy-opinion-add" title="写进当前事件账本（沿用上方补录区的起 / 止年份；一条撤销）"
+                    @click="submitOpinion">记下好感</button>
+          </div>
+          <div v-if="opinionMsg" class="mb-1 text-[11px] leading-relaxed" :class="opinionOk ? 'text-emerald-300' : 'text-rose-300'" data-testid="diplomacy-opinion-msg">{{ opinionMsg }}</div>
+          <div v-if="polities.length > MATRIX_MAX" class="text-[11px] leading-relaxed text-amber-200" data-testid="diplomacy-opinion-matrix-hint">
+            势力共 {{ polities.length }} 个（超过 {{ MATRIX_MAX }} 个）—— 好感矩阵太宽，已收起；请用上方甲 / 乙查询单个方向。
+          </div>
+          <div v-else class="max-h-72 overflow-auto">
+            <table class="border-collapse text-[10px]" data-testid="diplomacy-opinion-matrix">
+              <thead>
+                <tr>
+                  <th class="px-1 py-0.5"></th>
+                  <th v-for="p in polities" :key="'oh-' + p.id" class="px-1 py-0.5 text-center font-normal text-slate-400" :title="p.name || p.id">{{ shortName(p) }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in polities" :key="'or-' + row.id">
+                  <th class="px-1 py-0.5 text-right font-normal text-slate-400" :title="row.name || row.id">{{ shortName(row) }}</th>
+                  <td v-for="col in polities" :key="'oc-' + row.id + '-' + col.id" class="border border-slate-700/70 p-0 text-center">
+                    <button v-if="!sameId(row.id, col.id)" type="button"
+                            class="block w-full min-w-[3.25rem] cursor-pointer px-1 py-0.5 text-center hover:brightness-125"
+                            :style="opinionCellStyle(row.id, col.id)" :title="opinionCellTitle(row, col)"
+                            @click="pickPair(row.id, col.id)">{{ opinionCellValue(row.id, col.id) === null ? '0' : opinionCellValue(row.id, col.id) }}</button>
+                    <span v-else class="block w-full min-w-[3.25rem] px-1 py-0.5 text-slate-600">—</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="mt-1 text-[10px] leading-relaxed text-slate-500">好感 = 事件账本里的“好感”事件（有方向 · 数值 · 起止）；点格子把这一对设为甲 / 乙；查询年份来自上方时间轴游标。</div>
+        </template>
+      </div>
+
+      <!-- 批量编辑外交关系（2026-12-19 用户要求）：甲固定、勾选多位乙 → 每位各记一条（一条撤销） -->
+      <div class="mb-3 rounded-lg border border-slate-700 bg-slate-800/40 p-3" data-testid="diplomacy-batch">
+        <div class="mb-2 flex flex-wrap items-center gap-2">
+          <span class="text-[12px] font-semibold text-slate-200">批量编辑外交关系</span>
+          <span class="text-[11px] text-slate-400">甲固定，勾选多位“另一方” → 每位各记一条（同类型 / 同起止）· 一条撤销</span>
+        </div>
+        <div class="flex flex-wrap items-end gap-x-3 gap-y-2">
+          <label class="flex flex-col gap-0.5 text-[11px] text-slate-400">类型
+            <select v-model="batchType" class="cursor-pointer rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-200"
+                    data-testid="diplomacy-batch-type" title="批量写入的事件类型（关系或好感）">
+              <option v-for="t in BATCH_TYPES" :key="'bt-' + t.id" :value="t.id">{{ t.label }}</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-0.5 text-[11px] text-slate-400">甲（固定）
+            <select v-model="batchA" class="cursor-pointer rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-200"
+                    data-testid="diplomacy-batch-a" title="固定的一方（有方向的类型里 = 第一方）">
+              <option v-for="p in polities" :key="'ba-' + p.id" :value="p.id">{{ p.name || p.id }}</option>
+            </select>
+          </label>
+          <label v-if="batchType === 'opinion'" class="flex flex-col gap-0.5 text-[11px] text-slate-400">好感数值
+            <input v-model="batchValue" type="number" min="-100" max="100" step="5"
+                   class="w-20 rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-100"
+                   data-testid="diplomacy-batch-value" title="-100 ~ 100" />
+          </label>
+          <label class="flex flex-col gap-0.5 text-[11px] text-slate-400">起（年）
+            <input v-model="batchFrom" type="number"
+                   class="w-20 rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-100"
+                   data-testid="diplomacy-batch-from" :placeholder="String(year)" title="留空 = 用上方时间轴那一年" />
+          </label>
+          <label class="flex flex-col gap-0.5 text-[11px] text-slate-400">止（年，可留空）
+            <input v-model="batchTo" type="number"
+                   class="w-20 rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-100"
+                   data-testid="diplomacy-batch-to" placeholder="至今" title="留空 = 至今" />
+          </label>
+        </div>
+        <div class="mt-2">
+          <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+            <span>另一方（可多选）：</span>
+            <button type="button" class="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-slate-700"
+                    data-testid="diplomacy-batch-all" @click="batchSelectAll">全选</button>
+            <button type="button" class="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-slate-700"
+                    data-testid="diplomacy-batch-clear" @click="batchClear">清空</button>
+          </div>
+          <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1" data-testid="diplomacy-batch-b">
+            <label v-for="p in batchTargets" :key="'bb-' + p.id" class="flex cursor-pointer items-center gap-1 text-[11px] text-slate-300">
+              <input type="checkbox" :value="p.id" v-model="batchB" />{{ p.name || p.id }}
+            </label>
+            <span v-if="!batchTargets.length" class="text-[11px] text-slate-500">这个剧本还没有第二方势力</span>
+          </div>
+        </div>
+        <div class="mt-2 flex flex-wrap items-center gap-2">
+          <button type="button" class="cursor-pointer rounded border border-sky-600 bg-sky-700/60 px-3 py-1 text-xs font-semibold text-sky-50 hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-40"
+                  data-testid="diplomacy-batch-apply" :disabled="!batchA || !batchB.length"
+                  title="把甲与勾选的每一位各记一条（一条撤销）" @click="submitBatch">批量应用（{{ batchB.length }} 条，一条撤销）</button>
+          <span class="text-[11px] text-slate-400">{{ batchHint }}</span>
+        </div>
+        <div v-if="batchMsg" class="mt-1 text-[11px] leading-relaxed" :class="batchOk ? 'text-emerald-300' : 'text-rose-300'" data-testid="diplomacy-batch-msg">{{ batchMsg }}</div>
+      </div>
+
       <!-- 空状态 2：没有时间线事件 -->
       <div
         v-if="!events.length"
@@ -466,7 +720,7 @@ function submitDraft() {
         用上面“补录一条关系”记一条（战争 / 同盟 / 臣属 / 和约…），关系就会出现在这里。
       </div>
 
-      <template v-else>
+      <template>
         <!-- 结果 -->
         <div class="mb-3 rounded-lg border border-slate-700 bg-slate-800/60 p-3" data-testid="diplomacy-result">
           <div v-if="!pair" class="text-[12px] leading-relaxed text-slate-400">
