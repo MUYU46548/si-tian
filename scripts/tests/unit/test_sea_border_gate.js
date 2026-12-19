@@ -178,14 +178,14 @@ async function main() {
     return '0 fill / 0 stroke / 0 dash';
   });
 
-  check('b sea + height（非 landsea）：填色 + 虚线海界照旧', () => {
+  check('b sea + height（非 landsea）：海省不填、不描、不设虚线（海面交给栅格/海深）', () => {
     const c = makeCtx();
     const { prov, view } = makeView('height', 'sea');
     P.paintProvinceBodies(c, view, [prov], true);
-    assert(c.calls.fill === 1, `非 landsea 档海省应填 1 次，实际 ${c.calls.fill}`);
-    assert(c.calls.stroke === 1, `非 landsea 档海省应描 1 次，实际 ${c.calls.stroke}`);
-    assert(c.calls.setLineDash === 2, `非 landsea 档应设 1 次虚线并复位 1 次，实际 ${c.calls.setLineDash}`);
-    return '1 fill / 1 stroke / 1 dash + 1 reset';
+    assert(c.calls.fill === 0, `非 landsea 档海省不该填色（会盖住高度/海深栅格），实际 ${c.calls.fill}`);
+    assert(c.calls.stroke === 0, `非 landsea 档海省不该描边，实际 ${c.calls.stroke}`);
+    assert(c.calls.setLineDash === 0, `非 landsea 档海省不该再画虚线（用户 12-19 问的穿插虚线），实际 ${c.calls.setLineDash}`);
+    return '0 fill / 0 stroke / 0 dash';
   });
 
   check('c land + landsea：陆地省填色 + 同色描边照旧', () => {
@@ -198,11 +198,12 @@ async function main() {
     return '1 fill / 1 stroke / 0 dash';
   });
 
-  check('d 源码闸门：海界分支必须带 `!seaFromRaster` 门', () => {
+  check('d 源码闸门：海省整体跳过填/描；provinces.js 不再有海省虚线', () => {
     const src = fs.readFileSync(SRC, 'utf8');
-    assert(/if\s*\(\s*!seaFromRaster\s*\)/.test(src), '海界分支没有 `if (!seaFromRaster)` 门 —— 海面网格会复发');
+    assert(/const seaFromRaster = rp\.kind === 'sea';/.test(src), '海省没有整体跳过填色/描边');
     assert(/rp\.kind\s*===\s*'sea'/.test(src), '找不到海省分支');
-    return 'ok';
+    assert(!/setLineDash/.test(src), 'provinces.js 还在设虚线（海省虚线界会复发）');
+    return 'ok（无 setLineDash）';
   });
 
   // 省界层（drawProvinceBordersLayer）：landsea 档必须跳过海省，否则 221 个海格变成六边形格纸
@@ -268,6 +269,14 @@ async function main() {
     assert(c.calls.stroke === 1, `两相邻海省应描 1 次海区线，实际 ${c.calls.stroke}`);
     assert(c.styles[0] === PAL.SEA_ZONE_BORDER_COLOR, `海区线颜色不是配色单源：${c.styles[0]}`);
     return '1 stroke · SEA_ZONE_BORDER_COLOR';
+  });
+
+  check('m2 省界层 两相邻海省 + height（非 landsea）：不描海-海共边（0 次，用户 12-19 问的穿插虚线/实线）', () => {
+    const c = makeCtx();
+    const sea2 = { id: 'sea2', kind: 'sea' };
+    P.drawProvinceBordersLayer(c, makeBorderView('height', [sea, sea2]));
+    assert(c.calls.stroke === 0, `非 landsea 档不应描海-海共边，实际 ${c.calls.stroke}`);
+    return '0 stroke';
   });
 
   check('n 源码闸门：海区线只能取海-海共边（seaOnly）且只在 landsea 档', () => {

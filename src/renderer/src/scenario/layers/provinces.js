@@ -77,8 +77,7 @@ export function paintProvinceBodies(c, view, terrain, fills = true, opts = {}) {
   const wash = opts.wash != null
     ? opts.wash
     : (view.politicalWash == null ? 1 : view.politicalWash);
-  // 线宽/虚线段都是“相机 → 像素”的函数，一帧里不变：提到循环外
-  const pxDash = view.px(6), pxGap = view.px(4), pxSea = view.px(1.2);
+  // 线宽都是“相机 → 像素”的函数，一帧里不变：提到循环外
   // 2.4px 是 WIP 在 5000 省上量出来的（RDP/Chaikin 后共边残留 1~2px 米色缝）。
   // ⚠️ 水洗 <1 时这条同色描边**不是隐形的**（fill 0.35 再叠 stroke 0.35 ≈ 0.58），
   //    宽度直接等于“边界变粗发黑”的量。HEAD 的 12-02 交点表已经把缝压到亚像素，
@@ -94,8 +93,9 @@ export function paintProvinceBodies(c, view, terrain, fills = true, opts = {}) {
     const path = view.provincePathFor(rp, view.altStraight);
     if (!path) continue;
     const fillCol = view.getProvinceColor(rp);
-    // 政治档的海面由 `landsea` 栅格画**深度色带**；海域省再盖 SEA_FILL 会把青绿浅滩压成深蓝
-    const seaFromRaster = rp.kind === 'sea' && view.rasterLayer === 'landsea';
+    // 政治档的海面由 `landsea` 栅格画**深度色带**；海域省再盖 SEA_FILL 会把青绿浅滩压成深蓝。
+    // 2026-12-19：海省一律由栅格/高度/海深负责，`paintProvinceBodies` 不填不描海省（见下）。
+    const seaFromRaster = rp.kind === 'sea';
     if (fills && !seaFromRaster) {
       // 地形浮雕底打开时用 politicalWash 让山体阴影/地形色从政治色下面透出来 ——
       // 这是“像 EU4”的构图比例（一屏 65% 地形 + 25% 政治 + 10% 线字）里最关键的一层。
@@ -108,18 +108,9 @@ export function paintProvinceBodies(c, view, terrain, fills = true, opts = {}) {
     // 同色描边不在这一遍画 —— 挪到**第二遍**（见下）：这一遍只填色，
     // 省得后画的邻省把先描的边切掉（三省交点处就剩一个米黄针孔）。
     if (rp.kind === 'sea') {
-      // 2026-12-02：`landsea` 档（政治默认）的海面由栅格画深度色带；海省的淡虚线
-      // 在每个海格上都会描一圈，5228 省场景 = 221 个海省 → 整片海变成六边形格纸
-      // （`build/accept-check/world.png`）。这里只在**非 landsea** 档保留虚线海界
-      // （那些档海省要自己填色/描边，否则海面没有分区感）；陆地省界一个字节不动。
-      if (!seaFromRaster) {
-        c.globalAlpha = alpha0;
-        c.setLineDash([pxDash, pxGap]);
-        c.strokeStyle = view.SEA_EDGE;
-        c.lineWidth = pxSea;
-        c.stroke(path);
-        c.setLineDash([]);
-      }
+      // 2026-12-19（用户 12-19 问：“奇怪的穿插虚线又是什么？”）：海省不再画任何省界/虚线。
+      // 海面由高度/海深栅格负责；政治档的海区线由 `sharedSeaZoneBorderPath` 单独画（只在 landsea 档）。
+      // 旧口径的非 landsea 虚线海界在 cells 世界的 66 个海区上就是满屏斜穿虚线。
     } else if (!fills) {
       // 不填色时，省界**必须**自己画出来（否则“没有省份”和“有省份”看起来一样）
       c.globalAlpha = alpha0;
@@ -952,10 +943,10 @@ export function provinceBorderWeightFor(terrain, scale) {
 export function drawProvinceBordersLayer(c, view) {
   if (!view.baseMap || !view.baseMap.terrain) return;
   const terrain = view.rawTerrain();
-  // 2026-12-02：`landsea` 档（政治默认）的海面由栅格画深度色带，海省边界**不许画** ——
-  // 5228 省场景 221 个海省，每个海格描一圈 0.7px 省界，整片海变成六边形格纸
-  // （`build/accept-check/world.png`）。其它栅格档海省要自己填色/描边，保留原口径。
-  const skipSea = view.rasterLayer === 'landsea';
+  // 2026-12-19：**所有档**都不画海省边界。政治档的海区线由 `sharedSeaZoneBorderPath` 单独画；
+  // 高度/气候/群系/CULTURE 等栅格档的海面由栅格与海深负责。旧口径只在 landsea 档跳过，
+  // cells 世界的海区在非 landsea 档会描出一堆“穿插虚线/海区实线”（用户 12-19 问）。
+  const skipSea = true;
   // 2026-12-05：世界档 LOD 从"省数 > 800 才压淡"改成**按省的屏幕尺寸分档**。
   // 旧判据在 300 省的世界档完全不触发 → 每条省界满强度，屏幕上一地碎格（用户截图）。
   // `provinceBordersVisible` 仍然保留（用例与其它调用方读它），这里只取它做"上限"。

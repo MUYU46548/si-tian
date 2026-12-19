@@ -256,8 +256,11 @@ export function buildTerrain(cells, o = {}) {
       h[i] = clamp(hh, SEA_LEVEL, 100);
       land[i] = 1;
     } else {
-      const t = clamp((score[i] - minScore) / seaSpan, 0, 1);
-      h[i] = clamp(SEA_LEVEL * t * 0.95, 0, SEA_LEVEL - 0.001);
+      // 2026-12-19（用户：“海上淡色和深色又是什么？看着怪”）：海格高度统一成 12（= SEA_LEVEL-8，
+      // 与旧项目一致）。原来按 score 给 0..19 的“假海深”：buildSeaDepth 看到海高起伏 >1.5 就当
+      // 真海深 —— 噪声分数被画成随机浅/深斑。统一后由渲染期 `buildSeaDepth` 按**离岸距离**推导
+      // 海深（浅海贴岸、深海在外），与旧项目同一条干净的大陆架。
+      h[i] = SEA_LEVEL - 8;
       land[i] = 0;
     }
   }

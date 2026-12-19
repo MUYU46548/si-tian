@@ -125,6 +125,7 @@ import Icon from './Icon.vue';
 import { useGeodataStore } from '../store/geodata';
 // 默认省数按地图面积给（2026-11-29 用户：不做 EU5 超碎地块，EU4 密度够看）
 import { cellsDefaultsForSize } from '../utils/cellsDensity';
+import { CELLS_GEN_DEFAULTS } from '../utils/provinceGen/genDefaults';
 import { TEMPLATE_IDS, HEIGHT_TEMPLATES } from '../utils/fmg/templates';
 import { drawHeightThumb } from '../utils/heightThumb';
 
@@ -141,7 +142,7 @@ const isPlanet = computed(() => !!props.planetId);
 const params = reactive({
   template: 'continents', seed: 7, coverage: 0.35, roughness: 0, cells: 8000,
   // 2026-12-11（用户：生成器是给人调参的，不许写死）：下面三项直接进 cells 生成器
-  unownedPct: 0, ridgeAmp: 0, relief: 1, cellsPerProvince: 12,
+  unownedPct: 0, ridgeAmp: CELLS_GEN_DEFAULTS.ridgeAmp, relief: CELLS_GEN_DEFAULTS.relief, cellsPerProvince: 12,
   // 2026-12-19（用户：局部地图的陆地可直接顶满边界）：1 = 全球，0 = 局部
   mapScope: 1,
 });
