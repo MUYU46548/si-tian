@@ -30,8 +30,8 @@ function eq(a, b, l) { if (a !== b) throw new Error(`${l}: 期望 ${JSON.stringi
 async function main() {
   const mod = await import(pathToFileURL(SRC).href);
   const {
-    PROTO_BAND_EDGES, PROTO_MAX_SCALE, PROTO_MAX_LAND_PROVINCES,
-    protoBandEdges, protoBandForScale, protoSupportsLandCount,
+    PROTO_BAND_EDGES, PROTO_MAX_SCALE, PROTO_VIEW_MARGIN,
+    protoBandEdges, protoBandForScale, protoWindowFor,
   } = mod;
   const S_MIN = 0.8712; // 本机 300 省验收项目：40 / 45.9156
 
@@ -110,15 +110,37 @@ async function main() {
     return `${edges.length} 档无重叠、无缝隙`;
   });
 
-  check('b7 数据规模保护：已验 300/360 省启用；415 省/1 万省回旧路径；0/NaN 不启用', () => {
-    assert(PROTO_MAX_LAND_PROVINCES === 400, `上限应为 400，实际 ${PROTO_MAX_LAND_PROVINCES}`);
-    assert(protoSupportsLandCount(300), '300 省应启用');
-    assert(protoSupportsLandCount(360), '360 省应启用');
-    assert(!protoSupportsLandCount(415), '415 省未验，应回旧路径');
-    assert(!protoSupportsLandCount(10000), '1 万省未验，应回旧路径');
-    assert(!protoSupportsLandCount(0), '0 省不启用');
-    assert(!protoSupportsLandCount(NaN), 'NaN 不启用');
-    return `上限=${PROTO_MAX_LAND_PROVINCES}；300/360 启用，415/10000 回退`;
+  check('b7 视口窗口：尺寸只随视口与档首缩放变（不随总省数变），且始终盖住可见矩形', () => {
+    const W = 1704, H = 616;
+    const S = 5;
+    const cx = 694.92, cy = 423.18;
+    const a = protoWindowFor(W, H, cx, cy, S);
+    assert(a, '窗口不能为空');
+    assert(PROTO_VIEW_MARGIN === 0.5, `默认外扩应为 0.5，实际 ${PROTO_VIEW_MARGIN}`);
+    assert(Math.abs(a.w - 2 * (W / S)) < 1e-6, `窗口宽应为视口世界宽的 2 倍，实际 ${a.w}`);
+    assert(Math.abs(a.h - 2 * (H / S)) < 1e-6, `窗口高应为视口世界高的 2 倍，实际 ${a.h}`);
+    const visW = W / S, visH = H / S;
+    assert(a.minX <= cx - visW / 2 + 1e-6 && a.maxX >= cx + visW / 2 - 1e-6, '窗口没盖住可见宽度');
+    assert(a.minY <= cy - visH / 2 + 1e-6 && a.maxY >= cy + visH / 2 - 1e-6, '窗口没盖住可见高度');
+    // 同一网格内小幅平移 → key 不变（复用同一份 plan）；跨格才换窗口
+    const stepX = a.w / 4, stepY = a.h / 4;
+    const cellX = (a.minX + a.maxX) / 2, cellY = (a.minY + a.maxY) / 2;
+    const b = protoWindowFor(W, H, cellX + stepX * 0.1, cellY + stepY * 0.1, S);
+    eq(b.key, a.key, '同网格内平移应复用');
+    const c = protoWindowFor(W, H, cellX + stepX * 2.1, cellY, S);
+    assert(c.key !== a.key, '跨网格应换窗口');
+    // 任意中心/档位都盖住可见矩形
+    const scales = [0.8712, 1.2, 4.0, 5.0, 11];
+    for (let i = 0; i < 40; i++) {
+      const s = scales[i % scales.length];
+      const x = i * 137.3 - 900, y = i * 83.1 - 500;
+      const w = protoWindowFor(W, H, x, y, s);
+      assert(w, `窗口为空 i=${i}`);
+      const vw2 = W / s / 2, vh2 = H / s / 2;
+      assert(w.minX <= x - vw2 + 1e-6 && w.maxX >= x + vw2 - 1e-6, `窗口未盖住可见宽度 i=${i}`);
+      assert(w.minY <= y - vh2 + 1e-6 && w.maxY >= y + vh2 - 1e-6, `窗口未盖住可见高度 i=${i}`);
+    }
+    return `窗口=${a.w.toFixed(1)}×${a.h.toFixed(1)}（4× 视口面积），40 个中心/档位全覆盖`;
   });
 
   let bad = 0;

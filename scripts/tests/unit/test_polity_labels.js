@@ -546,6 +546,23 @@ async function main() {
     return `enabled=${P.stroke.enabled} / ${P.stroke.width}px / alpha=${a}`;
   });
 
+  check('t23 远看国名：视口外省环不进 containment 列表，但仍计入领土面积/形心', () => {
+    const { collectScenarioLabels } = SL;
+    const mk = (id, x) => ({ id, name: '省' + id, rings: [{ kind: 'land', points: rect(x, 0, 100, 100) }] });
+    const provinces = [mk('p1', 0), mk('p2', 1000)];
+    const out = collectScenarioLabels({
+      provinces, tier: 'polity', scale: 1,
+      rect: { minX: -1, minY: -1, maxX: 200, maxY: 200 },
+      ownerRefOf: () => ({ owner: 'A', era: 0 }),
+      polityOfEra: () => ({ id: 'A', name: '甲午王朝' }),
+    });
+    eq(out.length, 1, '应出一条国名');
+    const c = out[0];
+    eq(c.rings.length, 1, '视口外的省环不应进入 containment 判定列表');
+    assert(Math.abs(c.area - 20000) <= 1, `国名面积应聚合两省=20000，实际 ${c.area}`);
+    return `out=${out.length} rings=${c.rings.length} area=${Math.round(c.area)}`;
+  });
+
   // ---------- 汇总 ----------
   const failed = results.filter((r) => !r.ok);
   for (const r of results) {

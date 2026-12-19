@@ -96,6 +96,15 @@ export function collectScenarioLabels({
     // 把每个势力的省环引用带上去，标签层用它做“文字盒 9 点是否都在领土内”的判定；
     // 只是引用，不复制点。
     const ringsByOwner = new Map();
+    // 2026-12-19：国名/简称档不再把整张图的几千个外省环都塞进 containment 判定
+    // （8000 省时每个国名 fit 一次要 clip/pointInRing 全部 2000 个环 → 首屏 ~4s）。
+    // 只在视口内的环才参与“字盒在领土内”判定；面积/形心仍用全量省环聚合（国家大小不能只看可见块）。
+    const ringInView = (points) => {
+      if (!rect) return true;
+      const b = ringBox(points);
+      return !(b.maxX < rect.minX || b.minX > rect.maxX
+        || b.maxY < rect.minY || b.minY > rect.maxY);
+    };
     // 2026-12-17（验收退回图 01：国名一大一小同名两处）：
     //   原 key = `era|owner`，而 `currentOwnerRef` 在同一帧里会因“事件未落定”返回上一代
     //   的 ownerRef（era=k-1），其余省返回 era=k。两份剧本复用同一批 polity id 时（示例世界
@@ -127,6 +136,7 @@ export function collectScenarioLabels({
         }
       }
       items.push({ key, points: ring.points });
+      if (!ringInView(ring.points)) continue;
       const arr = ringsByOwner.get(key);
       if (arr) arr.push(ring.points);
       else ringsByOwner.set(key, [ring.points]);

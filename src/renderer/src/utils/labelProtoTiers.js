@@ -18,14 +18,42 @@ export const PROTO_BAND_EDGES = Object.freeze([
 export const PROTO_MAX_SCALE = 50;
 
 /**
- * 2026-12-19（A 默认启用原型）：数据规模保护。
- * 已实测：300 省验收项目。未验：415 省孤本 / 1 万省；超过上限走旧路径，不拿大数据赌新布局。
+ * 2026-12-19（用户：8000 省视野里也只有一两百个，性能账不该无限增长）：
+ * 省名档原型不做整图 plan，只给**当前视口**外扩一圈的窗口建 plan。
+ * 窗口尺寸随屏幕大小与当前档位缩放变化，与总省数无关；窗口外扩 margin（≥0.5）后
+ * 按窗口尺寸的 1/4 对齐网格，平移未跨格时 key 不变、继续复用同一份 plan。
  */
-export const PROTO_MAX_LAND_PROVINCES = 400;
+export const PROTO_VIEW_MARGIN = 0.5;
 
-/** 陆地省数量是否在原型已验规模内（海省不计；0/NaN 不算）。 */
-export function protoSupportsLandCount(n) {
-  return Number.isFinite(n) && n > 0 && n <= PROTO_MAX_LAND_PROVINCES;
+/**
+ * 视口窗口（世界坐标）：以当前视口世界中心为中心，覆盖 visible * (1 + 2*margin)。
+ * 返回 { minX, minY, maxX, maxY, w, h, key }；尺寸只取决于屏幕尺寸与档首缩放。
+ * @param {number} screenW @param {number} screenH
+ * @param {number} centerX @param {number} centerY 世界中心
+ * @param {number} canonicalScale 档首 cameraScale
+ * @param {number} [margin=0.5]
+ */
+export function protoWindowFor(screenW, screenH, centerX, centerY, canonicalScale, margin = PROTO_VIEW_MARGIN) {
+  const w0 = Number(screenW);
+  const h0 = Number(screenH);
+  const S = Number(canonicalScale);
+  const cx = Number(centerX);
+  const cy = Number(centerY);
+  if (!(w0 > 0) || !(h0 > 0) || !(S > 0) || !Number.isFinite(cx) || !Number.isFinite(cy)) return null;
+  const m = Math.max(PROTO_VIEW_MARGIN, Number.isFinite(Number(margin)) ? Number(margin) : PROTO_VIEW_MARGIN);
+  const vw = w0 / S;
+  const vh = h0 / S;
+  const rw = vw * (1 + 2 * m);
+  const rh = vh * (1 + 2 * m);
+  // margin ≥ 0.5 时 step = rw/4 ≤ m*vw，保证任意中心下窗口都盖住可见世界矩形。
+  const stepX = rw / 4;
+  const stepY = rh / 4;
+  const minX = Math.floor((cx - rw / 2) / stepX) * stepX;
+  const minY = Math.floor((cy - rh / 2) / stepY) * stepY;
+  const maxX = minX + rw;
+  const maxY = minY + rh;
+  const q = (v) => Math.round(v * 1000) / 1000;
+  return { minX, minY, maxX, maxY, w: rw, h: rh, key: `r${q(minX)}:${q(minY)}:${q(maxX)}:${q(maxY)}` };
 }
 
 /**
