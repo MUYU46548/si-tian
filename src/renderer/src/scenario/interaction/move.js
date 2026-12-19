@@ -7,6 +7,7 @@
 //   · 纯函数工具：**直接 import**（同一份实现，不经 ctx 转手）。
 
 import { shiftPoints } from '../../utils/vertexSharing';
+import { mapWorldRect, clampCameraRect } from '../worldFrame.js';
 
 export function createMoveHandlers(ctx) {
   const { st, ...rest } = ctx;
@@ -358,6 +359,14 @@ function onMouseMove(event) {
   const dy = event.clientY - st.panStart.y;
   cameraX.value += dx;
   cameraY.value += dy;
+  // 2026-12-19（问卷 M1=A）：平移 clamp 到正式图幅 —— 不能把地图推到视口外只剩平涂海。
+  const frame = mapWorldRect(baseMap.value);
+  const cv = canvas.value;
+  if (frame && cv && cv.clientWidth > 0 && cv.clientHeight > 0) {
+    const cl = clampCameraRect(cameraX.value, cameraY.value, cameraScale.value, cv.clientWidth, cv.clientHeight, frame);
+    cameraX.value = cl.x;
+    cameraY.value = cl.y;
+  }
   st.panStart = { x: event.clientX, y: event.clientY };
   markCameraMotion();
   // 平移也是高频手势：一帧内多次移动只画一次（画布尺寸不变，不会出现"尺寸不一致"）。

@@ -91,7 +91,8 @@ export function buildScenarioPayload(o) {
   const sea = o.sea && o.sea.count > 0 ? o.sea : null;
   const seaZoneIds = [];
   let seaCoastalZones = 0;
-  let seaDeepZones = 0;
+  let seaInlandZones = 0;
+  let seaOpenZones = 0;
   if (sea && o.seaRings && Array.isArray(o.seaRings.rings)) {
     const nameOfSea = o.seaNameOf || ((k) => `海域 ${k + 1}`);
     for (let k = 0; k < sea.count; k++) {
@@ -103,18 +104,22 @@ export function buildScenarioPayload(o) {
         points: r.map((q) => ({ x: q.x, y: q.y })),
         preSmoothed: true,
       }));
+      const sk = sea.kinds ? sea.kinds[k] : '';
       const prov = {
         id: `cellsea_${k}`,
         name: nameOfSea(k),
         points: main.map((q) => ({ x: q.x, y: q.y })),
         preSmoothed: true,
         kind: 'sea',
-        seaKind: sea.kinds && sea.kinds[k] === 'coastal' ? 'coastal' : 'deep',
+        // 属性三选一（2026-12-19 S1=B，不再有“离岸距离带”概念）
+        seaKind: sk === 'coastal' || sk === 'inland' ? sk : 'open',
       };
       if (extraRings.length) prov.extraRings = extraRings;
       outTerrain.push(prov);
       seaZoneIds.push(prov.id);
-      if (prov.seaKind === 'coastal') seaCoastalZones++; else seaDeepZones++;
+      if (prov.seaKind === 'coastal') seaCoastalZones++;
+      else if (prov.seaKind === 'inland') seaInlandZones++;
+      else seaOpenZones++;
     }
   }
 
@@ -233,7 +238,8 @@ export function buildScenarioPayload(o) {
       seaZones: sea ? {
         total: seaZoneIds.length,
         coastal: seaCoastalZones,
-        deep: seaDeepZones,
+        inland: seaInlandZones,
+        open: seaOpenZones,
       } : null,
       width: cells.width,
       height: cells.height,

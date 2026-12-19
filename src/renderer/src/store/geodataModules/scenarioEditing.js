@@ -5380,10 +5380,9 @@ export function createScenarioEditingModule(ctx) {
     const rings = buildProvinceRings(cells, provinces.labels, borders);
     // 海岸环：同一批 cell 边（陆地↔海），给产品的海岸描边/海深掩膜用
     const coastRings = buildCoastRings(cells, provinces.labels, { smoothIters: borderSmooth, noiseAmp: borderNoise });
-    // 海洋分区（2026-12-19，用户：「EU4 式的海洋省份（近海和远海等）」）：
+    // 海洋分区（2026-12-19 返工，S1=B：陆省不动；海省 = 完整大多边形，不按离岸距离分带）：
     // 与陆地省同一批 cells 共边、同一套平滑参数；`seaZoneArea: 0` 可整档关掉。
     const sea = growSeaZones(cells, terrain, {
-      coastalDepth: genParam(opts, 'seaCoastalDepth'),
       zoneArea: genParam(opts, 'seaZoneArea'),
       provinceCount: provinces.count,
       rng: createFmgRandom(seed + 5),
@@ -5523,7 +5522,7 @@ export function createScenarioEditingModule(ctx) {
       scenarioId,
       stats: payload.meta,
       message: `已生成 ${payload.meta.provinces - ((payload.meta.seaZones && payload.meta.seaZones.total) || 0)} 省`
-        + `${payload.meta.seaZones && payload.meta.seaZones.total ? ` + ${payload.meta.seaZones.total} 海区（近海 ${payload.meta.seaZones.coastal} / 远海 ${payload.meta.seaZones.deep}）` : ''}`
+        + `${payload.meta.seaZones && payload.meta.seaZones.total ? ` + ${payload.meta.seaZones.total} 海区（近海 ${payload.meta.seaZones.coastal} / 内海 ${payload.meta.seaZones.inland} / 远海 ${payload.meta.seaZones.open}）` : ''}`
         + ` / ${payload.meta.polities} 势力（一条 Ctrl+Z 可撤回）`,
     };
   }

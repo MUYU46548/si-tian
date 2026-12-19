@@ -42,14 +42,14 @@ const SMOOTH = Number(arg('smooth', 5)) || 5;   // 省界/海岸 Chaikin 次数
 const RDP_EPS = Number(arg('rdp', 1.5)) || 1.5; // 平滑后按世界单位简化（控体积，10% 档 0.15px）
 const LAND = Number(arg('land', 0.46)) || 0.46;
 const UNOWNED_SHARE = Math.max(0, Number(arg('unowned-share', 0.08)) || 0); // 0 = 不要无主区
-// 2026-12-19：EU4 式海区（近海/远海）。`--sea-area 0` = 生成无海区的对照场景。
+// 2026-12-19 返工（S1=B）：EU4 式海区 = 完整大多边形（近海/内海/远海只是属性）。
+// `--sea-area 0` = 生成无海区的对照场景。
 const SEA_AREA = (() => {
   const v = arg('sea-area', '');
-  if (v === '') return 18;
+  if (v === '') return 6;
   const n = Number(v);
-  return Number.isFinite(n) ? n : 18;
+  return Number.isFinite(n) ? n : 6;
 })();
-const SEA_COAST_DEPTH = Number(arg('sea-coast-depth', 3)) || 3;
 
 const TMP = path.join(ROOT, 'build', '_unit-tmp', `cells-scene-${process.pid}-${Date.now()}`);
 fs.cpSync(path.join(SRC, 'provinceGen'), path.join(TMP, 'provinceGen'), { recursive: true });
@@ -173,7 +173,6 @@ async function main() {
   const rings = buildProvinceRings(cells, provinces.labels, borders);
   const coastRings = buildCoastRings(cells, provinces.labels, { smoothIters: SMOOTH });
   const sea = growSeaZones(cells, terrain, {
-    coastalDepth: SEA_COAST_DEPTH,
     zoneArea: SEA_AREA,
     provinceCount: provinces.count,
     rng: rngOf(SEED + 5),
@@ -183,7 +182,7 @@ async function main() {
   for (const rs of rings.rings) for (let i = 0; i < rs.length; i++) rs[i] = simplifyRing(rs[i], RDP_EPS);
   for (let i = 0; i < coastRings.length; i++) coastRings[i] = simplifyRing(coastRings[i], RDP_EPS);
   for (const rs of seaGeo.rings.rings) for (let i = 0; i < rs.length; i++) rs[i] = simplifyRing(rs[i], RDP_EPS);
-  console.log(`[4/6] rings/coast ${Date.now() - t3}ms · ${rings.rings.length} 环 / ${coastRings.length} 海岸 / 海区 ${sea.count}（近海 ${sea.stats.coastalZones} / 远海 ${sea.stats.deepZones}）`);
+  console.log(`[4/6] rings/coast ${Date.now() - t3}ms · ${rings.rings.length} 环 / ${coastRings.length} 海岸 / 海区 ${sea.count}（近海 ${sea.stats.coastalZones} / 内海 ${sea.stats.inlandZones} / 远海 ${sea.stats.openZones}）`);
 
   const padj = provinceAdjacency(cells, provinces.labels, provinces.count);
   // 2026-12-02：产品加权生长（strengthBias=1）—— 少数大国 + 大量小国，不再事后合并
@@ -386,8 +385,8 @@ async function main() {
     seaZones: {
       total: payload.terrain.filter((p) => p.kind === 'sea').length,
       coastal: sea.stats.coastalZones,
-      deep: sea.stats.deepZones,
-      coastalDepth: SEA_COAST_DEPTH,
+      inland: sea.stats.inlandZones,
+      open: sea.stats.openZones,
       zoneArea: SEA_AREA,
     },
     polities: { total: payload.polities.length, requested: POLITIES, big: bigSeeds.length, bigSizes, smallMedian: smallSizes[Math.floor(smallSizes.length / 2)] || 0 },

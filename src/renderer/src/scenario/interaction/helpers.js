@@ -15,6 +15,7 @@ import { hasSeaProvinces, buildLandSeaCoastLines, buildLandUnionCoastLines, merg
 // B3（2026-11-05）：并省冲突的裁决判据与 store 共用同一个纯函数（不各写一套）
 import { unresolvedConflicts } from '../../utils/basemapIdentity';
 import { toRaw } from 'vue';
+import { mapWorldRect, clampCameraRect } from '../worldFrame.js';
 
 export function createHelperActions(ctx) {
   const { st, ...rest } = ctx;
@@ -296,6 +297,16 @@ function onWheel(event) {
   const worldAfter = screenToWorld(mx, my);
   cameraX.value += (worldAfter.x - worldBefore.x) * cameraScale.value;
   cameraY.value += (worldAfter.y - worldBefore.y) * cameraScale.value;
+  // 2026-12-19（问卷 M1=A）：滚轮缩放后同样 clamp 到正式图幅。
+  {
+    const frame = mapWorldRect(baseMap.value);
+    const wrap = canvasWrap.value;
+    if (frame && wrap && wrap.clientWidth > 0 && wrap.clientHeight > 0) {
+      const cl = clampCameraRect(cameraX.value, cameraY.value, cameraScale.value, wrap.clientWidth, wrap.clientHeight, frame);
+      cameraX.value = cl.x;
+      cameraY.value = cl.y;
+    }
+  }
   markCameraMotion();   // 缩放期跳过标签/聚落/小地图，停稳后补全量
   // 2026-12-11（P0）：滚轮同样是高频输入，只排 rAF（旧实现每个 wheel 事件同步整帧）。
   renderOnNextFrame();
@@ -340,7 +351,9 @@ function fitToView() {
   // 没有画布就没什么可适屏的，直接返回；ScenarioMap 侧同时把这个定时器纳入卸载清理。
   const wrap = canvasWrap.value;
   if (!wrap) return;
-  const box = terrainBBox(baseMap.value.terrain);
+  // 2026-12-19（问卷 M1=A）：正式图幅（有高度图格点阵取整幅范围）≤ 只框陆地包围盒 ——
+  // 适屏就能看到完整地图与正式图框/南北极线；没有高度图的老图才回落地形外框。
+  const box = mapWorldRect(baseMap.value) || terrainBBox(baseMap.value.terrain);
   if (!box) return;
   const { minX, minY, maxX, maxY } = box;
   const w = wrap.clientWidth;

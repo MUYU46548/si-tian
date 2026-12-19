@@ -7,9 +7,10 @@
  *
  * 判据（纯函数，Node 直接跑）：
  *   u1 海格全覆盖：每个海格恰好属于一个海区；陆格/湖格不归海区
- *   u2 近海 / 远海不混：近海区每格离岸 ≤ coastalDepth，远海区每格 > coastalDepth
+ *   u2 分类是属性（S1=B）：coastal=邻陆 / inland=所在海连通块不贴图幅边 / open=其余；
+ *      不再有“按离岸距离切两档”的带（源码里没有 coastalDepth / band）
  *   u3 同档连续：每个海区在 cells 邻接图上是一个连通块（不是散点/六边形格纸）
- *   u4 同 seed 可复现；换 seed 标签必须变；`zoneArea: 0` = 关掉
+ *   u4 同 seed 可复现；换 seed 标签必须变；`zoneArea: 0` = 关掉；zoneArea 调大 → 区数变少
  *   u5 geometry：每个海区有闭合环（面积 > 0），图幅边界段补齐（不再开链）
  *   u6 payload：海区写进 terrain（kind:'sea' + seaKind）、id/名字唯一、不进 ownership
  *
@@ -77,24 +78,42 @@ async function main() {
   const { growProvinces } = await imp('provinceGen/provinces.js');
   const { buildProvinceBorders, buildProvinceRings, buildCoastRings } = await imp('provinceGen/borders.js');
   const { provinceAdjacency, growPolities } = await imp('provinceGen/polities.js');
-  const { growSeaZones, buildSeaZoneGeometry, SEA_KIND_COASTAL, SEA_KIND_DEEP } = await imp('provinceGen/seaZones.js');
+  const { growSeaZones, buildSeaZoneGeometry, SEA_KIND_COASTAL, SEA_KIND_INLAND, SEA_KIND_OPEN } = await imp('provinceGen/seaZones.js');
   const { buildScenarioPayload } = await imp('provinceGen/scenario.js');
 
   const cells = buildCells({ width: 320, height: 200, spacing: 8, jitter: 0.9, rng: mulberry32(7) });
   const terrain = buildTerrain(cells, { seed: 7, landRatio: 0.45 });
   const provinces = growProvinces(cells, terrain, { count: 40, rng: mulberry32(8) });
-  const coastDepth = 3;
-  const opts = { coastalDepth: coastDepth, zoneArea: 8, provinceCount: provinces.count };
+  const opts = { zoneArea: 8, provinceCount: provinces.count };
   const sea = growSeaZones(cells, terrain, { ...opts, rng: mulberry32(70) });
   const sea2 = growSeaZones(cells, terrain, { ...opts, rng: mulberry32(70) });
 
-  // 独立地算一份离岸距离（不依赖 seaZones 内部实现）
-  const dist = new Int32Array(cells.count).fill(-1);
-  const q = [];
-  for (let i = 0; i < cells.count; i++) if (terrain.land[i] === 1) { dist[i] = 0; q.push(i); }
-  for (let h = 0; h < q.length; h++) {
-    const c = q[h];
-    for (const j of cells.neighbors[c]) if (dist[j] < 0) { dist[j] = dist[c] + 1; q.push(j); }
+  // 独立算一份海连通块（判 inland 用）与每格是否邻陆（判 coastal 用）——不依赖 seaZones 内部实现
+  const comp = new Int32Array(cells.count).fill(-1);
+  const compOnBorder = [];
+  const W = cells.width, H = cells.height;
+  const touchesBorder = (i) => {
+    const poly = cells.polys[i] || [];
+    for (let k = 0; k < poly.length; k += 2) {
+      const x = poly[k], y = poly[k + 1];
+      if (Math.abs(x) < 1e-3 || Math.abs(x - W) < 1e-3 || Math.abs(y) < 1e-3 || Math.abs(y - H) < 1e-3) return true;
+    }
+    return false;
+  };
+  for (let i = 0; i < cells.count; i++) {
+    if (terrain.land[i] === 1 || comp[i] >= 0) continue;
+    const id = compOnBorder.length;
+    let onB = false;
+    const st = [i];
+    comp[i] = id;
+    while (st.length) {
+      const c = st.pop();
+      if (touchesBorder(c)) onB = true;
+      for (const j of cells.neighbors[c]) {
+        if (terrain.land[j] !== 1 && comp[j] < 0) { comp[j] = id; st.push(j); }
+      }
+    }
+    compOnBorder.push(onB);
   }
   const seaCells = [];
   for (let i = 0; i < cells.count; i++) if (terrain.land[i] !== 1) seaCells.push(i);
@@ -105,20 +124,34 @@ async function main() {
     for (let i = 0; i < cells.count; i++) {
       if (terrain.land[i] === 1) assert(sea.labels[i] === -1, `陆格 ${i} 被分进了海区 ${sea.labels[i]}`);
     }
-    return `${seaCells.length} 海格 → ${sea.count} 区（近海 ${sea.stats.coastalZones} / 远海 ${sea.stats.deepZones}）`;
+    return `${seaCells.length} 海格 → ${sea.count} 区（近海 ${sea.stats.coastalZones} / 内海 ${sea.stats.inlandZones} / 远海 ${sea.stats.openZones}）`;
   });
 
-  check('u2 近海 / 远海不混：按离岸距离分档，同区同档', () => {
+  check('u2 三分类是属性（S1=B）：coastal=邻陆 / inland=海块不贴图幅边 / open=其余；不再分带', () => {
     assert(sea.stats.coastalZones > 0, '没有近海区（海面全是远海？）');
-    assert(sea.stats.deepZones > 0, '没有远海区（海面全是近海？）');
-    const zoneKind = new Array(sea.count).fill(null);
+    assert(sea.stats.openZones + sea.stats.inlandZones > 0, '没有任何非近海区（分类没生效？）');
+    assert(!/coastalDepth|SEA_KIND_DEEP/.test(fs.readFileSync(path.join(TMP, 'provinceGen', 'seaZones.js'), 'utf8')),
+      'seaZones.js 里还残留 coastalDepth / deep 分带口径');
+    const zoneTouchesLand = new Uint8Array(sea.count);
+    const zoneComp = new Int32Array(sea.count).fill(-1);
     for (const i of seaCells) {
-      const k = sea.labels[i];
-      const want = (dist[i] > 0 && dist[i] <= coastDepth) ? SEA_KIND_COASTAL : SEA_KIND_DEEP;
-      if (zoneKind[k] === null) zoneKind[k] = want;
-      assert(zoneKind[k] === want, `海区 ${k} 混入了另一档：格 ${i} dist=${dist[i]} want=${want}`);
+      const lab = sea.labels[i];
+      if (zoneComp[lab] < 0) zoneComp[lab] = comp[i];
+      else assert(zoneComp[lab] === comp[i], `海区 ${lab} 跨了两个海连通块`);
+      for (const j of cells.neighbors[i]) {
+        if (terrain.land[j] === 1 && terrain.lake[j] !== 1) zoneTouchesLand[lab] = 1;
+      }
     }
-    return `近海 dist≤${coastDepth} / 远海 dist>${coastDepth}`;
+    let coastal = 0, inland = 0, open = 0;
+    for (let k = 0; k < sea.count; k++) {
+      const want = !compOnBorder[zoneComp[k]] ? SEA_KIND_INLAND
+        : (zoneTouchesLand[k] ? SEA_KIND_COASTAL : SEA_KIND_OPEN);
+      assert(sea.kinds[k] === want, `海区 ${k} 分类不对：${sea.kinds[k]}（按邻陆/贴边规则应为 ${want}）`);
+      if (sea.kinds[k] === SEA_KIND_COASTAL) coastal++;
+      else if (sea.kinds[k] === SEA_KIND_INLAND) inland++;
+      else open++;
+    }
+    return `属性：近海 ${coastal} / 内海 ${inland} / 远海 ${open}；无按离岸距离分带`;
   });
 
   check('u3 同档连续：每个海区在邻接图上是一个连通块', () => {
@@ -147,7 +180,7 @@ async function main() {
     return `${sea.count} 区全部连通`;
   });
 
-  check('u4 可复现 / 可调 / 可关：同 seed 一致；换 seed 变；zoneArea=0 不长；coastalDepth 生效', () => {
+  check('u4 可复现 / 可调 / 可关：同 seed 一致；换 seed 变；zoneArea=0 不长；zoneArea 调大→区数变少', () => {
     let same = true;
     for (let i = 0; i < cells.count; i++) if (sea.labels[i] !== sea2.labels[i]) { same = false; break; }
     assert(same, '同 seed 两次海区标签不同（不可复现）');
@@ -158,21 +191,20 @@ async function main() {
     const off = growSeaZones(cells, terrain, { ...opts, zoneArea: 0, rng: mulberry32(70) });
     assert(off.count === 0, `zoneArea=0 仍长出 ${off.count} 个区`);
     for (const i of seaCells) assert(off.labels[i] === -1, 'zoneArea=0 时仍有海格被标区');
-    const d1 = growSeaZones(cells, terrain, { ...opts, coastalDepth: 1, rng: mulberry32(70) });
-    const d5 = growSeaZones(cells, terrain, { ...opts, coastalDepth: 5, rng: mulberry32(70) });
-    assert(d5.stats.coastalCells > d1.stats.coastalCells,
-      `coastalDepth 改了但近海格数没变：${d1.stats.coastalCells} → ${d5.stats.coastalCells}`);
-    return `same ✓ / diff ${changed} 格 / off ✓ / coastal 1→5: ${d1.stats.coastalCells}→${d5.stats.coastalCells}`;
+    const many = growSeaZones(cells, terrain, { ...opts, zoneArea: 3, rng: mulberry32(70) });
+    const few = growSeaZones(cells, terrain, { ...opts, zoneArea: 30, rng: mulberry32(70) });
+    assert(many.count > few.count, `zoneArea 调大但区数没变少：${many.count} → ${few.count}`);
+    return `same ✓ / diff ${changed} 格 / off ✓ / zoneArea 3→30: ${many.count}→${few.count} 区`;
   });
 
   check('u7 接线：产品生成器用 genParam 透传两个海区参数（不是写死）', () => {
     const f = path.join(ROOT, 'src', 'renderer', 'src', 'store', 'geodataModules', 'scenarioEditing.js');
     const src = fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
-    assert(/genParam\(opts, 'seaCoastalDepth'\)/.test(src), 'seaCoastalDepth 没有经 genParam 透传');
     assert(/genParam\(opts, 'seaZoneArea'\)/.test(src), 'seaZoneArea 没有经 genParam 透传');
+    assert(!/seaCoastalDepth/.test(src), 'scenarioEditing.js 里还残留分带参数 seaCoastalDepth');
     assert(/growSeaZones\(cells, terrain, \{/.test(src), '生成链路没调 growSeaZones');
     assert(/buildSeaZoneGeometry\(cells, sea,/.test(src), '生成链路没调 buildSeaZoneGeometry');
-    return 'genParam(seaCoastalDepth/seaZoneArea) → growSeaZones → buildSeaZoneGeometry';
+    return 'genParam(seaZoneArea) → growSeaZones → buildSeaZoneGeometry（无 coastalDepth）';
   });
 
   check('u5 geometry：海区环闭合、面积>0、图幅边界段补齐', () => {
@@ -217,7 +249,7 @@ async function main() {
     const ids = new Set(payload.terrain.map((p) => p.id));
     for (const p of seaProvs) {
       assert(/^cellsea_\d+$/.test(p.id), `海区 id 形状不对：${p.id}`);
-      assert(p.seaKind === 'coastal' || p.seaKind === 'deep', `海区 ${p.id} seaKind=${p.seaKind}`);
+      assert(p.seaKind === 'coastal' || p.seaKind === 'inland' || p.seaKind === 'open', `海区 ${p.id} seaKind=${p.seaKind}`);
       assert(p.name && p.name.length > 0, `海区 ${p.id} 没名字`);
       assert(p.points.length >= 3, `海区 ${p.id} 环点太少`);
       let mainArea = ringAbsArea(p.points);
@@ -230,7 +262,9 @@ async function main() {
     for (const p of seaProvs) assert(!ownKeys.includes(p.id), `海区 ${p.id} 被写进了 ownership`);
     const metaSea = payload.meta.seaZones;
     assert(metaSea && metaSea.total === seaProvs.length, `meta.seaZones.total=${metaSea && metaSea.total} 与 sea 省数 ${seaProvs.length} 不符`);
-    return `陆 ${landProvs.length} + 海 ${seaProvs.length}（近海 ${metaSea.coastal} / 远海 ${metaSea.deep}）· 归属无海区`;
+    assert(metaSea.coastal + metaSea.inland + metaSea.open === metaSea.total,
+      `meta.seaZones 三分类和不等于总数：${JSON.stringify(metaSea)}`);
+    return `陆 ${landProvs.length} + 海 ${seaProvs.length}（近海 ${metaSea.coastal} / 内海 ${metaSea.inland} / 远海 ${metaSea.open}）· 归属无海区`;
   });
 
   const failed = results.filter((r) => !r.ok);

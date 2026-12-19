@@ -17,6 +17,7 @@
 
 import { openFastSkipHeavy } from '../openFast.js';
 import { landUnionFor } from '../landUnion.js';
+import { mapWorldRect, OUTSIDE_MAP_CSS, FRAME_STROKE, POLE_STROKE } from '../worldFrame.js';
 
 /**
  * 海面平涂色（2026-12-02）：与 `scenarioPalette.EXPORT_OCEAN` / `heightmapRaster` 的平海色
@@ -72,6 +73,49 @@ export function drawBackgroundLayer(c, view) {
     }
     c.restore();
   }
+  drawMapFrame(c, view);
+}
+
+/**
+ * 正式地图图框 + 南北极线（2026-12-19，问卷 M1=A / P1=A）。
+ * 图幅矩形与相机 clamp 的唯一来源是 `worldFrame.js#mapWorldRect`；这里只管画：
+ *   · 图幅外（画布上不属于这张地图的地方）铺深一档桌面色，框才看得见；
+ *   · 四边正式图框；上下边是南北极线（亮一档）+ “北极 / 南极”小字。
+ * 没有底图/没有几何时什么都不画（空态由其它层负责）。
+ */
+function drawMapFrame(c, view) {
+  const rect = mapWorldRect(view.baseMap);
+  if (!rect || !(rect.maxX > rect.minX) || !(rect.maxY > rect.minY)) return;
+  const px = (v) => (typeof view.px === 'function' ? view.px(v) : v);
+  const tl = view.screenToWorld(0, 0);
+  const br = view.screenToWorld(view.w, view.h);
+  c.save();
+  c.fillStyle = OUTSIDE_MAP_CSS;
+  if (tl.y < rect.minY) c.fillRect(tl.x, tl.y, br.x - tl.x, rect.minY - tl.y);
+  if (br.y > rect.maxY) c.fillRect(tl.x, rect.maxY, br.x - tl.x, br.y - rect.maxY);
+  if (tl.x < rect.minX) c.fillRect(tl.x, tl.y, rect.minX - tl.x, br.y - tl.y);
+  if (br.x > rect.maxX) c.fillRect(rect.maxX, tl.y, br.x - rect.maxX, br.y - tl.y);
+  c.strokeStyle = FRAME_STROKE;
+  c.lineWidth = px(1.4);
+  c.lineJoin = 'miter';
+  c.strokeRect(rect.minX, rect.minY, rect.maxX - rect.minX, rect.maxY - rect.minY);
+  c.strokeStyle = POLE_STROKE;
+  c.lineWidth = px(2);
+  c.beginPath();
+  c.moveTo(rect.minX, rect.minY);
+  c.lineTo(rect.maxX, rect.minY);
+  c.moveTo(rect.minX, rect.maxY);
+  c.lineTo(rect.maxX, rect.maxY);
+  c.stroke();
+  const cx = (rect.minX + rect.maxX) / 2;
+  c.fillStyle = POLE_STROKE;
+  c.textAlign = 'center';
+  c.font = `${px(11)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+  c.textBaseline = 'bottom';
+  c.fillText('北极', cx, rect.minY - px(5));
+  c.textBaseline = 'top';
+  c.fillText('南极', cx, rect.maxY + px(5));
+  c.restore();
 }
 
 /** 浮雕底（一张预渲染栅格，drawImage 直接贴；不逐格重绘，见 heightmapRaster 的缓存口径） */

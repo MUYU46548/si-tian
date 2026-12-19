@@ -74,6 +74,8 @@ async function main() {
   fs.copyFileSync(path.join(SCENARIO, 'polityBorders.js'), path.join(tmp, 'polityBorders.js'));
   // 2026-12-05：provinces.js / background.js 又 import 了 '../landUnion.js'（陆地并集，纯函数、无依赖）
   fs.copyFileSync(path.join(SCENARIO, 'landUnion.js'), path.join(tmp, 'landUnion.js'));
+  // 2026-12-19：background.js 现在 import '../worldFrame.js'（正式图框/南北极线 + 相机 clamp）
+  fs.copyFileSync(path.join(SCENARIO, 'worldFrame.js'), path.join(tmp, 'worldFrame.js'));
   // 2026-12-12：provinces.js 的 `provinceCentroidOf` import `../../utils/polityLabels.js`（2026-12-10 起）。
   // layers 在 tmp/layers，`../../utils` 会落到 **%TEMP%/utils**（不是 tmp/utils）——
   // 改写成 `../utils/...` 再把这条链（含 labelOrient）放进 tmp/utils。
@@ -90,12 +92,17 @@ async function main() {
       .replace(/'\.\.\/\.\.\/utils\/vertexSharing\.js'/g, "'../utils/vertexSharing.js'")
       .replace(/'\.\.\/\.\.\/utils\/provinceBorderEdges\.js'/g, "'../utils/provinceBorderEdges.js'")
       .replace(/'\.\.\/\.\.\/utils\/provinceShape\.js'/g, "'../utils/provinceShape.js'")
+      // 2026-12-19：provinces.js 政治档海区线从 scenarioPalette.js 取色（SEA_ZONE_BORDER_COLOR）。
+      .replace(/'\.\.\/\.\.\/utils\/scenarioPalette\.js'/g, "'../utils/scenarioPalette.js'")
       .replace(/'\.\.\/\.\.\/utils\/borderChainToCoast\.js'/g, "'../utils/borderChainToCoast.js'"));
   fs.mkdirSync(path.join(tmp, 'utils'), { recursive: true });
   for (const f of ['polityLabels.js', 'labelOrient.js', 'eraTransition.js', 'colorMix.js', 'vertexSharing.js',
     'provinceBorderEdges.js', 'borderChainToCoast.js']) {
     fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', f), path.join(tmp, 'utils', f));
   }
+  fs.writeFileSync(path.join(tmp, 'utils', 'scenarioPalette.js'),
+    fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'scenarioPalette.js'), 'utf8')
+      .replace(/'\.\/colorMix'/g, "'./colorMix.js'"));
   // vertexSharing 里的 `./provinceShape` 没带扩展名（给 Vite 吃的）—— Node 端补成 .js
   const vsCopy = path.join(tmp, 'utils', 'vertexSharing.js');
   fs.writeFileSync(vsCopy, fs.readFileSync(vsCopy, 'utf8')
