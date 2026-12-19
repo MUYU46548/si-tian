@@ -4334,7 +4334,6 @@ function renderFrame() {
   // 底图河流（含生成河 `river_gen_*`）必须受“河流”开关管（2026-11-04 第二十修）：
   // 原来这一行没有任何门控，于是取消“河流”勾选后河还在画布上（`--probe-capture` 的
   // `flag-off` 探针实测画布指纹一位没变）——嘴上说关了、实际没关。
-  if ((!blitted || crispOverlay) && showRiverBase.value) profRun(prof, 'draw.riverPaths', () => drawRiverPathsLayer(ctx.value, frameView));
   // 选中河流的高亮（2026-10-17 暮雨实测“缺乏视觉提示……只能通过工具栏突然往下挤”）：
   // 选中的河画两遍 —— 外层宽半透明光晕 + 内层亮芯，任何底色上都一眼可辨（EU4 选中单位的光圈语义）。
   if (!strokeBaseBuilding && showRiverBase.value) profRun(prof, 'draw.selectedRiver', () => drawSelectedRiverHighlightLayer(ctx.value, frameView));
@@ -4434,6 +4433,7 @@ function renderFrame() {
   // 压在国界上会把缝线盖成中性黑线。国界带自己是完整色带（multiply 压填色），不借省界线。
   // 2026-12-13：国界已改回**矢量三线**（像素材质下线），单帧 2~5ms，不再需要在相机 motion 里跳过。
   if (!blitted && showBorders.value && !isFilledBaseMode()) profRun(prof, 'draw.polityBorders', () => drawPolityBordersLayer(ctx.value, frameView));
+  if ((!blitted || crispOverlay) && showRiverBase.value) profRun(prof, 'draw.riverPaths', () => drawRiverPathsLayer(ctx.value, frameView));
   // 选中/多选/合并目标必须压在国界材质**之上**（2026-12-13 用户：高亮在国界线位置被隐藏、轮廓断开）；
   // 也不能进基帧：每次选中重建基帧会连带 2× 材质/首贴重算，体感“点一下就卡五秒”。
   if (!strokeBaseBuilding && showBorders.value) profRun(prof, 'draw.provinceSelection', () => drawProvinceSelectionLayer(ctx.value, frameView));

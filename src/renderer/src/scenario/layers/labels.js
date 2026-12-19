@@ -184,6 +184,39 @@ function placedCharsOverlap(placed, fontSize) {
 }
 
 /**
+ * 2026-12-19（用户：小省“燕府”弯排两字叠成一团）：弯排候选除了“锚点在省环内”还必须
+ * 满足两条：① 每个字的字盒（按自己的切线角旋转）仍落在省环里；② 相邻字盒不重叠。
+ * 任一不过就回落到直排旋转 / 竖排 / 两行（旧路径与新原型共用这一份 plan 判据）。
+ */
+function rotatedSquareOverlap(a, sideA, angleA, b, sideB, angleB, gap = 0) {
+  const ca1 = Math.cos(angleA), sa1 = Math.sin(angleA);
+  const ca2 = Math.cos(angleB), sa2 = Math.sin(angleB);
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const axes = [[ca1, sa1], [-sa1, ca1], [ca2, sa2], [-sa2, ca2]];
+  for (const [ax, ay] of axes) {
+    const r1 = (sideA / 2) * (Math.abs(ax * ca1 + ay * sa1) + Math.abs(-ax * sa1 + ay * ca1));
+    const r2 = (sideB / 2) * (Math.abs(ax * ca2 + ay * sa2) + Math.abs(-ax * sa2 + ay * ca2));
+    if (Math.abs(dx * ax + dy * ay) >= r1 + r2 + gap) return false;
+  }
+  return true;
+}
+
+function curvedGlyphsFit(placed, fontSize, ring, flat) {
+  const list = Array.isArray(placed) ? placed : [];
+  if (!list.length || !ring || ring.length < 3) return false;
+  const fs = Math.max(1, Number(fontSize) || 12);
+  for (const g of list) {
+    const ang = Number(g.angle) || 0;
+    if (boxMargin(g.x, g.y, fs, fs, ang, ring, flat) < -0.5) return false;
+  }
+  for (let i = 0; i + 1 < list.length; i++) {
+    const a = list[i], b = list[i + 1];
+    if (rotatedSquareOverlap(a, fs, Number(a.angle) || 0, b, fs, Number(b.angle) || 0)) return false;
+  }
+  return true;
+}
+
+/**
  * 鎶婃爣绛捐惤鐐瑰す鍥炵敾甯冨唴锛?026-11-27锛孒RE 鍙傝€冨浘锛氳创杈瑰湴鍚嶈瑁佸崐鎴級銆?
  *
  * 鎺掑竷闃舵鍙寜涓栫晫鍧愭爣绠楋紝娌＄畻灞忓箷杈圭紭锛涜繖閲屽湪**鐢讳箣鍓?*鎶婅惤鐐瑰す杩涜鍙ｏ紝
@@ -1115,7 +1148,7 @@ export function createLabelLayers() {
                 && lay.placed.every((p) => (ringScreenFlat
                   ? pointInRingFlat(p.x, p.y, ringScreenFlat)
                   : pointInRing(p.x, p.y, ringScreen)));
-              if (lay.ok && inside) {
+              if (lay.ok && inside && curvedGlyphsFit(lay.placed, provFs, ringScreen, ringScreenFlat)) {
                 shape = { lines: null, rotate: 0 };
                 curved = true;
                 provCurved += 1;
