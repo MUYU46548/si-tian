@@ -302,13 +302,21 @@
              用户的原话就是“历史剧本整体是一个大号图层盖在顶上，想测行星地图点导航栏
              双击几遍都出不来，点返回果然是被整个盖住了”。
              ⚠️ 门必须挂在**剧本域第一层**（world）上，不能写成“scenarioMode 就显示”。 -->
-        <scenario-map
-          v-if="scenarioEditorVisible"
-          :initial-scenario-id="scenarioInitialId"
-          :open-manager="scenarioOpenManager"
-          @exit="exitScenarioMode"
-          @picker="backToScenarioPicker"
-        />
+        <!-- 2026-12-19 换剧本保活（卡 `1219-反馈0532-实机仍卡换剧本入-fa5a99ec`）：
+             外面套 keep-alive —— 回卡片墙时 ScenarioMap 只失活不销毁（DOM 移出文档，
+             所以“编辑器不在场”的既有判据不变）；同底图点另一张卡时复用同一实例
+             （视图/底图/Path2D/基帧缓存都在，只换剧本）；跨底图由 :key 递增强制重挂，
+             离开剧本模块（exitScenarioMode）也 key 递增，旧缓存被 :max="1" 淘汰。 -->
+        <keep-alive :max="1">
+          <scenario-map
+            v-if="scenarioEditorVisible"
+            :key="scenarioMapInstanceKey"
+            :initial-scenario-id="scenarioInitialId"
+            :open-manager="scenarioOpenManager"
+            @exit="exitScenarioMode"
+            @picker="backToScenarioPicker"
+          />
+        </keep-alive>
         
         <galaxy-map
           v-if="store.viewLevel === 'domain'"
@@ -585,6 +593,9 @@ const scenarioMode = computed({
 const scenarioPickerVisible = ref(false);
 const scenarioInitialId = ref('');
 const scenarioOpenManager = ref(false);
+// 换剧本保活（2026-12-19）：同底图卡片复用同一 ScenarioMap 实例；跨底图/退出模块靠 key 递增重挂。
+const scenarioMapInstanceKey = ref(0);
+const scenarioMapOwnerKey = ref('');
 
 /**
  * 顶部模块切换（唯一入口）。
@@ -1713,7 +1724,17 @@ async function enterScenarioMode() {
 
 /** 卡片墙选中一张卡 / 点“进入编辑器”/ 空态“新建剧本” */
 function handlePickerEdit(payload) {
-  scenarioInitialId.value = payload?.scenarioId || '';
+  const id = payload?.scenarioId || '';
+  if (id) {
+    // 同一底图的卡片 → key 不变：keep-alive 里缓存的 ScenarioMap 激活后由 mapLifecycle 就地换剧本。
+    // 跨底图（或当前实例的底图未知/已被用户在编辑器里换过）→ key 递增，丢弃旧实例重新挂载。
+    const ownerKey = store.scenarios?.[id]?.ownerKey || '';
+    if (scenarioMapOwnerKey.value && ownerKey && ownerKey !== scenarioMapOwnerKey.value) {
+      scenarioMapInstanceKey.value += 1;
+    }
+    if (ownerKey) scenarioMapOwnerKey.value = ownerKey;
+  }
+  scenarioInitialId.value = id;
   scenarioOpenManager.value = !!payload?.openManager;
   scenarioPickerVisible.value = false;
 }
@@ -1740,6 +1761,9 @@ function exitScenarioMode() {
   scenarioPickerVisible.value = false;
   scenarioInitialId.value = '';
   scenarioOpenManager.value = false;
+  // 离开剧本模块：key 递增 → 下一次进入不复用旧项目的保活实例（旧缓存随新挂载被 max=1 淘汰）。
+  scenarioMapInstanceKey.value += 1;
+  scenarioMapOwnerKey.value = '';
 }
 
 /**

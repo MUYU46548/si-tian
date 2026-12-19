@@ -1058,6 +1058,7 @@ import { createRiverGeometry } from '../scenario/interaction/riverGeometry';
 import { createMarkerActions } from '../scenario/interaction/markers';
 // N1.5（2026-11-02）：剧本集与剧本（CRUD / 迁移 / 表单 / 管理对话框收口）
 import { createGroupActions } from '../scenario/interaction/scenarioGroupsOps';
+import { createMapLifecycle } from '../scenario/interaction/mapLifecycle';
 // N1 刀 2 收尾：交互预览层（原来 317 行的 drawPreviewOverlay）
 import { drawPreviewOverlayLayer } from '../scenario/layers/preview';
 // N1 刀 2：编辑期覆盖层（顶点手柄 / 框选 / 笔刷圈 / 套索）
@@ -3839,7 +3840,7 @@ const renderOnNextFrame = createNextFrameRenderer({ isPaused: () => renderPaused
 let currentProf = null;
 
 function render() {
-  if (renderPaused.value) return;
+  if (renderPaused.value || mapLifecycle.isDeactivated()) return;
   const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   lastRenderAt = now;
   try {
@@ -4711,6 +4712,7 @@ onMounted(async () => {
   // 2026-12-18：初始剧本在首帧前落定（旧实现首帧无剧本、320ms 后重画 → 多一张 ~800ms 全量帧）
   resetGroupForBaseMap();
   const initialScenarioApplied = applyInitialScenario(props.initialScenarioId);
+  mapLifecycle.markApplied(initialScenarioApplied ? props.initialScenarioId : '');
   lastFitKey = baseMapKey.value;
   lastFitCount = baseMap.value?.terrain?.length || 0;
   // 🔴 先算镜位、再画第一帧（P-0 实测）：不这么做，首帧用的是未适屏相机 (0,0,1)，
@@ -4745,7 +4747,7 @@ onMounted(async () => {
   if (props.initialScenarioId && !initialScenarioApplied) {
     setTimeout(() => {
       const target = sortedScenarios.value.find((x) => x && x.id === props.initialScenarioId);
-      if (target) selectScenarioAt(target);
+      if (target) { selectScenarioAt(target); mapLifecycle.markApplied(props.initialScenarioId); }
     }, 320);
   }
   if (props.openManager) openScenarioManager();
@@ -4793,11 +4795,7 @@ onUnmounted(() => {
   if (canvasGateArmed) { endInteraction('scenario-canvas'); canvasGateArmed = false; }
   rasterCache.clear();
 });
-// ⚠️ `riverSource`（河流来源）必须在这里 —— 漏了就是"下拉改了画布没反应"
-//    （本项目在高度图着色档位上踩过同一条：test_69 抓到过 `diffPixels: 0`）。
-// ⚠️ `riverSource`（河流来源）必须在这里 —— 漏了就是"下拉改了画布没反应"
-// ⚠️ `terrainShade` / `terrainShadeStrength` 同理（2026-10-17 第七修）：漏了就是"勾了立体没反应"。
-// ⚠️ `terrainRelief` 同理（2026-12-07 平涂化）：漏了就是“勾了地形浮雕，画布不变”。
+// ⚠️ `riverSource` / `terrainShade` / `terrainShadeStrength` / `terrainRelief` 必须在这里 —— 漏了就是"下拉改了画布没反应"（test_69 抓到过 `diffPixels: 0`）。
 watch([rasterLayer, showRivers, riverSource, showRoutes, colorMode, showBiomes, showBorders, showLabels, showPlaceNames, showPolityLabels, showProvinceNames, showTerrainNames, terrainShade, terrainShadeStrength, terrainRelief], () => render());
 // 数据/剧本/图层一变就解冻 plan（只平移才冻结；见 scenario/p0Drag.js）。
 watch([baseMap, selectedScenario, tlEra, tlDate, showPolityLabels, showProvinceNames, showLabels], () => {
@@ -5660,6 +5658,8 @@ const { onKeyDown, onKeyUp } = createKeyboardHandlers({
   setVertexLinkCtx: (v) => { vertexLinkCtx = v; },
 });
 
+// 换剧本保活（2026-12-19）：失活时摘 window 监听/ResizeObserver、激活时就地换剧本再重绘；须在 onKeyDown / applyInitialScenario 定义后注册。
+const mapLifecycle = createMapLifecycle({ props, render, applyCanvasSize, applyInitialScenario, canvas, canvasWrap, getResizeObserver: () => resizeObserver, onKeyDown, onKeyUp, onHistoryJump });
 
 // ── 画布点击/导入/重导：放在最后（ctx 里引用了前面各工厂的 const）──
 const { onCanvasClick, triggerMapImport, triggerCoastlineRebuild, runBatchSubdivide, openSourceRestore, restoreFromSource } = createCanvasClickHandlers({
