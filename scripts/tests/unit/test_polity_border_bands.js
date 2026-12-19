@@ -17,6 +17,9 @@
  *   b4 形心退化（拿不到）→ 两条带仍落在**相反**两侧，绝不重叠；
  *   b5 同一侧有多个省（sliver）→ 只出一条带，不把线描粗；
  *   b6 零长边 / 空数据不抛。
+ *   b12（2026-12-19）画法闸门：带子沿国界中线描宽线并**裁到本势力（当前填色）一侧**
+ *       （`seamByOwner` + `c.clip(clip)`）；海岸端不再用偏移曲线+圆头（旧画法在 1000% 下
+ *       卷成小钩、三叉口偏移自交出缺口），无 Path2D 环境仍保留旧偏移 fallback。
  *
  * 用法：node scripts/tests/unit/test_polity_border_bands.js
  */
@@ -217,6 +220,18 @@ async function main() {
     const a = M.buildPolityOwnerLoops(edges, 'A', ctx);
     assert(a.length === 1 && a[0].pts.length === 3, `聚类后 A 应 1 条 3 点弧，实测 ${a.length}/${a[0] && a[0].pts.length}`);
     return 'tol=0.75 合并 0.36 错位';
+  });
+
+  check('b12 画法闸门：国界带按势力裁剪（中线宽线）而非旧偏移曲线；保留无 Path2D 的 fallback', () => {
+    const src = fs.readFileSync(path.join(SCENARIO, 'layers', 'provinces.js'), 'utf8').replace(/\r\n/g, '\n');
+    assert(/seamByOwner/.test(src) && /c\.clip\(b\.clip\)/.test(src), '没有按势力裁剪的带子绘制（seamByOwner / c.clip(b.clip)）');
+    assert(/const lightBand = view\.px\(8\.4/.test(src) && /const darkBand = view\.px\(10\.8/.test(src), '中线宽线宽度没对齐旧偏移外缘（4.2px / 5.4px 半宽）');
+    assert(/const hasClip = owners\.every\(\(o\) => !!o\.clip\)/.test(src) && /lights: hasClip \? null : lights/.test(src),
+      '有本势力裁剪时还画旧偏移路径（两套带子会叠）');
+    assert(/bandPaths\.hasClip/.test(src) && /offsetOpenPolyline\(pts, lightOff\)/.test(src) && /offsetClosedPolyline\(smooth, lightOff\)/.test(src),
+      '没有保留无 Path2D/无省路径环境的旧偏移 fallback（单测/旧环境会空画）');
+    assert(/light: mixCssColor\(col, '#ffffff', POLITY_LIGHT_MIX\)/.test(src), '浅带颜色取色口没了');
+    return 'seamByOwner + owner clip + 8.4/10.8 宽线 + fallback';
   });
 
   const failed = results.filter(r => !r.ok);

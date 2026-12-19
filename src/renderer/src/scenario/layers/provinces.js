@@ -631,7 +631,7 @@ export function drawPolityBordersLayer(c, view) {
     }
   }
   const ownerOf = (i) => ownerByIdx[i] || '';
-  const cacheKey = `${view.colorMode || ''}|${view.diffMode || ''}|${view.eraIndex == null ? '' : view.eraIndex}|${view.date || ''}`;
+  const cacheKey = `${view.colorMode || ''}|${view.diffMode || ''}|${view.eraIndex == null ? '' : view.eraIndex}|${view.date || ''}|${view.altStraight ? '1' : '0'}`;
   // 2026-12-16：国界六线也会在「省界到岸收口」修的那类漂移缺口处断开（用户截图 9 处缺口）。
   // 省界补线（同一串渲染环）里跨势力那些补段直接并进 owner loop 的边表 —— 只并补段，
   // 不重复原边；顶点/端点与省界同一条几何，带子才能跟着填色边走。
@@ -755,8 +755,25 @@ export function drawPolityBordersLayer(c, view) {
         lp.smooth = lp.closed ? smoothClosedChain(lp.pts.slice(0, -1)) : smoothOpenChain(lp.pts);
       }
       const col = group.color;
+      // 2026-12-19：带子改成「沿国界中线画宽线 + 裁到本势力这一侧」——
+      // 旧画法是给中线做偏移后逐条描：海岸端点（偏移+圆头）会卷出小钩，三叉交汇处
+      // 偏移曲线在内侧收紧出缺口。裁到本势力（当前填色）的省并集后，带子由中线描边的
+      // 半幅自然截出：海岸按海岸线切平、交汇点连续，没有偏移曲线自交。
+      let clip = null;
+      if (typeof Path2D === 'function' && typeof Path2D.prototype.addPath === 'function'
+        && typeof view.provincePathFor === 'function' && typeof view.rawProvOf === 'function') {
+        const cp = new Path2D();
+        let any = false;
+        for (let i = 0; i < terrain.length; i++) {
+          if (ownerOf(i) !== owner || (fillByIdx[i] || '') !== col) continue;
+          const rp = view.rawProvOf(terrain[i]);
+          const one = rp ? view.provincePathFor(rp, !!view.altStraight) : null;
+          if (one) { cp.addPath(one); any = true; }
+        }
+        if (any) clip = cp;
+      }
       owners.push({
-        owner, list, loops,
+        owner, list, loops, clip,
         light: mixCssColor(col, '#ffffff', POLITY_LIGHT_MIX),
         dark: mixCssColor(col, '#000000', POLITY_DARK_MIX),
       });
@@ -773,12 +790,18 @@ export function drawPolityBordersLayer(c, view) {
   const darkW = view.px(1.4 * bandScale);
   const seamW = view.px(1.4 * bandScale);
   const ext = view.px(0.9 * bandScale);
+  // 沿中线描宽线的两档宽度：旧版 = 偏移中心 ± 线宽/2。
+  // 浅带外缘 2.6+1.6=4.2px → 半宽 4.2 → 整宽 8.4px；深线外缘 4.7+0.7=5.4px → 半宽 5.4 → 整宽 10.8px。
+  const lightBand = view.px(8.4 * bandScale);
+  const darkBand = view.px(10.8 * bandScale);
   // 偏移/缝路径只跟**世界宽度**有关（平移不变）→ 按宽度签名缓存；平移时只做 stroke。
-  const offsetKey = `${lightOff.toFixed(4)}|${darkOff.toFixed(4)}|${lightW.toFixed(4)}|${darkW.toFixed(4)}|${seamW.toFixed(4)}|${ext.toFixed(4)}`;
+  const offsetKey = `${lightOff.toFixed(4)}|${darkOff.toFixed(4)}|${lightW.toFixed(4)}|${darkW.toFixed(4)}|${seamW.toFixed(4)}|${ext.toFixed(4)}|${lightBand.toFixed(4)}|${darkBand.toFixed(4)}`;
   let bandPaths = _bandOwnerCache.offsetKey === offsetKey ? _bandOwnerCache.offsetData : null;
   if (!bandPaths) {
     const lights = new Map(), darks = new Map();
     const seam = new Path2D();
+    const seamByOwner = [];
+    const hasClip = owners.every((o) => !!o.clip);
     const bucket = (map, color) => {
       let p = map.get(color);
       if (!p) { p = new Path2D(); map.set(color, p); }
@@ -787,35 +810,58 @@ export function drawPolityBordersLayer(c, view) {
     for (const o of owners) {
       const lp = bucket(lights, o.light);
       const dp = bucket(darks, o.dark);
+      const sp = new Path2D();
       // `buildPolityOwnerLoops` 已按“本势力在左”定向并做面遍历；+法向就是本势力内侧。
       for (const loop of o.loops) {
+        const smooth = loop.smooth;
+        if (!smooth || smooth.length < 2) continue;
         if (loop.closed) {
-          const smooth = loop.smooth;
-          if (!smooth || smooth.length < 2) continue;
-          addChainToPath(lp, offsetClosedPolyline(smooth, lightOff), true);
-          addChainToPath(dp, offsetClosedPolyline(smooth, darkOff), true);
-          addChainToPath(seam, smooth, true);
+          addChainToPath(sp, smooth, true);
         } else {
-          const smooth = loop.smooth;
-          if (!smooth || smooth.length < 2) continue;
-          const pts = extendOpenChain(smooth, ext);
-          addChainToPath(lp, offsetOpenPolyline(pts, lightOff));
-          addChainToPath(dp, offsetOpenPolyline(pts, darkOff));
-          addChainToPath(seam, smooth);
+          addChainToPath(sp, extendOpenChain(smooth, ext));
         }
+        if (!hasClip) {
+          if (loop.closed) {
+            addChainToPath(lp, offsetClosedPolyline(smooth, lightOff), true);
+            addChainToPath(dp, offsetClosedPolyline(smooth, darkOff), true);
+          } else {
+            const pts = extendOpenChain(smooth, ext);
+            addChainToPath(lp, offsetOpenPolyline(pts, lightOff));
+            addChainToPath(dp, offsetOpenPolyline(pts, darkOff));
+          }
+        }
+        addChainToPath(seam, smooth, !!loop.closed);
       }
+      seamByOwner.push({ seam: sp, light: o.light, dark: o.dark, clip: o.clip || null });
     }
-    bandPaths = { lights, darks, seam };
+    bandPaths = { lights: hasClip ? null : lights, darks: hasClip ? null : darks, seam, seamByOwner, hasClip };
     _bandOwnerCache.offsetKey = offsetKey;
     _bandOwnerCache.offsetData = bandPaths;
   }
   c.save();
   // 2026-12-14：0 度断头用圆头（butt 时两条链在省交界会留一个楔形缺口 —— 用户看到的“条带断裂”）。
-  // 圆头只在链端多出半个带宽，不会串到对面；海岸端也跟着收圆，不再有硬切。
+  // 2026-12-19：有本势力裁剪时，圆头多出的部分会裁到本势力一侧/海岸线上，不再卷成钩。
   c.lineCap = 'round';
   c.lineJoin = 'round';
-  for (const [color, path] of bandPaths.lights) { c.strokeStyle = color; c.lineWidth = lightW; c.stroke(path); }
-  for (const [color, path] of bandPaths.darks) { c.strokeStyle = color; c.lineWidth = darkW; c.stroke(path); }
+  if (bandPaths.hasClip) {
+    // 每个势力色组：沿中线描「深外缘 → 浅带」，裁到本势力这一侧；半幅带子即成形。
+    for (const b of bandPaths.seamByOwner || []) {
+      if (!b.clip) continue;
+      c.save();
+      c.clip(b.clip);
+      c.strokeStyle = b.dark;
+      c.lineWidth = darkBand;
+      c.stroke(b.seam);
+      c.strokeStyle = b.light;
+      c.lineWidth = lightBand;
+      c.stroke(b.seam);
+      c.restore();
+    }
+  } else {
+    // 没有省路径（单测/旧环境 stub）：沿用旧偏移画法
+    for (const [color, path] of bandPaths.lights || []) { c.strokeStyle = color; c.lineWidth = lightW; c.stroke(path); }
+    for (const [color, path] of bandPaths.darks || []) { c.strokeStyle = color; c.lineWidth = darkW; c.stroke(path); }
+  }
   c.strokeStyle = POLITY_SEAM_COLOR;
   c.lineWidth = seamW;
   c.stroke(bandPaths.seam);
