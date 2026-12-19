@@ -46,7 +46,7 @@ function hm(seed) {
 async function main() {
   const src = fs.readFileSync(SRC, 'utf8');
   const mod = await import('data:text/javascript;base64,' + Buffer.from(src, 'utf8').toString('base64'));
-  const { boundPlanetId, resolveHeightmap, hasGrid, planBindBaseMapToPlanet, planUnbindBaseMap, buildGridFromTerrain } = mod;
+  const { boundPlanetId, resolveHeightmap, hasGrid, normalizeHeightmapChannels, planBindBaseMapToPlanet, planUnbindBaseMap, buildGridFromTerrain } = mod;
 
   // ── 1. boundPlanetId ──────────────────────────────────────────────────────
   check('boundPlanetId：无绑定 / 合法 / 空串与非字符串都返回 null', () => {
@@ -106,6 +106,33 @@ async function main() {
     eq(hasGrid({ h: [1] }), false, '缺 grid');
     eq(hasGrid(null), false, 'null');
     eq(hasGrid({ grid: { points: 'no' } }), false, 'points 非数组');
+  });
+
+  // ── 5b. normalizeHeightmapChannels（2026-12-19 cells 底图编辑复现）─────────────
+  check('normalizeHeightmapChannels：JSON 对象通道 → typed array；数组/typed 原样；缺通道不补', () => {
+    // JSON.stringify(Float32Array) 的形状：普通对象、没有 length
+    const objH = { 0: 10, 1: 2, 2: 3, 3: 4 };
+    const objT = { 0: 0.5, 1: 0.7, 2: 0.2, 3: 0.9 };
+    const objB = { 0: 0, 1: 4, 2: 6, 3: 12 };
+    const h2 = { grid: { points: [[0, 0], [1, 0], [0, 1], [1, 1]] }, h: objH, temp: objT, biome: objB };
+    const same = normalizeHeightmapChannels(h2);
+    assert(same === h2, '应返回同一个 heightmap 对象');
+    eq(ArrayBuffer.isView(h2.h) && h2.h instanceof Float32Array, true, 'h 应还原成 Float32Array');
+    eq(h2.h.length, 4, 'h 长度应取 grid.points.length（不是 0）');
+    eq([...h2.h].join(','), '10,2,3,4', 'h 数值不变');
+    eq(h2.temp instanceof Float32Array && [...h2.temp].map((x) => Math.round(x * 100) / 100).join(','), '0.5,0.7,0.2,0.9', 'temp 还原');
+    eq(h2.biome instanceof Uint8Array && [...h2.biome].join(','), '0,4,6,12', 'biome 还原');
+    eq('culture' in h2, false, '缺失的通道不应补出来');
+    // 已经是数组 / typed array 的原样保留（不复制，旧项目行为不变）
+    const arr = [1, 2, 3, 4];
+    const typed = new Float32Array([5, 6, 7, 8]);
+    const h3 = { grid: { points: [[0, 0], [1, 0], [0, 1], [1, 1]] }, h: arr, temp: typed };
+    normalizeHeightmapChannels(h3);
+    assert(h3.h === arr, '数组应原样保留（同一引用）');
+    assert(h3.temp === typed, 'typed array 应原样保留（同一引用）');
+    // 反例（机理）：不还原就直接 new Float32Array(对象) → 长度 0 = 一次涂抹清空
+    eq(new Float32Array(objH).length, 0, '对象形式传给 Float32Array 会得到长度 0（这正是改前的高度图清空机理）');
+    return '对象→typed（25000 格不会变 0）；数组/typed 原样；缺通道不补';
   });
 
   // ── 6. planBindBaseMapToPlanet：冲突必须拒绝（不静默丢一边） ──────────────

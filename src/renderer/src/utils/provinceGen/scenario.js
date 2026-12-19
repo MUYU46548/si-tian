@@ -184,20 +184,24 @@ export function buildScenarioPayload(o) {
       religionCount: Number.isFinite(o.religionCount) ? o.religionCount : 4,
     },
   });
+  // 2026-12-19：**写盘形状必须是普通数组** —— JSON.stringify(Float32Array) 会写成
+  // {"0":…} 对象；重新打开后 base-map 工具的 `new Float32Array(hm.h)` 会得到长度 0
+  // （一次涂抹清空整张高度图）。装载口另有 normalizeHeightmapChannels 兜底旧文件。
+  const plain = (v) => (ArrayBuffer.isView(v) ? Array.from(v) : v);
   const heightmap = {
-    h: terrain.h,
+    h: plain(terrain.h),
     grid,
     shoreline: terrain.seaLevel,
     // 2026-12-19：地图范围（1 全球 / 0 局部）—— 渲染端据此决定是否把上下边标成南北极；
     // 缺字段的旧项目按“范围未知”处理（只画图框，不标极点）。
     mapScope: o.mapScope === 0 ? 0 : 1,
     // 🔴 三样都与高度同源同尺寸：画布按 kind 取色、河网按它算权重、群系档按它上图
-    temp: derived.temperature,
-    prec: derived.precipitation,
-    biome: derived.biome,
+    temp: plain(derived.temperature),
+    prec: plain(derived.precipitation),
+    biome: plain(derived.biome),
     // 文化 / 宗教：逐格通道（0 = 无主）+ 元数据列表（下标 1 起 = 列表位置，见 `heightmapChannels.js`）
-    culture: culture.cultureGrid,
-    religion: culture.religionGrid,
+    culture: plain(culture.cultureGrid),
+    religion: plain(culture.religionGrid),
     cultures: culture.cultures,
     religions: culture.religions,
     // 纬度跨度随这份高度图落盘：之后“重算派生图层”按同一个跨度算，

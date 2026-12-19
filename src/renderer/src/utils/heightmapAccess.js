@@ -79,6 +79,43 @@ export function hasGrid(heightmap) {
 }
 
 /**
+ * 2026-12-19（底图编辑 cells 复现）：把高度图的逐格通道**统一成 typed array**。
+ *
+ * `.sitian` 是 JSON：`Float32Array` / `Uint8Array` 经 JSON.stringify 会变成
+ * `{"0":…, "1":…}` 的普通对象。cells 生成器（provinceGen/scenario.js）原先直接存 typed array，
+ * 于是**重新打开项目后**：
+ *   · `hasHeightmapContent` 看 `hm.h.length` → undefined → 判“没有地形”；
+ *   · `applyHeightBrush/applyBiomeBrush` 的 `new Float32Array(hm.h)` 变成**长度 0**，
+ *     一次涂抹就把 h/temp/prec/biome 换成空数组 → 整张高度图被清空（实测 25000 格 → 0）。
+ * 装载口必须把对象形状还原（数组与 typed array 原样保留；旧项目数组不受影响）。
+ *
+ * @param {object|null} heightmap
+ * @returns {object|null} 同一个 heightmap（就地换掉通道）
+ */
+const HEIGHTMAP_CHANNEL_CTORS = {
+  h: Float32Array, temp: Float32Array, prec: Float32Array,
+  biome: Uint8Array, culture: Uint8Array, religion: Uint8Array,
+};
+export function normalizeHeightmapChannels(heightmap) {
+  if (!heightmap || typeof heightmap !== 'object') return heightmap;
+  const n = heightmap.grid && Array.isArray(heightmap.grid.points) ? heightmap.grid.points.length : 0;
+  for (const [key, Ctor] of Object.entries(HEIGHTMAP_CHANNEL_CTORS)) {
+    const v = heightmap[key];
+    if (v === undefined || v === null) continue;
+    if (ArrayBuffer.isView(v) || Array.isArray(v)) continue;
+    if (typeof v !== 'object') continue;
+    const len = n || Object.keys(v).length;
+    const out = new Ctor(len);
+    for (let i = 0; i < len; i++) {
+      const x = v[i];
+      out[i] = x === undefined || x === null ? 0 : Number(x);
+    }
+    heightmap[key] = out;
+  }
+  return heightmap;
+}
+
+/**
  * 规划“把底图绑定到行星”这一步要做的改动 —— **纯函数，只返回计划，不改数据**。
  *
  * 迁移规则（一次性）：

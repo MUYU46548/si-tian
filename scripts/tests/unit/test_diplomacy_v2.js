@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Node 单元测试：EU4 式外交 v2（2026-12-19）—— 战争分数 / 和约条款 / 宣战惩罚 / 国势
+ * Node 单元测试：外交 v2（2026-12-19）—— 战争分数 / 和约条款 / 宣战惩罚 / 国势
  *
  * 口径（本机离线 EU4 wiki，抽到 build/eu4-wiki/；规则见 utils/diplomacyActions.js 文件头）：
  *   b1 无理由宣战：A 稳定度 -2、厌战度 +2、侵略扩张 +30；有宣战理由则没有这三项
@@ -255,7 +255,7 @@ async function main() {
   runTests();
   const failed = results.filter((r) => !r.ok);
   for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.name}${r.detail ? '  —— ' + r.detail : ''}`);
-  console.log(`\n=== EU4 式外交 v2 ${results.length - failed.length}/${results.length} 通过 ===`);
+  console.log(`\n=== 外交 v2 ${results.length - failed.length}/${results.length} 通过 ===`);
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { /* 清不掉就留着 */ }
   process.exit(failed.length ? 1 : 0);
 }

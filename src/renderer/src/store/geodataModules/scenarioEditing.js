@@ -31,7 +31,7 @@ import { heightmapStamp } from '../../utils/heightmapStamp';
 //    直接摸 `baseMaps.value[k].heightmap` 在底图绑定行星后会读到/写到一份**没人看的数据**（静默分裂）。
 import {
   boundPlanetId, resolveHeightmap, hasGrid,
-  planBindBaseMapToPlanet, planUnbindBaseMap, buildGridFromTerrain,
+  planBindBaseMapToPlanet, planUnbindBaseMap, buildGridFromTerrain, normalizeHeightmapChannels,
 } from '../../utils/heightmapAccess';
 import {
   brushFalloff, deriveLayers, SEA_LEVEL, buildClimateInputs, lakeHeightForWeight,
@@ -152,7 +152,12 @@ function rawHeightmap(hm) {
 function rawBaseMaps(map) {
   if (!map || typeof map !== 'object') return map;
   for (const bm of Object.values(map)) {
-    if (bm && typeof bm === 'object' && bm.heightmap) rawHeightmap(bm.heightmap);
+    if (bm && typeof bm === 'object' && bm.heightmap) {
+      // 2026-12-19：JSON 把 typed array 写成对象 —— cells 生成的高度图重新打开后
+      // h.length 为 undefined（判“无地形”），一次高度/群系笔刷会把通道清空（25000→0）。
+      normalizeHeightmapChannels(bm.heightmap);
+      rawHeightmap(bm.heightmap);
+    }
   }
   return map;
 }

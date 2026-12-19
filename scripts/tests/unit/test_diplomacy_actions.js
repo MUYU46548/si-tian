@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Node 单元测试：EU4 式外交动作（2026-12-19，用户：“我要 EU4 式那种复杂外交系统…本机就有离线版WIKI”）
+ * Node 单元测试：外交动作（2026-12-19，用户：“我要那种复杂外交系统…本机就有离线版WIKI”）
  *
  * 数据源 / 口径：本机离线 EU4 wiki 抽到 `build/eu4-wiki/*.txt`（外交/同盟/王室联姻/停战/宣战理由/宿敌/
  * 改善关系/侮辱），规则写在 `src/renderer/src/utils/diplomacyActions.js` 文件头。本用例钉住：
@@ -234,7 +234,7 @@ async function main() {
   check('a10 负向探针：门槛/停战门', () => negativeProbes());
   const failed = results.filter((r) => !r.ok);
   for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.name}${r.detail ? '  —— ' + r.detail : ''}`);
-  console.log(`\n=== EU4 式外交动作 ${results.length - failed.length}/${results.length} 通过 ===`);
+  console.log(`\n=== 外交动作 ${results.length - failed.length}/${results.length} 通过 ===`);
   process.exit(failed.length ? 1 : 0);
 }
 
