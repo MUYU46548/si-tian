@@ -143,6 +143,44 @@ export const EVENT_TYPES = {
     // 2026-12-19（wiki `宣战理由`）：有方向的 1 年宣战理由（如被侮辱后）；effect null，不进关系矩阵
     label: '宣战理由', effect: null, directed: true, instant: false, minActors: 2,
   },
+  // ── EU4 外交 v2（2026-12-19）：战争分数 / 国势 / 和约条款 ─────────────────────
+  war_score: {
+    // 有方向的战争分数：actors[0] 对 actors[1]，值在 data.value（-100 ~ 100）；effect null
+    // 宣战时写一条 0 覆盖上一场战争的旧分数；和约按它决定可用条款与停战年数。
+    label: '战争分数', effect: null, directed: true, instant: false, minActors: 2,
+  },
+  stability: {
+    // 稳定度增减（单个国家，data.delta；一次性）。EU4：-3 时不能宣战
+    label: '稳定度', effect: null, directed: false, instant: true, minActors: 1,
+  },
+  war_exhaustion: {
+    // 厌战度增减（单个国家，data.delta；一次性）
+    label: '厌战度', effect: null, directed: false, instant: true, minActors: 1,
+  },
+  aggressive_expansion: {
+    // 侵略扩张（单个国家累计，data.delta；一次性）
+    label: '侵略扩张', effect: null, directed: false, instant: true, minActors: 1,
+  },
+  prestige: {
+    // 威望增减（单个国家，data.delta；一次性）；EU4 范围 -100 ~ +100
+    label: '威望', effect: null, directed: false, instant: true, minActors: 1,
+  },
+  war_reparations: {
+    // 和约条款「战争赔款」（wiki 战争：战败国 10 年内每月支付收入 10%）；有方向：actors[0] 收 → actors[1] 付
+    label: '战争赔款', effect: null, directed: true, instant: false, minActors: 2,
+  },
+  indemnity: {
+    // 和约条款「支付赔款」（wiki 战争-支付赔款：5% 战争分数，一次性）；有方向：actors[0] 收 → actors[1] 付
+    label: '支付赔款', effect: null, directed: true, instant: true, minActors: 2,
+  },
+  humiliation: {
+    // 和约条款「羞辱」（wiki 战争-羞辱：40% 战争分数，仅对宿敌）
+    label: '羞辱', effect: null, directed: true, instant: true, minActors: 2,
+  },
+  recognize_defeat: {
+    // 和约条款「承认战败」（wiki 战争：10% 战争分数，无条件和平+威望）
+    label: '承认战败', effect: null, directed: true, instant: true, minActors: 2,
+  },
 };
 
 /** 事件类型 id 列表（UI 下拉 / 校验提示用；顺序 = 界面顺序） */
@@ -236,6 +274,15 @@ export function validateEvent(ev, opts = {}) {
     const v = ev && ev.data !== undefined && ev.data !== null ? Number(ev.data.value) : NaN;
     if (!Number.isFinite(v)) errors.push('好感必须带数值（data.value，-100 ~ 100）');
     else if (v < OPINION_MIN || v > OPINION_MAX) errors.push(`好感数值 ${v} 超出范围（${OPINION_MIN} ~ ${OPINION_MAX}）`);
+  }
+  if (type === 'war_score') {
+    const v = ev && ev.data !== undefined && ev.data !== null ? Number(ev.data.value) : NaN;
+    if (!Number.isFinite(v)) errors.push('战争分数必须带数值（data.value，-100 ~ 100）');
+    else if (v < -100 || v > 100) errors.push(`战争分数 ${v} 超出范围（-100 ~ 100）`);
+  }
+  if (type === 'stability' || type === 'war_exhaustion' || type === 'aggressive_expansion' || type === 'prestige') {
+    const d = ev && ev.data !== undefined && ev.data !== null ? Number(ev.data.delta) : NaN;
+    if (!Number.isFinite(d)) errors.push(`${t ? t.label : type}必须带增减值（data.delta）`);
   }
 
   const from = parseBoundary(ev.from);

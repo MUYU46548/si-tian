@@ -580,6 +580,14 @@ def main():
             except Exception:                                  # noqa: BLE001
                 log('还原机位失败（后面的整页图会是放大后的机位）')
 
+        # `--pre-eval "<js 表达式>"`：**截图之前**在页内做交互/求值（2026-12-19，面板动作类截图用；
+        # 例如打开外交面板点几下再拍整页）。与 `--eval` 不同：那个在拍完之后，只用于取证。
+        pre_eval = arg('pre-eval', '')
+        if pre_eval:
+            pe, _ = ask(cdp, pre_eval)
+            log('pre-eval 结果：%s' % pe)
+            time.sleep(0.3)
+
         time.sleep(1.2)
         p1 = os.path.join(out, tag + '.png')
         log('整页截图 %d 字节 → %s' % (shot(cdp, p1), p1))

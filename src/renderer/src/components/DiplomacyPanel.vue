@@ -31,7 +31,7 @@ import {
 } from '../utils/scenarioEventLedger';
 import { polityName, polityColor, formatDate } from '../utils/scenarioTimeline';
 import {
-  getDiploActions, buildDiploActionDraft, diploState, diploRelationPartners,
+  getDiploActions, buildDiploActionDraft, buildWarScoreDraft, diploState, diploRelationPartners,
   DIPLO_ACTION_GROUPS,
 } from '../utils/diplomacyActions';
 
@@ -235,7 +235,8 @@ function shortName(p) {
 // 类型清单从 EVENT_TYPE_LIST 取（不含“独立”：它是有方向的一次性事件，语义容易录反，
 // 真要录可以在后续把“甲/乙谁从谁独立”单独做成一句白话，而不是塞进同一排下拉）。
 const COMPOSE_TYPES = EVENT_TYPE_LIST
-  .filter((id) => !['independence', 'opinion', 'royal_marriage', 'royal_marriage_end', 'truce', 'break_alliance', 'casus_belli'].includes(id))
+  .filter((id) => !['independence', 'opinion', 'royal_marriage', 'royal_marriage_end', 'truce', 'break_alliance', 'casus_belli',
+    'war_score', 'stability', 'war_exhaustion', 'aggressive_expansion', 'prestige', 'war_reparations', 'indemnity', 'humiliation', 'recognize_defeat'].includes(id))
   .map((id) => ({ id, label: typeLabel(id) }));
 
 const draftType = ref('alliance');
@@ -348,7 +349,8 @@ function submitOpinion() {
 // ── 批量编辑外交关系（2026-12-19 用户要求）──────────────────────────────────
 // 固定甲、勾选多位乙 → 每位各记一条同类型/同起止的事件；整批一次写入 = 一条撤销。
 const BATCH_TYPES = EVENT_TYPE_LIST
-  .filter((id) => !['independence', 'royal_marriage', 'royal_marriage_end', 'truce', 'break_alliance', 'casus_belli'].includes(id))
+  .filter((id) => !['independence', 'royal_marriage', 'royal_marriage_end', 'truce', 'break_alliance', 'casus_belli',
+    'war_score', 'stability', 'war_exhaustion', 'aggressive_expansion', 'prestige', 'war_reparations', 'indemnity', 'humiliation', 'recognize_defeat'].includes(id))
   .map((id) => ({ id, label: typeLabel(id) }));
 const batchType = ref('alliance');
 const batchA = ref('');
@@ -430,6 +432,20 @@ const relationLimitNow = computed(() => ({
 }));
 const actionMsg = ref('');
 const actionOk = ref(true);
+const warScoreInput = ref(0);
+function submitWarScore() {
+  if (!props.scenarioId) return;
+  const r = buildWarScoreDraft(diploCtx.value, warScoreInput.value);
+  if (!r.ok) { actionOk.value = false; actionMsg.value = r.message; return; }
+  const wr = store.addTimelineEvents(props.scenarioId, r.drafts);
+  if (wr && wr.ok) {
+    actionOk.value = true;
+    actionMsg.value = `${r.message} · 已写入（一条撤销，Ctrl+Z 可撤回）`;
+  } else {
+    actionOk.value = false;
+    actionMsg.value = `没有写入：${((wr && wr.errors) || []).join('；') || '未知原因'}`;
+  }
+}
 function runDiploAction(act) {
   if (!props.scenarioId || !act || !act.enabled) return;
   const r = buildDiploActionDraft(act.id, diploCtx.value);
@@ -569,6 +585,23 @@ function runDiploAction(act) {
           <span v-if="diploNow.cbAB" class="rounded bg-sky-900/60 px-1.5 py-0.5 text-sky-200" data-testid="diplo-flag-cb">甲有对乙的宣战理由（至 {{ diploNow.cbAB.until ? diploNow.cbAB.until.y : '' }}）</span>
           <span v-if="diploNow.cbBA" class="rounded bg-sky-900/60 px-1.5 py-0.5 text-sky-200">乙有对甲的宣战理由（至 {{ diploNow.cbBA.until ? diploNow.cbBA.until.y : '' }}）</span>
           <span class="text-slate-500" data-testid="diplo-relation-limit">外交关系 {{ relationLimitNow.used }} / {{ relationLimitNow.limit }}</span>
+          <span class="text-slate-400" data-testid="diplo-stats">国势（{{ nameA }}）：稳定度 <b data-testid="diplo-stat-stability">{{ diploNow.statsA.stability }}</b>
+            · 厌战度 <b data-testid="diplo-stat-we">{{ diploNow.statsA.warExhaustion }}</b>
+            · 侵略扩张 <b data-testid="diplo-stat-ae">{{ diploNow.statsA.aggressiveExpansion }}</b>
+            · 威望 <b data-testid="diplo-stat-prestige">{{ diploNow.statsA.prestige }}</b></span>
+        </div>
+        <div v-if="diploNow.atWar" class="mb-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-300" data-testid="diplo-war-score">
+          <span>战争分数（{{ nameA }} 对 {{ nameB }}）：<b data-testid="diplo-war-score-now">{{ diploNow.warScoreAB }}</b>%</span>
+          <input
+            type="number" min="-100" max="100" step="1" v-model.number="warScoreInput"
+            class="w-16 rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-200"
+            data-testid="diplo-war-score-input" title="-100 ~ 100（甲对乙的战争分数）"
+          />
+          <button
+            type="button" class="cursor-pointer rounded border border-sky-700 bg-sky-900/40 px-2 py-0.5 text-[11px] text-sky-200 hover:bg-sky-900/70"
+            data-testid="diplo-war-score-set" @click="submitWarScore"
+          >记下战争分数</button>
+          <span class="text-slate-500">乙对甲 = 相反数；和约条款（支付赔款/战争赔款/承认战败/羞辱）按它判定</span>
         </div>
         <div class="space-y-1.5" data-testid="diplo-action-list">
           <div v-for="g in diploActionGroups" :key="'dg-' + g" class="flex flex-wrap items-center gap-1.5">
