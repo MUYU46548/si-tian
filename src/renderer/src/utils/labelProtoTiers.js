@@ -18,6 +18,17 @@ export const PROTO_BAND_EDGES = Object.freeze([
 export const PROTO_MAX_SCALE = 50;
 
 /**
+ * 2026-12-19（A 默认启用原型）：数据规模保护。
+ * 已实测：300 省验收项目。未验：415 省孤本 / 1 万省；超过上限走旧路径，不拿大数据赌新布局。
+ */
+export const PROTO_MAX_LAND_PROVINCES = 400;
+
+/** 陆地省数量是否在原型已验规模内（海省不计；0/NaN 不算）。 */
+export function protoSupportsLandCount(n) {
+  return Number.isFinite(n) && n > 0 && n <= PROTO_MAX_LAND_PROVINCES;
+}
+
+/**
  * 档位边界表（含省名档起点 sMin 作为首档下界）。
  * @param {number} sMin 省名档起点（平均省宽 × cameraScale ≥ 40px 的 cameraScale）
  * @returns {number[]} 递增边界（长度 ≥ 2）

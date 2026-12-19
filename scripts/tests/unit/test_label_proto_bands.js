@@ -29,7 +29,10 @@ function eq(a, b, l) { if (a !== b) throw new Error(`${l}: 期望 ${JSON.stringi
 
 async function main() {
   const mod = await import(pathToFileURL(SRC).href);
-  const { PROTO_BAND_EDGES, PROTO_MAX_SCALE, protoBandEdges, protoBandForScale } = mod;
+  const {
+    PROTO_BAND_EDGES, PROTO_MAX_SCALE, PROTO_MAX_LAND_PROVINCES,
+    protoBandEdges, protoBandForScale, protoSupportsLandCount,
+  } = mod;
   const S_MIN = 0.8712; // 本机 300 省验收项目：40 / 45.9156
 
   check('b1 边界表单调递增且含 1.2 / 4.0（120% 与 400% 是档位下界）', () => {
@@ -105,6 +108,17 @@ async function main() {
       }
     }
     return `${edges.length} 档无重叠、无缝隙`;
+  });
+
+  check('b7 数据规模保护：已验 300/360 省启用；415 省/1 万省回旧路径；0/NaN 不启用', () => {
+    assert(PROTO_MAX_LAND_PROVINCES === 400, `上限应为 400，实际 ${PROTO_MAX_LAND_PROVINCES}`);
+    assert(protoSupportsLandCount(300), '300 省应启用');
+    assert(protoSupportsLandCount(360), '360 省应启用');
+    assert(!protoSupportsLandCount(415), '415 省未验，应回旧路径');
+    assert(!protoSupportsLandCount(10000), '1 万省未验，应回旧路径');
+    assert(!protoSupportsLandCount(0), '0 省不启用');
+    assert(!protoSupportsLandCount(NaN), 'NaN 不启用');
+    return `上限=${PROTO_MAX_LAND_PROVINCES}；300/360 启用，415/10000 回退`;
   });
 
   let bad = 0;
