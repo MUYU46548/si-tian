@@ -80,7 +80,9 @@ export function drawBackgroundLayer(c, view) {
  * 正式地图图框 + 南北极线（2026-12-19，问卷 M1=A / P1=A）。
  * 图幅矩形与相机 clamp 的唯一来源是 `worldFrame.js#mapWorldRect`；这里只管画：
  *   · 图幅外（画布上不属于这张地图的地方）铺深一档桌面色，框才看得见；
- *   · 四边正式图框；上下边是南北极线（亮一档）+ “北极 / 南极”小字。
+ *   · 四边正式图框；
+ *   · 只有**全球图**（heightmap.mapScope === 1）才把上下边画成南北极线（亮一档）+ “北极 / 南极”小字；
+ *     局部地图（mapScope=0）与未知范围的旧图只有图框 —— 局部图的上边不是北极。
  * 没有底图/没有几何时什么都不画（空态由其它层负责）。
  */
 function drawMapFrame(c, view) {
@@ -99,6 +101,9 @@ function drawMapFrame(c, view) {
   c.lineWidth = px(1.4);
   c.lineJoin = 'miter';
   c.strokeRect(rect.minX, rect.minY, rect.maxX - rect.minX, rect.maxY - rect.minY);
+  const hm = view.baseMap && view.baseMap.heightmap;
+  const isGlobal = !!hm && Number(hm.mapScope) === 1;
+  if (!isGlobal) { c.restore(); return; }
   c.strokeStyle = POLE_STROKE;
   c.lineWidth = px(2);
   c.beginPath();

@@ -335,6 +335,7 @@ async function main() {
     rings, coastRings,
     sea, seaRings: seaGeo.rings,
     seaNameOf: (i) => seaNames[i] || `海域 ${i + 1}`,
+    mapScope: MAP_SCOPE,
     provinceNameOf: (i) => provNames[i] || `新省 ${i + 1}`,
     polityNameOf: (k) => polNames[k] || `势力 ${k + 1}`,
     colorOfProvince: (i) => colorOfPol(merged[i] >= 0 ? merged[i] : 0),

@@ -209,6 +209,11 @@ async function main() {
     for (const k of ['mapScope', 'edgeWobble', 'polarFragBand', 'polarFragAmp']) {
       assert(se.includes(`genParam(opts, '${k}')`), `scenarioEditing.js 没透传 ${k}`);
     }
+    assert(/mapScope:\s*genParam\(opts,\s*'mapScope'\)/.test(se), 'buildScenarioPayload 没带 mapScope（heightmap.mapScope 写不进去）');
+    assert(/mapScope:\s*o\.mapScope === 0 \? 0 : 1/.test(rd('src/renderer/src/utils/provinceGen/scenario.js')),
+      'scenario.js 没把 mapScope 写进 heightmap（渲染端无法区分全球/局部）');
+    assert(/mapScope:\s*MAP_SCOPE/.test(rd('scripts/tests/tools/make_cells_accept_scene.mjs')),
+      '验收夹具没把 mapScope 传进 payload');
     const fmg = rd('src/renderer/src/components/FmgPanel.vue');
     assert(/data-testid="fmg-map-scope"/.test(fmg), 'FmgPanel 没加范围控件');
     assert(/mapScope:\s*params\.mapScope/.test(fmg), 'FmgPanel 的生成按钮没传 mapScope');

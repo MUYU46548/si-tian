@@ -188,6 +188,9 @@ export function buildScenarioPayload(o) {
     h: terrain.h,
     grid,
     shoreline: terrain.seaLevel,
+    // 2026-12-19：地图范围（1 全球 / 0 局部）—— 渲染端据此决定是否把上下边标成南北极；
+    // 缺字段的旧项目按“范围未知”处理（只画图框，不标极点）。
+    mapScope: o.mapScope === 0 ? 0 : 1,
     // 🔴 三样都与高度同源同尺寸：画布按 kind 取色、河网按它算权重、群系档按它上图
     temp: derived.temperature,
     prec: derived.precipitation,

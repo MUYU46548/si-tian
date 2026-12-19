@@ -92,6 +92,8 @@ function near(a, b, msg) { if (!(Math.abs(a - b) <= 1e-6)) throw new Error(`${ms
     assert(/mapWorldRect\(view\.baseMap\)/.test(bg), '背景层没按正式图幅画框');
     assert(/OUTSIDE_MAP_CSS/.test(bg) && /strokeRect\(/.test(bg), '背景层没有图外底色/四边图框');
     assert(/POLE_STROKE/.test(bg) && /fillText\('北极'/.test(bg) && /fillText\('南极'/.test(bg), '背景层没有南北极线/标识');
+    assert(/mapScope\)\s*===\s*1/.test(bg) && /if \(!isGlobal\)/.test(bg),
+      '南北极线/标识没有按 mapScope === 1 门控（局部地图会被标成北极/南极）');
     assert(/clampCameraRect\(/.test(mv), 'move.js 平移没有 clamp');
     assert(/clampCameraRect\(/.test(hp), 'helpers.onWheel 缩放没有 clamp');
     assert(/const box = mapWorldRect\(baseMap\.value\) \|\| terrainBBox\(/.test(hp), 'fitToView 没改用正式图幅矩形');

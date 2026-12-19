@@ -5455,6 +5455,7 @@ export function createScenarioEditingModule(ctx) {
       sea,
       seaRings: seaGeo.rings,
       seaNameOf: (i) => seaNames[i] || `海域 ${i + 1}`,
+      mapScope: genParam(opts, 'mapScope'),
       provinceNameOf: (i) => provinceNames[i] || `新省 ${i + 1}`,
       polityNameOf: (k) => polityNames[k] || `势力 ${k + 1}`,
       colorOfProvince: (i) => PROV_COLORS[i % PROV_COLORS.length],
