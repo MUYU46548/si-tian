@@ -42,6 +42,12 @@ import { provinceRings, ringPointsForRender } from '../../utils/provinceShape';
 // 娌冲悕鎶娌抽亾涓嚎鐨勫睆骞曞儚绱犳暟锛氬瓧鍘嬪湪姘寸嚎涓婏紝娌虫湰韬氨鐪嬩笉娓呬簡
 const RIVER_NAME_NORMAL_OFFSET = 7;
 
+// 2026-12-19（用户：省份档永远有字）：省名常规 16~30px；只有 16px 放不下 / 被挤掉的省才允许
+//   一路缩到 PROVINCE_FALLBACK_FS 当作兜底字号（大省仍按原字号规则，不受影响）。
+const PROVINCE_FALLBACK_FS = 11;
+// 省份档（scale ≥ 1）不再用 900px² 把看得见的小省过滤掉（只挡 0 面积的退化尖片）。
+const PROVINCE_TIER_MIN_AREA_PX = 30;
+
 // 鏂囨湰鐩掔殑 9 涓噰鏍风偣锛堝崟浣嶅潗鏍囷紝boxMargin 閲屽彧涔?hw/hh锛夈€?
 // 2026-12-01锛坒it 鎻愰€燂級锛氭棫瀹炵幇姣忔 `boxMargin` 閮?new 9 涓?[dx,dy] 灏忔暟缁?鈥斺€?
 // 涓€娆?fit 閲?boxMargin 浼氳璋冨崄涓囩骇锛屽厜鍒嗛厤灏辨槸鍙鐨?GC 鍘嬪姏銆?
@@ -932,7 +938,9 @@ export function createLabelLayers() {
           // 馃敶 2026-12-03锛堢敤鎴凤細"鏂囧瓧浜掔浉閬尅"锛夛細姒傝妗ｏ紙瑙嗛噹 < 100%锛夋妸鐪佸悕鐨勯潰绉棬妲涙姮鍒?2.4 鍊嶃€?
           // 鍘熸潵 900px虏 鏀捐鐨勪竴鎵瑰皬鐪侊紝鍚嶅瓧锛堝"鏂扮渷浠?53"锛夋牴鏈涓嶈繘鐪佺晫锛屾渶鍚庡叏璧?forced
           // 鍘嬪湪涓€璧枫€傛瑙堟。搴斿綋鏄?*鍦板浘姒傛嫭**锛氬彧鏍囧ぇ鐨勶紝灏忕殑绛夋斁澶у啀鍑虹幇銆?
-          const provMinAreaPx = LABEL_MIN_AREA_PX.province * (scale < 1 ? 2.4 : 1);
+          const provinceTierNow = tier === 'province' && scale >= 1;
+          const provMinAreaPx = (provinceTierNow ? PROVINCE_TIER_MIN_AREA_PX : LABEL_MIN_AREA_PX.province)
+            * (scale < 1 ? 2.4 : 1);
           if (!labelFitsOnScreen(info.area, scale, provMinAreaPx)) continue;
         }
         provinces.push({
@@ -954,6 +962,9 @@ export function createLabelLayers() {
         provinces,
         tier,
         scale,
+        minAreaPx: (tier === 'province' && scale >= 1)
+          ? { province: PROVINCE_TIER_MIN_AREA_PX, polity: LABEL_MIN_AREA_PX.polity }
+          : undefined,
         ownerRefOf,
         polityOfEra,
         highlightOwnerId: view.selectedPolity?.id || null,
@@ -1053,7 +1064,7 @@ export function createLabelLayers() {
           //   是 13~30px 的均匀档）：12-10 的 >250px 放大分支 + 12-14 的 0.55/40 上限
           //   让同屏出现 64px 与 13px 两极端。恢复老图的 0.45 / 上限 30px，下限提到 16px 可读。
           //   12-14 的“px 字盒 ÷ scale”修正保留（那是 314% 丢字的单位错误，不随字号回退）。
-          provFs = Math.max(16, Math.min(30, provT * 0.45));
+          provFs = Math.max(PROVINCE_FALLBACK_FS, Math.min(30, provT * 0.45));
           style = { ...PROVINCE_LABEL_STYLE, fontSize: provFs };
         }
         // 鍔垮姏鍚嶅瓧鍙锋寜**棰嗗湡灞忓箷闈㈢Н**缁欙紱sqrt 璁╅潰绉炕 4 鍊嶅瓧鍙锋墠缈诲€嶏紝閬垮厤纰庡浗鍚嶇硦鎴愪竴鐗?
@@ -1173,7 +1184,7 @@ export function createLabelLayers() {
             //    缂╁埌 0.68脳 鎴?24px 杩樻斁涓嶄笅鎵嶈浆绔栨帓銆?
             if (!shape) {
               let fsH = provFs;
-              const fsMin = Math.max(16, provFs * 0.68);
+              const fsMin = Math.max(PROVINCE_FALLBACK_FS, provFs * 0.68);
               while (fsH >= fsMin && !shape) {
                 const tw = estimateTextWidth(lb.text, fsH);
                 if (tw <= provL * 0.95 && fsH * 1.15 <= provT) {
@@ -1192,7 +1203,7 @@ export function createLabelLayers() {
             // 鈶?绔栨帓锛堢獎鐪侊細缂╁皬 + 绔栨帓锛涙寜瀹為檯鐩掑舰**閫愭。缂╁埌鑳芥斁**锛屼笉鏄彧璇曟渶澶у瓧鍙凤級
             if (!shape) {
               let fsV = Math.min(provFs, provT * 0.9, provL / (chars.length * 1.12));
-              while (fsV >= 16 && !shape) {
+              while (fsV >= PROVINCE_FALLBACK_FS && !shape) {
                 const cand = { lines: chars, rotate: 0 };
                 at = place(cand, fsV);
                 if (at) {
@@ -1208,7 +1219,7 @@ export function createLabelLayers() {
             // 鈶?涓よ锛堝悓鏍烽€愭。缂╋級
             if (!shape) {
               let fsL = Math.min(provFs, provT);
-              while (fsL >= 16 && !shape) {
+              while (fsL >= PROVINCE_FALLBACK_FS && !shape) {
                 const two = splitLabelLines(lb.text, provL * 0.95, fsL, { maxLines: 2 });
                 if (two.length > 1) {
                   const cand = { lines: two, rotate: 0 };
@@ -1226,8 +1237,8 @@ export function createLabelLayers() {
             if (!shape) {
               // 2026-11-29锛堢敤鎴凤細娌″瓧鐨勭渷涓嶈兘鎺ュ彈锛涙祴璇?鏉傚浘涓嶅嚭绌虹渷锛夛細16px 涔熻涓嶄笅鐨勶紝
               // 鎸?16px 寮鸿缁欎竴涓惤鐐癸紙鍙兘鍘嬪嚭鐪佺晫锛夛紱甯冨眬鎾炰簡鐢?getPlan 鐨?forced 鍏滃簳銆?
-              provFs = 16;
-              style = { ...style, fontSize: 16 };
+              provFs = PROVINCE_FALLBACK_FS;
+              style = { ...style, fontSize: PROVINCE_FALLBACK_FS };
               shape = { lines: null, rotate: 0 };
               fitForced += 1;
             }
@@ -1405,6 +1416,8 @@ export function createLabelLayers() {
       } : undefined,
     });
     const layout0Ms = (typeof performance !== 'undefined' ? performance.now() : 0) - tLayout0;
+    const dropDbgOn = typeof window !== 'undefined' && !!window.__SITIAN_LABEL_DEBUG_DROP__;
+    const placed0Prov = placed0.filter((p) => p.kind === 'province').length;
     let placedAll = placed0;
     let remaining = cands.filter((c) => c.kind === 'province' && !placed0.some((p) => p.id === c.id));
     const onePass = labelOnePassMode();
@@ -1421,7 +1434,7 @@ export function createLabelLayers() {
         // 鈫?涓€鍫?16~18px 鐨勫瓧浜掔浉鍘嬬潃锛岃璧锋潵鏃㈠儚涓簡瀛楀張鍍忔爣閿欎簡鐪併€傜幇鍦ㄧ缉鍒?**11px** 鍐嶅仠锛?
         // 灏忕渷瀹佸彲瀛楀皬锛屼篃瑕佸悇鑷珯绋筹紙EU4 鐨勫皬閭︿篃鏄皬瀛楋紝涓嶆槸涓€鍧級銆?
         // 2026-12-17：省名重试不再跌破 16px（可读下限，与 fitArea/最终收口一致）
-        const retryMin = c.kind === 'province' ? 16 : 11;
+        const retryMin = c.kind === 'province' ? PROVINCE_FALLBACK_FS : 11;
         c.style = { ...c.style, fontSize: Math.max(retryMin, fs * 0.85) };
       }
       // 宸叉斁涓嬬殑妗嗘槸纭繚鐣欏尯锛涚粰缂╁皬鍚庣殑鐪佸悕鐣?2px 閲嶅彔浣欓噺锛堟鍐呯缉 2px 鍐嶅綋闅滅锛?
@@ -1438,6 +1451,7 @@ export function createLabelLayers() {
       remaining = remaining.filter((c) => !extraIds.has(c.id));
     }
     const retryMs = (typeof performance !== 'undefined' ? performance.now() : 0) - tRetry0;
+    const afterRetryProv = placedAll.filter((p) => p.kind === 'province').length;
     const placed = placedAll;
     // 2026-11-29锛堢敤鎴凤細娌″瓧鐨勭渷涓嶈兘鎺ュ彈锛夛細缂╁埌 18px 浠嶆挒鐨勭渷鍚?*寮哄埗鏀惧湪钀界偣**锛堝厑璁稿帇瀛楋級锛?
     // 涓嶅啀鏁存潯涓€傛斁鍦?plan 閲屻€佷笉杩?layout 鐨勭鎾炶〃 鈥斺€?鍙奖鍝嶈繖鍑犳潯锛屼笉浼犳煋宸叉帓濂界殑銆?
@@ -1474,7 +1488,7 @@ export function createLabelLayers() {
       // 锛堛€屽窛钀ャ€嶄粠娌胯剨绾跨殑澶у瓧鍙樻垚 16px 妯帓锛夈€傚集鎺掔殑鍑犱綍鏈韩宸查獙璇佸湪鐪佸唴锛屼繚鐣?0.85脳 瀛楀彿
       // 娌胯剨绾跨敾锛涘彧鏈夌洿鎺?绔栨帓/涓よ鐨勫け璐ヨ€呮墠鍘嬪埌 16~18px銆?
       const hasSpine = Array.isArray(c.spine) && c.spine.length >= 3;
-      const forcedMin = c.kind === 'province' ? 16 : 13;
+      const forcedMin = c.kind === 'province' ? PROVINCE_FALLBACK_FS : 13;
       const forcedFs = onePass
         ? (hasSpine ? Math.max(18, curFs) : Math.max(forcedMin, Math.min(16, curFs)))
         : Math.max(forcedMin, Math.min(16, curFs));
@@ -1497,31 +1511,23 @@ export function createLabelLayers() {
       const hits = (box) => box && (placedAll.some((p) => p.box && rectsOverlap(box, p.box, 0))
         || forcedBoxes.some((b) => rectsOverlap(box, b, 0)));
       const box0 = mkBox(forcedFs);
-      if (hits(box0)) {
-        const shrunk = Math.max(c.kind === 'province' ? 16 : 11, Math.round(forcedFs * 0.8));
-        const box1 = shrunk < forcedFs ? mkBox(shrunk) : null;
-        if (!box1 || hits(box1)) continue;
-        forcedBoxes.push(box1);            // 落一条进碰撞表，下一条必须绕开它
-        forced.push({
-          kind: c.kind,
-          text: c.text,
-          style: { ...c.style, fontSize: shrunk },
-          highlight: !!c.highlight,
-          wx: (c.x - view.cameraX) / scale,
-          wy: (c.y - view.cameraY) / scale,
-          lines: c.lines || null,
-          rotate: c.rotate || 0,
-          spine: c.spine || null,
-          path: null,
-          forced: true,
-        });
-        continue;
+      let usedFs = forcedFs;
+      let usedBox = box0 && !hits(box0) ? box0 : null;
+      if (!usedBox) {
+        const floorFs = c.kind === 'province' ? PROVINCE_FALLBACK_FS : 11;
+        for (let f = Math.floor(forcedFs * 0.85); f >= floorFs; f = Math.floor(f * 0.85)) {
+          const bx = mkBox(f);
+          if (bx && !hits(bx)) { usedBox = bx; usedFs = f; break; }
+        }
       }
-      forcedBoxes.push(box0);
+      if (!usedBox) continue;
+      forcedBoxes.push(usedBox);
       forced.push({
         kind: c.kind,
+        key: c.key || null,
+        overrideKeys: Array.isArray(c.overrideKeys) ? c.overrideKeys : null,
         text: c.text,
-        style: { ...c.style, fontSize: forcedFs },
+        style: { ...c.style, fontSize: usedFs },
         highlight: !!c.highlight,
         wx: (c.x - view.cameraX) / scale,
         wy: (c.y - view.cameraY) / scale,
@@ -1548,6 +1554,14 @@ export function createLabelLayers() {
       });
     }
     const placedFinal = dropRiversCoveredBy(placed, forcedProvinceBoxes);
+    if (dropDbgOn) {
+      window.__SITIAN_LABEL_PROTO_STATS__ = {
+        provinceCands: cands.filter((c) => c.kind === 'province').length,
+        placed0Prov, afterRetryProv, forcedProv: forced.filter((f) => f.kind === 'province').length,
+        remainingProv: remaining.filter((c) => c.kind === 'province').length,
+        retryPasses,
+      };
+    }
     // 5.2脳 涓㈠瓧璇婃柇锛氭帓甯冮樁娈靛埌搴曚涪浜嗗灏戠渷鍚嶏紙cands 鈫?placed锛屽惈寮哄埗鏀惧叆鐨勶級
     if (!quiet && typeof window !== 'undefined' && window.__SITIAN_LABEL_STATS__) {
       const pc = cands.filter((c) => c.kind === 'province').length;
@@ -1633,7 +1647,7 @@ export function createLabelLayers() {
     if (typeof window === 'undefined' || !window.__SITIAN_LABEL_NO_DEDUPE__) {
       const boxes = new Map();
       const kept0 = [];
-      const droppedDiag = (!quiet && typeof window !== 'undefined' && window.__SITIAN_LABEL_PLAN_DUMP__) ? [] : null;
+      const droppedDiag = ((!quiet || dropDbgOn) && typeof window !== 'undefined' && window.__SITIAN_LABEL_PLAN_DUMP__) ? [] : null;
       if (droppedDiag) window.__SITIAN_LABEL_DROPPED__ = droppedDiag;
       const noteDrop = (p, why) => {
         if (!droppedDiag) return;
@@ -1657,7 +1671,7 @@ export function createLabelLayers() {
         // 省名不再一路缩到 10~13px（用户：小地名太小、看不清）；可读下限 16px。
         // 势力名保留原本的 10px 下限（小国在整幅档可以小，但要能放下）。
         const fsMin = p.kind === 'province'
-          ? Math.max(16, Math.ceil(fs0 * 0.25))
+          ? Math.max(PROVINCE_FALLBACK_FS, Math.ceil(fs0 * 0.25))
           : Math.max(10, Math.ceil(fs0 * 0.25));
         // 可见视口的世界矩形
         const vx0 = (0 - view.cameraX) / scale, vx1 = (W - view.cameraX) / scale;
@@ -1903,7 +1917,30 @@ export function createLabelLayers() {
             }
           }
         }
-        if (!hit) return null;
+        if (!hit) {
+          // 2026-12-19（用户：省份档永远有字，几十个省没字）：11px 也放不进环内时，不再整条丢；
+          //   回落到最大可见块形心（或原落点）强制放 11px 横排，宁可略越界也要有字。
+          if (p.kind !== 'province') return null;
+          const fsFb = PROVINCE_FALLBACK_FS;
+          let wx = Number(p.wx) || 0, wy = Number(p.wy) || 0;
+          if (visRings && visRings.length) {
+            let bestA = -1, cen = null;
+            for (const ring of visRings) {
+              const c = ringCentroid2(ring);
+              if (c.area > bestA) { bestA = c.area; cen = c; }
+            }
+            if (cen) { wx = cen.cx; wy = cen.cy; }
+          }
+          const q = { ...p, wx, wy, rotate: 0, style: { ...p.style, fontSize: fsFb } };
+          const b = drawnLabelBox(view, q, scale, measure);
+          p.wx = wx; p.wy = wy; p.rotate = 0;
+          p.fs0 = p.fs0 || fs0;
+          p.style = q.style;
+          p.looseFit = true;
+          p.fitRings = visRings;
+          if (droppedDiag) droppedDiag.push({ text: String(p.text || '').slice(0, 12), kind: 'province', why: 'loose', fs: fsFb });
+          return b;
+        }
         if (dbg) dbg.result = { x: Math.round(hit.wx), y: Math.round(hit.wy), fs: hit.fs };
         if (hit.wx !== (Number(p.wx) || 0) || hit.wy !== (Number(p.wy) || 0)) {
           p.wx = hit.wx;
@@ -1960,13 +1997,14 @@ export function createLabelLayers() {
         const fs0 = Number(p.style && p.style.fontSize) || 12;
         const canShrink = isAreaLabel(p) && Array.isArray(p.fitRings);
         const fsMin = canShrink
-          ? (p.kind === 'province' ? Math.max(16, Math.ceil(fs0 * 0.25)) : Math.max(10, Math.ceil(fs0 * 0.25)))
+          ? (p.kind === 'province' ? Math.max(PROVINCE_FALLBACK_FS, Math.ceil(fs0 * 0.25)) : Math.max(10, Math.ceil(fs0 * 0.25)))
           : fs0;
         // 🔴 2026-12-15（回归红 test_159 near 档「河名整层消失」的根因）：
         //   `drawnLabelBox` 对 `kind === 'river'` **恒返回 null**（河名沿河逐字排，没有矩形盒、
         //   不参与碰撞）；而这道 12-11 的收口把 `!b` 当「放不下」`continue` → 河名永远进不了
         //   `keptSet` → 最后 `plan = kept` 把整层河名静默丢掉。这里按设计保留：无盒的河名直接收。
         if (p.kind === 'river') { keptSet.add(p); continue; }
+        let placed = false;
         for (let fs = fs0; fs >= fsMin; fs = Math.floor(fs * 0.9)) {
           const q = fs === fs0 ? p : { ...p, style: { ...p.style, fontSize: fs } };
           const b = drawnLabelBox(view, q, scale, measure);
@@ -1987,7 +2025,66 @@ export function createLabelLayers() {
           }
           taken.push(b);
           keptSet.add(p);
+          placed = true;
           break;
+        }
+        if (!placed && p.kind === 'province') {
+          // 2026-12-19（用户：省份档永远有字，几十个省没字）：缩到下限仍与已放标签相撞的省，
+          //   不再丢字；在可见省环 bbox 里找不撞的落点（11→10→9px），全撞也按 9px 放下（有字优先）。
+          const rings = Array.isArray(p.fitRings) ? p.fitRings : [];
+          let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+          for (const ring of rings) {
+            for (const q of ring) {
+              if (q[0] < bx0) bx0 = q[0];
+              if (q[0] > bx1) bx1 = q[0];
+              if (q[1] < by0) by0 = q[1];
+              if (q[1] > by1) by1 = q[1];
+            }
+          }
+          const pts = [];
+          if (Number.isFinite(bx0)) {
+            const N = 5;
+            for (let i = 0; i < N; i++) {
+              for (let j = 0; j < N; j++) {
+                pts.push({ x: bx0 + (bx1 - bx0) * (i + 0.5) / N, y: by0 + (by1 - by0) * (j + 0.5) / N });
+              }
+            }
+            pts.push({ x: Number(p.wx) || 0, y: Number(p.wy) || 0 });
+            pts.push({ x: (bx0 + bx1) / 2, y: (by0 + by1) / 2 });
+          } else {
+            pts.push({ x: Number(p.wx) || 0, y: Number(p.wy) || 0 });
+          }
+          let done = false;
+          const tries = [Math.min(PROVINCE_FALLBACK_FS, fs0), 10, 9];
+          for (const fsTry of tries) {
+            for (const c of pts) {
+              const q = { ...p, wx: c.x, wy: c.y, style: { ...p.style, fontSize: fsTry } };
+              const b = drawnLabelBox(view, q, scale, measure);
+              if (!b) continue;
+              if (rings.length && !labelBoxInsideTerritory(q, measure, rings, scale)) continue;
+              if (taken.some((t) => rectsOverlap(b, t, 0))) continue;
+              p.wx = c.x;
+              p.wy = c.y;
+              p.fs0 = p.fs0 || fs0;
+              p.style = q.style;
+              taken.push(b);
+              keptSet.add(p);
+              done = true;
+              break;
+            }
+            if (done) break;
+          }
+          if (!done) {
+            const q = { ...p, style: { ...p.style, fontSize: 9 } };
+            const b = drawnLabelBox(view, q, scale, measure);
+            if (b) {
+              p.fs0 = p.fs0 || fs0;
+              p.style = q.style;
+              taken.push(b);
+              keptSet.add(p);
+              if (droppedDiag) droppedDiag.push({ text: String(p.text || '').slice(0, 12), kind: 'province', why: 'forced-overlap', fs: 9 });
+            }
+          }
         }
       }
       const kept = kept0.filter((p) => keptSet.has(p));
@@ -1996,6 +2093,60 @@ export function createLabelLayers() {
       }
       plan.length = 0;
       plan.push(...kept);
+      // 2026-12-19（用户：“省份档永远有字”“几十个省没字”）：最后补漏 —— 窗口内可见省份里
+      //   仍有候选没进最终 plan（layout 漏掉 / 环内无位置 / 多轮碰撞）的，在它的锚点附近
+      //   用 11→10→9px 找一个不撞已放标签的位置补一条；实在找不到就 11px 原地放（有字优先）。
+      if (scale >= 1 && view.polityLabelTier === 'province') {
+        const haveProv = new Set();
+        const planProvBoxes = [];
+        for (const p of plan) {
+          if (p.kind !== 'province') continue;
+          if (p.key) haveProv.add(String(p.key));
+          const b = drawnLabelBox(view, p, scale, measure);
+          if (b) planProvBoxes.push(b);
+        }
+        const OFFS = [[0, 0], [-12, 0], [12, 0], [0, -12], [0, 12], [-12, -12], [12, -12], [-12, 12], [12, 12]];
+        for (const c of cands) {
+          if (!c || c.kind !== 'province') continue;
+          if (c.key && haveProv.has(String(c.key))) continue;
+          if (c.x < -80 || c.x > W + 80 || c.y < -80 || c.y > H + 80) continue;
+          let done = false;
+          for (const fsTry of [PROVINCE_FALLBACK_FS, 10, 9]) {
+            const style = { ...(c.style || {}), fontSize: Math.min(fsTry, Number(c.style && c.style.fontSize) || fsTry) };
+            for (const [dx, dy] of OFFS) {
+              const entry = {
+                kind: 'province', key: c.key || null,
+                overrideKeys: Array.isArray(c.overrideKeys) ? c.overrideKeys : null,
+                text: c.text, style, highlight: !!c.highlight,
+                wx: (c.x + dx - view.cameraX) / scale, wy: (c.y + dy - view.cameraY) / scale,
+                lines: c.lines || null, rotate: c.rotate || 0, spine: c.spine || null, path: null, forced: true,
+              };
+              const b = drawnLabelBox(view, entry, scale, measure);
+              if (!b) continue;
+              if (planProvBoxes.some((t) => rectsOverlap(b, t, 0))) continue;
+              plan.push(entry);
+              planProvBoxes.push(b);
+              done = true;
+              break;
+            }
+            if (done) break;
+          }
+          if (!done) {
+            const style = { ...(c.style || {}), fontSize: PROVINCE_FALLBACK_FS };
+            const entry = {
+              kind: 'province', key: c.key || null,
+              overrideKeys: Array.isArray(c.overrideKeys) ? c.overrideKeys : null,
+              text: c.text, style, highlight: !!c.highlight,
+              wx: (c.x - view.cameraX) / scale, wy: (c.y - view.cameraY) / scale,
+              lines: c.lines || null, rotate: c.rotate || 0, spine: c.spine || null, path: null, forced: true,
+            };
+            const b = drawnLabelBox(view, entry, scale, measure);
+            plan.push(entry);
+            if (b) planProvBoxes.push(b);
+          }
+          if (c.key) haveProv.add(String(c.key));
+        }
+      }
     }
     if (!quiet) {
       planCache = { refs, nums, plan };

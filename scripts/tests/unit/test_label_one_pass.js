@@ -62,18 +62,19 @@ async function main() {
     return 'nums 含开关位';
   });
 
-  check('a4 强制兜底下限：省名固定 16px、弯排保留 18；其它层 13~16（避免大字被压成小字）', () => {
+  check('a4 强制兜底下限：省名正常 16~30，只有兜底可降到 PROVINCE_FALLBACK_FS=11（省份档永远有字）；弯排保留 18；其它层 13~16', () => {
     const flat = src.replace(/\s+/g, ' ');
-    // 2026-12-17（验收退回图 03：小地名太小）：可读下限统一到省名 16px（弯排脊线仍保 18），
-    // 其它层维持 13~16；不变的是"绝不许把大字号直接压上去"。
-    assert(flat.includes("const forcedMin = c.kind === 'province' ? 16 : 13"),
-      '强制兜底缺 省名 16 / 其它 13 的口径');
+    // 2026-12-19（用户：省份档永远有字，几十个省没字）：可读下限不再是硬 16 —— 常规省名仍 16~30，
+    // 只有 16px 放不下 / 被挤掉的省才允许一路缩到 PROVINCE_FALLBACK_FS（11）保证有名必有字。
+    assert(flat.includes('const PROVINCE_FALLBACK_FS = 11'), '缺 PROVINCE_FALLBACK_FS = 11 兜底字号');
+    assert(flat.includes("const forcedMin = c.kind === 'province' ? PROVINCE_FALLBACK_FS : 13"),
+      '强制兜底缺 省名 PROVINCE_FALLBACK_FS / 其它 13 的口径');
     assert(flat.includes('onePass ? (hasSpine ? Math.max(18, curFs) : Math.max(forcedMin, Math.min(16, curFs))) : Math.max(forcedMin, Math.min(16, curFs))'),
       '强制兜底的字号夹取口径不符（弯排 18 / 其余 forcedMin~16）');
-    assert(flat.includes("const retryMin = c.kind === 'province' ? 16 : 11"),
-      '缩小重试的省名下限没钉在 16px');
+    assert(flat.includes("const retryMin = c.kind === 'province' ? PROVINCE_FALLBACK_FS : 11"),
+      '缩小重试的省名下限没钉在 PROVINCE_FALLBACK_FS');
     assert(flat.includes('fontSize: Math.max(retryMin, fs * 0.85)'), '缩小重试没有用 retryMin');
-    return '省名兜底 16（弯排 18）/ 其它 13~16 / 重试下限省名16 其它11';
+    return '省名兜底 11（弯排 18）/ 其它 13~16 / 重试下限省名 11 其它 11';
   });
 
   check('a5 旧 `pass < 6` 字面量已移除 + 诊断口记 retryPasses', () => {
