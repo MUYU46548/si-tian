@@ -5368,6 +5368,11 @@ export function createScenarioEditingModule(ctx) {
       ridgeBias: genParam(opts, 'ridgeBias'),
       ridgeInlandOnly: genParam(opts, 'ridgeInlandOnly'),
       riverFlux: genParam(opts, 'riverFlux'),
+      // 2026-12-19：地图范围（全球/局部）+ 边缘摆动 + 高纬破碎（全部走 genDefaults）
+      mapScope: genParam(opts, 'mapScope'),
+      edgeWobble: genParam(opts, 'edgeWobble'),
+      polarFragBand: genParam(opts, 'polarFragBand'),
+      polarFragAmp: genParam(opts, 'polarFragAmp'),
     });
     const provinces = growProvinces(cells, terrain, { count: provinceCount, rng: createFmgRandom(seed + 1) });
     // 省界观感（2026-12-03 用户批注 2「锯齿感太强、恐怖恶心」）：
@@ -5616,9 +5621,7 @@ export function createScenarioEditingModule(ctx) {
       }
     }
     return generateCellsProvinces(baseMapKey, {
-      provinces: opts.provinces,
-      polities: opts.polities,
-      seed: opts.seed,
+      ...opts,                    // 2026-12-19：生成器参数全部透传（不在这里白名单写死）
       scenarioId,
       force: opts.force !== false,
     });

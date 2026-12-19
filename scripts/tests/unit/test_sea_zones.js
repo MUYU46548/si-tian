@@ -129,9 +129,47 @@ async function main() {
 
   check('u2 三分类是属性（S1=B）：coastal=邻陆 / inland=海块不贴图幅边 / open=其余；不再分带', () => {
     assert(sea.stats.coastalZones > 0, '没有近海区（海面全是远海？）');
-    assert(sea.stats.openZones + sea.stats.inlandZones > 0, '没有任何非近海区（分类没生效？）');
     assert(!/coastalDepth|SEA_KIND_DEEP/.test(fs.readFileSync(path.join(TMP, 'provinceGen', 'seaZones.js'), 'utf8')),
       'seaZones.js 里还残留 coastalDepth / deep 分带口径');
+    // 2026-12-19：随机地形 fixture 的海拓扑会随 terrain 改动变（可能全是近海）→ 三分类规则另用合成小图钉死
+    // 7×5 格：上两排是海（第 1 排贴陆 = coastal、第 0 排不贴陆且贴图幅边 = open），
+    // 第 3 行中间 3 格被陆地围住（不贴图幅边 = inland）。
+    {
+      const cols = 7, rows = 5, sp = 10, SW = cols * sp, SH = rows * sp, n = cols * rows;
+      const points = new Float64Array(n * 2), centroid = new Float64Array(n * 2), area = new Float64Array(n);
+      const polys = new Array(n), neighbors = new Array(n);
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const i = r * cols + c, x = c * sp, y = r * sp;
+          points[i * 2] = x + sp / 2; points[i * 2 + 1] = y + sp / 2;
+          centroid[i * 2] = x + sp / 2; centroid[i * 2 + 1] = y + sp / 2;
+          area[i] = sp * sp;
+          polys[i] = Float64Array.from([x, y, x + sp, y, x + sp, y + sp, x, y + sp]);
+          const nb = [];
+          if (c > 0) nb.push(i - 1);
+          if (c < cols - 1) nb.push(i + 1);
+          if (r > 0) nb.push(i - cols);
+          if (r < rows - 1) nb.push(i + cols);
+          neighbors[i] = nb;
+        }
+      }
+      const land = new Uint8Array(n), lake = new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        const r = Math.floor(i / cols), c = i % cols;
+        const isSea = r < 2 || (r === 3 && c >= 2 && c <= 4);
+        land[i] = isSea ? 0 : 1;
+      }
+      const sCells = { count: n, width: SW, height: SH, spacing: sp, points, centroid, area, polys, neighbors };
+      const sSea = growSeaZones(sCells, { land, lake }, { zoneArea: 0.001, provinceCount: 1, rng: mulberry32(9) });
+      const kindsByCell = new Map();
+      for (let i = 0; i < n; i++) if (land[i] !== 1) kindsByCell.set(i, sSea.kinds[sSea.labels[i]]);
+      const row0 = [0, 1, 2, 3, 4, 5, 6].map((c) => kindsByCell.get(c));
+      const row1 = [7, 8, 9, 10, 11, 12, 13].map((c) => kindsByCell.get(c));
+      const lakeCells = [3 * cols + 2, 3 * cols + 3, 3 * cols + 4].map((i) => kindsByCell.get(i));
+      assert(row0.every((k) => k === SEA_KIND_OPEN), `合成图：不贴陆且贴图幅边的海应为 open，实际 ${JSON.stringify(row0)}`);
+      assert(row1.every((k) => k === SEA_KIND_COASTAL), `合成图：贴陆的海应为 coastal，实际 ${JSON.stringify(row1)}`);
+      assert(lakeCells.every((k) => k === SEA_KIND_INLAND), `合成图：被陆围住（不贴图幅边）的海应为 inland，实际 ${JSON.stringify(lakeCells)}`);
+    }
     const zoneTouchesLand = new Uint8Array(sea.count);
     const zoneComp = new Int32Array(sea.count).fill(-1);
     for (const i of seaCells) {

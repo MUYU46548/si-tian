@@ -14,7 +14,7 @@
 // 纯函数、不碰 DOM / canvas / store；rng 由调用方显式传入（同 seed 可复现）。
 
 import { MinHeap } from './heap.js';
-import { buildProvinceBorders, buildProvinceRings } from './borders.js';
+import { buildProvinceBorders, buildProvinceRings, withMapBoundarySegments } from './borders.js';
 
 export const SEA_KIND_COASTAL = 'coastal';
 export const SEA_KIND_INLAND = 'inland';
@@ -318,97 +318,18 @@ export function buildSeaZoneGeometry(cells, sea, o = {}) {
   if (!cells || !sea || !(sea.count > 0)) {
     return { borders: null, rings: { rings: [], stats: { provinces: 0, rings: 0, points: 0, openRings: 0 } } };
   }
-  const borderCells = seaBorderCells(cells, sea.labels);
   const iters = Number.isFinite(o.smoothIters) ? o.smoothIters : 1;
   const amp = Number.isFinite(o.noiseAmp) ? o.noiseAmp : 0;
-  const borders = buildProvinceBorders(borderCells, sea.labels, { smoothIters: iters, noiseAmp: amp });
-  const rings = buildProvinceRings(borderCells, sea.labels, borders);
+  // 2026-12-19：`buildProvinceBorders` 内部会补图幅边界段（withMapBoundarySegments），
+  // 这里不再自己补 —— 否则重复追加边界段。
+  const borders = buildProvinceBorders(cells, sea.labels, { smoothIters: iters, noiseAmp: amp });
+  const rings = buildProvinceRings(cells, sea.labels, borders);
   return { borders, rings };
 }
 
 /**
- * 造一份带图幅边界段的 cells 视图（不修改原 cells）。
- *
- * 除了扫描贴边格的边界边，还要补缝：cells.polys 在个别退化格处沿图幅边有
- * 0.3~3 单位的小缺口（`buildCells` 里退化格多边形为空），不补的话海区环会在
- * 图幅边断成开链/零面积碎片。按每条边的相邻格（谁在海里就归谁）把缺口并进
- * 那一侧的海区。
+ * 兼容别名：转到 `borders.js#withMapBoundarySegments`（唯一实现，2026-12-19 泛化）。
  */
 export function seaBorderCells(cells, labels) {
-  const base = cells.segments || new Float64Array(0);
-  const w = Number(cells.width) || 0;
-  const h = Number(cells.height) || 0;
-  const sp = Number(cells.spacing) || 0;
-  const near = sp > 0 ? sp * 2.5 : 0;
-  const extra = [];
-  const eps = 1e-3;
-  if (cells.polys) {
-    for (let i = 0; i < cells.count; i++) {
-      const cx = cells.centroid[i * 2];
-      const cy = cells.centroid[i * 2 + 1];
-      if (sp > 0 && cx > near && cx < w - near && cy > near && cy < h - near) continue;
-      const poly = cells.polys[i];
-      if (!poly || poly.length < 6) continue;
-      const m = poly.length / 2;
-      for (let k = 0; k < m; k++) {
-        const j = (k + 1) % m;
-        const x1 = poly[k * 2];
-        const y1 = poly[k * 2 + 1];
-        const x2 = poly[j * 2];
-        const y2 = poly[j * 2 + 1];
-        if (x1 === x2 && y1 === y2) continue;
-        let side = '';
-        if (Math.abs(y1) < eps && Math.abs(y2) < eps) side = 'T';
-        else if (Math.abs(y1 - h) < eps && Math.abs(y2 - h) < eps) side = 'B';
-        else if (Math.abs(x1) < eps && Math.abs(x2) < eps) side = 'L';
-        else if (Math.abs(x1 - w) < eps && Math.abs(x2 - w) < eps) side = 'R';
-        if (!side) continue;
-        const c1 = side === 'T' || side === 'B' ? x1 : y1;
-        const c2 = side === 'T' || side === 'B' ? x2 : y2;
-        extra.push({ side, start: Math.min(c1, c2), end: Math.max(c1, c2), cell: i });
-      }
-    }
-  }
-  const bridged = [];
-  const seaLabelOf = (ci) => (labels && ci >= 0 && labels[ci] >= 0 ? labels[ci] : -1);
-  const sides = [
-    { key: 'T', len: w }, { key: 'B', len: w }, { key: 'L', len: h }, { key: 'R', len: h },
-  ];
-  for (const sd of sides) {
-    const segs = extra.filter((e) => e.side === sd.key).sort((a, b) => a.start - b.start || a.end - b.end);
-    if (!segs.length) continue;
-    const pushSeg = (p, q, cell) => {
-      if (!(q > p + 1e-6) || !(cell >= 0)) return;
-      if (seaLabelOf(cell) < 0) return;
-      if (sd.key === 'T') bridged.push(p, 0, q, 0, cell, -1);
-      else if (sd.key === 'B') bridged.push(p, h, q, h, cell, -1);
-      else if (sd.key === 'L') bridged.push(0, p, 0, q, cell, -1);
-      else bridged.push(w, p, w, q, cell, -1);
-    };
-    if (!segs[0].start || segs[0].start > 1e-6) pushSeg(0, segs[0].start, segs[0].cell);
-    for (let k = 0; k < segs.length; k++) {
-      const cur = segs[k];
-      const next = segs[k + 1] || null;
-      const gapEnd = next ? next.start : sd.len;
-      if (gapEnd > cur.end + 1e-6) {
-        const cell = seaLabelOf(cur.cell) >= 0 ? cur.cell : (next ? next.cell : cur.cell);
-        pushSeg(cur.end, gapEnd, cell);
-      }
-    }
-  }
-  const all = new Float64Array(extra.length * 6 + bridged.length);
-  let p = 0;
-  for (const e of extra) {
-    const x1 = e.side === 'T' || e.side === 'B' ? e.start : (e.side === 'L' ? 0 : w);
-    const y1 = e.side === 'T' || e.side === 'B' ? (e.side === 'T' ? 0 : h) : e.start;
-    const x2 = e.side === 'T' || e.side === 'B' ? e.end : (e.side === 'L' ? 0 : w);
-    const y2 = e.side === 'T' || e.side === 'B' ? (e.side === 'T' ? 0 : h) : e.end;
-    all[p++] = x1; all[p++] = y1; all[p++] = x2; all[p++] = y2; all[p++] = e.cell; all[p++] = -1;
-  }
-  for (let k = 0; k < bridged.length; k++) all[p++] = bridged[k];
-  if (!all.length) return cells;
-  const segments = new Float64Array(base.length + all.length);
-  segments.set(base, 0);
-  segments.set(all, base.length);
-  return { ...cells, segments };
+  return withMapBoundarySegments(cells, labels);
 }

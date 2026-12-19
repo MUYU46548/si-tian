@@ -51,6 +51,14 @@
         <span class="fmg-val">{{ params.cellsPerProvince }}</span>
       </div>
       <div class="fmg-row">
+        <label title="全球地图：四边留海、高纬破碎；局部地图：不强制留海，陆地可直接顶满图幅边界">范围</label>
+        <select v-model.number="params.mapScope" data-testid="fmg-map-scope">
+          <option :value="1">全球地图</option>
+          <option :value="0">局部地图</option>
+        </select>
+        <span class="fmg-val"></span>
+      </div>
+      <div class="fmg-row">
         <label>精度</label>
         <select v-model.number="params.cells" data-testid="fmg-cells">
           <option :value="2000">2k 格（快）</option>
@@ -134,6 +142,8 @@ const params = reactive({
   template: 'continents', seed: 7, coverage: 0.35, roughness: 0, cells: 8000,
   // 2026-12-11（用户：生成器是给人调参的，不许写死）：下面三项直接进 cells 生成器
   unownedPct: 0, ridgeAmp: 0, relief: 1, cellsPerProvince: 12,
+  // 2026-12-19（用户：局部地图的陆地可直接顶满边界）：1 = 全球，0 = 局部
+  mapScope: 1,
 });
 const coveragePct = computed({
   get: () => Math.round(params.coverage * 100),
@@ -244,6 +254,7 @@ function generateCells() {
         ridgeAmp: params.ridgeAmp,
         relief: params.relief,
         cellsPerProvince: params.cellsPerProvince,
+        mapScope: params.mapScope,
       });
     } catch (err) {
       r = { ok: false, message: `生成失败：${(err && err.message) || err}` };

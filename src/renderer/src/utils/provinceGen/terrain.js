@@ -61,6 +61,13 @@ function fbm(x, y, s, oct = 5) {
 }
 
 /**
+ * fBm 的归一化偏差（2026-12-19）：`fbm` 是 [0,1] 均值 0.5 的混合，实测 std≈0.18，
+ * 直接 `(fbm-0.5)` 当 -1..1 用只有 ±0.2 → 噪声幅度要乘 ~5 才到设计量级。
+ * 这里统一除 0.18（约等于 1 个标准差），调用方再乘自己的振幅。
+ */
+const fbmDev = (v) => (v - 0.5) / 0.18;
+
+/**
  * 在 cells 上生成地形骨架。
  *
  * @param {object} cells `buildCells` 的产物
@@ -92,6 +99,11 @@ export function buildTerrain(cells, o = {}) {
   const detailFreq = genParam(o, 'detailFreq');
   const edgeClose = Math.max(0.02, genParam(o, 'edgeClose'));
   const edgeSink = genParam(o, 'edgeSink');
+  // 2026-12-19（用户：陆地有明显矩形框 / 高纬应破碎 / 局部图陆地直接顶满边界）
+  const mapScope = genParam(o, 'mapScope') ? 1 : 0;    // 1 = 全球，0 = 局部
+  const edgeWobble = genParam(o, 'edgeWobble');
+  const polarFragBand = Math.max(0, genParam(o, 'polarFragBand'));
+  const polarFragAmp = Math.max(0, genParam(o, 'polarFragAmp'));
   const blobCountMin = Math.max(1, Math.round(genParam(o, 'blobCountMin')));
   const blobCountSpan = Math.max(0, Math.round(genParam(o, 'blobCountSpan')));
   const blobSizeAmp = genParam(o, 'blobSizeAmp');
@@ -177,12 +189,36 @@ export function buildTerrain(cells, o = {}) {
     // 海岸由两者共同决定：核给大陆，细节给海湾/半岛。细节必须放大到与核同量级，
     // 否则 fBm 的方差太小（±0.1），海岸仍是一圈光滑椭圆（2026-11-28 前两版就是这样）。
     let v = mask * coreAmp + detail * detailAmp;
-    // 边缘闭合（2026-12-03 加宽）：原来只闭 4%，大陆核会顶穿图幅 → 陆地被图幅切出一条**直边**，
-    // 屏幕上就是"地图被看不见的方框锁死，边缘平得发指"（用户批注 1）。现在闭 10%，
-    // 且把"核外"压得更狠，保证图幅四边永远留一圈海。
-    const edgeDist = Math.min(x, width - x, y, height - y) / Math.min(width, height);
-    const edgeK = smoothstep(edgeDist / edgeClose);
-    v = v * edgeK - (1 - edgeK) * edgeSink;   // 边缘乘性闭合：再高的噪声也顶不出去
+    if (mapScope) {
+      // 全球图（2026-12-19 返工）：原来 edgeDist 无噪声 → 四边永远留一圈等宽海带，
+      // 陆地被切出一个明显矩形框（实测顶陆 y p25/p50/p75 = 76.9/81.6/86.2）。
+      // 现在：岸线离图幅的距离沿图幅摆动（帧边处 wobbleScale=0 → 仍强制是海，不会顶穿），
+      // 往内才放开；越靠极点越碎（高纬群岛/峡湾，见下）。
+      const edgeDist = Math.min(x, width - x, y, height - y) / Math.min(width, height);
+      // 两个尺度叠加：低频决定哪一段海岸离图幅远、哪一段近；中频出小海湾/岬角
+      const edgeNoise = fbmDev(fbm(nx * 2.6 + 11.3, ny * 2.6 + 19.7, seedN + 17, 4)) * 0.65
+        + fbmDev(fbm(nx * 6.5 + 3.1, ny * 6.5 + 8.3, seedN + 19, 3)) * 0.5;
+      const wobbleScale = smoothstep(edgeDist / Math.max(1e-6, edgeClose * 0.6));
+      const edgeDistW = Math.max(0, edgeDist + edgeNoise * edgeWobble * edgeClose * wobbleScale);
+      const edgeK = smoothstep(edgeDistW / edgeClose);
+      v = v * edgeK - (1 - edgeK) * edgeSink;   // 边缘乘性闭合：再高的噪声也顶不出去
+      // 高纬破碎（2026-12-19，用户：真实地图里高纬度是破碎的）：
+      // 上下 `polarFragBand` 带里把陆地分打下去 + 叠高频噪声：靠极点一侧满强度、
+      // 内缘平滑衰减到 0 → 带内只剩峰顶露出水面，被打成群岛/峡湾。
+      if (polarFragAmp > 0 && polarFragBand > 0) {
+        const latDist = Math.min(y, height - y) / height;
+        // 破碎带的内缘沿经度摆动（否则会出现一条横贯全图的直线海沟/直线岛链）
+        const warp = fbmDev(fbm(nx * 3.3 + 5.7, ny * 3.3 + 1.9, seedN + 37, 4));
+        const latW = latDist + warp * polarFragBand * 0.28;
+        if (latW < polarFragBand) {
+          const pk = smoothstep((polarFragBand - latW) / Math.max(1e-6, polarFragBand * 0.35));
+          const pf = fbmDev(fbm(nx * detailFreq * 2.1 + 2.3, ny * detailFreq * 2.1 + 8.7, seedN + 23, 4));
+          const pf2 = fbmDev(fbm(nx * detailFreq * 4.7 + 5.1, ny * detailFreq * 4.7 + 1.3, seedN + 29, 3));
+          v += ((pf * 0.8 + pf2 * 0.5) - 1.0) * polarFragAmp * pk;
+        }
+      }
+    }
+    // 局部图（mapScope=0）：不做边缘闭合、不做极地破碎 —— 陆地按分位阈值可直接顶满图幅边界。
     score[i] = v;
     if (v > maxScore) maxScore = v;
     if (v < minScore) minScore = v;

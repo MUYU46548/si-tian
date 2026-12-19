@@ -50,6 +50,11 @@ const SEA_AREA = (() => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 6;
 })();
+// 2026-12-19：地图范围（1 全球 / 0 局部）+ 边缘摆动 + 高纬破碎（与 genDefaults 同口径，可命令行覆盖）
+const MAP_SCOPE = arg('map-scope', '') === '0' ? 0 : 1;
+const EDGE_WOBBLE = arg('edge-wobble', '') === '' ? null : Number(arg('edge-wobble', ''));
+const POLAR_BAND = arg('polar-frag-band', '') === '' ? null : Number(arg('polar-frag-band', ''));
+const POLAR_AMP = arg('polar-frag-amp', '') === '' ? null : Number(arg('polar-frag-amp', ''));
 
 const TMP = path.join(ROOT, 'build', '_unit-tmp', `cells-scene-${process.pid}-${Date.now()}`);
 fs.cpSync(path.join(SRC, 'provinceGen'), path.join(TMP, 'provinceGen'), { recursive: true });
@@ -159,7 +164,12 @@ async function main() {
   const cells = buildCells({ width: W, height: H, spacing: SPACING, jitter: 0.9, rng: rngOf(SEED) });
 
   const t1 = Date.now();
-  const terrain = buildTerrain(cells, { seed: SEED, landRatio: LAND });
+  const terrain = buildTerrain(cells, {
+    seed: SEED, landRatio: LAND, mapScope: MAP_SCOPE,
+    ...(Number.isFinite(EDGE_WOBBLE) ? { edgeWobble: EDGE_WOBBLE } : {}),
+    ...(Number.isFinite(POLAR_BAND) ? { polarFragBand: POLAR_BAND } : {}),
+    ...(Number.isFinite(POLAR_AMP) ? { polarFragAmp: POLAR_AMP } : {}),
+  });
   let landCells = 0;
   for (let i = 0; i < cells.count; i++) landCells += terrain.land[i] ? 1 : 0;
   console.log(`[2/6] terrain ${Date.now() - t1}ms · 陆 ${(100 * landCells / cells.count).toFixed(1)}%`);
@@ -388,6 +398,12 @@ async function main() {
       inland: sea.stats.inlandZones,
       open: sea.stats.openZones,
       zoneArea: SEA_AREA,
+    },
+    mapScope: {
+      mode: MAP_SCOPE ? 'global' : 'local',
+      edgeWobble: Number.isFinite(EDGE_WOBBLE) ? EDGE_WOBBLE : null,
+      polarFragBand: Number.isFinite(POLAR_BAND) ? POLAR_BAND : null,
+      polarFragAmp: Number.isFinite(POLAR_AMP) ? POLAR_AMP : null,
     },
     polities: { total: payload.polities.length, requested: POLITIES, big: bigSeeds.length, bigSizes, smallMedian: smallSizes[Math.floor(smallSizes.length / 2)] || 0 },
     colors: { used: col.colors, sameColorAdjacent: sameColorAdj },

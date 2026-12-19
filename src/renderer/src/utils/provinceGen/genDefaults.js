@@ -30,6 +30,11 @@ export const CELLS_GEN_DEFAULTS = Object.freeze({
   detailFreq: 4.2,            // 海岸细节频率
   edgeClose: 0.10,            // 图幅边缘闭合带宽（占短边比例）
   edgeSink: 4.0,              // 边缘闭合的压深强度（越大 = 越顶不出图幅）
+  // 2026-12-19（用户反馈：大世界像被矩形切出来、高纬不碎、局部图陆地应可顶满边界）：
+  mapScope: 1,                // 1 = 全球地图（四边留海 + 高纬破碎）；0 = 局部地图（不强制留海，陆地可顶满边界）
+  edgeWobble: 0.8,            // 全球图边缘留海带的噪声扰动（0 = 矩形直边带；越大海岸越不像矩形）
+  polarFragBand: 0.16,        // 高纬破碎带宽度（占图幅高度比例；上下各一条）
+  polarFragAmp: 3,            // 高纬破碎强度（群岛/峡湾程度；0 = 不碎）
   blobCountMin: 3,            // 大陆核个数下限
   blobCountSpan: 3,           // 大陆核个数浮动范围
   blobSizeAmp: 0.12,          // 大陆核半径（占图幅宽度的基数）

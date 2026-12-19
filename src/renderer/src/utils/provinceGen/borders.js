@@ -14,6 +14,101 @@ const QUANT = 1e-3;
 const keyOf = (x, y) => `${Math.round(x / QUANT)}|${Math.round(y / QUANT)}`;
 
 /**
+ * 图幅边界段（2026-12-19：泛化自海区的 `seaBorderCells`）。
+ *
+ * `cells.segments` 只收两侧都是真实格的内部边；贴着图幅边的格（海区，或**局部地图**里顶满
+ * 边界的陆地省）没有这一圈边 → 省环/海区环会缺一段、变成开链。这里给**所有有 label 的
+ * 贴边格**补图幅边界段（b = -1），并补上 `cells.polys` 在退化格处沿图幅边的 0.3~3 单位小缺口
+ * （按缺口相邻的已标注格归并）。只扫描靠近图幅边的格，不遍历全部多边形。
+ *
+ * 返回的是新对象（不修改原 cells），带 `__frameSegments = true` 防重复追加。
+ * 图幅边界段在 `provinceBorderEdges` 里标 `frame: true`，海岸环会跳过它们（图幅边不是海岸）。
+ *
+ * @param {object} cells `buildCells` 产物
+ * @param {Int32Array} labels 每格省号（-1 = 无）
+ * @returns {object} 带边界段的 cells 视图
+ */
+export function withMapBoundarySegments(cells, labels) {
+  if (!cells || cells.__frameSegments) return cells;
+  const base = cells.segments || new Float64Array(0);
+  const w = Number(cells.width) || 0;
+  const h = Number(cells.height) || 0;
+  const sp = Number(cells.spacing) || 0;
+  const near = sp > 0 ? sp * 2.5 : 0;
+  const extra = [];
+  const eps = 1e-3;
+  if (cells.polys) {
+    for (let i = 0; i < cells.count; i++) {
+      const cx = cells.centroid[i * 2];
+      const cy = cells.centroid[i * 2 + 1];
+      if (sp > 0 && cx > near && cx < w - near && cy > near && cy < h - near) continue;
+      const poly = cells.polys[i];
+      if (!poly || poly.length < 6) continue;
+      const m = poly.length / 2;
+      for (let k = 0; k < m; k++) {
+        const j = (k + 1) % m;
+        const x1 = poly[k * 2];
+        const y1 = poly[k * 2 + 1];
+        const x2 = poly[j * 2];
+        const y2 = poly[j * 2 + 1];
+        if (x1 === x2 && y1 === y2) continue;
+        let side = '';
+        if (Math.abs(y1) < eps && Math.abs(y2) < eps) side = 'T';
+        else if (Math.abs(y1 - h) < eps && Math.abs(y2 - h) < eps) side = 'B';
+        else if (Math.abs(x1) < eps && Math.abs(x2) < eps) side = 'L';
+        else if (Math.abs(x1 - w) < eps && Math.abs(x2 - w) < eps) side = 'R';
+        if (!side) continue;
+        const c1 = side === 'T' || side === 'B' ? x1 : y1;
+        const c2 = side === 'T' || side === 'B' ? x2 : y2;
+        extra.push({ side, start: Math.min(c1, c2), end: Math.max(c1, c2), cell: i });
+      }
+    }
+  }
+  const bridged = [];
+  const labelOf = (ci) => (labels && ci >= 0 && labels[ci] >= 0 ? labels[ci] : -1);
+  const sides = [
+    { key: 'T', len: w }, { key: 'B', len: w }, { key: 'L', len: h }, { key: 'R', len: h },
+  ];
+  for (const sd of sides) {
+    const segs = extra.filter((e) => e.side === sd.key).sort((a, b) => a.start - b.start || a.end - b.end);
+    if (!segs.length) continue;
+    const pushSeg = (p, q, cell) => {
+      if (!(q > p + 1e-6) || !(cell >= 0)) return;
+      if (labelOf(cell) < 0) return;
+      if (sd.key === 'T') bridged.push(p, 0, q, 0, cell, -1);
+      else if (sd.key === 'B') bridged.push(p, h, q, h, cell, -1);
+      else if (sd.key === 'L') bridged.push(0, p, 0, q, cell, -1);
+      else bridged.push(w, p, w, q, cell, -1);
+    };
+    if (!segs[0].start || segs[0].start > 1e-6) pushSeg(0, segs[0].start, segs[0].cell);
+    for (let k = 0; k < segs.length; k++) {
+      const cur = segs[k];
+      const next = segs[k + 1] || null;
+      const gapEnd = next ? next.start : sd.len;
+      if (gapEnd > cur.end + 1e-6) {
+        const cell = labelOf(cur.cell) >= 0 ? cur.cell : (next ? next.cell : cur.cell);
+        pushSeg(cur.end, gapEnd, cell);
+      }
+    }
+  }
+  const all = new Float64Array(extra.length * 6 + bridged.length);
+  let p = 0;
+  for (const e of extra) {
+    const x1 = e.side === 'T' || e.side === 'B' ? e.start : (e.side === 'L' ? 0 : w);
+    const y1 = e.side === 'T' || e.side === 'B' ? (e.side === 'T' ? 0 : h) : e.start;
+    const x2 = e.side === 'T' || e.side === 'B' ? e.end : (e.side === 'L' ? 0 : w);
+    const y2 = e.side === 'T' || e.side === 'B' ? (e.side === 'T' ? 0 : h) : e.end;
+    all[p++] = x1; all[p++] = y1; all[p++] = x2; all[p++] = y2; all[p++] = e.cell; all[p++] = -1;
+  }
+  for (let k = 0; k < bridged.length; k++) all[p++] = bridged[k];
+  if (!all.length && base.length) return { ...cells, __frameSegments: true };
+  const segments = new Float64Array(base.length + all.length);
+  segments.set(base, 0);
+  segments.set(all, base.length);
+  return { ...cells, segments, __frameSegments: true };
+}
+
+/**
  * 挑出省界共边。
  *
  * 一段共边算省界，当且仅当两侧"主人"不同，且至少一侧是省（label ≥ 0）：
@@ -34,12 +129,13 @@ export function provinceBorderEdges(cells, labels) {
     const lb = cb >= 0 ? labels[cb] : -1;
     if (la === lb) continue;                    // 同主：内部边
     if (la < 0 && lb < 0) continue;             // 海—海/图幅边界
+    const frame = ca < 0 || cb < 0;             // 2026-12-19：图幅边界段（b = -1）不是海岸
     edges.push({
       a: { x: seg[s], y: seg[s + 1] },
       b: { x: seg[s + 2], y: seg[s + 3] },
-      ca, cb, la, lb,
+      ca, cb, la, lb, frame,
     });
-    if (la < 0 || lb < 0) coast++; else inner++;
+    if (la < 0 || lb < 0) { if (!frame) coast++; } else inner++;
   }
   return { edges, coast, inner };
 }
@@ -182,7 +278,9 @@ export function smoothChain(points, closed = false, iters = 2, opts = {}) {
  */
 export function buildProvinceBorders(cells, labels, o = {}) {
   const t0 = Date.now();
-  const { edges, coast, inner } = provinceBorderEdges(cells, labels);
+  // 2026-12-19：局部地图的陆地省顶满图幅边 → 必须补图幅边界段，否则省环开链。
+  const tc = withMapBoundarySegments(cells, labels);
+  const { edges, coast, inner } = provinceBorderEdges(tc, labels);
   const raw = chainEdges(edges);
   const iters = Number.isFinite(o.smoothIters) ? o.smoothIters : 1;
   const amp = Number.isFinite(o.noiseAmp) ? o.noiseAmp : 0;
@@ -378,8 +476,10 @@ export function buildProvinceRings(cells, labels, borders) {
 export function buildCoastRings(cells, labels, o = {}) {
   const smoothIters = o.smoothIters == null ? 1 : o.smoothIters;
   const amp = Number.isFinite(o.noiseAmp) ? o.noiseAmp : 0;
-  const { edges } = provinceBorderEdges(cells, labels);
-  const coastal = edges.filter((e) => (e.la < 0) !== (e.lb < 0));
+  const tc = withMapBoundarySegments(cells, labels);
+  const { edges } = provinceBorderEdges(tc, labels);
+  // 2026-12-19：跳过图幅边界段 —— 陆地顶到图幅边时那是地图边缘，不是海岸线。
+  const coastal = edges.filter((e) => !e.frame && ((e.la < 0) !== (e.lb < 0)));
   const chains = chainEdges(coastal);
   const rings = [];
   for (const ch of chains) {
