@@ -55,7 +55,7 @@
   - ~~**四文化形态**~~ → 已做（P14：`CFG.culture` 东方/西式/和风/伊斯兰；`CULTURE` 倍率表改生成器倾向——场权 wob/turn/ring/river/road、街距 lane/main/blk、尽端巷 blind、面宽 lotW、内院 court、大院 estate、词表与命名池；eastern 全 1 倍 = 既有基线；`--cultures` 七项判据：几何互异/词表互异/西式环向最高/伊斯兰尽端巷最高/和风宗地最细/东方=基线/可复现）
   - ~~**文化建筑层（地标形体）**~~ → 已做（P15：`landmarkPlan(kind,w,d)` 纯几何 op 表存 `item.plan`，`drawLandmarks → runLandmarkPlan` 与探针同读一份；东方=既有院落逐 op 等价（像素一致）· 西式=尖顶+十字/教堂/喷泉广场/钟楼 · 和风=鸟居/石垣天守三层檐/御殿池庭/町市 · 伊斯兰=圆顶大清真寺/经学院/巴扎棚廊/宣礼塔；`--cultures` 加「地标形体」判据）
   - ~~**街坊级结构**~~ → 已做（P16：`assignDistricts` 后贴 `cell.dist` 不改几何——东方 **7 大坊区属 + 坊名标注**（坊墙绘制已撤销：逐街区套框/断渣/Voronoi 斜切都失败）· 和风 `buke`/`machi`/`teramachi`（武家屋敷/町家/寺町殿堂）· 伊斯兰 `souq`（清真寺旁有顶铺位）/`hara` · 西式 `town` 不改；`--cultures` 加「街坊级结构」判据；截图 `build/round-1218-fix5/`）
-  - 仍未做：东方中轴宫城按坊排列（合并多坊的中轴格局）、hover 人口统计；P4 产品接线（暮雨 12-17 明确暂不做）
+  - 已做（2026-12-19）：东方中轴宫城按坊排列（`buildPalaceAxis` 多坊合并 + 4 进中轴院落，判据 `--palace`）；已做（2026-12-19）：职业人口统计 + 地块 hover 详情（`describeAt`/`peopleStats`，判据 `--people`）；已做（2026-12-20）：POI 图标层（抄 Maki CC0）+ 路切房治本（抄 Cartographer `clearOf`，放房前裁路廊，`roadCutStats after=0`）；P4 产品接线（暮雨 12-17 明确暂不做）
 
 ## 四、下一阶段要守的两条
 
@@ -98,3 +98,22 @@
 **不做 / 冻结**
 - 原型**不立像素基线**（一天变几次等于没有），验收 = 探针读数 + 同机位 A/B 图。
 - 不引渲染库、不用 `Math.random()`、不加"任务卡"式流程（原型是一张图，不是看板）。
+
+## 六、导出（2026-12-21 落地；路线 A 终点环节）
+
+原型面板「导出」行四键（`prototype/map-bing-style.html`；详见 HANDOFF §6.49）：
+- **PNG** `exportPNGDataURL(2)`：BAKE 2× + `drawLabels` → 3200×2200。
+- **SVG** `exportSVGString()`：`makeSvgCtx` 录 Canvas2D 调用、与 `bakeStatic` 同序重放（同源函数）→ 真矢量（`path/rect/text`，clip→`clipPath`，晕渲→内嵌 `<image>`）。
+- **JSON** `exportJSONText()` / `applyExportJSON()`：种子参数（含完整形态档）导出+载入回灌。
+- 验证：`build/verify_export.py`（CDP）+ `build/round-1221-export/`（SVG 渲染图 / PNG / JSON）；六项回归闸门全过。
+
+## 七、产品接线（2026-12-21 开题，暮雨拍板）
+
+> 拍板原文：「显然要『点进城市能看到可交互的画布』，生成器只能跑出大体的毛胚，编辑器是用户重点要用的（同类产品中，用户往往花十几个小时以上去画地图，需要极强的编辑体验和数据保障）」。
+> 路径选择：「先定数据模型 + 产品接线出静态底稿」。
+
+- **数据模型**：`docs/plan/CITY_DOC_SCHEMA_20261221.md`；代码 `utils/cityDoc.js`（schema/normalize/validate/generateCityDoc）+ `utils/cityDocRender.js`（Canvas2D 渲染）。
+- **已接**：cityPlan（街道场+街区）→ `generateCityDoc` → JSON（`scripts/gen-city-doc.mjs`）+ 预览（`build/round-1222-citydoc/`）。单测 `test_city_doc.js` 10/10、`test_city_doc_render.js` 4/4。
+- **未接（下轮）**：产品 Vue 视图（CityMap / AreaMap 下钻）、store 容器、`.sitian` 落盘（`cities` 顶层）、城市层级入口。
+- **仍没迁**：原型的完整生成链（宗地/城郭/地标/郊野/标注/水系）——当前产品生成器只到街道+街区；cityDoc 的预留层等它来填。
+- **编辑器前置问题（未定）**：重生成与手改如何共存（整体替换 vs 覆盖层）。

@@ -32,7 +32,16 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(import.meta.dirname, '../../..');
 const fileArg = (() => { const i = process.argv.indexOf('--file'); return i > 0 ? process.argv[i + 1] : null; })();
 const html = fs.readFileSync(fileArg || path.join(root, 'prototype/map-bing-style.html'), 'utf8');
-const baseCode = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+// 2026-12-19 地名改 OFMP 词库驱动：原型用 <script src> 引 vendor，vm 沙箱读不到外部脚本，
+// 这里按同顺序把词库脚本拼进 baseCode，保证探针与浏览器同源（词库全局名 PlaceNameData/PlaceNameGeneratorModule）。
+const NAME_LIB = path.join(root, 'vendor/ofmp/name-generator');
+const NAME_LIB_FILES = [
+  'data/cn-admin.js', 'data/cn-town.js', 'data/cn-urban.js',
+  'data/jp-admin.js', 'data/jp-town.js', 'data/jp-urban.js', 'data/blacklist.js',
+  'js/random.js', 'js/scorer.js', 'js/generator.js',
+];
+const nameLibCode = NAME_LIB_FILES.map((f) => fs.readFileSync(path.join(NAME_LIB, f), 'utf8')).join('\n') + '\n';
+const baseCode = nameLibCode + html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
 function makeCtx() {
   const t = {
@@ -50,6 +59,7 @@ const els = new Map();
 function el() {
   const h = new Map();
   const o = {
+    checked: false,
     addEventListener(t, f) { if (!h.has(t)) h.set(t, []); h.get(t).push(f); },
     removeEventListener() {},
     dispatchEvent(ev) { for (const f of h.get(ev.type) || []) f(Object.assign({}, ev, { target: o })); return true; },
@@ -63,10 +73,10 @@ function el() {
 const byId = (id) => { if (!els.has(id)) els.set(id, el()); return els.get(id); };
 
 /** 跑一遍原型，拿到内部数据 */
-export function load({ seed = 20261214, skel = 'radial', curv = '', den = '', blk = '', era = '', pop = '', culture = '' } = {}) {
+export function load({ seed = 20261214, skel = 'radial', curv = '', den = '', blk = '', era = '', pop = '', form = '' } = {}) {
   // 默认 seed 不写进 URL：readUrl 里 `seed` 会再点一次重生成（= 同进程多建一遍城，白花 ~10s）；数据完全一样
-  const q = `?skel=${skel}${seed !== 20261214 ? `&seed=${seed}` : ''}${curv ? `&curv=${curv}` : ''}${den ? `&den=${den}` : ''}${blk ? `&blk=${blk}` : ''}${era ? `&era=${era}` : ''}${pop !== '' ? `&pop=${pop}` : ''}${culture ? `&culture=${culture}` : ''}`;
-  const code = baseCode + '\n;globalThis.__P = { CITY_DATA, CITY, nearRiver, urbanAt, WALL, VIEW_HINT, LAKES, waterDist, landSegments, trimRuns: typeof trimRuns === \"undefined\" ? null : trimRuns, ROAD: typeof ROAD === \"undefined\" ? null : ROAD, cleanNetwork: typeof cleanNetwork === \"undefined\" ? null : cleanNetwork, wallSideStreet: typeof wallSideStreet === \"undefined\" ? null : wallSideStreet, parcelsOf: typeof parcelsOf === \"undefined\" ? null : parcelsOf, ihash: typeof ihash === \"undefined\" ? null : ihash, CFG: typeof CFG === \"undefined\" ? null : CFG, BRIDGES: typeof BRIDGES === \"undefined\" ? null : BRIDGES, heightAt: typeof heightAt === \"undefined\" ? null : heightAt, pointInPoly: typeof pointInPoly === \"undefined\" ? null : pointInPoly, RIVER_SAMPLES: typeof RIVER_SAMPLES === \"undefined\" ? null : RIVER_SAMPLES, riverWidth: typeof riverWidth === \"undefined\" ? null : riverWidth, inTrib: typeof inTrib === \"undefined\" ? null : inTrib, inLake: typeof inLake === \"undefined\" ? null : inLake, PAL: typeof PAL === \"undefined\" ? null : PAL, CITY_R: typeof CITY_R === \"undefined\" ? null : CITY_R, lotBirth: typeof lotBirth === \"undefined\" ? null : lotBirth, formBirth: typeof formBirth === \"undefined\" ? null : formBirth, BUILT_N: typeof BUILT_N === \"undefined\" ? null : BUILT_N, LOT_N: typeof LOT_N === \"undefined\" ? null : LOT_N };';
+  const q = `?skel=${skel}${seed !== 20261214 ? `&seed=${seed}` : ''}${curv ? `&curv=${curv}` : ''}${den ? `&den=${den}` : ''}${blk ? `&blk=${blk}` : ''}${era ? `&era=${era}` : ''}${pop !== '' ? `&pop=${pop}` : ''}${form ? `&form=${form}` : ''}`;
+  const code = baseCode + '\n;globalThis.__P = { CITY_DATA, CITY, nearRiver, urbanAt, WALL, VIEW_HINT, LAKES, waterDist, landSegments, trimRuns: typeof trimRuns === \"undefined\" ? null : trimRuns, ROAD: typeof ROAD === \"undefined\" ? null : ROAD, cleanNetwork: typeof cleanNetwork === \"undefined\" ? null : cleanNetwork, wallSideStreet: typeof wallSideStreet === \"undefined\" ? null : wallSideStreet, parcelsOf: typeof parcelsOf === \"undefined\" ? null : parcelsOf, ihash: typeof ihash === \"undefined\" ? null : ihash, CFG: typeof CFG === \"undefined\" ? null : CFG, FORM: typeof FORM === \"undefined\" ? null : FORM, FORM_PRESETS: typeof FORM_PRESETS === \"undefined\" ? null : FORM_PRESETS, BRIDGES: typeof BRIDGES === \"undefined\" ? null : BRIDGES, heightAt: typeof heightAt === \"undefined\" ? null : heightAt, pointInPoly: typeof pointInPoly === \"undefined\" ? null : pointInPoly, RIVER_SAMPLES: typeof RIVER_SAMPLES === \"undefined\" ? null : RIVER_SAMPLES, riverWidth: typeof riverWidth === \"undefined\" ? null : riverWidth, inTrib: typeof inTrib === \"undefined\" ? null : inTrib, inLake: typeof inLake === \"undefined\" ? null : inLake, PAL: typeof PAL === \"undefined\" ? null : PAL, CITY_R: typeof CITY_R === \"undefined\" ? null : CITY_R, lotBirth: typeof lotBirth === \"undefined\" ? null : lotBirth, formBirth: typeof formBirth === \"undefined\" ? null : formBirth, BUILT_N: typeof BUILT_N === \"undefined\" ? null : BUILT_N, LOT_N: typeof LOT_N === \"undefined\" ? null : LOT_N, describeAt: typeof describeAt === \"undefined\" ? null : describeAt, peopleStats: typeof peopleStats === \"undefined\" ? null : peopleStats, occHousehold: typeof occHousehold === \"undefined\" ? null : occHousehold, roadCutStats: typeof roadCutStats === \"undefined\" ? null : roadCutStats, regenCity: typeof regenCity === \"undefined\" ? null : regenCity };';
   const sandbox = {
     console,
     Math, Date, Number, String, Object, Array, Float32Array, Uint8Array, Uint8ClampedArray, Map, Set, JSON, isNaN,
@@ -77,8 +87,19 @@ export function load({ seed = 20261214, skel = 'radial', curv = '', den = '', bl
     document: { getElementById: (id) => byId(id), createElement: () => Object.assign(el(), { width: 0, height: 0 }), addEventListener() {} },
   };
   sandbox.window = { devicePixelRatio: 1, addEventListener() {}, innerWidth: 1600, innerHeight: 1100, location: sandbox.location };
+  sandbox.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
+  // 词库脚本写 window.PlaceNameData=...；vm 里 window 与 sandbox 是两个对象，桥接成同一个。
+  // 先把原 window 上的浏览器属性搬到 sandbox，避免桥接后 devicePixelRatio/innerWidth 丢失。
+  Object.assign(sandbox, {
+    devicePixelRatio: sandbox.window.devicePixelRatio,
+    innerWidth: sandbox.window.innerWidth,
+    innerHeight: sandbox.window.innerHeight,
+    addEventListener: sandbox.window.addEventListener,
+    removeEventListener: () => {},
+  });
+  vm.runInContext('window = globalThis;', sandbox);
   vm.runInContext(code, sandbox, { filename: 'map-bing-style.js' });
   return { P: sandbox.__P, code };
 }
@@ -702,9 +723,20 @@ if (args.includes('--eras')) {
   let bad = 0;
   const blind = {};
   const vocabSeen = new Set();
+  // 时代形体（2026-12-21）：地标 plan op 计数 —— stone 院落 / earth 夯土望楼 / ruin 残垣瓦砾 / open 平顶现代楼
+  const eraLm = {};
+  const eraPalace = {};
+  const lmOps = (P) => {
+    const c = {};
+    for (const it of (P.CITY_DATA.landmarks && P.CITY_DATA.landmarks.items) || [])
+      for (const op of it.plan || []) { const k = op.t === 'ellipse' ? 'ell' : op.t; c[k] = (c[k] || 0) + 1; }
+    return c;
+  };
   console.log('时代  完整度 墙厚 城门 敌台 壕(种类/段) 墙在水上 门无桥 尽端巷% 词表                 判定');
   for (const era of ['stone', 'earth', 'ruin', 'open']) {
     const { P } = load({ era });
+    eraLm[era] = lmOps(P);
+    eraPalace[era] = (P.CITY_DATA.palace && P.CITY_DATA.palace.plan || []).length;
     const m = measure(P);
     blind[era] = m.blindRatio;
     const ok = want[era](m, P);
@@ -715,7 +747,24 @@ if (args.includes('--eras')) {
   if (!(blind.earth > blind.stone)) { bad++; console.log(`  ✗ 土城尽端巷比例(${(blind.earth * 100).toFixed(1)}%) 未大于 砖石城(${(blind.stone * 100).toFixed(1)}%)`); }
   // P12：词表必须四档互不相同（石/土/残/开各一套语义，不能共用经典池）
   if (vocabSeen.size !== 4) { bad++; console.log(`  ✗ 词表未随时代区分：${[...vocabSeen].join(' / ')}`); }
-  console.log(bad ? `\n${bad} 项不达标` : '\n四档全部达标（尽端巷 土城 > 砖石城 ✓ · 词表四档互异 ✓）');
+  // 时代形体（2026-12-21）：stone=砖石院落（有坡顶 roof）· earth=土城（poly 夯土望楼台，无 dome/spire/torii）· ruin=残城（poly 瓦砾 + roof 少半塌）· open=现代平顶（roof 无数 0 + 窗格 rect 多 + 钟面 ell）
+  const E = eraLm;
+  const n = (e, k) => E[e][k] || 0;
+  const eraFormTest = {
+    distinct: new Set(['stone', 'earth', 'ruin', 'open'].map((e) => JSON.stringify(E[e]))).size === 4,
+    stone: n('stone', 'roof') >= 10 && n('stone', 'dome') === 0 && n('stone', 'spire') === 0 && n('stone', 'torii') === 0,
+    earth: n('earth', 'poly') >= 1 && n('earth', 'roof') >= 1 && n('earth', 'dome') === 0 && n('earth', 'spire') === 0 && n('earth', 'torii') === 0,
+    ruin: n('ruin', 'poly') >= 3 && n('ruin', 'roof') >= 1 && n('ruin', 'dome') === 0 && n('ruin', 'spire') === 0 && n('ruin', 'torii') === 0,
+    open: n('open', 'roof') === 0 && n('open', 'rect') >= 20 && n('open', 'ell') >= 1 && n('open', 'dome') === 0 && n('open', 'spire') === 0 && n('open', 'torii') === 0,
+    palace: eraPalace.stone > 0 && eraPalace.earth === 0 && eraPalace.ruin === 0 && eraPalace.open === 0,
+  };
+  const eraFormOk = Object.values(eraFormTest).every(Boolean);
+  if (!eraFormOk) bad++;
+  console.log(`\n时代形体（op 计数：roof / rect / poly / ell / dome / spire / torii）：`);
+  for (const e of ['stone', 'earth', 'ruin', 'open']) console.log(`  ${e.padEnd(5)} roof ${n(e, 'roof')} · rect ${n(e, 'rect')} · poly ${n(e, 'poly')} · ell ${n(e, 'ell')} · dome ${n(e, 'dome')} · spire ${n(e, 'spire')} · torii ${n(e, 'torii')}`);
+  console.log(`判据（时代形体）：四档互异 ${eraFormTest.distinct ? '✓' : '✗'} · 石 院落坡顶 ${eraFormTest.stone ? '✓' : '✗'} · 土 夯土望楼 ${eraFormTest.earth ? '✓' : '✗'} · 残 瓦砾残垣 ${eraFormTest.ruin ? '✓' : '✗'} · 开 现代平顶窗格 ${eraFormTest.open ? '✓' : '✗'} · 宫城仅砖石 ${eraFormTest.palace ? '✓' : '✗'} → ${eraFormOk ? '✓' : '✗'}`);
+  // 非stone时代不画中轴宫城（开城=现代楼不是中轴院落）：eraPalace 断言已在上方并入 eraFormTest.palace
+  console.log(bad ? `\n${bad} 项不达标` : '\n四档全部达标（尽端巷 土城 > 砖石城 ✓ · 词表四档互异 ✓ · 时代形体四档互异 ✓）');
   process.exit(bad ? 1 : 0);
 }
 
@@ -726,8 +775,8 @@ if (args.includes('--eras')) {
 //  blindRatio = 尽端巷里程 / 街网里程（measure 同款）；meanLotArea = 宗地均面积（细碎度）。
 if (args.includes('--culture-snap')) {
   const seed = Number(opt('seed', 20261214));
-  const culture = opt('culture', 'eastern');
-  const { P } = load({ seed, culture });
+  const form = opt('form', 'ortho');
+  const { P } = load({ seed, form });
   const D = P.CITY_DATA;
   const HALFPI = Math.PI / 2;
   const segs = [];
@@ -802,7 +851,7 @@ if (args.includes('--culture-snap')) {
   const highway = (L.list || []).filter((x) => x.kind === 'highway').map((x) => x.t);
   const ward = (L.wards && L.wards[0] ? L.wards[0][0] : '');
   const res = {
-    seed, culture, city: L.city, ward: ward.slice(-1), pois, tower, highway,
+    seed, form, city: L.city, ward: ward.slice(-1), pois, tower, highway,
     geomHash: gh.toString(16), cells: D.cells.length, builtCells, estateCells, lots, meanLotArea: lots ? lotArea / lots : 0,
     orthShare: totLen ? peak / totLen : 0, ringShare: totLen ? ringLen / totLen : 0,
     blindRatio: m.blindRatio, blindN: (D.blind || []).length,
@@ -826,22 +875,23 @@ if (args.includes('--culture-snap')) {
 //  街坊级结构（P16）：东方里坊坊墙+四门 / 和风武家地·町人地·寺町 / 伊斯兰清真寺旁巴扎街坊 / 西式不改（town）
 if (args.includes('--cultures')) {
   const seed = Number(opt('seed', 20261214));
-  const NAMES = ['eastern', 'western', 'wa', 'islamic'];
+  // 形态档（中性命名；取代现实文明分类）：ortho 基线 / concentric 环向 / ridge 细碎 / woven 尽端巷
+  const NAMES = ['ortho', 'concentric', 'ridge', 'woven'];
   const VOCAB = {
-    eastern: { pois: ['衙署', '文庙', '市集'], ward: '坊', tower: '鼓楼', highway: ['官道', '驿路'] },
-    western: { pois: ['市政厅', '教堂', '集市'], ward: '区', tower: '钟楼', highway: ['大道', '商路'] },
-    wa: { pois: ['御殿', '寺社', '市'], ward: '町', tower: '天守', highway: ['街道', '海道'] },
-    islamic: { pois: ['清真寺', '经学院', '巴扎'], ward: '坊', tower: '宣礼塔', highway: ['商道', '驼道'] },
+    ortho: { pois: ['衙署', '文庙', '市集'], ward: '坊', tower: '鼓楼', highway: ['官道', '驿路'] },
+    concentric: { pois: ['市政厅', '教堂', '集市'], ward: '区', tower: '钟楼', highway: ['大道', '商路'] },
+    ridge: { pois: ['御殿', '寺社', '市'], ward: '町', tower: '天守', highway: ['街道', '海道'] },
+    woven: { pois: ['清真寺', '经学院', '巴扎'], ward: '坊', tower: '宣礼塔', highway: ['商道', '驼道'] },
   };
-  const snap = (culture, sd = seed) => {
-    const out = execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--culture-snap', '--seed', String(sd), '--culture', culture], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const snap = (form, sd = seed) => {
+    const out = execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--culture-snap', '--seed', String(sd), '--form', form], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     return JSON.parse(out.trim().split('\n').pop());
   };
   const snaps = NAMES.map((c) => snap(c));
-  const rep = snap('western');
-  const by = Object.fromEntries(snaps.map((s) => [s.culture, s]));
+  const rep = snap('concentric');
+  const by = Object.fromEntries(snaps.map((s) => [s.form, s]));
   const vocabOk = (s) => {
-    const v = VOCAB[s.culture];
+    const v = VOCAB[s.form];
     return v.pois.every((p, i) => s.pois[i] === p) && s.ward === v.ward && s.tower === v.tower
       && v.highway.every((h, i) => s.highway[i] === h);
   };
@@ -852,42 +902,44 @@ if (args.includes('--cultures')) {
   const fm = (s) => s.forms || {};
   const formsTest = {
     distinct: new Set(snaps.map((s) => formSig(s.forms))).size === 4,
-    eastern: (fm(by.eastern).yamen || {}).roof >= 6 && (fm(by.eastern).temple || {}).ell >= 1 && anyOp(by.eastern, 'dome') === 0 && anyOp(by.eastern, 'spire') === 0 && anyOp(by.eastern, 'torii') === 0,
-    western: (fm(by.western).temple || {}).spire >= 1 && (fm(by.western).tower || {}).spire >= 1 && (fm(by.western).yamen || {}).spire >= 1 && anyOp(by.western, 'dome') === 0 && anyOp(by.western, 'torii') === 0,
-    wa: (fm(by.wa).tower || {}).poly >= 1 && (fm(by.wa).tower || {}).roof >= 3 && (fm(by.wa).temple || {}).torii >= 1 && anyOp(by.wa, 'dome') === 0 && anyOp(by.wa, 'spire') === 0,
-    islamic: (fm(by.islamic).yamen || {}).dome >= 3 && (fm(by.islamic).temple || {}).dome >= 1 && (fm(by.islamic).tower || {}).dome >= 1 && anyOp(by.islamic, 'spire') === 0 && anyOp(by.islamic, 'torii') === 0,
+    ortho: (fm(by.ortho).yamen || {}).roof >= 6 && (fm(by.ortho).temple || {}).ell >= 1 && anyOp(by.ortho, 'dome') === 0 && anyOp(by.ortho, 'spire') === 0 && anyOp(by.ortho, 'torii') === 0,
+    concentric: (fm(by.concentric).temple || {}).spire >= 1 && (fm(by.concentric).tower || {}).spire >= 1 && (fm(by.concentric).yamen || {}).spire >= 1 && anyOp(by.concentric, 'dome') === 0 && anyOp(by.concentric, 'torii') === 0,
+    ridge: (fm(by.ridge).tower || {}).poly >= 1 && (fm(by.ridge).tower || {}).roof >= 3 && (fm(by.ridge).temple || {}).torii >= 1 && anyOp(by.ridge, 'dome') === 0 && anyOp(by.ridge, 'spire') === 0,
+    woven: (fm(by.woven).yamen || {}).dome >= 3 && (fm(by.woven).temple || {}).dome >= 1 && (fm(by.woven).tower || {}).dome >= 1 && anyOp(by.woven, 'spire') === 0 && anyOp(by.woven, 'torii') === 0,
   };
   const formsOk = Object.values(formsTest).every(Boolean);
   // 街坊级结构（P16）——
   const dz = (s, k) => ((s.dist || {})[k]) || { n: 0, ringMean: 0, ringMin: 9, ringMax: 0, estate: 0, halls: 0, stalls: 0, mosqueDMax: 0 };
   const wardsTest = {
-    // 东方 里坊：7 个大坊（不是每街区一坊）+ 所有建成街区归属某坊 + 每坊四面坊门（fangGates = 4×fang）
-    eastern: dz(by.eastern, 'fang').n === by.eastern.builtCells && by.eastern.districts
-      && by.eastern.districts.fang >= 5 && by.eastern.districts.fang <= 20
-      && by.eastern.districts.fangCells === by.eastern.builtCells
-      && by.eastern.districts.fangGates === 4 * by.eastern.districts.fang,
+    // 东方 里坊：7 个大坊（不是每街区一坊）+ 所有建成街区归属某坊 + 每坊四面坊门（fangGates = 4×fang）。
+    // 2026-12-19 中轴宫城：城心数坊改标 gongcheng（仍是坊家族，宫城占多坊）——并入 fang 口径。
+    ortho: (dz(by.ortho, 'fang').n + dz(by.ortho, 'gongcheng').n) === by.ortho.builtCells && by.ortho.districts
+      && by.ortho.districts.fang >= 5 && by.ortho.districts.fang <= 20
+      && (by.ortho.districts.fangCells + (by.ortho.districts.gongchengCells || 0)) === by.ortho.builtCells
+      && by.ortho.districts.fangGates === 4 * by.ortho.districts.fang,
     // 和风 城下町分层：武家地内圈（ring 均值 < 町人地）+ 寺町外缘楔形带（ringMin≥0.75）+ 武家地多为大院（≥60%）
-    wa: dz(by.wa, 'buke').n >= 3 && dz(by.wa, 'machi').n >= 10 && dz(by.wa, 'teramachi').n >= 3
-      && dz(by.wa, 'buke').ringMean < dz(by.wa, 'machi').ringMean
-      && dz(by.wa, 'teramachi').ringMin >= 0.75
-      && dz(by.wa, 'buke').estate >= 0.6 * dz(by.wa, 'buke').n
-      && dz(by.wa, 'teramachi').halls >= 2 * dz(by.wa, 'teramachi').n,
+    ridge: dz(by.ridge, 'buke').n >= 3 && dz(by.ridge, 'machi').n >= 10 && dz(by.ridge, 'teramachi').n >= 3
+      && dz(by.ridge, 'buke').ringMean < dz(by.ridge, 'machi').ringMean
+      && dz(by.ridge, 'teramachi').ringMin >= 0.75
+      && dz(by.ridge, 'buke').estate >= 0.6 * dz(by.ridge, 'buke').n
+      && dz(by.ridge, 'teramachi').halls >= 2 * dz(by.ridge, 'teramachi').n,
     // 伊斯兰：大清真寺旁巴扎街坊（全部 ≤118px、铺位 ≥2/坊）+ 其余住宅街坊 hara
-    islamic: dz(by.islamic, 'souq').n >= 2 && dz(by.islamic, 'souq').mosqueDMax > 0 && dz(by.islamic, 'souq').mosqueDMax <= 118
-      && dz(by.islamic, 'souq').stalls >= 2 * dz(by.islamic, 'souq').n && dz(by.islamic, 'hara').n >= 20,
+    woven: dz(by.woven, 'souq').n >= 2 && dz(by.woven, 'souq').mosqueDMax > 0 && dz(by.woven, 'souq').mosqueDMax <= 118
+      && dz(by.woven, 'souq').stalls >= 2 * dz(by.woven, 'souq').n && dz(by.woven, 'hara').n >= 20,
     // 西式：无街坊级改造（全 town）
-    western: dz(by.western, 'town').n >= 100 && !dz(by.western, 'fang').n && !dz(by.western, 'souq').n && !dz(by.western, 'teramachi').n && !dz(by.western, 'buke').n,
+    concentric: dz(by.concentric, 'town').n >= 100 && !dz(by.concentric, 'fang').n && !dz(by.concentric, 'souq').n && !dz(by.concentric, 'teramachi').n && !dz(by.concentric, 'buke').n,
   };
   const wardsOk = Object.values(wardsTest).every(Boolean);
   const test = {
     distinct: new Set(snaps.map((s) => s.geomHash)).size === 4,
     vocab: snaps.every(vocabOk) && new Set(snaps.map(vocabText)).size === 4,
-    ring: by.western.ringShare > snaps.filter((s) => s.culture !== 'western').reduce((mx, s) => Math.max(mx, s.ringShare), 0),
-    blind: by.islamic.blindRatio > 0.08 && snaps.every((s) => s.culture === 'islamic' || s.blindRatio <= by.islamic.blindRatio),
-    lot: by.wa.meanLotArea <= Math.min(...snaps.filter((s) => s.culture !== 'wa').map((s) => s.meanLotArea)),
-    // 东方 = 既有观感基线（P14 文化倍率全 1）：默认文化不许把已验收的观感基线挪动 —— 街区 499 / 宗地 3851 / 无尽端巷
-    base: by.eastern.cells === 499 && by.eastern.lots === 3851 && by.eastern.blindRatio === 0,
-    repro: rep.geomHash === by.western.geomHash && rep.lots === by.western.lots,
+    ring: by.concentric.ringShare > snaps.filter((s) => s.form !== 'concentric').reduce((mx, s) => Math.max(mx, s.ringShare), 0),
+    blind: by.woven.blindRatio > 0.08 && snaps.every((s) => s.form === 'woven' || s.blindRatio <= by.woven.blindRatio),
+    lot: by.ridge.meanLotArea <= Math.min(...snaps.filter((s) => s.form !== 'ridge').map((s) => s.meanLotArea)),
+    // 东方 = 既有观感基线（P14 文化倍率全 1）：默认文化不许把已验收的观感基线挪动 —— 街区 499 / 宗地 3851±50 / 无尽端巷。
+    // 2026-12-19 中轴宫城把城心 35 街区从 estate 分支改为普通 parcels，宗地 3851→3858（+7），给容差带；街区/盲巷仍硬判据。
+    base: by.ortho.cells === 499 && by.ortho.lots >= 3851 && by.ortho.lots <= 3901 && by.ortho.blindRatio === 0,
+    repro: rep.geomHash === by.concentric.geomHash && rep.lots === by.concentric.lots,
     forms: formsOk,
     wards: wardsOk,
   };
@@ -896,19 +948,19 @@ if (args.includes('--cultures')) {
   console.log('── 生成器 · 四文化形态读数（--cultures）──');
   console.log('文化    城名   街区 宗地  均宗地px² 巷/主/干  正交度  环向度  尽端巷%  词表（POI·坊后缀·楼·官道）');
   for (const s of snaps) {
-    console.log(`${s.culture.padEnd(7)} ${s.city.padEnd(4)} ${String(s.cells).padStart(4)} ${String(s.lots).padStart(4)}  ${s.meanLotArea.toFixed(0).padStart(7)}  ${String(s.lanes).padStart(3)}/${String(s.mains).padStart(3)}/${String(s.trunks).padStart(3)}  ${(s.orthShare * 100).toFixed(1).padStart(5)}%  ${(s.ringShare * 100).toFixed(1).padStart(5)}%  ${(s.blindRatio * 100).toFixed(1).padStart(6)}%  ${vocabText(s)}`);
+    console.log(`${s.form.padEnd(7)} ${s.city.padEnd(4)} ${String(s.cells).padStart(4)} ${String(s.lots).padStart(4)}  ${s.meanLotArea.toFixed(0).padStart(7)}  ${String(s.lanes).padStart(3)}/${String(s.mains).padStart(3)}/${String(s.trunks).padStart(3)}  ${(s.orthShare * 100).toFixed(1).padStart(5)}%  ${(s.ringShare * 100).toFixed(1).padStart(5)}%  ${(s.blindRatio * 100).toFixed(1).padStart(6)}%  ${vocabText(s)}`);
   }
-  console.log(`判据（cultures）：几何互异 ${test.distinct ? '✓' : '✗'} · 词表 ${test.vocab ? '✓' : '✗'} · 西式环向最高 ${test.ring ? '✓' : '✗'} · 伊斯兰尽端巷最高(>8%) ${test.blind ? '✓' : '✗'} · 和风宗地最细 ${test.lot ? '✓' : '✗'} · 东方=既有基线(499/3851/0%) ${test.base ? '✓' : '✗'} · 可复现 ${test.repro ? '✓' : '✗'}`);
+  console.log(`判据（cultures）：几何互异 ${test.distinct ? '✓' : '✗'} · 词表 ${test.vocab ? '✓' : '✗'} · 西式环向最高 ${test.ring ? '✓' : '✗'} · 伊斯兰尽端巷最高(>8%) ${test.blind ? '✓' : '✗'} · 和风宗地最细 ${test.lot ? '✓' : '✗'} · 东方=既有基线(499/3851±50/0%) ${test.base ? '✓' : '✗'} · 可复现 ${test.repro ? '✓' : '✗'}`);
   console.log('地标形体（op 计数：圆顶/尖顶/鸟居/石垣poly/坡顶/墙基rect/广场/水池）：');
-  for (const s of snaps) console.log(`  ${s.culture.padEnd(7)} ` + Object.entries(s.forms || {}).map(([k, v]) => `${k}[${v.dome}/${v.spire}/${v.torii}/${v.poly}/${v.roof}/${v.rect}/${v.plaza}/${v.ell}]`).join(' '));
-  console.log(`判据（forms）：四套互异 ${formsTest.distinct ? '✓' : '✗'} · 东方 院落(roof≥6+泮池) ${formsTest.eastern ? '✓' : '✗'} · 西式 尖顶+十字 ${formsTest.western ? '✓' : '✗'} · 和风 鸟居+石垣天守 ${formsTest.wa ? '✓' : '✗'} · 伊斯兰 圆顶+宣礼塔 ${formsTest.islamic ? '✓' : '✗'} → 地标形体 ${formsOk ? '✓' : '✗'}`);
+  for (const s of snaps) console.log(`  ${s.form.padEnd(7)} ` + Object.entries(s.forms || {}).map(([k, v]) => `${k}[${v.dome}/${v.spire}/${v.torii}/${v.poly}/${v.roof}/${v.rect}/${v.plaza}/${v.ell}]`).join(' '));
+  console.log(`判据（forms）：四套互异 ${formsTest.distinct ? '✓' : '✗'} · 东方 院落(roof≥6+泮池) ${formsTest.ortho ? '✓' : '✗'} · 西式 尖顶+十字 ${formsTest.concentric ? '✓' : '✗'} · 和风 鸟居+石垣天守 ${formsTest.ridge ? '✓' : '✗'} · 伊斯兰 圆顶+宣礼塔 ${formsTest.woven ? '✓' : '✗'} → 地标形体 ${formsOk ? '✓' : '✗'}`);
   console.log('街坊级结构（P16；数量 / ring 均值 / 大院 / 殿堂 / 铺位 / 离清真寺最远）：');
   for (const s of snaps) {
     const parts = Object.entries(s.dist || {}).map(([k, z]) => `${k}×${z.n}(ring${z.ringMean.toFixed(2)}${z.estate ? `·大院${z.estate}` : ''}${z.halls ? `·殿${z.halls}` : ''}${z.stalls ? `·铺${z.stalls}` : ''}${z.mosqueDMax ? `·远${z.mosqueDMax.toFixed(0)}` : ''})`);
     const fang = s.districts && s.districts.fang ? ` [大坊${s.districts.fang}·门${s.districts.fangGates}]` : '';
-    console.log(`  ${s.culture.padEnd(7)} ${parts.join(' ') || '（无区属）'}${fang}`);
+    console.log(`  ${s.form.padEnd(7)} ${parts.join(' ') || '（无区属）'}${fang}`);
   }
-  console.log(`判据（wards）：东方 里坊坊墙+四门 ${wardsTest.eastern ? '✓' : '✗'} · 和风 武家地/町人地/寺町分层 ${wardsTest.wa ? '✓' : '✗'} · 伊斯兰 大清真寺旁巴扎街坊 ${wardsTest.islamic ? '✓' : '✗'} · 西式 不改(town) ${wardsTest.western ? '✓' : '✗'} → 街坊级结构 ${wardsOk ? '✓' : '✗'}`);
+  console.log(`判据（wards）：东方 里坊坊墙+四门 ${wardsTest.ortho ? '✓' : '✗'} · 和风 武家地/町人地/寺町分层 ${wardsTest.ridge ? '✓' : '✗'} · 伊斯兰 大清真寺旁巴扎街坊 ${wardsTest.woven ? '✓' : '✗'} · 西式 不改(town) ${wardsTest.concentric ? '✓' : '✗'} → 街坊级结构 ${wardsOk ? '✓' : '✗'}`);
   console.log(bad ? `${bad} 项不达标` : '四文化形态读数达标');
   process.exit(args.includes('--gate') && bad ? 1 : 0);
 }
@@ -997,6 +1049,92 @@ if (args.includes('--grow')) {
   }
   console.log(`判据（grow）：单调递增 ${test.mono ? '✓' : '✗'} · 可见集合嵌套 ${test.nested ? '✓' : '✗'} · 宗地几何不随人口变(已建不动) ${test.geom ? '✓' : '✗'} · 先城心后墙根(平均ring↑) ${test.coreFirst ? '✓' : '✗'} · 可复现(同 seed 同 pop) ${repro ? '✓' : '✗'} · 换 seed 不同 ${seedDiff ? '✓' : '✗'} · 与绘制同源 ${test.sameAsDrawn ? '✓' : '✗'} · 满档全建 ${test.full ? '✓' : '✗'}`);
   console.log(bad ? `${bad} 项不达标` : '人口连续生长读数达标');
+  process.exit(args.includes('--gate') && bad ? 1 : 0);
+}
+
+if (args.includes('--palace')) {
+  const { P } = load({ seed: Number(opt('seed', 20261214)), skel: opt('skel', 'radial'), era: opt('era', 'stone') });
+  const pa = P.CITY_DATA.palace;
+  const built = P.CITY_DATA.cells.filter((c) => c.cover === 'built');
+  const gc = built.filter((c) => c.dist === 'gongcheng');
+  const fang = built.filter((c) => c.dist === 'fang');
+  const ops = (pa && pa.plan) || [];
+  const roofs = ops.filter((o) => o.t === 'roof');
+  const trees = ops.filter((o) => o.t === 'tree');
+  const rects = ops.filter((o) => o.t === 'rect');
+  // 正殿 = 最宽屋顶；须在 4 进的居中一进（|v| 靠中轴中段），且左右配殿成对镜像
+  const widest = roofs.reduce((a, b) => (b.w > (a ? a.w : 0) ? b : a), null);
+  const pairOK = roofs.filter((o) => Math.abs(o.u) > 20).every((o) => roofs.some((q) => q !== o && Math.abs(q.u + o.u) < 0.5 && Math.abs(q.v - o.v) < 0.5));
+  const wings = rects.filter((o) => Math.abs(Math.abs(o.u) - (pa.w / 2 - 16)) < 1).length;
+  const test = {
+    wards: gc.length > 0 && (pa ? pa.wards.length >= 3 : false),         // 多坊合并（≥3 坊）
+    fangLeft: fang.length > 0,                                          // 其余建成街区仍是普通坊
+    jin: pa ? pa.jin >= 3 : false,                                       // ≥3 进院落
+    axis: pa ? Math.abs(pa.ang) < 1e9 && pa.w > 0 && pa.d > 0 : false,   // 有明确中轴与占地
+    // 正殿在最大进：vBack = d/2-26-i*depth；back = vBack-depth*0.18；depth=(d-34)/N
+    main: !!widest && !!pa && Math.abs(widest.v - ((pa.d / 2 - 26 - pa.mainJin * ((pa.d - 34) / pa.jin)) - ((pa.d - 34) / pa.jin) * 0.18)) < 30,
+    mirrors: pairOK && pa ? pa.sidePairs >= 6 : false,                   // 配殿左右镜像
+    wings: wings >= 6,                                                   // 东西路值房
+    drawn: ops.length > 20 && trees.length > 0,                          // 与画面同源的 op 表非空
+  };
+  const testOk = Object.values(test).every(Boolean);
+  const res = { wards: pa ? pa.wards : [], gongchengCells: gc.length, fangCells: fang.length,
+    jin: pa ? pa.jin : 0, mainJin: pa ? pa.mainJin : 0, sidePairs: pa ? pa.sidePairs : 0,
+    wings: pa ? pa.wings : 0, ops: ops.length, widestRoof: widest ? Math.round(widest.w) : 0, test };
+  if (args.includes('--json')) { process.stdout.write(JSON.stringify(res) + '\n'); process.exit(0); }
+  console.log('── 东方中轴宫城读数（--palace）──');
+  console.log(`宫城坊 ${pa ? pa.wards.join(',') : '（无）'}（${gc.length} 街区）· 其余坊 ${fang.length} 街区 · 进数 ${pa ? pa.jin : 0}（最大殿第 ${pa ? pa.mainJin + 1 : 0} 进）· 配殿镜像 ${pa ? pa.sidePairs : 0} 处 · 东西路 ${pa ? pa.wings : 0} · op ${ops.length}`);
+  console.log(`判据（palace）：多坊合并 ${test.wards ? '✓' : '✗'} · 其余坊保留 ${test.fangLeft ? '✓' : '✗'} · ≥3进 ${test.jin ? '✓' : '✗'} · 中轴占地 ${test.axis ? '✓' : '✗'} · 正殿居中最大 ${test.main ? '✓' : '✗'} · 配殿镜像 ${test.mirrors ? '✓' : '✗'} · 东西路 ${test.wings ? '✓' : '✗'} · 画源同源 ${test.drawn ? '✓' : '✗'}`);
+  console.log(testOk ? '中轴宫城读数达标' : '中轴宫城读数不达标');
+  process.exit(args.includes('--gate') && !testOk ? 1 : 0);
+}
+
+// ── --people：职业人口统计 + 地块 hover 详情（2026-12-19；抄源 Cartographer settlement/people.ts + describe.ts）──
+//   判据：① 户数 = 绘制同源 BUILT_N ② 组人口和 = 总人口 ③ 东方四组（士农工商）齐 ④ 可复现
+//        ⑤ hover 五处命中：宗地/坊 / 衙署地标 / 宫城 / 江面 / 田（同 describeAt，画面与判据同源）
+if (args.includes('--people')) {
+  const { P } = load({ seed: Number(opt('seed', 20261214)) });
+  const D = P.CITY_DATA;
+  const S = P.peopleStats();
+  const S2 = P.peopleStats();
+  const sumG = S.groups.reduce((a, g) => a + g.people, 0);
+  const names = S.groups.map((g) => g.name);
+  const sameDrawn = S.households === P.BUILT_N && S.households > 0;
+  const sums = sumG === S.people && S.people > 0;
+  const groupsOk = S.groups.length >= 4 && ['士', '农', '工', '商'].every((n) => names.includes(n));
+  const stable = JSON.stringify(S) === JSON.stringify(S2);
+  // hover 取点
+  const bc = D.cells.find((c) => c.cover === 'built' && c.dist !== 'gongcheng' && c.parcels && c.parcels.length >= 3);
+  const lot = bc ? bc.parcels[0] : null;
+  const lc = lot ? [lot.reduce((s, p) => s + p[0], 0) / lot.length, lot.reduce((s, p) => s + p[1], 0) / lot.length] : null;
+  const yam = (D.landmarks && D.landmarks.items || []).find((it) => it.kind === 'temple');  // 宫城覆盖衙署，地标取文庙
+  const rv = P.RIVER_SAMPLES[Math.floor(P.RIVER_SAMPLES.length / 2)];
+  const blk = (D.country && D.country.blocks || []).find((b) => b.ring > 1.6);
+  const hLot = lc ? P.describeAt(lc[0], lc[1]) : null;
+  const hCell = bc ? P.describeAt(bc.cx, bc.cy) : null;
+  const hLm = yam ? P.describeAt(yam.cx, yam.cy) : null;
+  const hPal = D.palace && D.palace.plan ? P.describeAt(D.palace.cx, D.palace.cy) : null;
+  const hRiver = rv ? P.describeAt(rv[0], rv[1]) : null;
+  const hField = blk ? P.describeAt(blk.cx, blk.cy) : null;
+  const fieldRe = /(条田|草甸|牧场|果园|菜园|水田|林地|荒地)/;
+  const test = {
+    sameDrawn: sameDrawn, sums: sums, groups: groupsOk, stable: stable,
+    hoverLot: !!hLot && Array.isArray(hLot.rows) && hLot.rows.some((r) => r[0] === '人口') && hLot.rows.some((r) => r[0] === '职业'),
+    hoverCell: !!hCell,
+    hoverLandmark: !!hLm && hLm.title === D.labels.pois[1][0],
+    hoverPalace: !!hPal && hPal.title === '宫城',
+    hoverRiver: !!hRiver && hRiver.title === (D.labels.river && D.labels.river.name),
+    hoverField: !!hField && fieldRe.test(hField.title),
+  };
+  const bad = Object.values(test).filter((v) => !v).length;
+  const flag = (ok) => (ok ? '✓' : '✗');
+  if (args.includes('--json')) { process.stdout.write(JSON.stringify({ households: S.households, people: S.people, groups: S.groups, hover: { lot: hLot, cell: hCell, lm: hLm, palace: hPal, river: hRiver, field: hField }, test }) + '\n'); process.exit(0); }
+  console.log('── 职业人口 / 地块 hover 读数（--people）──');
+  console.log(`职业人口：${S.households} 户（绘制 BUILT_N=${P.BUILT_N}）· ${S.people} 口 · ${S.groups.length} 组`);
+  console.log('  分组：' + S.groups.map((g) => `${g.name} ${((g.people / (S.people || 1)) * 100).toFixed(0)}%`).join(' · '));
+  console.log(`  hover：宗地「${hLot && hLot.title}」· 坊「${hCell && hCell.title}」· 地标「${hLm && hLm.title}」· 宫城「${hPal && hPal.title}」· 江「${hRiver && hRiver.title}」· 田「${hField && hField.title}」`);
+  console.log(`判据（people）：户数=绘制同源 ${flag(test.sameDrawn)} · 分组和=总人口 ${flag(test.sums)} · 士农工商全 ${flag(test.groups)} · 可复现 ${flag(test.stable)} · hover 宗地 ${flag(test.hoverLot)} · 坊 ${flag(test.hoverCell)} · 衙署 ${flag(test.hoverLandmark)} · 宫城 ${flag(test.hoverPalace)} · 江 ${flag(test.hoverRiver)} · 田 ${flag(test.hoverField)}`);
+  console.log(bad ? `${bad} 项不达标` : '职业人口 / hover 读数达标');
   process.exit(args.includes('--gate') && bad ? 1 : 0);
 }
 

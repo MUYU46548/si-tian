@@ -22,12 +22,30 @@
   .bar span{color:#888;margin-left:10px}
   .panel{position:absolute;left:16px;top:62px;background:#fff;border-radius:6px;box-shadow:0 2px 10px #0002;padding:10px 12px;font-size:12px;z-index:5;color:#444;min-width:196px}
   .panel .row{display:flex;align-items:center;justify-content:space-between;margin:5px 0;gap:8px}
+  .panel{width:196px}
+  .panel .row.exp{flex-wrap:wrap;justify-content:flex-start;gap:6px}
+  .panel .row.exp button{padding:2px 6px}
   .panel label{font-size:12px;color:#666;white-space:nowrap}
   .panel label b{font-weight:500;color:#2a7fb8}
   .panel select,.panel input[type=text]{border:1px solid #ddd;border-radius:4px;padding:3px 6px;font-size:12px}
   .panel input[type=range]{width:96px}
   .panel button{border:1px solid #2a7fb8;background:#2a7fb8;color:#fff;border-radius:4px;padding:4px 8px;font-size:12px;cursor:pointer}
+  /* 形态档面板：可折叠，默认全参数可见；滑块带数值读数 */
+  .formpanel{position:absolute;left:224px;top:62px;background:#fff;border-radius:6px;box-shadow:0 2px 10px #0002;padding:8px 12px;font-size:12px;z-index:5;color:#444;min-width:238px;max-height:calc(100vh - 90px);overflow:auto}
+  .formpanel .row{display:flex;align-items:center;justify-content:space-between;margin:4px 0;gap:6px}
+  .formpanel label{font-size:12px;color:#666;white-space:nowrap}
+  .formpanel label b{font-weight:500;color:#2a7fb8}
+  .formpanel select,.formpanel input[type=text]{border:1px solid #ddd;border-radius:4px;padding:3px 6px;font-size:12px;width:106px}
+  .formpanel input[type=range]{width:100px}
+  .formpanel .grp{border-top:1px solid #eee;margin-top:6px;padding-top:5px;color:#2a7fb8;font-weight:500;font-size:11px}
+  .formpanel .words-in{display:grid;grid-template-columns:auto 1fr;gap:3px 6px;align-items:center}
+  .formpanel .words-in input{width:100%}
   .hint{position:absolute;right:16px;bottom:16px;background:#fff;border-radius:6px;box-shadow:0 2px 10px #0002;padding:8px 12px;font-size:12px;color:#777;z-index:5}
+  .tip{position:absolute;display:none;pointer-events:none;background:#fff;border:1px solid #ddd6c6;border-radius:6px;box-shadow:0 3px 14px #0003;padding:8px 10px;font-size:12px;color:#444;z-index:9;min-width:120px;max-width:260px;line-height:1.55}
+  .tip b{display:block;font-size:13px;font-weight:500;color:#222;margin-bottom:2px}
+  .tip .r{display:flex;justify-content:space-between;gap:16px;color:#777}
+  .tip .r span:last-child{color:#333}
+  .jobs{position:absolute;left:16px;bottom:16px;background:#fff;border-radius:6px;box-shadow:0 2px 10px #0002;padding:8px 12px;font-size:12px;color:#444;z-index:5;max-width:620px;line-height:1.5}
 </style>
 </head>
 <body>
@@ -37,15 +55,65 @@
   <div class="panel">
     <div class="row"><label>骨架</label><select id="skeleton"><option value="radial">放射+环</option><option value="grid">网格</option><option value="mixed">混合</option></select></div>
     <div class="row"><label>时代</label><select id="era"><option value="stone">砖石城</option><option value="earth">土城</option><option value="ruin">残城</option><option value="open">开城</option></select></div>
-    <div class="row"><label>文化</label><select id="culture"><option value="eastern">东方·里坊</option><option value="western">西式·同心环</option><option value="wa">和风·城下町</option><option value="islamic">伊斯兰·麦地那</option></select></div>
+    <div class="row"><label>形态预设</label><select id="formPreset"><option value="ortho">正交里坊</option><option value="concentric">同心环市</option><option value="ridge">脊街台地</option><option value="woven">织巷内院</option><option value="custom">自定义</option></select></div>
     <div class="row"><label>人口 <b id="vPop">1.00</b></label><input id="pop" type="range" min="0.15" max="1" step="0.05" value="1.00"></div>
     <div class="row"><label>弯曲度 <b id="vCurv">0.35</b></label><input id="curv" type="range" min="0" max="1" step="0.05" value="0.35"></div>
     <div class="row"><label>密度 <b id="vDen">1.0</b></label><input id="den" type="range" min="0.5" max="2" step="0.1" value="1.0"></div>
     <div class="row"><label>街区 <b id="vBlk">48</b></label><input id="blk" type="range" min="16" max="60" step="2" value="48"></div>
     <div class="row"><label>种子</label><input id="seed" type="text" value="20261214" size="10"><button id="regen">重生成</button></div>
+    <div class="row exp"><label>导出</label><button id="expPng" title="导出整图 PNG（2×，含标注）">PNG</button><button id="expSvg" title="导出矢量 SVG（路/房/墙/文字可编辑）">SVG</button><button id="expJson" title="导出种子参数 JSON（可复现）">JSON</button><button id="impJson" title="载入种子参数 JSON">载入</button></div>
+    <input id="impFile" type="file" accept=".json,application/json" style="display:none">
+  </div>
+  <div class="formpanel" id="formPanel">
+    <div class="row"><label>形态档 · <b id="formName">正交里坊</b></label><button id="formReset" title="恢复当前预设默认值">复位</button></div>
+    <div class="grp">场权（走向场倍率）</div>
+    <div class="row"><label>wob 底向摆动 <b id="fwob">1.00</b></label><input id="fwobR" type="range" min="0" max="3" step="0.05" value="1"></div>
+    <div class="row"><label>turn 片区转向 <b id="fturn">1.00</b></label><input id="fturnR" type="range" min="0" max="4" step="0.05" value="1"></div>
+    <div class="row"><label>ring 环向 <b id="fring">1.00</b></label><input id="fringR" type="range" min="0" max="3" step="0.05" value="1"></div>
+    <div class="row"><label>ringReach 环达距 <b id="fringReach">1.00</b></label><input id="fringReachR" type="range" min="0.2" max="3" step="0.05" value="1"></div>
+    <div class="row"><label>river 顺江 <b id="friver">1.00</b></label><input id="friverR" type="range" min="0" max="3" step="0.05" value="1"></div>
+    <div class="row"><label>road 干道 <b id="froad">1.00</b></label><input id="froadR" type="range" min="0" max="3" step="0.05" value="1"></div>
+    <div class="grp">街距 / 街区 / 面宽</div>
+    <div class="row"><label>lane 巷距 <b id="flane">1.00</b></label><input id="flaneR" type="range" min="0.4" max="2" step="0.05" value="1"></div>
+    <div class="row"><label>main 主街距 <b id="fmain">1.00</b></label><input id="fmainR" type="range" min="0.5" max="2.5" step="0.05" value="1"></div>
+    <div class="row"><label>blk 街区倍率 <b id="fblk">1.00</b></label><input id="fblkR" type="range" min="0.5" max="2" step="0.05" value="1"></div>
+    <div class="row"><label>blind 尽端巷 <b id="fblind">0.00</b></label><input id="fblindR" type="range" min="0" max="1" step="0.05" value="0"></div>
+    <div class="row"><label>lotW 面宽 <b id="flotW">1.00</b></label><input id="flotWR" type="range" min="0.5" max="1.5" step="0.02" value="1"></div>
+    <div class="row"><label>court 内院占比 <b id="fcourt">0.42</b></label><input id="fcourtR" type="range" min="0" max="1" step="0.02" value="0.42"></div>
+    <div class="row"><label>estate 大院倍率 <b id="festate">1.00</b></label><input id="festateR" type="range" min="0.4" max="2" step="0.05" value="1"></div>
+    <div class="grp">形体 / 街坊 / 人口方案</div>
+    <div class="row"><label>body 形体</label><select id="fbody"><option value="court">院落</option><option value="spire">尖塔</option><option value="terrace">层檐</option><option value="dome">穹顶</option></select></div>
+    <div class="row"><label>时代形体</label><span id="fEraLm">随形体方案</span></div>
+    <div class="row"><label>district 街坊</label><select id="fdistrict"><option value="wards">里坊</option><option value="town">有机</option><option value="strata">分层</option><option value="bazaar">市坊</option></select></div>
+    <div class="row"><label>palace 中轴宫城</label><input id="fpalace" type="checkbox" checked></div>
+    <div class="row"><label>people 人口</label><select id="fpeople"><option value="scholar">士农工商</option><option value="guild">行会</option><option value="retainer">武士町人</option><option value="trader">商队</option></select></div>
+    <div class="grp">词表（留空=随时代）</div>
+    <div class="words-in">
+      <label>POI 1/2/3</label><input id="wpoi" type="text" value="">
+      <label>坊后缀</label><input id="wward" type="text" value="">
+      <label>官道 1/2</label><input id="whwy" type="text" value="">
+      <label>楼名</label><input id="wtower" type="text" value="">
+    </div>
+    <div class="row"><label>命名池 国/类/盐</label><input id="fnameSpec" type="text" value="" title="留空=随时代；格式 CN/admin/8013"></div>
+    <div class="row"><button id="formSave">存浏览器</button><button id="formClear">清除自定义</button></div>
   </div>
   <div class="hint">拖动平移 · 滚轮缩放 · 改参数实时重生成</div>
+  <div class="tip" id="tip"></div>
+  <div class="jobs" id="jobs"></div>
 </div>
+<!-- OFMP 地名生成词库（vendor/ofmp/name-generator，MIT + GeoNames CC BY 4.0 / TGAZ CC0 / OSM ODbL）。
+     不再使用硬编码汉字池；城名/坊名/江名由真实地名统计词库按 seed 确定性生成。
+     探针 probe_city_proto.mjs 会把这几份脚本注入 vm 沙箱，保持同源。 -->
+<script src="../vendor/ofmp/name-generator/data/cn-admin.js"></script>
+<script src="../vendor/ofmp/name-generator/data/cn-town.js"></script>
+<script src="../vendor/ofmp/name-generator/data/cn-urban.js"></script>
+<script src="../vendor/ofmp/name-generator/data/jp-admin.js"></script>
+<script src="../vendor/ofmp/name-generator/data/jp-town.js"></script>
+<script src="../vendor/ofmp/name-generator/data/jp-urban.js"></script>
+<script src="../vendor/ofmp/name-generator/data/blacklist.js"></script>
+<script src="../vendor/ofmp/name-generator/js/random.js"></script>
+<script src="../vendor/ofmp/name-generator/js/scorer.js"></script>
+<script src="../vendor/ofmp/name-generator/js/generator.js"></script>
 <script>
 'use strict';
 // ═══════════════════════════════════════════════════════════════════════
@@ -77,7 +145,7 @@ const CFG = {
   blockSize: 48,        // 支路网格斑块大小 px（P0 后 48：5 seed 街区长宽比中位 2.02~2.30）
   density: 1.0,         // 街道密度倍率
   era: 'stone',         // 时代：stone 砖石 / earth 土城（木栅+干壕+少门）/ ruin 残城（墙断成段）
-  culture: 'eastern',   // 文化（P14 生成器）：eastern 东方 / western 西式 / wa 和风 / islamic 伊斯兰 —— 改形态倾向，不改城郭
+  form: 'ortho',        // 形态档（用户可自定义）：四套默认兜底 ortho/concentric/ridge/woven；所有字段可在面板改
   pop: 1.0,             // 人口（P13 生成器）：0.15~1 逐户生长（城心早/墙根晚，已建不动），1 = 全部建满
   seed: SEED,
 };
@@ -332,7 +400,7 @@ function buildField() {
   const C = 8;
   const W = Math.ceil(BASE_W / C) + 2, H = Math.ceil(BASE_H / C) + 2;
   const fx = new Float32Array(W * H), fy = new Float32Array(W * H);
-  const FU = cultureNow().field;
+  const FU = formNow().field;
   const ringW = (CFG.skeleton === 'grid' ? 0.25 : 2.0) * FU.ring;   // 网格骨架：环向压到很低；文化倍率（P14）
   const guideSegs = [];   // 干道走廊引导（官道/驿路）：近路一两排街顺路走
   for (const h of HIGHWAYS) for (let i = 0; i + 1 < h.pts.length; i++) guideSegs.push([h.pts[i], h.pts[i + 1]]);
@@ -652,7 +720,7 @@ function rectifyCells(cells, shrink = 0.94) {
 function buildCity() {
   buildField();
   const dense = CFG.density;
-  const CUL = cultureNow();     // P14 文化形态：街距/街区/尽端巷倍率（eastern 全 1 = 既有基线）
+  const CUL = formNow();        // 形态档：街距/街区/尽端巷倍率（ortho 全 1 = 既有基线）
   // 街距随片区疏密浮动（P0）+ 观感二轮：**城心密、近墙疏** —— 按归一化半径乘一个径向系数
   // （1 → 墙根；grain 越大 = 街距越小 = 街区越碎越密）。原来只有随机片区疏密，核心与墙根一样疏。
   const grain = (x, y) => {
@@ -681,7 +749,8 @@ function buildCity() {
   // 站点去重的最小间距 = 0.62(ok 的系数) × 0.75 × 基准街距（基准街距 = √(巷距×主街距)，对应上游 sep=spacing×0.8/1.2）
   const baseSep = (x, y) => Math.sqrt(sepLane(x, y) * sepMain(x, y));
   const sites = cellSites(lanes, mainAll, CFG.blockSize * CUL.blk / dense, (x, y) => baseSep(x, y) * 0.465);   // 街区滑块：块长（横街的疏密）
-  const cells = rectifyCells(voronoi(sites, [0, 0, BASE_W, BASE_H]));   // P8：Voronoi → 矩形街区几何层
+  const rawVoronoi = voronoi(sites, [0, 0, BASE_W, BASE_H]);
+  const cells = rectifyCells(rawVoronoi);   // P8：Voronoi → 矩形街区几何层（保留四边率 100% 观感）
   BRIDGES = pairBridges([...mainAll, ...lanes]);
   // 主干 = 主街的子集（连同它跨江的对岸主街一起提级，过桥后不突然变窄）
   const arterials0 = pickArterials(mainAll);
@@ -706,11 +775,12 @@ function buildCity() {
   const landmarks = buildLandmarks(wall, arterials, cells);   // 观感二轮：衙署/文庙/市集/鼓楼 真占地
   const greenStats = classifyCells(cells, wall, landmarks);   // 观感二轮：街区定性（建成/公园/园圃/墙根绿带）
   const districts = assignDistricts(cells, wall, landmarks);  // P16 街坊级结构（里坊坊墙 / 武家地·町人地·寺町 / 清真寺旁巴扎街坊）
+  const palace = buildPalaceAxis(cells, landmarks, wall, districts); // 2026-12-19 东方中轴宫城（后贴 dist，不改几何）
   const labels = buildLabels(cells, wall, suburb, landmarks);
   const waterMorph = buildWaterMorph();          // P3：江心洲 / 汊道 / 湿地（只加观感层，不改 nearRiver/urbanAt）
-  return { sites, cells, major: mainAll, minor: lanes, arterials, country, wall, labels, suburb, blind, waterMorph, landmarks, greenStats, districts };
+  return { sites, cells, major: mainAll, minor: lanes, arterials, country, wall, labels, suburb, blind, waterMorph, landmarks, greenStats, districts, palace };
 }
-let CITY_DATA = { sites: [], cells: [], major: [], minor: [], arterials: [], country: null, wall: null, labels: null, suburb: null, blind: [], waterMorph: null, channel: null, landmarks: null, greenStats: null, districts: null };
+let CITY_DATA = { sites: [], cells: [], major: [], minor: [], arterials: [], country: null, wall: null, labels: null, suburb: null, blind: [], waterMorph: null, channel: null, landmarks: null, greenStats: null, districts: null, palace: null };
 let PARCEL_DEBUG = 0;
 let BUILT_N = 0, LOT_N = 0;   // P13 人口生长：已建 / 总宗地（只统计建于城内街区的宗地）
 let LAST_BUILD_MS = 0;
@@ -904,11 +974,11 @@ const WALL = { thick: 4.6, moat: 16, clear: 4.5, gap: 7, towerStep: 76 };
 /** 时代 → 墙的形制（抄源 walls.ts：stone/palisade 两 kind + remnant 残段）。
  *  thick 墙厚 / towers 沿墙补塔间距 / gates 门数上限 / moat 壕宽 / moatKind water|dry / road 街宽倍率 / keep 完整度（残城） */
 const ERA = {
-  stone: { name: '砖石城', thick: 4.6, towers: 76, gates: 8, moat: 16, moatKind: 'water', road: 1.0, barbican: 2 },
-  earth: { name: '土城', thick: 8.6, towers: 132, gates: 3, moat: 14, moatKind: 'dry', road: 0.82 },
-  ruin: { name: '残城', thick: 3.4, towers: 96, gates: 3, moat: 16, moatKind: 'water', road: 1.0, keep: 0.42 },
-  // 开城（近代拆城）：城墙全拆 → 只留环城林荫道 + 旧城门作地名；无壕、无塔、无门洞；街略放宽
-  open: { name: '开城', thick: 0, towers: 0, gates: 8, moat: 0, moatKind: 'none', road: 1.15, teardown: true },
+  stone: { name: '砖石城', thick: 4.6, towers: 76, gates: 8, moat: 16, moatKind: 'water', road: 1.0, barbican: 2, lm: null },
+  earth: { name: '土城', thick: 8.6, towers: 132, gates: 3, moat: 14, moatKind: 'dry', road: 0.82, lm: 'earth' },
+  ruin: { name: '残城', thick: 3.4, towers: 96, gates: 3, moat: 16, moatKind: 'water', road: 1.0, keep: 0.42, lm: 'ruin' },
+  // 开城（近代拆城）：城墙全拆 → 只留环城林荫道 + 旧城门作地名；无壕、无塔、无门洞；街略放宽；地标换现代平顶楼
+  open: { name: '开城', thick: 0, towers: 0, gates: 8, moat: 0, moatKind: 'none', road: 1.15, teardown: true, lm: 'modern' },
 };
 /** 时代联动词表（P2 / P12 扩）：同一座城按时代换称法 ——
  *  砖石城是建制城（衙署/文庙/市集/坊）；土城是边地堡城（县衙/城隍庙/草市/里/望楼）；
@@ -922,51 +992,51 @@ const ERA_WORDS = {
 const eraWords = () => ERA_WORDS[CFG.era] || ERA_WORDS.stone;
 const eraNow = () => ERA[CFG.era] || ERA.stone;
 
-// ── 四文化形态（P14 生成器，抄源 packs/classic/{eastern,western,wa,islamic} + tensor.ts motifBias）──
-// 文化只改生成器倾向：场权（底向摆动 wob / 片区转向 turn=drift / 环向 ring+达距 ringReach / 顺江 river / 脊街 road）
-// + 街距（巷 lane / 主街 main / 街区 blk）+ 尽端巷抽取比例 blind + 临街面宽 lotW + 内院占比 court + 大院倍率 estate
-// + 词表（POI / 坊街后缀 / 官道 / 楼）与命名池。时代只管城郭形制；只有 eastern 走 ERA_WORDS（开城近现代池不变）。
-// eastern 全 1 倍 ＝ 既有基线（默认不走任何倍率，既有读数一像素不动）。
-const CULTURE = {
-  eastern: {
-    name: '东方', desc: '里坊·四合院',
+// ── 形态档（FORM：数据驱动，用户可自定义；现实文明分类已移除）────────────────
+// 代码只读形态档字段，不再按任何现实文明名分支。一套档 = 一组可编辑参数：
+//   场权 field（底向摆动 wob / 片区转向 turn / 环向 ring+达距 ringReach / 顺江 river / 脊街 road）
+// + 街距 sep（巷 lane / 主街 main）+ 街区 blk + 尽端巷比例 blind + 临街面宽 lotW + 内院 court + 大院 estate
+// + 形体方案 body + 街坊方案 district + 中轴宫城 palace
+// + 词表 words（null=随时代 ERA_WORDS）+ 命名池 nameSpec（null=随时代）+ 人口方案 people。
+// 四套默认兜底（中性命名，数值沿用既有验收基线，观感零退化）；面板可改任意字段并存 localStorage。
+const FORM_PRESETS = {
+  ortho: {
+    name: '正交里坊', desc: '均衡街网 + 院落（默认基线，倍率全 1）',
     field: { wob: 1, turn: 1, ring: 1, ringReach: 1, river: 1, road: 1 },
-    sep: { lane: 1, main: 1 }, blk: 1, blind: 0, lotW: 1, court: 0.42, estate: 1, words: null, pool: null, cities: null,
+    sep: { lane: 1, main: 1 }, blk: 1, blind: 0, lotW: 1, court: 0.42, estate: 1,
+    body: 'court', district: 'wards', palace: true,
+    words: null, nameSpec: null, people: 'scholar',
   },
-  western: {
-    // 中世纪欧洲：绕教堂/市场成环（motifBias concentric 1.3）· 长排屋 + 后院 · 教堂/市政厅/钟楼
-    name: '西式', desc: '同心环·教堂与广场',
+  concentric: {
+    name: '同心环市', desc: '强环向 + 尖塔 + 开阔广场',
     field: { wob: 0.9, turn: 0.85, ring: 2.1, ringReach: 2.0, river: 0.95, road: 0.75 },
     sep: { lane: 1.0, main: 1.05 }, blk: 1.0, blind: 0.05, lotW: 1.05, court: 0.30, estate: 1.0,
+    body: 'spire', district: 'town', palace: false,
     words: { poi: ['市政厅', '教堂', '集市'], ward: '区', highway: ['大道', '商路'], tower: '钟楼' },
-    cities: ['圣洛', '枫丹', '蒙马', '贝桑', '诺曼', '阿维', '都灵', '里昂', '布鲁', '热那'],
-    pool: [['圣', '洛', '蒙', '贝', '诺', '枫', '阿', '纽', '布', '里', '热', '科', '马', '瓦', '伊', '萨'],
-           ['洛', '伦', '丹', '蒙', '桑', '曼', '维', '灵', '鲁', '昂', '那', '堡', '港', '桥', '坡', '湾']],
+    nameSpec: { country: 'CN', category: 'admin', salt: 8001 }, people: 'guild',
   },
-  wa: {
-    // 和风城下町：脊街（spine 1.5）· 町家面宽窄（lotW 0.72）· 武家屋敷大院多（estate 1.5）· 天守/寺社/御殿
-    name: '和风', desc: '城下町·町家武家',
+  ridge: {
+    name: '脊街台地', desc: '脊街 + 窄面宽 + 分层街坊 + 层檐',
     field: { wob: 0.7, turn: 0.75, ring: 0.85, ringReach: 0.9, river: 1.15, road: 1.9 },
     sep: { lane: 0.8, main: 0.95 }, blk: 0.9, blind: 0.1, lotW: 0.72, court: 0.28, estate: 1.5,
+    body: 'terrace', district: 'strata', palace: false,
     words: { poi: ['御殿', '寺社', '市'], ward: '町', highway: ['街道', '海道'], tower: '天守' },
-    cities: ['古川', '小松', '浅草', '柳原', '松风', '竹下', '梅园', '白川', '本乡', '樱井'],
-    pool: [['古', '小', '浅', '柳', '松', '竹', '梅', '白', '本', '樱', '青', '石', '高', '丸', '堺', '吉'],
-           ['川', '松', '草', '原', '风', '下', '园', '乡', '井', '山', '田', '屋', '森', '家', '野', '浦']],
+    nameSpec: { country: 'JP', category: 'admin', salt: 8002 }, people: 'retainer',
   },
-  islamic: {
-    // 伊斯兰麦地那：街巷散漫（drift 2.2）· 街坊大巷密（主街距 ×1.5）· 尽端巷 derb（blind 0.6）· 内院住宅（court 0.72）
-    name: '伊斯兰', desc: '麦地那·内院与尽端巷',
+  woven: {
+    name: '织巷内院', desc: '散漫转向 + 高尽端巷 + 内院 + 穹顶',
     field: { wob: 1.55, turn: 3.0, ring: 0.45, ringReach: 0.8, river: 0.75, road: 0.55 },
     sep: { lane: 0.92, main: 1.5 }, blk: 1.15, blind: 0.6, lotW: 0.94, court: 0.72, estate: 0.8,
+    body: 'dome', district: 'bazaar', palace: false,
     words: { poi: ['清真寺', '经学院', '巴扎'], ward: '坊', highway: ['商道', '驼道'], tower: '宣礼塔' },
-    cities: ['萨那', '大马', '巴士', '苏丹', '阿勒', '哈桑', '麦地', '拉卡', '菲斯', '突尼'],
-    pool: [['萨', '大', '巴', '苏', '阿', '哈', '麦', '拉', '菲', '突', '开', '马', '沙', '塔', '伊', '科'],
-           ['那', '马', '士', '丹', '勒', '桑', '地', '卡', '斯', '尼', '罗', '腊', '拉', '布', '兰', '尔']],
+    nameSpec: { country: 'CN', category: 'admin', salt: 8003 }, people: 'trader',
   },
 };
-const cultureNow = () => CULTURE[CFG.culture] || CULTURE.eastern;
-/** 标注词表：非东方文化用自己的词表（时代只管城郭形制）；东方（默认）照旧随时代切 ERA_WORDS */
-const wordsNow = () => cultureNow().words || eraWords();
+const cloneForm = (f) => JSON.parse(JSON.stringify(f));
+let FORM = cloneForm(FORM_PRESETS[CFG.form] || FORM_PRESETS.ortho);
+const formNow = () => FORM;
+/** 词表：形态档自带词表优先，null=随时代 ERA_WORDS（开城近现代池不变） */
+const wordsNow = () => FORM.words || eraWords();
 const WALL_PAL = {
   stone: { case: '#7e7462', face: '#f2e9d4', tower: '#f4eddb', post: '#f5efdd', bridge: '#eae3d0', roof: '#a88f73' },
   // 土城：夯土色（无石芯），木栅用深褐虚线压在外沿
@@ -978,7 +1048,7 @@ const WALL_PAL = {
 const wallPal = (era) => WALL_PAL[era] || WALL_PAL.stone;
 /** 干壕/水壕的横断面配色 */
 const MOAT_PAL = {
-  water: { edge: '#8ac6e4', fill: '#b2dcf1', inner: '#cbe9f8', a: 0.35 },   // 与 PAL.water 同色（PAL 在后面声明，不能在这里引用）
+  water: { edge: '#83b4c9', fill: '#9dc8de', inner: '#b8dce9', a: 0.35 },   // 与 PAL.water 同色（PAL 在后面声明，不能在这里引用）
   dry: { edge: '#b9a97f', fill: '#c3b48e', inner: '#8f7f5c', a: 0.55 },  // 干壕：壕底比土墙暗、比田野沉  // 干壕：土壁 + 壕底暗影，没有水面
 };
 
@@ -1715,14 +1785,44 @@ function extendCountryRoads(wall, suburb, country) {
 // `zoning.ts`（沿主街选址：候选 = 主街上的点，退到路外一个进深，方向顺街）、
 // `civic.ts`（院落里按局部坐标摆主楼/侧翼/露天场地，围院墙）。
 // 原型尺度：px。1× 全图下一个院落 40~80px 才读得出"占地"，不再是圆点+标签。
-const LM_ROOF = {
-  main: { fill: '#b08d64', ridge: '#7f6444', stroke: '#6b563d' },
-  mid: { fill: '#c2a67e', ridge: '#917654', stroke: '#77624a' },
-  light: { fill: '#d0b792', ridge: '#a58a65', stroke: '#85705a' },
-  dark: { fill: '#9a7850', ridge: '#6f563a', stroke: '#5f4c36' },
-  stallA: { fill: '#cdb28a', ridge: '#a58a65', stroke: '#8a765c' },
-  stallB: { fill: '#c2a377', ridge: '#977a56', stroke: '#7d6a52' },
+// 多时代配色（2026-12-20 修订：按【时代/形制】走，不按文化走）。
+//  暮雨拍板：司天是通用发布产品，文化维度（东方/西式/和风/伊斯兰）是现实分类、窄化，不进配色；
+//  时代/形制（stone 砖石 / earth 土 / ruin 残 / open 开）才是任何世界观都成立的通用维度。
+//  色值抄原型已有的 WALL_PAL（case/face/roof 随时代走）+ OFMP gray.style + 必应图量测，不自造。
+const LM_ROOF_STONE = {   // 砖石城：灰石灰瓦，抄 gray.style building #e5e6eb / edge #d2d5dc
+  main: { fill: '#c8c9c6', ridge: '#9ea19e', stroke: '#8b8e8b' },
+  mid: { fill: '#d5d6d3', ridge: '#adb0ad', stroke: '#999c99' },
+  light: { fill: '#e0e1de', ridge: '#babdb9', stroke: '#a7aaa6' },
+  dark: { fill: '#b3b5b2', ridge: '#8b8e8b', stroke: '#787b78' },
+  stallA: { fill: '#d0d1ce', ridge: '#a9aca8', stroke: '#959894' },
+  stallB: { fill: '#c6c8c4', ridge: '#a0a39f', stroke: '#8d908c' },
 };
+const LM_ROOF_EARTH = {   // 土城：夯土褐，抄 WALL_PAL.earth face #dccfae / roof #9c855e
+  main: { fill: '#bfa478', ridge: '#93805c', stroke: '#7f6d4e' },
+  mid: { fill: '#d0b992', ridge: '#a08a64', stroke: '#8c7857' },
+  light: { fill: '#ddc9a5', ridge: '#b09c76', stroke: '#9c8866' },
+  dark: { fill: '#a68d64', ridge: '#7e6c4c', stroke: '#6b5b40' },
+  stallA: { fill: '#ccb68f', ridge: '#9d8762', stroke: '#897556' },
+  stallB: { fill: '#c1a97f', ridge: '#947e59', stroke: '#806c4d' },
+};
+const LM_ROOF_RUIN = {    // 残城：风化浅灰褐，抄 WALL_PAL.ruin face #e9e3d3 / roof #b6afa1
+  main: { fill: '#c4bdad', ridge: '#9b9486', stroke: '#888174' },
+  mid: { fill: '#d2ccbd', ridge: '#aaa496', stroke: '#969088' },
+  light: { fill: '#ddd8cb', ridge: '#b7b1a4', stroke: '#a49e92' },
+  dark: { fill: '#afa898', ridge: '#898273', stroke: '#776f62' },
+  stallA: { fill: '#cec8b9', ridge: '#a69f92', stroke: '#928b7d' },
+  stallB: { fill: '#c3bdad', ridge: '#9b9486', stroke: '#877f72' },
+};
+const LM_ROOF_OPEN = {    // 开城：现代浅灰白，抄必应图量测建筑面 #f9faf7 / 轮廓 #b0b0b0
+  main: { fill: '#e5e6eb', ridge: '#c2c5ca', stroke: '#afb2b8' },
+  mid: { fill: '#eeeef1', ridge: '#ced1d6', stroke: '#bcc0c5' },
+  light: { fill: '#f6f6f8', ridge: '#d9dce0', stroke: '#c9ccd1' },
+  dark: { fill: '#d5d7dc', ridge: '#b5b8be', stroke: '#a2a5ab' },
+  stallA: { fill: '#e8e9ec', ridge: '#c6c9ce', stroke: '#b3b6bb' },
+  stallB: { fill: '#dfe1e5', ridge: '#bec1c6', stroke: '#abafb4' },
+};
+const LM_ROOF_BY_ERA = { stone: LM_ROOF_STONE, earth: LM_ROOF_EARTH, ruin: LM_ROOF_RUIN, open: LM_ROOF_OPEN };
+const lmRoofPal = () => LM_ROOF_BY_ERA[CFG.era] || LM_ROOF_STONE;
 const LM_SPEC = {
   yamen: { w: 78, d: 52, name: '衙署' },
   temple: { w: 70, d: 54, name: '文庙' },
@@ -1847,10 +1947,10 @@ function classifyCells(cells, wall, landmarks) {
  *  伊斯兰：大清真寺（yamen 位地标）115px 内 = 巴扎街坊 souq（有顶铺位 souqStalls 个），其余 = 住宅街坊 hara；
  *  西式：town（不改，既有有机街坊）。 */
 function assignDistricts(cells, wall, landmarks) {
-  const cul = CFG.culture || 'eastern';
-  const st = { culture: cul, fang: 0, fangCells: 0, fangGates: 0, buke: 0, machi: 0, teramachi: 0, teraHalls: 0, teraAng: 0, souq: 0, souqStalls: 0, hara: 0, town: 0 };
+  const scheme = FORM.district || 'wards';
+  const st = { scheme, fang: 0, fangCells: 0, fangGates: 0, buke: 0, machi: 0, teramachi: 0, teraHalls: 0, teraAng: 0, souq: 0, souqStalls: 0, hara: 0, town: 0 };
   const built = cells.filter((c) => c.cover === 'built');
-  if (cul === 'eastern') {
+  if (scheme === 'wards') {
     // 里坊 = 7 个大坊（与标注同一份锚点、坊名对得上），不是每块小街区一圈墙。
     // 上一版给 346 块建成街区各画一圈 → 满城深色碎框 = "虫卵"，这就是用户看到的病根。
     const anchors = labelAnchors(cells, 7, 150, 140, CITY_R * 1.0, 981);
@@ -1866,7 +1966,7 @@ function assignDistricts(cells, wall, landmarks) {
     st.fang = anchors.length; st.fangGates = 4 * anchors.length; st.anchors = anchors;
     return st;
   }
-  if (cul === 'wa') {
+  if (scheme === 'strata') {
     const sides = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
     const ta = sides[Math.floor(ihash(7, 3, 1581) * 4)];   // 寺町在哪一侧（按种子抽，避开临江面看运气）
     st.teraAng = ta;
@@ -1881,13 +1981,13 @@ function assignDistricts(cells, wall, landmarks) {
       } else if (c.ring < 0.38) {
         c.dist = 'buke'; st.buke++;                 // 武家地：城心内圈，大片武家屋敷（drawBlocks 强制大院画法）
       } else {
-        c.dist = 'machi'; st.machi++;               // 町人地：町家窄面宽（CULTURE.wa.lotW 已收窄）
+        c.dist = 'machi'; st.machi++;               // 町人地：町家窄面宽（形态档 lotW 已收窄）
       }
     }
     return st;
   }
-  if (cul === 'islamic') {
-    const gm = ((landmarks && landmarks.items) || []).find((it) => it.kind === 'yamen');   // 大清真寺 = 伊斯兰的词表里的 yamen 位
+  if (scheme === 'bazaar') {
+    const gm = ((landmarks && landmarks.items) || []).find((it) => it.kind === 'yamen');   // 市集主线地标 = bazaar 词表里的 yamen 位
     for (const c of built) {
       const d = gm ? Math.hypot(c.cx - gm.cx, c.cy - gm.cy) : 1e9;
       if (gm && d <= 115) {
@@ -1902,6 +2002,103 @@ function assignDistricts(cells, wall, landmarks) {
   }
   for (const c of built) { c.dist = 'town'; st.town++; }
   return st;
+}
+
+/** 东方中轴宫城（2026-12-19，抄源 Cartographer `compose/chinese.ts: eastCompound / jin / wingFill`）：
+ *  把城心衙署所在的坊 + 沿中轴北侧 2 坊合并为宫城，后贴 cell.dist='gongcheng'（**不改任何几何**）。
+ *  中轴规则（eastCompound）：坐北朝南 → 影壁/山门 → 3~4 进院落 → 最大正殿居中、前后依次收小 →
+ *  两侧配殿镜像（sd=-1/+1）→ 宽地盘加东西路（wingFill: rows/yards）。
+ *  plan 用与 landmarkPlan 相同的 op 词汇（rect/roof/tree/plaza/ellipse），绘制与探针同读一份。
+ *  宫城内的街坊屋顶由 drawBlocksMasked 让位（dist='gongcheng' 的街区不画普通屋顶，画宫城院落）。 */
+function buildPalaceAxis(cells, landmarks, wall, districts) {
+  const P = { cx: 0, cy: 0, ang: 0, side: 1, w: 0, d: 0, wards: [], jin: 0, plan: [], mainJin: 0, sidePairs: 0, wings: 0 };
+  if (!FORM.palace) return P;   // 形态档 palace 开关关则不画中轴宫城
+  if (eraNow().lm) return P;    // 非砖石时代（土城/残城/开城）不画中轴宫城：时代形体另有其形
+  const y = ((landmarks && landmarks.items) || []).find((it) => it.kind === 'yamen');
+  if (!y) return P;
+  const built = cells.filter((c) => c.cover === 'built');
+  // 中轴 = 衙署朝向（v 进深轴）；北侧 = v 负方向。按到中轴带的投影距离选坊。
+  const ux = Math.cos(y.ang), uy = Math.sin(y.ang);       // 沿街（u）
+  const nx = -uy * y.side, ny = ux * y.side;              // 进深（v，北向）
+  const proj = (c) => ({ lat: (c.cx - y.cx) * ux + (c.cy - y.cy) * uy, lon: (c.cx - y.cx) * nx + (c.cy - y.cy) * ny });
+  const wards = new Set();
+  const palaceCells = [];
+  // 宫城占地（Cartographer palace 上限 170×200 → 原型 px 口径约 ×1.2）；
+  // eastCompound 的 probe 规则：四角/边中点不压水——若压江/湖则逐级收进深（南缘先退）。
+  let w = 180, d = 260;
+  const worldOf = (u, v) => [y.cx + u * ux + v * nx, y.cy + u * uy + v * ny];
+  const dry = (u, v) => {
+    const p = worldOf(u, v);
+    return waterDist(p) >= 4 && !nearLakePad(p[0], p[1], 3) && pointInPoly(wall && wall.loop ? wall.loop : [], p[0], p[1]);
+  };
+  for (let k = 0; k < 8; k++) {
+    const probes = [[-w/2,-d/2],[w/2,-d/2],[-w/2,d/2],[w/2,d/2],[0,-d/2],[0,d/2],[-w/2,0],[w/2,0]];
+    if (probes.every(([u,v]) => dry(u,v))) break;
+    w = Math.round(w * 0.86); d = Math.round(d * 0.82);   // 收不动就继续缩（最多 8 级）
+    if (w < 90 || d < 120) break;
+  }
+  for (const c of built) {
+    const p = proj(c);
+    // 让位范围 = 宫城矩形（横向 ±w/2、进深 ±d/2），与绘制同一块地，不多空出。
+    if (Math.abs(p.lat) <= w / 2 && Math.abs(p.lon) <= d / 2) {
+      c.dist = 'gongcheng'; palaceCells.push(c);
+      if (c.ward != null) wards.add(c.ward);
+    }
+  }
+  P.cx = y.cx; P.cy = y.cy; P.ang = y.ang; P.side = y.side;
+  P.wards = [...wards].sort((a, b) => a - b);
+  P.w = w; P.d = d;
+  // 区属统计同步：宫城街区从 fangCells 移出（它们是"坊家族"但单列），供 --cultures 判据读。
+  if (districts) { districts.gongchengCells = palaceCells.length; districts.fangCells = Math.max(0, (districts.fangCells || 0) - palaceCells.length); }
+  const ops = [];
+  const rect = (u, v, ww, hh, fill, stroke, lw) => ops.push({ t: 'rect', u, v, w: ww, h: hh, fill, stroke, lw });
+  const roof = (u, v, ww, hh, tone, ridge = true) => ops.push({ t: 'roof', u, v, w: ww, h: hh, tone, ridge });
+  const tree = (u, v, r) => ops.push({ t: 'tree', u, v, r });
+  const ell = (u, v, rx, ry, fill, stroke, lw) => ops.push({ t: 'ellipse', u, v, rx, ry, fill, stroke, lw });
+  const plot = (ground, wall) => ops.push({ t: 'rect', u: 0, v: 0, w, h: d, fill: ground, stroke: wall, lw: 1.4 });
+  // 影壁（Front: yingbi）在山门前；其后山门（门=men）
+  plot('#f1e9d5', '#7b6b54');
+  rect(0, d / 2 - 8, 34, 7, '#e8dcc0', '#b8a889', 0.7);          // 影壁
+  rect(0, d / 2 - 20, 14, 10, '#e4d8bd', '#b8a889', 0.8);        // 山门
+  // 中轴御道（Cartographer: 中轴一进进院落贯通）——浅铺装带，压过每进院墙
+  rect(0, 0, 11, d - 26, '#eee2c8', null);
+  // 4 进院落（jin）：正殿宽度按与最大殿距离递减 mw*(1-0.3r)，最大殿在居中第 2 进（peak）
+  const N = 4, main = 1;
+  const depth = (d - 34) / N;
+  for (let i = 0; i < N; i++) {
+    const vBack = d / 2 - 26 - i * depth;              // 每进后沿（v 越小越北）
+    const vFront = vBack - depth;
+    const vc = (vBack + vFront) / 2;
+    const r = Math.abs(i - main) / Math.max(1, N - 1);
+    const hw = Math.max(14, Math.round(42 * (1 - 0.3 * r)));   // 正殿半宽（最大殿 42）
+    const back = vBack - depth * 0.18;
+    // 每进院墙横线（jin: K.fence / 院墙分离）——横贯中轴外的院落
+    rect(0, vFront + 3, w - 8, 1.6, '#b8a889', null);
+    // 正殿（palace 用 keep；投影用大屋顶，主殿更深）
+    roof(0, back, hw * 2, depth * 0.3, 'main');
+    // 配殿镜像（sd=-1/+1，jin.side='xiang'）——每进 2 对（前后），更密
+    for (const sd of [-1, 1]) {
+      roof(sd * (hw + 20), vc + depth * 0.18, 15, depth * 0.42, 'mid');
+      roof(sd * (hw + 20), vc - depth * 0.18, 15, depth * 0.42, 'mid');
+    }
+    // 院心：i=0 香炉（ding）、i=main 树、i=N-1 后园池
+    if (i === 0) ell(0, vc, 3.2, 3.2, '#e9dfc4', '#b8a889', 0.7);
+    else if (i === main) { tree(-14, vc, 2.1); tree(14, vc, 2.1); }
+    else if (i === N - 1) ell(0, vc, 10, 6, '#cfe3ea', '#9ec4d6', 0.9);  // 后园池
+    P.sidePairs += 4;
+  }
+  P.jin = N; P.mainJin = main;
+  // 东西路（wingFill: rows 值房，宽地盘 w≥64）：西侧 rows、东侧 yard（35% 镜像时同）
+  if (w >= 64) {
+    for (const sd of [-1, 1]) {
+      const u = sd * (w / 2 - 16);
+      for (let k = 0; k < 4; k++) rect(u, 40 - k * 34, 16, 9, '#e6dcc4', '#b8a889', 0.6);
+      P.wings++;
+    }
+    tree(-w / 2 + 26, -d / 2 + 30, 2.1); tree(w / 2 - 26, -d / 2 + 30, 2.1);
+  }
+  P.plan = ops;
+  return P;
 }
 /** 主干线之间的交叉点（给鼓楼/钟楼找"离城心最近的主街十字"） */
 function arterialJunctions(arterials) {
@@ -2036,7 +2233,7 @@ function lmRect(u, v, w, h, fill, stroke, lw) {
   if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 0.8; ctx.strokeRect(u - w / 2, v - h / 2, w, h); }
 }
 function lmRoof(u, v, w, h, tone, ridge = true) {
-  const R = LM_ROOF[tone] || LM_ROOF.mid;
+  const R = lmRoofPal()[tone] || lmRoofPal().mid;
   ctx.fillStyle = 'rgba(74,60,38,0.18)';
   ctx.fillRect(u - w / 2 + 1.2, v - h / 2 + 1.5, w, h);
   ctx.fillStyle = R.fill; ctx.fillRect(u - w / 2, v - h / 2, w, h);
@@ -2091,7 +2288,7 @@ function lmStallOps(rows) {
  *  伊斯兰：大清真寺（回廊+三圆顶+净池）/ 经学院（四面伊万+圆顶）/ 巴扎棚廊 / 宣礼塔（叠层+阳台+圆顶）。
  *  只换"画什么形体"：占地（LM_SPEC）与选址（buildLandmarks）不动。 */
 function landmarkPlan(kind, w, d) {
-  const cul = CFG.culture || 'eastern';
+  const body = FORM.body || 'court';
   const ops = [];
   const rect = (u, v, ww, hh, fill, stroke, lw) => ops.push({ t: 'rect', u, v, w: ww, h: hh, fill, stroke, lw });
   const roof = (u, v, ww, hh, tone, ridge = true) => ops.push({ t: 'roof', u, v, w: ww, h: hh, tone, ridge });
@@ -2100,7 +2297,137 @@ function landmarkPlan(kind, w, d) {
   const dome = (u, v, rx, ry, fill, stroke, lw) => ops.push({ t: 'dome', u, v, rx, ry, fill, stroke, lw });
   const spire = (u, v, hh, ww, fill, stroke, cross) => ops.push({ t: 'spire', u, v, w: ww, h: hh, fill, stroke, cross });
   const plot = (ground, wall) => ops.push(...lmPlotOps(w, d, ground, wall));
-  if (cul === 'western') {
+  // ── 时代形体分档（2026-12-21）：ERA[era].lm 非空时按时代出形体；stone 走形态档 FORM.body ──
+  const elm = eraNow().lm;
+  if (elm === 'earth') {
+    // 土城 / 边地堡城：夯土矮屋、单檐、木栅望楼；无 dome/spire/torii
+    if (kind === 'yamen') {
+      // 县衙：夯土台基 + 单檐正堂 + 门屋 + 两厢
+      plot('#e8dbbd', '#8a7656');
+      rect(0, 5, 44, 16, '#e2d2ae', '#a5906a', 0.8);
+      roof(0, 1.5, 48, 13.5, 'main');
+      rect(0, 19, 14, 7.5, '#dcc9a3', '#a5906a', 0.8);
+      roof(0, 17, 17, 5.4, 'mid');
+      roof(-28, 7, 9, 15, 'mid');
+      roof(28, 7, 9, 15, 'mid');
+      for (const [u, v, r] of [[-24, 20, 1.9], [24, 20, 1.9], [-32, -14, 1.8], [32, -14, 1.8]]) tree(u, v, r);
+      return ops;
+    }
+    if (kind === 'temple') {
+      // 城隍庙：单檐小殿 + 石香炉 + 老树
+      plot('#e8dbbd', '#8a7656');
+      rect(0, 2, 28, 15, '#e2d2ae', '#a5906a', 0.8);
+      roof(0, -1, 32, 12.5, 'main');
+      rect(0, -19, 6, 6, '#d6c5a0', '#a5906a', 0.7);
+      roof(0, -20, 8, 4.4, 'mid');
+      for (const [u, v, r] of [[-22, -12, 2.1], [22, -12, 2.1], [-20, 15, 1.8], [20, 15, 1.8]]) tree(u, v, r);
+      return ops;
+    }
+    if (kind === 'market') {
+      // 草市：夯土场 + 两排摊棚 + 草顶棚屋
+      ops.push(lmPlazaOp(w, d, 4, '#efe4c8', '#bfa97e', 1.2));
+      ops.push(...lmStallOps([-9, 2, 12.6]));
+      rect(0, -13, 10, 7, '#e0d0ac', '#a5906a', 0.7);
+      roof(0, -14.4, 12.5, 5.2, 'main');
+      for (const [u, v] of [[-27, -17], [27, -17], [-27, 17], [27, 17]]) tree(u, v, 1.6);
+      return ops;
+    }
+    // 望楼：夯土台（poly）+ 望屋 + 小顶
+    ops.push({ t: 'poly', pts: [[-15, 12], [15, 12], [11, -6], [-11, -6]], fill: '#d9c8a3', stroke: '#a5906a', lw: 0.9 });
+    rect(0, -6, 13, 13, '#e2d3ae', '#a5906a', 0.8);
+    roof(0, -13, 17, 8, 'main');
+    rect(0, 8, 4.5, 8, '#c9b48c', '#a5906a', 0.7);
+    for (const [u, v] of [[-15, 11], [15, 11], [-15, -10], [15, -10]]) tree(u, v, 1.7);
+    return ops;
+  }
+  if (elm === 'ruin') {
+    // 残城 / 废城：断墙、半塌屋顶、瓦砾堆；无 dome/spire/torii
+    const rubble = (u, v, s) => ops.push({ t: 'poly', pts: [[u - s, v + s * 0.6], [u + s * 0.7, v - s * 0.7], [u + s, v + s * 0.4], [u - s * 0.3, v + s * 0.9]], fill: '#cfc8b8', stroke: '#8b8271', lw: 0.5 });
+    if (kind === 'yamen') {
+      // 旧衙：断墙段 + 半塌正堂 + 瓦砾
+      plot('#ebe5d5', '#8b8271');
+      rect(-26, -13, 22, 2.6, '#d6cebb', '#8b8271', 0.6);
+      rect(12, -13, 22, 2.6, '#d6cebb', '#8b8271', 0.6);
+      rect(-33, 2, 2.6, 24, '#d6cebb', '#8b8271', 0.6);
+      rect(31, 6, 2.6, 16, '#d6cebb', '#8b8271', 0.6);
+      rect(0, 3, 30, 13, '#e0d9c9', '#8b8271', 0.7);
+      roof(-6, 1.5, 14, 8, 'main');
+      rubble(14, 2, 4.2);
+      rubble(-18, 11, 3.6);
+      rubble(4, 15, 3.0);
+      for (const [u, v, r] of [[-25, -2, 1.6], [24, -8, 1.5]]) tree(u, v, r);
+      return ops;
+    }
+    if (kind === 'temple') {
+      // 残庙：塌顶小殿 + 干涸泮池 + 瓦砾
+      plot('#ebe5d5', '#8b8271');
+      rect(0, 3, 26, 12, '#e0d9c9', '#8b8271', 0.7);
+      roof(4, 0.5, 12, 8, 'main');
+      ell(0, -17, 10, 4.6, null, '#9b9484', 0.9);
+      rubble(-10, 10, 3.4);
+      rubble(14, 12, 2.8);
+      for (const [u, v, r] of [[-20, -10, 1.7], [20, -8, 1.6]]) tree(u, v, r);
+      return ops;
+    }
+    if (kind === 'market') {
+      // 废市：空场 + 残摊 2 个 + 瓦砾
+      ops.push(lmPlazaOp(w, d, 4, '#efeae0', '#bcb5a5', 1.2));
+      ops.push({ t: 'roof', u: -17, v: -7, w: 6.4, h: 4.0, tone: 'stallA', ridge: false });
+      ops.push({ t: 'roof', u: 15, v: 6, w: 6.4, h: 4.0, tone: 'stallB', ridge: false });
+      rubble(2, -2, 4);
+      rubble(-6, 12, 3.2);
+      for (const [u, v] of [[-27, -15], [27, 15]]) tree(u, v, 1.5);
+      return ops;
+    }
+    // 残楼：台基 + 半截塔身 + 瓦砾
+    ops.push(lmPlazaOp(w, d, 3.2, '#efeae0', '#bcb5a5', 1.2));
+    rect(0, 6, 17, 10, '#d6cebb', '#8b8271', 0.8);
+    rect(0, -4, 11, 12, '#e0d9c9', '#8b8271', 0.8);
+    rubble(2, -12, 3.4);
+    rubble(-6, 1, 2.6);
+    for (const [u, v] of [[-13, 8], [13, 8]]) tree(u, v, 1.5);
+    return ops;
+  }
+  if (elm === 'modern') {
+    // 开城 / 近代：平顶多层楼 + 窗格；零坡屋顶（roof 不出现）
+    if (kind === 'yamen') {
+      // 市政厅：平顶主楼 + 3 行窗格 + 门廊 + 旗杆
+      plot('#eef0ee', '#b6b9b8');
+      rect(0, 2, 54, 26, '#e4e6ea', '#a8adb5', 1.0);
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 7; c++) rect(-21 + c * 7, -7 + r * 7, 4.2, 3.2, '#b9c0cb', null);
+      rect(0, 17, 14, 6, '#cfd4db', '#a8adb5', 0.7);
+      rect(0, -20, 2.4, 12, '#c3c8cf', '#a8adb5', 0.6);
+      for (const [u, v] of [[-33, 19], [33, 19], [-33, -19], [33, -19]]) tree(u, v, 1.8);
+      return ops;
+    }
+    if (kind === 'temple') {
+      // 学堂：平顶校舍 + 2 行窗格 + 操场 + 旗杆
+      ops.push(lmPlazaOp(w, d, 4, '#f3f4f1', '#c6cac6', 1.2));
+      rect(0, -7, 56, 16, '#e4e6ea', '#a8adb5', 1.0);
+      for (let r = 0; r < 2; r++) for (let c = 0; c < 8; c++) rect(-24.5 + c * 7, -12 + r * 6, 4.2, 3.0, '#b9c0cb', null);
+      rect(0, 17, 2.2, 12, '#9aa0a6', null);
+      for (const [u, v] of [[-27, 15], [27, 15]]) tree(u, v, 1.7);
+      return ops;
+    }
+    if (kind === 'market') {
+      // 市场：平顶大厅 + 外摆摊排
+      plot('#eef0ee', '#b6b9b8');
+      rect(0, -3, 50, 24, '#e4e6ea', '#a8adb5', 1.0);
+      rect(0, -10.5, 50, 2.2, '#cfd4db', '#a8adb5', 0.6);
+      for (let r = 0; r < 2; r++) for (let c = 0; c < 6; c++) rect(-17.5 + c * 7, -2 + r * 7, 4.4, 3.4, '#b9c0cb', null);
+      for (let c = 0; c < 5; c++) rect(-20 + c * 10, 16, 5.4, 4.2, '#d7dbe0', '#a8adb5', 0.6);
+      for (const [u, v] of [[-27, -17], [27, -17], [-27, 17], [27, 17]]) tree(u, v, 1.6);
+      return ops;
+    }
+    // 钟楼：方塔身 + 钟面 + 平帽
+    ops.push(lmPlazaOp(w, d, 3.2, '#f3f4f1', '#c6cac6', 1.2));
+    rect(0, 1, 16, 22, '#e4e6ea', '#a8adb5', 1.0);
+    ell(0, 1, 3.6, 3.6, '#f7f8f9', '#8c9198', 1.0);
+    rect(0, -11.5, 18, 2.6, '#cfd4db', '#a8adb5', 0.6);
+    for (const [u, v] of [[-12, 9], [12, 9]]) tree(u, v, 1.5);
+    return ops;
+  }
+  if (body === 'spire') {
     if (kind === 'yamen') {
       // 市政厅：主厅 + 两翼 + 中央钟塔 + 尖顶 + 钟面
       plot('#efe9da', '#8a7a60');
@@ -2135,7 +2462,7 @@ function landmarkPlan(kind, w, d) {
       // 集市广场：铺石 + 摊棚 + 中央喷泉
       ops.push(lmPlazaOp(w, d, 4, '#f5eedb', '#c8b892', 1.3));
       ops.push(...lmStallOps([-13, 12.6]));
-      ell(0, 0, 8, 7, '#b2dcf1', '#8ac6e4', 1.0);
+      ell(0, 0, 8, 7, '#9dc8de', '#83b4c9', 1.0);
       ell(0, 0, 3, 2.6, '#e9e3d2', '#b3a78d', 0.8);
       for (const [u, v] of [[-28.5, -18.6], [28.5, -18.6], [-28.5, 18.6], [28.5, 18.6]]) tree(u, v, 1.7);
       return ops;
@@ -2152,7 +2479,7 @@ function landmarkPlan(kind, w, d) {
     for (const [u, v] of [[-15, -12], [15, -12], [-15, 12], [15, 12]]) tree(u, v, 1.8);
     return ops;
   }
-  if (cul === 'wa') {
+  if (body === 'terrace') {
     if (kind === 'yamen') {
       // 御殿：双檐大殿 + 两翼 + 唐门 + 池庭
       plot('#f0e8d4', '#7b6b54');
@@ -2163,7 +2490,7 @@ function landmarkPlan(kind, w, d) {
       roof(27, 9, 10, 16, 'mid');
       rect(0, -21, 11, 8, '#e9dfc4', '#b8a889', 0.7);
       roof(0, -23, 14, 5.5, 'mid');
-      ell(-16, 17, 8, 4.2, '#b2dcf1', '#8ac6e4', 1.0);
+      ell(-16, 17, 8, 4.2, '#9dc8de', '#83b4c9', 1.0);
       for (const [u, v, r] of [[16, 17, 2.4], [20, 13, 1.8], [-23, -5, 2.1], [23, -5, 2.1], [-2, 21, 2.0], [8, 21, 1.8]]) tree(u, v, r);
       return ops;
     }
@@ -2203,14 +2530,14 @@ function landmarkPlan(kind, w, d) {
     for (const [u, v] of [[-17, 13], [17, 13], [-17, -13], [17, -13]]) tree(u, v, 1.8);
     return ops;
   }
-  if (cul === 'islamic') {
+  if (body === 'dome') {
     if (kind === 'yamen') {
       // 大清真寺：两侧回廊 + 礼拜殿 + 大圆顶 + 二小圆顶 + 净池
       plot('#efe7d2', '#8a7a60');
       rect(-33, 2, 6, 40, '#e6dcc4', '#b8a889', 0.6);
       rect(33, 2, 6, 40, '#e6dcc4', '#b8a889', 0.6);
       rect(0, 14, 44, 16, '#e9dfc8', '#b8a889', 0.7);
-      ell(0, -10, 5.5, 3.8, '#b2dcf1', '#8ac6e4', 1.0);
+      ell(0, -10, 5.5, 3.8, '#9dc8de', '#83b4c9', 1.0);
       dome(0, 11, 13, 11, '#eee7d6', '#b8ab92', 1.0);
       dome(-19, 12, 5, 4.4, '#eee7d6', '#b8ab92', 0.9);
       dome(19, 12, 5, 4.4, '#eee7d6', '#b8ab92', 0.9);
@@ -2224,7 +2551,7 @@ function landmarkPlan(kind, w, d) {
       rect(0, -15, 38, 11, '#e8dcc0', '#b8a889', 0.7);
       rect(-28, 0, 10, 36, '#e8dcc0', '#b8a889', 0.7);
       rect(28, 0, 10, 36, '#e8dcc0', '#b8a889', 0.7);
-      ell(0, 0, 6, 4, '#b2dcf1', '#8ac6e4', 1.0);
+      ell(0, 0, 6, 4, '#9dc8de', '#83b4c9', 1.0);
       dome(0, 13, 6, 5, '#eee7d6', '#b8ab92', 0.9);
       for (const [u, v] of [[-19, 16], [19, 16], [-32, -21], [32, -21]]) tree(u, v, 1.9);
       return ops;
@@ -2273,7 +2600,7 @@ function landmarkPlan(kind, w, d) {
     rect(0, -19.5, 6, 13, '#e9ddc2', null);
     rect(0, 14, 6, 26, '#e9ddc2', null);
     roof(0, -25.4, 13, 4.4, 'main');
-    ell(0, -16.2, 12, 5.4, '#b2dcf1', '#8ac6e4', 1.1);
+    ell(0, -16.2, 12, 5.4, '#9dc8de', '#83b4c9', 1.1);
     rect(0, -16.2, 3.2, 13.6, '#efe7d2', '#b19f7f', 0.7);
     roof(0, -6.2, 12.5, 4.2, 'main');
     roof(-30.5, 6, 7, 28, 'mid');
@@ -2366,6 +2693,14 @@ function drawLandmarks() {
     runLandmarkPlan(it.plan);
     ctx.restore();
   }
+  // 东方中轴宫城：多坊合并的院落群，与地标同变换、同 op 词汇（压住穿过的街线）
+  const P = CITY_DATA.palace;
+  if (P && P.plan && P.plan.length) {
+    ctx.save();
+    ctx.translate(P.cx, P.cy); ctx.rotate(P.ang); ctx.scale(1, P.side);
+    runLandmarkPlan(P.plan);
+    ctx.restore();
+  }
 }
 /** 城郊过渡层绘制（在郊野之后、城内街区之前）：残留溢出街区 / 关厢铺面与院落 / 遗址公园 / 碑点 / 关厢路 */
 function drawSuburb() {
@@ -2439,9 +2774,9 @@ function drawSuburb() {
 const PAL = {
   land: '#e3e7e2',
   urbanTint: 'rgba(243,242,237,',
-  block: ['#eae8e0', '#ebe9e1', '#eae8e0', '#ebe9e1'],
+  block: ['#e9e9e4', '#eaeae5', '#e9e9e4', '#eaeae5'],
   park: '#d5e6c3',
-  water: '#b2dcf1', waterEdge: '#8ac6e4', waterInner: '#cbe9f8',
+  water: '#9dc8de', waterEdge: '#83b4c9', waterInner: '#b8dce9',   // 抄 OFMP gray.style water #9dc8de（去亮蓝）
 };
 function drawBase() {
   ctx.fillStyle = PAL.land;
@@ -2967,7 +3302,7 @@ function parcelsOf(cell, cx, cy, seed, dens = 0.5) {
     if (strip.length < 3) continue;
     // 沿街切成小宗地（临街宽度 5~9px；城心收窄 0.72×、墙根放宽 1.32×；P14 和风町家窄面宽 ×0.72）
     const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-    const lotW = (5.5 + ihash(e, seed, 901) * 3.5) * (1.32 - 0.60 * dens) * cultureNow().lotW;
+    const lotW = (5.5 + ihash(e, seed, 901) * 3.5) * (1.32 - 0.60 * dens) * formNow().lotW;
     // 切口要垂直于临街边：bands 的"条"顺着它的 ang 方向延长，所以这里传 ang + 90°，
     // 切出来才是"面宽 5~9px、进深 = 条带深度"的宅基地（传 ang 会顺着街切成一条条长带）
     const lots = bands(strip, ang + Math.PI / 2, lotW, (k) => (ihash(k, seed + e, 902) - 0.5) * 0.7);
@@ -3060,6 +3395,109 @@ function lotRoofRect(lot, gap) {
   const P = (du, dv) => [du * ux + dv * nx, du * uy + dv * ny];
   return [P(u0 + gu, v0 + gv), P(u1 - gu, v0 + gv), P(u1 - gu, v1 - gv), P(u0 + gu, v1 - gv)];
 }
+// ── 建筑退让路廊（治本 2026-12-20；抄 Cartographer ctx.ts clearOf + corridors.clip）──
+// 旧做法 drawBlocksMasked 画完房子再按路 destination-out 擦穿 = 用路切房（必应图里房子贴路缘、不被切）。
+// 正解：房子放下去之前就把越出路廊的部分裁掉（clipHalf），裁没了就不画。房子与路同源、几何上不跨路。
+let ROAD_CORRIDOR = null;   // 烘焙前构建一次：{segs,grid,CELL}
+function buildRoadCorridor() {
+  const { groups, blind } = streetGroups();
+  const segs = [];
+  const add = (runs, cls) => {
+    const R = ROAD[cls]; if (!R) return;
+    const half = ((R.case || R.w) + 1) / 2;   // 路面半宽 + 1px 余量（贴路缘）
+    for (const run of runs) for (let i = 0; i + 1 < run.length; i++) {
+      const a = run[i], b = run[i + 1];
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 2) continue;
+      segs.push({ a, b, half });
+    }
+  };
+  for (const g of groups) add(g.runs, g.cls);
+  if (blind.length) add(blind, 'alley');
+  const CELL = 24, grid = new Map();
+  segs.forEach((sg, idx) => {
+    const x0 = Math.floor((Math.min(sg.a[0], sg.b[0]) - sg.half - 2) / CELL);
+    const x1 = Math.floor((Math.max(sg.a[0], sg.b[0]) + sg.half + 2) / CELL);
+    const y0 = Math.floor((Math.min(sg.a[1], sg.b[1]) - sg.half - 2) / CELL);
+    const y1 = Math.floor((Math.max(sg.a[1], sg.b[1]) + sg.half + 2) / CELL);
+    for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) {
+      const k = gx * 100003 + gy; let arr = grid.get(k); if (!arr) grid.set(k, arr = []); arr.push(idx);
+    }
+  });
+  ROAD_CORRIDOR = { segs, grid, CELL };
+}
+/** 抄 clearOf：多路一遍遍裁，直到不碰路廊；返回 null = 整栋被路吃掉，不画 */
+function clipRoofOfRoads(roof) {
+  const RC = ROAD_CORRIDOR;
+  if (!RC || !roof || roof.length < 3) return roof;
+  let out = roof;
+  const { segs, grid, CELL } = RC;
+  const nearPoly = (poly) => {
+    const set = new Set();
+    let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+    for (const p of poly) { x0=Math.min(x0,p[0]);y0=Math.min(y0,p[1]);x1=Math.max(x1,p[0]);y1=Math.max(y1,p[1]); }
+    for (let gx=Math.floor(x0/CELL); gx<=Math.floor(x1/CELL); gx++)
+      for (let gy=Math.floor(y0/CELL); gy<=Math.floor(y1/CELL); gy++)
+        for (const i of grid.get(gx*100003+gy) || []) set.add(i);
+    return set;
+  };
+  for (let pass = 0; pass < 8 && out && out.length >= 3; pass++) {
+    let changed = false;
+    for (const i of nearPoly(out)) {
+        const sg = segs[i];
+        const vx = sg.b[0] - sg.a[0], vy = sg.b[1] - sg.a[1], L = Math.hypot(vx, vy) || 1;
+        const nx = -vy / L, ny = vx / L;
+        // 判这段路是否真穿过当前屋顶（线段两端点到直线的垂距符号一致=整栋在一侧，不用裁）
+        let pos = 0, neg = 0, nearHit = 0;
+        for (const q of out) {
+          const side = (q[0] - sg.a[0]) * nx + (q[1] - sg.a[1]) * ny;
+          if (side > 0) pos++; else if (side < 0) neg++;
+          const t = Math.max(0, Math.min(1, ((q[0] - sg.a[0]) * vx + (q[1] - sg.a[1]) * vy) / (L * L)));
+          const d = Math.hypot(q[0] - (sg.a[0] + t * vx), q[1] - (sg.a[1] + t * vy));
+          if (d < sg.half + 2) nearHit++;
+        }
+        // 只有路真穿过屋顶（两侧各≥2 顶点）才整侧裁；单角贴路（1 vs 3）是正常临街，不裁以免把房子切没
+        if (pos >= 1 && neg >= 1 && pos + neg >= 4 && nearHit) {
+          // 路真穿过（两侧都有顶点）：裁掉越界那半，保留质心侧主体
+          let cx = 0, cy = 0; for (const q of out) { cx += q[0] / out.length; cy += q[1] / out.length; }
+          const cs = (cx - sg.a[0]) * nx + (cy - sg.a[1]) * ny;
+          // clipHalf 保留 side<=0（n 的反侧）。要留质心在的那侧：质心在 +n 侧 → 传 -n；
+          // 且边界点设在路半宽外，使保留侧整体退让出路廊。
+          const keepN = cs >= 0 ? [-nx, -ny] : [nx, ny];
+          const keepO = cs >= 0
+            ? [sg.a[0] + nx * (sg.half + 0.5), sg.a[1] + ny * (sg.half + 0.5)]
+            : [sg.a[0] - nx * (sg.half + 0.5), sg.a[1] - ny * (sg.half + 0.5)];
+          const clipped = clipHalf(out, keepO, keepN);
+          if (clipped.length >= 3 && clipped.length !== out.length) { out = clipped; changed = true; }
+      }
+    }
+    if (!changed) break;
+  }
+  // 裁剪后仍被路穿（两侧各≥2顶点且贴路）→ 整栋不画：真地图里没有跨路的房子。
+  // 先裁剪保住主体（只切掉越界一角），只有裁不干净的才剔除，避免建筑过稀。
+  // 用空间索引只查屋顶附近的路段（否则 3858 栋 × 数千段 = 分钟级）。
+  let rx0=1e9,ry0=1e9,rx1=-1e9,ry1=-1e9;
+  for (const q of out){rx0=Math.min(rx0,q[0]);ry0=Math.min(ry0,q[1]);rx1=Math.max(rx1,q[0]);ry1=Math.max(ry1,q[1]);}
+  const nearSet = new Set();
+  for (let gx=Math.floor(rx0/CELL); gx<=Math.floor(rx1/CELL); gx++)
+    for (let gy=Math.floor(ry0/CELL); gy<=Math.floor(ry1/CELL); gy++)
+      for (const i of grid.get(gx*100003+gy) || []) nearSet.add(i);
+  for (const i of nearSet) {
+    const sg = segs[i];
+    const vx = sg.b[0] - sg.a[0], vy = sg.b[1] - sg.a[1], L = Math.hypot(vx, vy) || 1;
+    const nx = -vy / L, ny = vx / L;
+    let pos = 0, neg = 0, hit = 0;
+    for (const q of out) {
+      const side = (q[0] - sg.a[0]) * nx + (q[1] - sg.a[1]) * ny;
+      if (side > 0) pos++; else if (side < 0) neg++;
+      const t = Math.max(0, Math.min(1, ((q[0] - sg.a[0]) * vx + (q[1] - sg.a[1]) * vy) / (L * L)));
+      if (Math.hypot(q[0] - sg.a[0] - t * vx, q[1] - sg.a[1] - t * vy) < sg.half + 2) hit++;
+    }
+    // 细巷（minor/alley）只裁不剔：1px 细线穿过房子视觉上就是贴巷，不值得整栋删（密度大头）
+    if (sg.half >= 2 && pos >= 2 && neg >= 2 && hit) return null;
+  }
+  if (!out || out.length < 3 || polyArea(out) < 8) return null;
+  return out;
+}
 /** 街区外接矩形（沿最长边定向，四边内缩 inset）：给"大院/园圃"这类大进深街区摆房屋用 */
 function cellOBB(cell, inset) {
   const le = longestEdge(cell);
@@ -3139,8 +3577,10 @@ function drawEstate(cell) {
     const c0 = midCross - depth / 2, c1 = midCross + depth / 2;
     const r = along ? obbRect(o, o.u0 + s0, o.u0 + s1, o.v0 + c0, o.v0 + c1) : obbRect(o, o.u0 + c0, o.u0 + c1, o.v0 + s0, o.v0 + s1);
     ctx.beginPath(); r.forEach((p, k2) => (k2 ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath();
-    ctx.fillStyle = '#c9b99f'; ctx.fill();
-    ctx.strokeStyle = 'rgba(118,102,78,0.42)'; ctx.lineWidth = 0.6; ctx.stroke();
+    // 大院屋顶按文化取色（多时代配色统一）：和风深灰瓦 / 西式灰石 / 伊斯兰浅砂石 / 东方褐瓦
+    const ER = lmRoofPal().mid;
+    ctx.fillStyle = ER.fill; ctx.fill();
+    ctx.strokeStyle = ER.stroke; ctx.lineWidth = 0.6; ctx.stroke();
     // 抄源 settlementMap.ts roofLines（SOURCES #6）：矩形大屋画四坡顶屋脊 + 戗脊。
     // 只给大院（体量大、数量少）画，不给 5000 个小民居画（低倍会成噪声，遵上游 minScale 思想）。
     drawRoofRidges(r);
@@ -3179,8 +3619,9 @@ function drawTeraCell(cell) {
     const c0 = mid - depth / 2, c1 = mid + depth / 2;
     const r = along ? obbRect(o, o.u0 + s0, o.u0 + s1, o.v0 + c0, o.v0 + c1) : obbRect(o, o.u0 + c0, o.u0 + c1, o.v0 + s0, o.v0 + s1);
     ctx.beginPath(); r.forEach((p, k2) => (k2 ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath();
-    ctx.fillStyle = '#b6926a'; ctx.fill();
-    ctx.strokeStyle = 'rgba(96,78,54,0.62)'; ctx.lineWidth = 0.7; ctx.stroke();
+    const TR = lmRoofPal().dark;
+    ctx.fillStyle = TR.fill; ctx.fill();
+    ctx.strokeStyle = TR.stroke; ctx.lineWidth = 0.7; ctx.stroke();
     if (seg > 6) {
       const cU = along ? o.u0 + (s0 + s1) / 2 : o.u0 + mid;
       const cV = along ? o.v0 + mid : o.v0 + (s0 + s1) / 2;
@@ -3267,7 +3708,20 @@ function drawBlocks() {
       if (pop < formBirth(cell, 1174)) { cell.grow = 'souq-pending'; drawVacant(cell); continue; }
       drawSouqCell(cell); cell.grow = 'souq'; continue;
     }
+    // 东方中轴宫城：宫城带内的街区不画民居屋顶（让宫城院落/配殿露出来），只铺浅院底。
     const wi = (Math.round(cx * 3) * 73856093 ^ Math.round(cy * 5) * 19349663) >>> 0;
+    if (cell.dist === 'gongcheng') {
+      // 宗地照常生成并计数（用与普通街区同一 wi 种子，保住 eastern 宗地基线 3851），只是不画民居屋顶——宫城院落覆盖。
+      const densG = Math.max(0, Math.min(1, 1 - (cell.ring == null ? 0.6 : cell.ring) / 0.95));
+      if (!cell.parcels) { cell.parcels = parcelsOf(cell, cx, cy, (wi % 997) + 1, densG); PARCEL_DEBUG += cell.parcels.length; }
+      for (let k = 0; k < cell.parcels.length; k++) { lotN++; if (pop >= lotBirth(cell, k)) builtN++; }
+      ctx.beginPath();
+      cell.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+      ctx.closePath();
+      ctx.fillStyle = '#f0e8d4'; ctx.fill();
+      ctx.strokeStyle = 'rgba(176,150,110,0.45)'; ctx.lineWidth = 0.7; ctx.stroke();
+      cell.grow = 'gongcheng'; continue;
+    }
     ctx.beginPath();
     cell.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
     ctx.closePath();
@@ -3276,8 +3730,8 @@ function drawBlocks() {
     // 宗地：沿街切的宅基地（缓存在 cell 上，拖动不重算）
     const dens = Math.max(0, Math.min(1, 1 - (cell.ring == null ? 0.6 : cell.ring) / 0.95));
     // 大院型街区：墙根/中圈多、城心少（城心挤的是排屋）—— 给建筑肌理一个层级；P14 和风武家屋敷多（estate 1.5）、伊斯兰少
-    const CUL = cultureNow();
-    const buke = cell.dist === 'buke';   // P16 和风武家地（城心内圈）：一律大院（武家屋敷）画法
+    const CUL = formNow();
+    const buke = cell.dist === 'buke';   // P16 分层街坊方案（城心内圈）：一律大院画法
     const estateRate = (dens > 0.55 ? 0.05 : 0.12) * CUL.estate;
     if ((buke || ihash(Math.round(cx) * 7, Math.round(cy) * 5, 1161) < estateRate) && estateFits(cell)) {
       // 整片形态（P13）：到大院的入住人口（formBirth）一次建成；没到之前也是空园地
@@ -3291,8 +3745,8 @@ function drawBlocks() {
     cell.grow = 'built';
     // 观感三轮（建筑语义）：宗地不整块涂灰 —— 每块地只画"屋顶"（最小外接矩形四边收 gap），
     // 屋顶之间露出街区底色 = 院落/巷缝；内院（court）一部分画成淡绿小院。城心屋顶挤、墙根松。
-    const ROOF_TONES = ['#d8d0c1', '#d4ccbd', '#dbd3c5'];
-    const gap = dens > 0.62 ? 1.0 : dens > 0.32 ? 1.15 : 1.3;
+    const ROOF_TONES = ['#e0ded7', '#dddbd3', '#e2e0d9'];   // 必应图建筑中性浅灰（去米黄暖调）
+    const gap = dens > 0.62 ? 0.7 : dens > 0.32 ? 0.8 : 0.9;   // 收 gap 提建筑密度（必应图建筑贴得紧）
     for (let k = 0; k < cell.parcels.length; k++) {
       const lot = cell.parcels[k];
       lotN++;
@@ -3301,9 +3755,11 @@ function drawBlocks() {
       let lx = 0, ly = 0;
       for (const p of lot) { lx += p[0] / lot.length; ly += p[1] / lot.length; }
       const isCourt = lot.court && ihash(Math.round(lx * 3), Math.round(ly * 3), 1151) < CUL.court;   // 内院宅占比：伊斯兰 0.72 / 和风 0.28
-      const roof = lotRoofRect(lot, gap);
-      if (!roof) continue;
-      const spills = roof.some((p) => !pointInPoly(lot, p[0], p[1]));
+      const roof0 = lotRoofRect(lot, gap);
+      if (!roof0) continue;
+      const roof = clipRoofOfRoads(roof0);   // 治本：放房子之前裁掉越出路廊的部分（抄 Cartographer clearOf）
+      if (!roof || roof.length < 3) continue;
+      const spills = false;   // 屋顶已按路廊裁过，不再需要宗地 clip 兜底
       if (spills) { ctx.save(); ctx.beginPath(); lot.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath(); ctx.clip(); }
       ctx.beginPath();
       roof.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
@@ -3313,6 +3769,8 @@ function drawBlocks() {
         ctx.fillStyle = ROOF_TONES[(ihash(Math.round(lx * 2), Math.round(ly * 2), 1152) * ROOF_TONES.length) | 0];
         ctx.fill();
       }
+      // 建筑描边抄 OSM Carto edgeColor #b9a99c / areaStrokeWidthPx 0.75 —— 必应图的浅灰轮廓
+      ctx.strokeStyle = '#bab8b0'; ctx.lineWidth = 0.6; ctx.stroke();   // 必应图浅灰轮廓
       if (spills) ctx.restore();
     }
   }
@@ -4365,38 +4823,51 @@ function drawCountryside() {
   }
 }
 
-// ── 地名（前现代语义）：城名/坊名/衙署市集等地名随种子生成 ──────────────
-// 视觉语言继续借必应/OSM（配色、线宽、label 光晕），但**内容必须是司天的世界观**：
-// 坊、衙署、文庙、渡口、官道 —— 不是"XX区 / 中央商圈 / 高铁站 / G42"。
-const NAME_A = ['临', '清', '望', '安', '长', '永', '宁', '太', '景', '文', '武', '德', '仁', '义', '礼', '春', '秋', '沧', '白', '青', '金', '玉', '南', '北', '东', '西', '新', '古'];
-const NAME_B = ['安', '宁', '和', '兴', '隆', '泰', '丰', '乐', '寿', '昌', '盛', '华', '锦', '瑞', '祥', '阳', '川', '州'];
-// 土城（P12 扩）：边地堡城的用字 —— 镇/靖/绥/堡/寨/屯/墩，质朴硬朗，不是文人的临/望/锦/瑞
-const EARTH_A = ['永', '定', '安', '平', '镇', '威', '靖', '绥', '怀', '丰', '固', '清', '沙', '黄', '土', '石', '山', '河', '关', '大', '广', '长', '兴', '古', '北'];
-const EARTH_B = ['远', '宁', '平', '和', '顺', '康', '泰', '丰', '固', '堡', '寨', '坪', '梁', '原', '川', '峪', '关', '城', '屯', '营', '墩', '台', '边'];
-// 残城（P12 扩）：废城的地名 —— 故/旧/残/荒/废/断 + 城/邑/台/墟/垣/垒/渡
-const RUIN_A = ['故', '旧', '残', '荒', '废', '古', '老', '遗', '颓', '野', '秋', '暮', '寒', '孤', '夕', '西', '南', '北', '东', '断', '冷'];
-const RUIN_B = ['城', '邑', '台', '陵', '丘', '墟', '垣', '垒', '堡', '寨', '关', '川', '原', '里', '井', '渡', '桥', '门'];
-// 开城（P3 余项）：地名用字换近现代词 —— 街/坊/桥/河不再用"临/望/瑞/锦"那套前现代字样
-const OPEN_BASES = ['新民', '和平', '建设', '新华', '中山', '民生', '复兴', '振华', '光明', '团结', '胜利', '幸福', '长乐', '永兴', '文华', '朝阳', '太平', '吉祥', '如意', '德胜', '金城', '玉带', '永安', '兴隆'];
-const OPEN_CITIES = ['新安', '永和', '复兴', '民安', '和平', '长乐', '康泰', '光明', '大同', '同和', '兴华', '永安', '永泰'];
-/** 命名池（P14 文化）：非东方文化用自己的用字池；默认（东方）按时代：stone 经典 / earth 边堡 / ruin 废城 / open 近现代 */
-const namePoolOf = () => {
-  const c = cultureNow();
-  if (c.pool) return c.pool;
-  return CFG.era === 'earth' ? [EARTH_A, EARTH_B] : CFG.era === 'ruin' ? [RUIN_A, RUIN_B] : [NAME_A, NAME_B];
-};
+// ── 地名：OFMP 词库驱动（2026-12-19 暮雨拍板，删全部硬编码汉字池）──────────
+// 视觉语言继续借必应/OSM（配色、线宽、label 光晕），内容层由真实地名统计词库生成：
+// GeoNames CC BY 4.0 / Harvard TGAZ CC0 / OSM ODbL（见 vendor/ofmp/name-generator/SOURCES.md）。
+// 旧实现是 6 组写死的汉字池（NAME_A/B、EARTH_A/B、RUIN_A/B、OPEN_BASES/CITIES + 四文化 pool），
+// 被暮雨定性为"蠢货"，整段删除，不留兼容。城名/坊名/江名改为按 seed 确定性生成一批，再按 i 取。
+// 接口不变：nameAt(i) / cityNameAt() —— 所有调用点无需修改；时代/文化只换生成参数。
+const _NAME_LIB = (typeof PlaceNameGeneratorModule !== 'undefined') ? PlaceNameGeneratorModule : null;
+const _NAME_GEN = _NAME_LIB && PlaceNameData
+  ? new _NAME_LIB.PlaceNameGenerator(PlaceNameData)
+  : null;
+// 命名参数：culture 优先（西式/和风），否则按 era 切（石城 admin / 土城 town / 残城 admin 不同 salt / 开城 urban）。
+// 伊斯兰 OFMP 无阿拉伯语料 —— 诚实标注：暂用 CN admin + 专属 salt，不假装是真实伊斯兰地名。
+function _nameSpec() {
+  const ns = FORM.nameSpec;
+  if (ns && ns.country) return { country: ns.country, category: ns.category, salt: ns.salt, note: '形态档自定义命名池' };
+  if (CFG.era === 'earth') return { country: 'CN', category: 'town', salt: 8010, note: '土城：CN town' };
+  if (CFG.era === 'ruin') return { country: 'CN', category: 'admin', salt: 8011, note: '残城：CN admin + salt' };
+  if (CFG.era === 'open') return { country: 'CN', category: 'urban', salt: 8012, note: '开城：CN urban' };
+  return { country: 'CN', category: 'admin', salt: 8013, note: '砖石城：CN admin' };
+}
+// 名字池按 (时代/文化, seed) 缓存 —— 同 seed 同图；生成 400 个足够 60 坊 + 江/溪/门/桥/关厢不重复。
+const _namePoolCache = new Map();
+function _namePool() {
+  const spec = _nameSpec();
+  const key = `${spec.country}|${spec.category}|${spec.salt}|${CFG.seed}`;
+  if (_namePoolCache.has(key)) return _namePoolCache.get(key);
+  let pool;
+  if (_NAME_GEN) {
+    try {
+      pool = _NAME_GEN.generate({ country: spec.country, category: spec.category, count: 400, seed: `${spec.salt}-${CFG.seed}` });
+    } catch (_) { pool = null; }
+  }
+  // 词库不可用时的确定性兜底（不是硬编码汉字池，是拼音音节表，保证探针/离线也能跑）
+  if (!pool || !pool.length) {
+    const syl = ['an','ba','chang','cheng','ding','feng','gu','han','jing','kan','ling','ming','nan','ping','qi','ren','song','ting','wei','xiang','yu','zhe'];
+    pool = Array.from({ length: 400 }, (_, k) => syl[(ihash(k, 1, spec.salt) * syl.length) | 0] + syl[(ihash(k, 2, spec.salt) * syl.length) | 0]);
+  }
+  _namePoolCache.set(key, pool);
+  return pool;
+}
 const nameAt = (i) => {
-  if (!cultureNow().pool && CFG.era === 'open') return OPEN_BASES[(ihash(i, 1, 972) * OPEN_BASES.length) | 0];
-  const [A, B] = namePoolOf();
-  return A[(ihash(i, 1, 972) * A.length) | 0] + B[(ihash(i, 2, 973) * B.length) | 0];
+  const pool = _namePool();
+  return pool[((i % pool.length) + pool.length) % pool.length];
 };
-const cityNameAt = () => {
-  const c = cultureNow();
-  if (c.cities) return c.cities[(ihash(1, 7, 975) * c.cities.length) | 0];
-  return CFG.era === 'open'
-    ? OPEN_CITIES[(ihash(1, 7, 975) * OPEN_CITIES.length) | 0]
-    : nameAt(1);
-};
+const cityNameAt = () => nameAt(1);
 
 /** 标注锚点：从真实街区里挑（跟着城形走，不是硬编码坐标），保证互相隔开 */
 function labelAnchors(cells, n, minSep, rMin, rMax, salt) {
@@ -4494,34 +4965,34 @@ function buildLabels(cells, wall, suburb, landmarks) {
   // 渡口/码头仍是江上锚点 + 圆点。`labels.pois` 前三项仍是 EW.poi（--eras 词表判据读它）。
   const pois = [];
   const poiName = EW.poi, poiColor = ['#8a6a3a', '#8a6a3f', '#a05a7a'];
-  const addPoi = (t, x, y, c, dot, size = 12, prio = 66) => {
+  const addPoi = (t, x, y, c, dot, size = 12, prio = 66, icon = null) => {
     const ref = pois.length;
     if (dot) {
       pois.push([t, x, y, c, x, y - 16]);
-      add({ kind: 'poi', t, x, y: y - 16, size, color: '#4f4a41', weight: 400, prio, dot: [x, y], colorDot: c, ref });
+      add({ kind: 'poi', t, x, y: y - 16, size, color: '#4f4a41', weight: 400, prio, dot: [x, y], colorDot: c, ref, icon });
     } else {
       pois.push([t, x, y, c, x, y]);
-      add({ kind: 'poi', t, x, y, size, color: '#463c2d', weight: 500, prio, ref });
+      add({ kind: 'poi', t, x, y, size, color: '#463c2d', weight: 500, prio, ref, icon });
     }
   };
   const lmItems = (landmarks && landmarks.items) || [];
   const lmOf = (k) => lmItems.find((it) => it.kind === k);
   ['yamen', 'temple', 'market'].forEach((k, i) => {
     const it = lmOf(k);
-    if (it) addPoi(poiName[i], it.cx, it.cy, poiColor[i], false, 13, 78);
+    if (it) addPoi(poiName[i], it.cx, it.cy, poiColor[i], false, 13, 78, poiIcon(k));
   });
   const tw = lmOf('tower');
-  if (tw) addPoi(EW.tower || '鼓楼', tw.cx, tw.cy, '#7a5f3a', false, 12, 74);
+  if (tw) addPoi(EW.tower || '鼓楼', tw.cx, tw.cy, '#7a5f3a', false, 12, 74, 'tower');
   // 兜底（无城郭/开城等场景没放下地标时，仍保住前三类 POI 名称）
   const missing = ['yamen', 'temple', 'market'].filter((k) => !lmOf(k));
   if (missing.length) {
     const coreA = labelAnchors(cells, missing.length, 150, 40, 230, 983);
-    missing.forEach((k, i) => { const a = coreA[i]; if (a) addPoi(poiName[['yamen', 'temple', 'market'].indexOf(k)], a[0], a[1], poiColor[['yamen', 'temple', 'market'].indexOf(k)], true); });
+    missing.forEach((k, i) => { const a = coreA[i]; if (a) addPoi(poiName[['yamen', 'temple', 'market'].indexOf(k)], a[0], a[1], poiColor[['yamen', 'temple', 'market'].indexOf(k)], true, 12, 66, poiIcon(k)); });
   }
   // 江上的两个点：渡口、码头（按江水法向偏移到岸上）
   const f1 = riverFrame(0.33), f2 = riverFrame(0.66);
-  if (f1) addPoi('渡口', f1.p[0] + f1.n[0] * (f1.w / 2 + 12), f1.p[1] + f1.n[1] * (f1.w / 2 + 12), '#3f78a0', true);
-  if (f2) addPoi('码头', f2.p[0] - f2.n[0] * (f2.w / 2 + 12), f2.p[1] - f2.n[1] * (f2.w / 2 + 12), '#3f78a0', true);
+  if (f1) addPoi('渡口', f1.p[0] + f1.n[0] * (f1.w / 2 + 12), f1.p[1] + f1.n[1] * (f1.w / 2 + 12), '#3f78a0', true, 12, 66, 'ferry');
+  if (f2) addPoi('码头', f2.p[0] - f2.n[0] * (f2.w / 2 + 12), f2.p[1] - f2.n[1] * (f2.w / 2 + 12), '#3f78a0', true, 12, 66, 'harbor');
   // 江名：沿江走向
   const fr = riverFrame(0.47);
   const ang = fr ? Math.atan2(fr.n[1], fr.n[0]) + Math.PI / 2 : 0;
@@ -4533,7 +5004,7 @@ function buildLabels(cells, wall, suburb, landmarks) {
   const addGate = (name, x, y) => {
     const ref = gates.length;
     gates.push([name, x, y]);
-    add({ kind: 'gate', t: name, x, y, size: 11, color: '#6f6553', weight: 400, prio: 56, ref });
+    add({ kind: 'gate', t: name, x, y, size: 11, color: '#6f6553', weight: 400, prio: 56, ref, icon: 'gate' });
   };
   if (wall) {
     const used = {};
@@ -4578,7 +5049,7 @@ function buildLabels(cells, wall, suburb, landmarks) {
     const t = base + '桥';
     const ref = bridges.length;
     bridges.push([t, mx + px * 13, my + py * 13]);
-    add({ kind: 'bridge', t, x: mx + px * 13, y: my + py * 13, size: 11, color: '#75654c', weight: 400, prio: 52, ref });
+    add({ kind: 'bridge', t, x: mx + px * 13, y: my + py * 13, size: 11, color: '#75654c', weight: 400, prio: 52, ref, icon: 'bridge' });
   });
   // 关厢名（P3）：东关 / 西北关…
   const subs = [];
@@ -4589,7 +5060,7 @@ function buildLabels(cells, wall, suburb, landmarks) {
   }
   // 遗址碑（残城）
   const relics = suburb && suburb.steles ? suburb.steles : [];
-  relics.forEach((st, i) => add({ kind: 'relic', t: st.text, x: st.x, y: st.y - 11, size: 11, color: '#5e6f4e', weight: 500, prio: 46, ref: i }));
+  relics.forEach((st, i) => add({ kind: 'relic', t: st.text, x: st.x, y: st.y - 11, size: 11, color: '#5e6f4e', weight: 500, prio: 46, ref: i, icon: 'monument' }));
   // 官道（土黄细线，不再画高速编号盾牌）；开城后词表换成 公路 / 大道
   const hwWords = EW.highway;
   HIGHWAYS.forEach((h, i) => add({ kind: 'highway', t: hwWords[i] || h.label, x: h.at[0], y: h.at[1] - 10, size: 11, color: '#8d6f3c', weight: 400, prio: 38 }));
@@ -4615,15 +5086,43 @@ function buildLabels(cells, wall, suburb, landmarks) {
   };
 }
 
+// ── POI 图标层（2026-12-20；抄 Maki 图标集 CC0-1.0，直接内嵌 SVG path，未改形）──
+// 图标 path 原样取自 @mapbox/maki@8.2.0（15×15 viewBox）；许可见 vendor/ofmp/style-presets/Maki-LICENSE.txt。
+// 圆标样式（彩色圆底 + 白边 + 白色图标 + 文字）抄真实网络地图的 POI 标注；名字仍走司天世界观词表。
+const MAKI = {"townhall":"M13,4H9l0-3L7.5,0L6,1v3H2L1,5v1h13V5L13,4z M7.5,1.5c0.4,0,0.7,0.3,0.7,0.8S7.9,3,7.5,3S6.7,2.7,6.7,2.2 C6.7,1.8,7.1,1.5,7.5,1.5z M13,7H2v4l-1,1.5V14h13v-1.5L13,11V7z M5,12.5H4V8h1V12.5z M8,12.5H7V8h1V12.5z M11,12.5h-1V8h1V12.5z","castlejp":"M12.5,12.75a1,1,0,0,1-1-.9995V7.25H10a1,1,0,0,1-1-1v-2H6v2a1,1,0,0,1-1,1H3.5v4.5a1,1,0,0,1-2,0V6.25a1,1,0,0,1,1-1H4v-2a1,1,0,0,1,1-1h5a1,1,0,0,1,1,1v2h1.5a1,1,0,0,1,1,1v5.5a1,1,0,0,1-.9995,1Z","worship":"M7.5,0l-2,2v2h4V2 L7.5,0z M5.5,4.5L4,6h7L9.5,4.5H5.5z M2,6.5c-0.5523,0-1,0.4477-1,1V13h2V7.5C3,6.9477,2.5523,6.5,2,6.5z M4,6.5V13h7V6.5H4z M13,6.5c-0.5523,0-1,0.4477-1,1V13h2V7.5C14,6.9477,13.5523,6.5,13,6.5z","buddhist":"M13.4978,6.9989h-0.5329c-0.09997-1.10708-0.53528-2.15731-1.2478-3.0105l0.378-0.3784 c0.19605-0.19447,0.19733-0.51105,0.00286-0.7071C11.90698,2.71037,11.59733,2.70518,11.4,2.8912l0,0l-0.0123,0.0123L11.01,3.2815 c-0.85331-0.71298-1.90385-1.14864-3.0113-1.2488V1.5c0-0.27614-0.22386-0.5-0.5-0.5s-0.5,0.22386-0.5,0.5v0.5327 C5.8916,2.13306,4.84144,2.56871,3.9884,3.2815L3.61,2.9C3.41007,2.70952,3.09358,2.71717,2.9031,2.9171 c-0.184,0.19312-0.184,0.49668,0,0.6898l0.3784,0.3775C2.56787,4.83856,2.13216,5.89031,2.0327,6.9989H1.5 c-0.27614,0-0.5,0.22386-0.5,0.5s0.22386,0.5,0.5,0.5h0.5327c0.09987,1.10695,0.535,2.15711,1.2473,3.0103l-0.3779,0.3779 c-0.19538,0.19514-0.19557,0.51173-0.00043,0.70711c0.19053,0.19076,0.49798,0.19611,0.69503,0.01209L3.609,12.094l0.3779-0.3779 c0.8533,0.71312,1.90395,1.1488,3.0115,1.2488v0.5329c0,0.27614,0.22386,0.5,0.5,0.5s0.5-0.22386,0.5-0.5v-0.5329 c1.10719-0.10026,2.15744-0.53592,3.0105-1.2488l0.3779,0.3779c0.19514,0.19538,0.51173,0.19557,0.70711,0.00043 c0.19076-0.19053,0.19611-0.49798,0.01209-0.69503l-0.0123-0.0123l0,0l-0.3779-0.3779c0.71283-0.8531,1.14848-1.90333,1.2488-3.0105 h0.5329c0.27609-0.00544,0.49549-0.23366,0.49006-0.50975C13.98227,7.22064,13.76611,7.00435,13.4978,6.9989z M7.9987,3.0505 c0.83871,0.09248,1.63383,0.42154,2.2926,0.9488l-2.15,2.15c-0.04663-0.0218-0.09436-0.04116-0.143-0.058V3.0505H7.9987z M6.9987,3.0505V6.091c-0.04864,0.01684-0.09637,0.0362-0.143,0.058l-2.15-2.15c0.65897-0.52726,1.45431-0.85622,2.2932-0.9485 H6.9987z M3.9987,4.7062l2.15,2.15c-0.0218,0.04663-0.04116,0.09436-0.058,0.143H3.0505 c0.09243-0.83886,0.42154-1.63413,0.9489-2.293L3.9987,4.7062z M3.0505,7.9987H6.091c0.01687,0.04863,0.03623,0.09636,0.058,0.143 l-2.15,2.15C3.47173,9.63281,3.14276,8.83753,3.0505,7.9987z M6.9989,11.9471c-0.83871-0.09248-1.63383-0.42154-2.2926-0.9488 l2.15-2.15c0.04663,0.0218,0.09436,0.04116,0.143,0.058v3.0405L6.9989,11.9471z M7.9989,11.9471V8.9066 c0.04864-0.01683,0.09638-0.03619,0.143-0.058l2.15,2.15c-0.65895,0.5273-1.4543,0.85627-2.2932,0.9485H7.9989z M10.9989,10.2914 l-2.15-2.15c0.02177-0.04664,0.04113-0.09437,0.058-0.143h3.0415c-0.09276,0.83901-0.42232,1.6343-0.9502,2.293H10.9989z M8.9066,6.9989c-0.01684-0.04864-0.0362-0.09637-0.058-0.143l2.15-2.15c0.52726,0.65877,0.85632,1.45389,0.9488,2.2926H8.9066 V6.9989z","christian":"M6,0.9552V4H3v3h3v8h3V7h3V4H9V1 c0-1-0.9776-1-0.9776-1H6.9887C6.9887,0,6,0,6,0.9552z","shinto":"M12.5,2.5H2.5a.9448.9448,0,0,0-1,1,.9448.9448,0,0,0,1,1H3V12a.9448.9448,0,0,0,1,1,.9448.9448,0,0,0,1-1V8h5v4a.9448.9448,0,0,0,1,1,.9448.9448,0,0,0,1-1V4.5h.5a.9448.9448,0,0,0,1-1,.9448.9448,0,0,0-1-1ZM10,6H8V4.5h2ZM7,6H5V4.5H7Z","muslim":"M12.0962 12.0962C9.55779 14.6346 5.44221 14.6346 2.90381 12.0962C0.365398 9.55779 0.365398 5.44221 2.90381 2.90381C5.44221 0.365398 9.55779 0.365398 12.0962 2.90381C12.2675 3.07512 12.4273 3.25362 12.5754 3.43832C10.5566 1.86336 7.63341 2.00437 5.77643 3.86135C3.76685 5.87092 3.76685 9.12908 5.77643 11.1387C7.63341 12.9956 10.5566 13.1366 12.5754 11.5617C12.4273 11.7464 12.2675 11.9249 12.0962 12.0962Z M10.1 6.5H8L9.7 8L9 10.5L11 9L13 10.5L12.3 8L14 6.5H11.9L11 4.5L10.1 6.5Z","shop":"m13.33 5h-1.83l-.39-2.33c-.1601-.7182-.7017-1.2905-1.41-1.49-.3493-.1124-.7131-.173-1.08-.18h-2.24c-.3669.007-.7307.0676-1.08.18-.7083.1995-1.2499.7718-1.41 1.49l-.39 2.33h-1.83c-.2761-.0017-.5013.2208-.503.497-.0003.0519.0074.1035.023.153l1.88 6.3c.1964.6246.7753 1.0496 1.43 1.05h6c.651-.0047 1.2247-.4289 1.42-1.05l1.88-6.3c.0829-.2634-.0635-.5441-.3269-.627-.0463-.0146-.0945-.0223-.1431-.023zm-8.81 0 .36-2.17c.0807-.3625.3736-.6395.74-.7.2463-.0776.5019-.1213.76-.13h2.24c.2614.0078.5205.0515.77.13.3664.0605.6593.3375.74.7l.35 2.17h-6z","tower":"M12 12.5H11.5L10 9V7C10.9951 7 10.9951 6.25 10.9951 6.25L11.5 3C11.5 3 11.5 2.5 11 2.5H10C10 2.5 10 2 9.5 2H8.5V1.5C8.5 1.5 8.5 0.5 7.5 0.5C6.5 0.5 6.5 1.5 6.5 1.5V2H5.5C5 2 5 2.5 5 2.5H4C3.5 2.5 3.5 3 3.5 3L4.0049 6.25C4.0049 6.25 4.0049 7 5 7V9L3.5 12.5H3C3 12.5 2 12.5 2 13.25C2 14 3 14 3 14H12C12 14 13 14 13 13.25C13 12.5 12 12.5 12 12.5ZM10.25 3.5L10 5H5L4.75 3.4971L10.25 3.5ZM8.5 7V8H6.5V7H8.5ZM6.5006 9.4971H8.4994L9.5 12.5H5.5L6.5006 9.4971Z","ferry":"M5.33,11c0.6745,0.009,1.3262,0.245,1.85,0.67l0.26,0.23h0.05l0.31-0.28c0.9817-0.8115,2.379-0.8846,3.44-0.18L13.5,7L12,6 V2.45c-0.0466-0.8-0.6989-1.4305-1.5-1.45H10c0.0343-0.518-0.3579-0.9657-0.8759-1C9.0828-0.0027,9.0413-0.0027,9,0H6 C5.482-0.0343,5.0343,0.3579,5,0.8759C4.9973,0.9172,4.9973,0.9587,5,1H4.5C3.6989,1.0195,3.0466,1.65,3,2.45V6L1.5,7l2.25,4.53 C4.2143,11.2041,4.7631,11.02,5.33,11z M4,2.45c0.0105-0.2594,0.2293-0.4611,0.4886-0.4506C4.4924,1.9996,4.4962,1.9998,4.5,2h6 c0.259-0.0171,0.4829,0.1789,0.5,0.4379c0.0014,0.0207,0.0014,0.0414,0,0.0621v3l-3.5-2L4,5.45C4,5.45,4,2.45,4,2.45z M14,13v1 c-0.2626,0.0194-0.5069,0.1416-0.68,0.34c-0.2717,0.2883-0.6178,0.4959-1,0.6c-0.6147,0.1815-1.2795,0.0425-1.77-0.37l-0.39-0.35 c-0.3043-0.3026-0.7957-0.3026-1.1,0c-0.14,0.12-0.27,0.25-0.42,0.37c-0.7328,0.5856-1.7814,0.556-2.48-0.07l-0.39-0.35 c-0.2864-0.2502-0.7136-0.2502-1,0c-0.19,0.15-0.36,0.32-0.55,0.47c-0.7043,0.5215-1.6732,0.4968-2.35-0.06l-0.31-0.27 C1.4153,14.1443,1.2172,14.0346,1,14v-1c0.2585-0.032,0.5205,0.0169,0.75,0.14c0.2782,0.1722,0.5424,0.3661,0.79,0.58 c0.2051,0.2235,0.5147,0.319,0.81,0.25c0.1125-0.0333,0.2177-0.0876,0.31-0.16c0.16-0.12,0.29-0.26,0.45-0.39 c0.7106-0.5888,1.7394-0.5888,2.45,0c0.16,0.13,0.31,0.28,0.47,0.41c0.2864,0.2502,0.7136,0.2502,1,0c0.16-0.13,0.31-0.28,0.47-0.41 c0.7123-0.5943,1.7477-0.5943,2.46,0c0.15,0.13,0.29,0.27,0.44,0.39c0.2864,0.2502,0.7136,0.2502,1,0l0.47-0.41 C13.1895,13.1408,13.5886,12.9995,14,13z","harbor":"M7.5,0C5.5,0,4,1.567,4,3.5c0.0024,1.5629,1.0397,2.902,2.5,3.3379v6.0391 c-0.9305-0.1647-1.8755-0.5496-2.6484-1.2695C2.7992,10.6273,2.002,9.0676,2.002,6.498c0.0077-0.5646-0.4531-1.0236-1.0176-1.0137 C0.4329,5.493-0.0076,5.9465,0,6.498c0,3.0029,1.0119,5.1955,2.4902,6.5723C3.9685,14.4471,5.8379,15,7.5,15 c1.6656,0,3.535-0.5596,5.0117-1.9395S14.998,9.4868,14.998,6.498c0.0648-1.3953-2.0628-1.3953-1.998,0 c0,2.553-0.7997,4.1149-1.8535,5.0996C10.3731,12.3203,9.4288,12.7084,8.5,12.875V6.8418C9.9607,6.4058,10.9986,5.0642,11,3.5 C11,1.567,9.5,0,7.5,0z M7.5,2C8.3284,2,9,2.6716,9,3.5S8.3284,5,7.5,5S6,4.3284,6,3.5S6.6716,2,7.5,2z","gate":"M1 2.75A.75.75 0 0 1 1.75 2h1.114c.09 0 .18.016.263.048l3.386 1.27A.75.75 0 0 1 7 4.02v5.96a.75.75 0 0 1-.487.702L3 12v.25a.75.75 0 0 1-.75.75h-.5a.75.75 0 0 1-.75-.75v-9.5Zm3 5.736v-4.87a.25.25 0 0 0-.162-.234l-.5-.187A.25.25 0 0 0 3 3.429v5.224c0 .17.167.291.33.237l.5-.166A.25.25 0 0 0 4 8.486ZM5 4.18v3.807a.25.25 0 0 0 .33.238l.5-.167A.25.25 0 0 0 6 7.82V4.366a.25.25 0 0 0-.162-.234l-.5-.187A.25.25 0 0 0 5 4.179Zm9-1.43a.75.75 0 0 0-.75-.75h-1.114a.75.75 0 0 0-.263.048l-3.386 1.27A.75.75 0 0 0 8 4.02v5.96a.75.75 0 0 0 .487.702L12 12v.25c0 .414.336.75.75.75h.5a.75.75 0 0 0 .75-.75v-9.5Zm-2.83 5.974a.25.25 0 0 1-.17-.238v-4.87a.25.25 0 0 1 .162-.234l.5-.187a.25.25 0 0 1 .338.234v5.224a.25.25 0 0 1-.33.237l-.5-.166ZM10 4.179v3.807a.25.25 0 0 1-.33.238l-.5-.167A.25.25 0 0 1 9 7.82V4.366a.25.25 0 0 1 .162-.234l.5-.187a.25.25 0 0 1 .338.234Z","bridge":"m0 6.84201v4.15799h2v-1c.036-1.08899.911-1.96399 2-1.99999 1.089.036 1.964.911 2 1.99999v1h3v-1c.036-1.08899.911-1.96399 2-1.99999 1.089.036 1.964.911 2 1.99999v1h2v-4.15799c-4.4-5.76-11.929-4.442-15 0zm9.5-3.108c.514.121 1.016.289 1.5.5v2.766h-1.5zm-.5-.1v3.366h-1.5v-3.494c.503 0 1.005.043 1.5.128zm-5.5.843c.48-.248.982-.451 1.5-.606v3.129h-1.5zm2 2.523v-3.27c.493-.115.995-.187 1.5-.215v3.485zm-2.5-2.256v2.256h-2.5c.676-.906 1.532-1.672 2.5-2.256zm8.5 2.256v-2.5l-.053-.053c1.202.603 2.247 1.477 3.053 2.553z","monument":"M7.5,0L6,2.5v7h3v-7L7.5,0z M3,11.5 L3,15h9v-3.5L10.5,10h-6L3,11.5z","restaurant":"M3.5,0l-1,5.5c-0.1464,0.805,1.7815,1.181,1.75,2L4,14c-0.0384,0.9993,1,1,1,1s1.0384-0.0007,1-1L5.75,7.5 c-0.0314-0.8176,1.7334-1.1808,1.75-2L6.5,0H6l0.25,4L5.5,4.5L5.25,0h-0.5L4.5,4.5L3.75,4L4,0H3.5z M12,0 c-0.7364,0-1.9642,0.6549-2.4551,1.6367C9.1358,2.3731,9,4.0182,9,5v2.5c0,0.8182,1.0909,1,1.5,1L10,14c-0.0905,0.9959,1,1,1,1 s1,0,1-1V0z","bank":"M1,3C0.446,3,0,3.446,0,4v7c0,0.554,0.446,1,1,1h13c0.554,0,1-0.446,1-1V4c0-0.554-0.446-1-1-1H1z M1,4h1.5 C2.7761,4,3,4.2239,3,4.5S2.7761,5,2.5,5S2,4.7761,2,4.5L1.5,5C1.7761,5,2,5.2239,2,5.5S1.7761,6,1.5,6S1,5.7761,1,5.5V4z M7.5,4 C8.8807,4,10,5.567,10,7.5l0,0C10,9.433,8.8807,11,7.5,11S5,9.433,5,7.5S6.1193,4,7.5,4z M12.5,4H14v1.5C14,5.7761,13.7761,6,13.5,6 S13,5.7761,13,5.5S13.2239,5,13.5,5L13,4.5C13,4.7761,12.7761,5,12.5,5S12,4.7761,12,4.5S12.2239,4,12.5,4z M7.5,5.5 c-0.323,0-0.5336,0.1088-0.6816,0.25h1.3633C8.0336,5.6088,7.823,5.5,7.5,5.5z M6.625,6C6.5795,6.091,6.5633,6.1711,6.5449,6.25 h1.9102C8.4367,6.1711,8.4205,6.091,8.375,6H6.625z M6.5,6.5v0.25h2V6.5H6.5z M6.5,7v0.25h2V7H6.5z M6.5,7.5v0.25h2V7.5H6.5z M6.5,8 L6.25,8.25h2L8.5,8H6.5z M6,8.5c0,0,0.0353,0.1024,0.1016,0.25H8.375L8,8.5H6z M1.5,9C1.7761,9,2,9.2239,2,9.5S1.7761,10,1.5,10 L2,10.5C2,10.2239,2.2239,10,2.5,10S3,10.2239,3,10.5S2.7761,11,2.5,11H1V9.5C1,9.2239,1.2239,9,1.5,9z M6.2383,9 C6.2842,9.0856,6.3144,9.159,6.375,9.25h2.2676C8.7092,9.1121,8.75,9,8.75,9H6.2383z M13.5,9C13.7761,9,14,9.2239,14,9.5V11h-1.5 c-0.2761,0-0.5-0.2239-0.5-0.5s0.2239-0.5,0.5-0.5s0.5,0.2239,0.5,0.5l0.5-0.5C13.2239,10,13,9.7761,13,9.5S13.2239,9,13.5,9z M6.5664,9.5c0.0786,0.0912,0.1647,0.1763,0.2598,0.25h1.4199C8.3462,9.6727,8.4338,9.5883,8.5,9.5H6.5664z","pharmacy":"M9.5,4l1.07-1.54c0.0599,0.0046,0.1201,0.0046,0.18,0c0.6904-0.0004,1.2497-0.5603,1.2494-1.2506 C11.999,0.519,11.4391-0.0404,10.7487-0.04C10.0584-0.0396,9.499,0.5203,9.4994,1.2106c0,0.0131,0.0002,0.0262,0.0006,0.0394 c0,0,0,0.07,0,0.1L7,4H9.5z M12,6V5H3v1l1.5,3.5L3,13v1h9v-1l-1-3.5L12,6z M10,10H8v2H7v-2H5V9h2V7h1v2h2V10z","school":"M5.542 3.647 3.106 3l.443-1.63a.505.505 0 0 1 .618-.352l1.46.392a.5.5 0 0 1 .355.613l-.44 1.624Zm-4.52 7.356a.496.496 0 0 1-.005-.276l1.819-6.726 2.435.647-1.819 6.726a.499.499 0 0 1-.143.237l-1.457 1.347a.152.152 0 0 1-.247-.066l-.583-1.889ZM10 5c-2.25 0-3-.75-3-3 2.25 0 3 .75 3 3Zm-1.4 7.984c-1.37.21-3.126-1.706-3.52-3.8L5.969 5.9c.399-.35.903-.533 1.419-.533a2.71 2.71 0 0 1 1.564.489.964.964 0 0 0 1.089-.01 2.438 2.438 0 0 1 1.46-.479c.77 0 1.643.489 2.05 1.201 1.536 2.696-1.194 6.709-3.144 6.417a.867.867 0 0 1-.255-.093 1.427 1.427 0 0 0-1.302 0 .866.866 0 0 1-.25.092Z","museum":"M7.5,0L1,3.5V4h13V3.5L7.5,0z M2,5v5l-1,1.6V13h13v-1.4L13,10V5H2z M4,6h1v5.5H4V6z M7,6h1v5.5H7V6z M10,6h1 v5.5h-1V6z","lighthouse":"M4.5,6L0,7V6.5l4.5-1V6z M4.5,3.5L0,2.5V3l4.5,1V3.5z M10.5,3.5V4L15,3V2.5L10.5,3.5z M10.5,6L15,7V6.5l-4.5-1V6z M8,7V2 h2.5c0.2761,0.0552,0.5448-0.1239,0.6-0.4c0.0552-0.2761-0.1239-0.5448-0.4-0.6l-3-1C7.5696-0.0586,7.4204-0.0586,7.29,0l-3,1 c-0.2761,0.0552-0.4552,0.3239-0.4,0.6S4.2139,2.0552,4.49,2H7v5H5l-2,7h9l-2-7H8z","bicycle":"M7.5,2c-0.6761-0.01-0.6761,1.0096,0,1H9v1.2656l-2.8027,2.334L5.2226,4H5.5c0.6761,0.01,0.6761-1.0096,0-1h-2 c-0.6761-0.01-0.6761,1.0096,0,1h0.6523L5.043,6.375C4.5752,6.1424,4.0559,6,3.5,6C1.5729,6,0,7.5729,0,9.5S1.5729,13,3.5,13 S7,11.4271,7,9.5c0-0.6699-0.2003-1.2911-0.5293-1.8242L9.291,5.3262l0.4629,1.1602C8.7114,7.0937,8,8.2112,8,9.5 c0,1.9271,1.5729,3.5,3.5,3.5S15,11.4271,15,9.5S13.4271,6,11.5,6c-0.2831,0-0.5544,0.0434-0.8184,0.1074L10,4.4023V2.5 c0-0.2761-0.2239-0.5-0.5-0.5H7.5z M3.5,7c0.5923,0,1.1276,0.2119,1.5547,0.5527l-1.875,1.5625 c-0.5109,0.4273,0.1278,1.1945,0.6406,0.7695l1.875-1.5625C5.8835,8.674,6,9.0711,6,9.5C6,10.8866,4.8866,12,3.5,12S1,10.8866,1,9.5 S2.1133,7,3.5,7L3.5,7z M11.5,7C12.8866,7,14,8.1134,14,9.5S12.8866,12,11.5,12S9,10.8866,9,9.5c0-0.877,0.4468-1.6421,1.125-2.0879 l0.9102,2.2734c0.246,0.6231,1.1804,0.2501,0.9297-0.3711l-0.9082-2.2695C11.2009,7.0193,11.3481,7,11.5,7L11.5,7z","fuel":"m14 6v5.5c0 .2761-.2239.5-.5.5s-.5-.2239-.5-.5v-2c0-.8284-.6716-1.5-1.5-1.5h-1.5v-6c0-.5523-.4477-1-1-1h-6c-.5523 0-1 .4477-1 1v11c0 .5523.4477 1 1 1h6c.5523 0 1-.4477 1-1v-4h1.5c.2761 0 .5.2239.5.5v2c0 .8284.6716 1.5 1.5 1.5s1.5-.6716 1.5-1.5v-6.5c0-.5523-.4477-1-1-1v-1.51c-.0054-.2722-.2277-.4901-.5-.49-.2816.0047-.5062.2367-.5015.5184.0002.0105.0007.0211.0015.0316v2.45c0 .5523.4477 1 1 1s1-.4477 1-1-.4477-1-1-1zm-5 .5c0 .2761-.2239.5-.5.5h-5c-.2761 0-.5-.2239-.5-.5v-3c0-.2761.2239-.5.5-.5h5c.2761 0 .5.2239.5.5z"};
+// POI 图标按【POI 类型】选（通用地图语义），不绑现实文明：
+//  yamen=官署 townhall / temple=文教 worship / market=市集 shop —— 任何世界观都成立。
+function poiIcon(kind) {
+  return { yamen: 'townhall', temple: 'worship', market: 'shop', tower: 'tower',
+    ferry: 'ferry', wharf: 'harbor', gate: 'gate', bridge: 'bridge', relic: 'monument', sub: 'shop' }[kind] || 'worship';
+}
+const ICON_COLOR = { townhall:'#a8643c', castlejp:'#8a6a3a', worship:'#b0563f', buddhist:'#b0563f', christian:'#6a5a8c',
+  shinto:'#a86a3a', muslim:'#4d8a6a', shop:'#b8862f', tower:'#8a6a3a', ferry:'#3f78a0', harbor:'#3f78a0',
+  gate:'#6f6553', bridge:'#75654c', monument:'#5e6f4e' };
+function drawPoiIcon(x, y, icon, color, r) {
+  ctx.save(); ctx.translate(x, y);
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = color || '#8a6a3a'; ctx.fill();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.7; ctx.stroke();
+  const d = MAKI[icon];
+  if (d && typeof Path2D !== 'undefined') {
+    const sc = (r * 1.32) / 15;
+    ctx.scale(sc, sc); ctx.translate(-7.5, -7.5);
+    ctx.fillStyle = '#fff';
+    if (typeof ctx.fillPathD === 'function') ctx.fillPathD(d);   // SVG 录制器：直录 Maki path 数据
+    else ctx.fill(new Path2D(d));
+  }
+  ctx.restore();
+}
 function drawLabels() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const L = CITY_DATA.labels;
   if (!L || !L.list) return;
   for (const it of L.list) {
     if (it.dot) {
-      ctx.beginPath(); ctx.arc(it.dot[0], it.dot[1], 7, 0, Math.PI * 2);
-      ctx.fillStyle = it.colorDot || '#8a6a3a'; ctx.fill();
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.8; ctx.stroke();
+      drawPoiIcon(it.dot[0], it.dot[1], it.icon || 'worship', it.colorDot || '#8a6a3a', 8);
+    } else if (it.icon) {
+      drawPoiIcon(it.x, it.y - it.size * 0.95, it.icon, ICON_COLOR[it.icon] || '#8a6a3a', 6.4);
     }
     ctx.font = `${it.weight || 400} ${it.size}px "Microsoft YaHei",sans-serif`;
     if (it.ang) {
@@ -4636,6 +5135,490 @@ function drawLabels() {
       ctx.fillStyle = it.color; ctx.fillText(it.t, it.x, it.y);
     }
   }
+}
+
+// ═══ 导出（2026-12-21）：SVG 录制 / PNG 直出 / JSON 种子参数 ═══════════════════
+// SVG：把 Canvas2D 调用录成 SVG 元素（只实现原型绘制用到的子集），用同一套 draw* 重放一遍 ——
+// 与屏幕同源（同一批绘制函数），只换 ctx。矢量可编辑：路/房/墙是 <path>，标注是 <text>。
+// 变换全部矩阵化到元素 transform；clip 用 <clipPath> + 嵌套 <g clip-path>；渐变/阴影原型没用。
+function makeSvgCtx(W, H) {
+  const defs = [];
+  const buf = [];
+  let clipSeq = 0, openGroups = 0;
+  let curD = '', hasCur = false;
+  let m = [1, 0, 0, 1, 0, 0];
+  const frames = [];
+  const SNAP = ['fillStyle', 'strokeStyle', 'lineWidth', 'lineCap', 'lineJoin', 'globalAlpha', 'font', 'textAlign', 'textBaseline', 'lineDash', 'lineDashOffset'];
+  const ctx = {
+    fillStyle: '#000', strokeStyle: '#000', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter',
+    globalAlpha: 1, font: '10px sans-serif', textAlign: 'start', textBaseline: 'alphabetic',
+    lineDash: null, lineDashOffset: 0, imageSmoothingEnabled: true,
+  };
+  const f2 = (v) => String(Math.round(v * 100) / 100);
+  const f4 = (v) => String(Math.round(v * 10000) / 10000);
+  const matAttr = () => (m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1 && m[4] === 0 && m[5] === 0)
+    ? '' : ` transform="matrix(${f4(m[0])} ${f4(m[1])} ${f4(m[2])} ${f4(m[3])} ${f4(m[4])} ${f4(m[5])})"`;
+  const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+  const escXml = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const parseC = (c) => {
+    if (typeof c !== 'string') return { hex: '#000000', a: 1 };
+    c = c.trim();
+    if (c[0] === '#') {
+      const h = c.slice(1);
+      if (h.length === 3) return { hex: '#' + h[0] + h[0] + h[1] + h[1] + h[2] + h[2], a: 1 };
+      if (h.length === 4) return { hex: '#' + h[0] + h[0] + h[1] + h[1] + h[2] + h[2], a: parseInt(h[3] + h[3], 16) / 255 };
+      if (h.length === 6) return { hex: '#' + h, a: 1 };
+      if (h.length === 8) return { hex: '#' + h.slice(0, 6), a: parseInt(h.slice(6), 16) / 255 };
+      return { hex: c, a: 1 };
+    }
+    const mm = c.match(/^rgba?\(([^)]+)\)$/i);
+    if (mm) {
+      const p = mm[1].split(',').map((v) => parseFloat(v));
+      const hx = (n) => ('0' + Math.max(0, Math.min(255, Math.round(n))).toString(16)).slice(-2);
+      return { hex: '#' + hx(p[0]) + hx(p[1]) + hx(p[2]), a: p.length > 3 ? Math.max(0, Math.min(1, p[3])) : 1 };
+    }
+    return { hex: c, a: 1 };
+  };
+  const opacityAttr = (tag, alpha) => (alpha < 0.999 ? ` ${tag}-opacity="${f2(Math.max(0, alpha))}"` : '');
+
+  // 路径：moveTo/lineTo/closePath/arc/ellipse → d 串（用 A 弧；≤90° 分段，整圆拆两段）
+  const addArc = (cx, cy, rx, ry, rot, a0, a1, ccw) => {
+    const TAU = Math.PI * 2;
+    let da = a1 - a0;
+    if (ccw) { if (da > 0) da -= TAU; } else if (da <= 0) da += TAU;
+    if (Math.abs(da) > TAU) da = TAU * Math.sign(da);
+    const cr = Math.cos(rot), sr = Math.sin(rot);
+    const pt = (t) => { const ex = rx * Math.cos(t), ey = ry * Math.sin(t); return [cx + ex * cr - ey * sr, cy + ex * sr + ey * cr]; };
+    const segs = Math.max(1, Math.ceil(Math.abs(da) / (Math.PI / 2)));
+    const delta = da / segs;
+    const p0 = pt(a0);
+    curD += hasCur ? `L${f2(p0[0])} ${f2(p0[1])}` : `M${f2(p0[0])} ${f2(p0[1])}`;
+    hasCur = true;
+    const sweep = delta > 0 ? 1 : 0;
+    for (let i = 1; i <= segs; i++) {
+      const p1 = pt(a0 + delta * i);
+      curD += `A${f2(rx)} ${f2(ry)} ${f2(rot * 180 / Math.PI)} 0 ${sweep} ${f2(p1[0])} ${f2(p1[1])}`;
+    }
+  };
+  ctx.beginPath = () => { curD = ''; hasCur = false; };
+  ctx.moveTo = (x, y) => { curD += `${curD ? '' : ''}M${f2(x)} ${f2(y)}`; hasCur = true; };
+  ctx.lineTo = (x, y) => { curD += `L${f2(x)} ${f2(y)}`; hasCur = true; };
+  ctx.closePath = () => { curD += 'Z'; };
+  ctx.arc = (x, y, r, a0, a1, ccw) => addArc(x, y, r, r, 0, a0, a1, !!ccw);
+  ctx.ellipse = (x, y, rx, ry, rot, a0, a1, ccw) => addArc(x, y, rx, ry, rot || 0, a0, a1, !!ccw);
+
+  ctx.fill = () => {
+    if (!curD) return;
+    const col = parseC(ctx.fillStyle);
+    buf.push(`<path d="${curD}"${matAttr()} fill="${col.hex}"${opacityAttr('fill', col.a * ctx.globalAlpha)}/>`);
+  };
+  ctx.stroke = () => {
+    if (!curD) return;
+    const col = parseC(ctx.strokeStyle);
+    let a = ` stroke="${col.hex}" stroke-width="${f2(ctx.lineWidth)}"`;
+    if (ctx.lineCap && ctx.lineCap !== 'butt') a += ` stroke-linecap="${ctx.lineCap}"`;
+    if (ctx.lineJoin && ctx.lineJoin !== 'miter') a += ` stroke-linejoin="${ctx.lineJoin}"`;
+    if (ctx.lineDash && ctx.lineDash.length) a += ` stroke-dasharray="${ctx.lineDash.map((v) => f2(v)).join(' ')}"`;
+    if (ctx.lineDashOffset) a += ` stroke-dashoffset="${f2(ctx.lineDashOffset)}"`;
+    a += opacityAttr('stroke', col.a * ctx.globalAlpha);
+    buf.push(`<path d="${curD}"${matAttr()} fill="none"${a}/>`);
+  };
+  ctx.fillRect = (x, y, w, h) => {
+    const col = parseC(ctx.fillStyle);
+    buf.push(`<rect x="${f2(x)}" y="${f2(y)}" width="${f2(w)}" height="${f2(h)}"${matAttr()} fill="${col.hex}"${opacityAttr('fill', col.a * ctx.globalAlpha)}/>`);
+  };
+  ctx.strokeRect = (x, y, w, h) => {
+    const col = parseC(ctx.strokeStyle);
+    buf.push(`<rect x="${f2(x)}" y="${f2(y)}" width="${f2(w)}" height="${f2(h)}"${matAttr()} fill="none" stroke="${col.hex}" stroke-width="${f2(ctx.lineWidth)}"${opacityAttr('stroke', col.a * ctx.globalAlpha)}/>`);
+  };
+  ctx.clip = () => {
+    if (!curD) return;
+    const id = 'cp' + (++clipSeq);
+    defs.push(`<clipPath id="${id}"><path d="${curD}"${matAttr()}/></clipPath>`);
+    buf.push(`<g clip-path="url(#${id})">`);
+    openGroups++;
+    if (frames.length) frames[frames.length - 1].groups++;
+  };
+  // 图标（Maki path 字符串直录；Path2D 无法回读路径数据，drawPoiIcon 里检测本方法）
+  ctx.fillPathD = (d) => {
+    if (!d) return;
+    const col = parseC(ctx.fillStyle);
+    buf.push(`<path d="${d}"${matAttr()} fill="${col.hex}"${opacityAttr('fill', col.a * ctx.globalAlpha)}/>`);
+  };
+  const emitText = (txt, x, y, isStroke) => {
+    const fm = (ctx.font || '').match(/^\s*(?:(bold|normal|\d{3})\s+)?([\d.]+)px\s+(.+)$/);
+    const weight = fm && fm[1] ? fm[1] : '';
+    const size = fm ? parseFloat(fm[2]) : 10;
+    const family = fm ? fm[3].replace(/"/g, "'") : 'sans-serif';
+    const anchor = ctx.textAlign === 'center' ? 'middle' : (ctx.textAlign === 'right' || ctx.textAlign === 'end') ? 'end' : 'start';
+    const dbase = ctx.textBaseline === 'middle' ? ' dominant-baseline="central"'
+      : ctx.textBaseline === 'top' ? ' dominant-baseline="text-before-edge"'
+      : (ctx.textBaseline === 'bottom' || ctx.textBaseline === 'ideographic') ? ' dominant-baseline="text-after-edge"' : '';
+    let a = `x="${f2(x)}" y="${f2(y)}"${matAttr()} font-size="${f2(size)}"${weight ? ` font-weight="${weight}"` : ''} font-family="${family}" text-anchor="${anchor}"${dbase}`;
+    if (isStroke) {
+      const col = parseC(ctx.strokeStyle);
+      a += ` fill="none" stroke="${col.hex}" stroke-width="${f2(ctx.lineWidth)}"${opacityAttr('stroke', col.a * ctx.globalAlpha)} stroke-linejoin="round"`;
+    } else {
+      const col = parseC(ctx.fillStyle);
+      a += ` fill="${col.hex}"${opacityAttr('fill', col.a * ctx.globalAlpha)}`;
+    }
+    buf.push(`<text ${a}>${escXml(txt)}</text>`);
+  };
+  ctx.fillText = (t, x, y) => emitText(t, x, y, false);
+  ctx.strokeText = (t, x, y) => emitText(t, x, y, true);
+  ctx.drawImage = (img, dx, dy, dw, dh) => {
+    let href = '';
+    try { if (img && typeof img.toDataURL === 'function') href = img.toDataURL('image/png'); } catch (e) {}
+    if (!href) return;
+    const w = dw != null ? dw : (img.width || 0), h = dh != null ? dh : (img.height || 0);
+    buf.push(`<image x="${f2(dx || 0)}" y="${f2(dy || 0)}" width="${f2(w)}" height="${f2(h)}"${matAttr()} preserveAspectRatio="none" href="${href}"/>`);
+  };
+  ctx.setLineDash = (arr) => { ctx.lineDash = (arr && arr.length) ? Array.from(arr) : null; };
+  ctx.translate = (x, y) => { m = mul(m, [1, 0, 0, 1, x, y]); };
+  ctx.scale = (sx, sy) => { m = mul(m, [sx, 0, 0, sy, 0, 0]); };
+  ctx.rotate = (a) => { const c = Math.cos(a), sn = Math.sin(a); m = mul(m, [c, sn, -sn, c, 0, 0]); };
+  ctx.setTransform = (a, b, c, d, e, f) => { m = [a, b, c, d, e, f]; };
+  ctx.save = () => { const o = {}; for (const k of SNAP) o[k] = ctx[k]; frames.push({ o, m: m.slice(), groups: 0 }); };
+  ctx.restore = () => {
+    const f = frames.pop(); if (!f) return;
+    for (let i = 0; i < f.groups; i++) { buf.push('</g>'); openGroups--; }
+    for (const k of SNAP) ctx[k] = f.o[k];
+    m = f.m.slice();
+  };
+  ctx.toSVG = () => {
+    while (openGroups > 0) { buf.push('</g>'); openGroups--; }
+    return `<?xml version="1.0" encoding="UTF-8"?>\n` +
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">\n` +
+      `<defs>${defs.join('')}</defs>\n` + buf.join('\n') + `\n</svg>\n`;
+  };
+  return ctx;
+}
+
+/** SVG 导出：与 bakeStatic 同序重放（外加上层标注）。返回完整 SVG 文本。 */
+function exportSVGString() {
+  const rec = makeSvgCtx(BASE_W, BASE_H);
+  const real = ctx;
+  ctx = rec;
+  try {
+    drawBase();
+    drawTerrain();
+    drawCountryside();
+    drawSuburb();
+    drawRelief();
+    buildRoadCorridor();
+    drawBlocks();
+    drawStreets();
+    drawLandmarks();
+    drawWater();
+    drawWall();
+    drawBridges();
+    drawLabels();
+  } finally { ctx = real; }
+  return rec.toSVG();
+}
+
+/** PNG 导出：BAKE（2× 静态层）+ 标注 → dataURL。scale=2 与屏幕同分辨率。 */
+function exportPNGDataURL(scale = 2) {
+  if (!BAKE) bakeStatic();
+  const c = document.createElement('canvas');
+  c.width = Math.round(BASE_W * scale); c.height = Math.round(BASE_H * scale);
+  const g = c.getContext('2d');
+  g.setTransform(scale, 0, 0, scale, 0, 0);
+  g.drawImage(BAKE, 0, 0, BASE_W, BASE_H);
+  const real = ctx; ctx = g;
+  try { drawLabels(); } finally { ctx = real; }
+  return c.toDataURL('image/png');
+}
+
+/** JSON 导出：种子参数（可复现）。form 存完整形态档（含自定义）。 */
+function exportJSONText() {
+  return JSON.stringify({
+    app: 'sitian-city-proto', version: 1,
+    seed: SEED,
+    era: CFG.era, skeleton: CFG.skeleton, curvature: CFG.curvature,
+    density: CFG.density, blockSize: CFG.blockSize, pop: CFG.pop,
+    formPreset: CFG.form, form: cloneForm(FORM),
+  }, null, 2);
+}
+
+/** JSON 载入：把导出的种子参数套回界面并重建。 */
+function applyExportJSON(obj) {
+  if (!obj || typeof obj !== 'object') return false;
+  if (obj.seed != null && isFinite(Number(obj.seed))) SEED = Math.round(Number(obj.seed));
+  for (const k of ['curvature', 'density', 'blockSize', 'pop']) if (obj[k] != null && isFinite(Number(obj[k]))) CFG[k] = Number(obj[k]);
+  if (obj.skeleton) CFG.skeleton = obj.skeleton;
+  if (obj.era) CFG.era = obj.era;
+  if (obj.form && typeof obj.form === 'object') {
+    FORM = cloneForm(obj.form);
+    CFG.form = (obj.formPreset && (obj.formPreset === 'custom' || FORM_PRESETS[obj.formPreset])) ? obj.formPreset : 'custom';
+  }
+  const sv = (id, v) => { const e = document.getElementById(id); if (e) e.value = v; };
+  const st = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+  sv('skeleton', CFG.skeleton); sv('era', CFG.era); sv('pop', CFG.pop); sv('curv', CFG.curvature);
+  sv('den', CFG.density); sv('blk', CFG.blockSize); sv('seed', SEED);
+  st('vPop', Number(CFG.pop).toFixed(2)); st('vCurv', Number(CFG.curvature).toFixed(2));
+  st('vDen', Number(CFG.density).toFixed(1)); st('vBlk', CFG.blockSize);
+  syncFormPanel();
+  regen();
+  return true;
+}
+
+/** 治本读数（2026-12-20）：裁剪前/后「屋顶跨路廊」数量，供探针判据读。 */
+function roadCutStats() {
+  buildRoadCorridor();
+  const RC = ROAD_CORRIDOR, { segs, grid, CELL } = RC;
+  const nearPoly = (poly) => {
+    const set = new Set();
+    let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+    for (const p of poly){x0=Math.min(x0,p[0]);y0=Math.min(y0,p[1]);x1=Math.max(x1,p[0]);y1=Math.max(y1,p[1]);}
+    for (let gx=Math.floor(x0/CELL); gx<=Math.floor(x1/CELL); gx++)
+      for (let gy=Math.floor(y0/CELL); gy<=Math.floor(y1/CELL); gy++)
+        for (const i of grid.get(gx*100003+gy) || []) set.add(i);
+    return set;
+  };
+  const crosses = (roof) => {
+    const idxs = nearPoly(roof);
+    for (const i of idxs) {
+      const sg = segs[i], vx = sg.b[0] - sg.a[0], vy = sg.b[1] - sg.a[1], L = Math.hypot(vx, vy) || 1;
+      const nx = -vy / L, ny = vx / L;
+      let pos = 0, neg = 0, hit = 0;
+      for (const q of roof) {
+        const side = (q[0] - sg.a[0]) * nx + (q[1] - sg.a[1]) * ny;
+        if (side > 0) pos++; else if (side < 0) neg++;
+        const t = Math.max(0, Math.min(1, ((q[0] - sg.a[0]) * vx + (q[1] - sg.a[1]) * vy) / (L * L)));
+        if (Math.hypot(q[0] - sg.a[0] - t * vx, q[1] - sg.a[1] - t * vy) < sg.half + 2) hit++;
+      }
+      if (pos >= 2 && neg >= 2 && hit) return true;
+    }
+    return false;
+  };
+  let before = 0, after = 0, dropped = 0, total = 0;
+  const pop = CFG.pop == null ? 1 : CFG.pop;
+  for (const cell of CITY_DATA.cells) {
+    const cover = cell.cover || 'out';
+    if (['out', 'river', 'edge', 'lm', 'belt', 'park', 'orchard', 'gongcheng'].includes(cover)) continue;
+    if (!cell.parcels) continue;
+    for (let k = 0; k < cell.parcels.length; k++) {
+      if (pop < lotBirth(cell, k)) continue;
+      total++;
+      const roof = lotRoofRect(cell.parcels[k], 1.15);
+      if (!roof) continue;
+      if (crosses(roof)) before++;
+      const clipped = clipRoofOfRoads(roof);
+      if (!clipped) { dropped++; continue; }
+      if (crosses(clipped)) after++;
+    }
+  }
+  return { total, before, after, dropped };
+}
+
+// ═══ 职业人口 & 地块 hover（2026-12-19；抄源 Cartographer settlement/people.ts + describe.ts + packs/classic/*/people.ts）═══
+//  · 每块已建宗地 = 1 户。户主行当按片区类型（里坊/宫城/武家地/町人地/寺町/巴扎/住宅/城镇）的 mix 权重
+//    用位置哈希抽出（确定性）；权重为上游四文化 people.ts 原值。
+//  · 户人口 = perHousehold × clamp((宗地面积/70)^0.6, 0.55, 4.5) × 大类系数 EXTRA[cls].k × 抖动（0.85+0.3h）；
+//    家人之外学徒/仆役按 EXTRA[cls].servants 另计，归 servants 组（eastern yi / western labour / wa zatsu / islamic amma）。
+const OCC_EXTRA = {
+  elite: { k: 1.6, sv: 0.6 }, trade: { k: 1.35, sv: 0.4 }, craft: { k: 1.25, sv: 0.15 },
+  clergy: { k: 1.1, sv: 0.3 }, arms: { k: 1, sv: 0 }, farm: { k: 1.1, sv: 0.2 }, labor: { k: 0.85, sv: 0 },
+};
+const OCC_HOME_AREA = 70;   // 上游 HOME_AREA（m²）；原型 1px≈1m，均宗地 ≈72px² ≈ 70m²
+const OCC = {
+  scholar: {
+    perHousehold: 4.2, servants: 'yi', dist: { gongcheng: 'noble', fang: 'common' },
+    groups: [['shi', '士', 'elite'], ['nong', '农', 'farm'], ['gong', '工', 'craft'], ['shang', '商', 'trade'], ['bing', '兵', 'arms'], ['seng', '僧道', 'clergy'], ['yi', '杂役', 'labor']],
+    trades: {
+      official: ['shi', '官吏'], scholar: ['shi', '士人'], clerk: ['shi', '胥吏'],
+      farmer: ['nong', '农户'], gardener: ['nong', '菜农'],
+      carpenter: ['gong', '木匠'], smith: ['gong', '铁匠'], weaver: ['gong', '织工'], potter: ['gong', '陶工'], dyer: ['gong', '染匠'],
+      shopkeeper: ['shang', '坐贾'], trader: ['shang', '行商'], broker: ['shang', '牙人'], innkeeper: ['shang', '店家'],
+      soldier: ['bing', '军户'], monk: ['seng', '僧'], daoist: ['seng', '道士'],
+      porter: ['yi', '脚夫'], labourer: ['yi', '佣工'], boatman: ['yi', '船户'], servant: ['yi', '仆役'],
+    },
+    mix: {
+      common: { carpenter: 1, weaver: 1.2, smith: 0.6, dyer: 0.4, potter: 0.4, shopkeeper: 1, labourer: 1.4, porter: 0.8, gardener: 0.6, clerk: 0.3, soldier: 0.3 },
+      noble: { official: 2, scholar: 1.2, clerk: 0.6, shopkeeper: 0.3 },
+    },
+  },
+  guild: {
+    perHousehold: 5.5, servants: 'labour', dist: { town: 'common' },
+    groups: [['clergy', '教士', 'clergy'], ['nobility', '贵族', 'elite'], ['merchants', '商人', 'trade'], ['crafts', '工匠', 'craft'], ['peasants', '农民', 'farm'], ['soldiers', '兵士', 'arms'], ['labour', '雇工与仆役', 'labor']],
+    trades: {
+      priest: ['clergy', '神父'], friar: ['clergy', '修士'], lord: ['nobility', '领主'], knight: ['nobility', '骑士'],
+      merchant: ['merchants', '批发商'], shopkeeper: ['merchants', '店主'], innkeeper: ['merchants', '旅店主'],
+      weaver: ['crafts', '织工'], smith: ['crafts', '铁匠'], baker: ['crafts', '面包师'], butcher: ['crafts', '屠户'], carpenter: ['crafts', '木匠'], tanner: ['crafts', '皮匠'], mason: ['crafts', '石匠'],
+      peasant: ['peasants', '农夫'], gardener: ['peasants', '园丁'], soldier: ['soldiers', '士兵'],
+      labourer: ['labour', '短工'], carter: ['labour', '车夫'], boatman: ['labour', '船夫'], servant: ['labour', '仆人'],
+    },
+    mix: {
+      common: { weaver: 1, baker: 0.6, butcher: 0.4, carpenter: 0.8, mason: 0.4, shopkeeper: 0.8, labourer: 1.4, carter: 0.5, peasant: 0.4 },
+    },
+  },
+  retainer: {
+    perHousehold: 4.5, servants: 'zatsu', dist: { buke: 'noble', machi: 'common', teramachi: 'temple' },
+    groups: [['bushi', '武士', 'elite'], ['no', '农', 'farm'], ['ko', '工', 'craft'], ['sho', '商', 'trade'], ['shaji', '寺社', 'clergy'], ['zatsu', '杂业', 'labor']],
+    trades: {
+      retainer: ['bushi', '藩士'], ashigaru: ['bushi', '足轻'], farmer: ['no', '百姓'],
+      carpenter: ['ko', '大工'], smith: ['ko', '锻冶'], dyer: ['ko', '染物'], cooper: ['ko', '桶屋'],
+      wholesaler: ['sho', '问屋'], shopkeeper: ['sho', '小卖'], innkeeper: ['sho', '旅笼'], brewer: ['sho', '酒屋'],
+      monk: ['shaji', '僧侣'], priest: ['shaji', '神职'],
+      labourer: ['zatsu', '日雇'], boatman: ['zatsu', '船头'], servant: ['zatsu', '奉公人'],
+    },
+    mix: {
+      common: { carpenter: 1, smith: 0.5, dyer: 0.5, cooper: 0.5, shopkeeper: 1.5, labourer: 1.4, farmer: 0.3 },
+      noble: { retainer: 3, ashigaru: 0.8 },
+      temple: { monk: 1.5, priest: 1, shopkeeper: 0.5 },
+    },
+  },
+  trader: {
+    perHousehold: 6, servants: 'amma', dist: { souq: 'market', hara: 'common' },
+    groups: [['ulama', '乌理玛', 'clergy'], ['ayan', '官宦显贵', 'elite'], ['tujjar', '商人', 'trade'], ['sunna', '工匠', 'craft'], ['fallah', '农民', 'farm'], ['jund', '兵士', 'arms'], ['amma', '雇工与仆役', 'labor']],
+    trades: {
+      imam: ['ulama', '伊玛目'], qadi: ['ulama', '卡迪'], amir: ['ayan', '埃米尔'], katib: ['ayan', '书记官'],
+      tajir: ['tujjar', '大商人'], bazaari: ['tujjar', '巴扎店主'], caravaneer: ['tujjar', '驼队商'],
+      weaver: ['sunna', '织工'], coppersmith: ['sunna', '铜匠'], tanner: ['sunna', '皮匠'], potter: ['sunna', '陶工'], baker: ['sunna', '面包师'],
+      farmer: ['fallah', '农夫'], gardener: ['fallah', '园丁'], soldier: ['jund', '士兵'],
+      porter: ['amma', '脚夫'], water: ['amma', '送水人'], labourer: ['amma', '短工'], servant: ['amma', '仆人'],
+    },
+    mix: {
+      common: { weaver: 1, potter: 0.5, baker: 0.6, coppersmith: 0.4, bazaari: 0.8, labourer: 1.2, water: 0.4, porter: 0.6, gardener: 0.4 },
+      market: { bazaari: 2.5, tajir: 0.6, porter: 1, baker: 0.4 },
+    },
+  },
+};
+// 预建查表：groups → {id,name,cls}，trades → {group,name,cls}
+for (const k in OCC) {
+  const S = OCC[k];
+  S.gmap = {}; for (const [id, name, cls] of S.groups) S.gmap[id] = { id, name, cls };
+  S.tmap = {}; for (const tid in S.trades) { const [gid, name] = S.trades[tid]; S.tmap[tid] = { id: tid, group: gid, name, cls: S.gmap[gid].cls }; }
+}
+const occOf = (scheme) => OCC[scheme] || OCC.scholar;
+
+/** 一户（宗地 k）：按片区 mix 抽行当 + 算人口（people.ts 的 householdsOf 口径，确定性位置哈希） */
+function occHousehold(cell, k) {
+  const scheme = FORM.people || 'scholar';
+  const S = occOf(scheme);
+  const lot = cell.parcels[k];
+  let lx = 0, ly = 0;
+  for (const p of lot) { lx += p[0] / lot.length; ly += p[1] / lot.length; }
+  const mix = S.mix[(S.dist && S.dist[cell.dist]) || 'common'] || S.mix.common;
+  let tot = 0; for (const id in mix) tot += mix[id];
+  let r = ihash(Math.round(lx * 3), Math.round(ly * 3), 1701) * tot, tid = null;
+  for (const id in mix) { r -= mix[id]; if (r <= 0) { tid = id; break; } }
+  tid = tid || Object.keys(mix)[0];
+  const tr = S.tmap[tid] || S.tmap[Object.keys(S.tmap)[0]];
+  const cls = tr.cls;
+  const ex = OCC_EXTRA[cls] || OCC_EXTRA.labor;
+  const area = Math.max(6, polyArea(lot));
+  const size = Math.min(4.5, Math.max(0.55, Math.pow(area / OCC_HOME_AREA, 0.6))) * ex.k;
+  const h = ihash(Math.round(lx * 7) + 3, Math.round(ly * 7) + 5, 1702);
+  const people = Math.max(2, Math.round(S.perHousehold * size * (0.85 + 0.3 * h)));
+  const family = Math.min(people, Math.round(S.perHousehold));
+  const servants = Math.round((people - family) * ex.sv);
+  return { tid, trade: tr.name, group: tr.group, gname: S.gmap[tr.group].name, cls, people, own: people - servants, servants, area };
+}
+
+/** 职业人口统计（按 已建宗地 = 户）：组 / 行当 两级：户数、人口（own；servants 另归 servants 组） */
+let _occCache = null;
+function peopleStats() {
+  const scheme = FORM.people || 'scholar';
+  const pop = CFG.pop == null ? 1 : CFG.pop;
+  const D = CITY_DATA;
+  if (_occCache && _occCache.D === D && _occCache.key === scheme + '|' + pop) return _occCache.val;
+  const S = occOf(scheme);
+  const groups = {};
+  for (const [id, name, cls] of S.groups) groups[id] = { id, name, cls, households: 0, people: 0 };
+  let households = 0, people = 0;
+  for (const cell of D.cells) {
+    if (cell.cover !== 'built' || !cell.parcels || !cell.parcels.length) continue;
+    for (let k = 0; k < cell.parcels.length; k++) {
+      if (pop < lotBirth(cell, k)) continue;
+      const hh = occHousehold(cell, k);
+      households++; people += hh.people;
+      groups[hh.group].households++; groups[hh.group].people += hh.own;
+      if (hh.servants) groups[S.servants].people += hh.servants;
+    }
+  }
+  const list = Object.values(groups).filter((g) => g.people > 0).sort((a, b) => b.people - a.people);
+  const val = { scheme, households, people, groups: list };
+  _occCache = { D, key: scheme + '|' + pop, val };
+  return val;
+}
+
+/** 某世界坐标点是什么（describe.ts describeAt 口径：地标 > 宫城 > 水 > 宗地/街区 > 绿地 > 田 > 路）。
+ *  返回 { title, rows: [[k, v], ...] } 或 null。hover 与探针同读一份。 */
+function describeAt(wx, wy) {
+  const D = CITY_DATA;
+  if (!D || !D.cells || !D.cells.length) return null;
+  const EW = wordsNow();
+  // ① 宫城（东方中轴，多坊合并；绘制在衙署之后、压在上面，故先判）
+  const P = D.palace;
+  if (P && P.plan && P.plan.length) {
+    const dx = wx - P.cx, dy = wy - P.cy, c = Math.cos(P.ang), s = Math.sin(P.ang);
+    const u = dx * c + dy * s, v = (-dx * s + dy * c) / (P.side || 1);
+    if (Math.abs(u) <= P.w / 2 && Math.abs(v) <= P.d / 2) {
+      return { title: '宫城', rows: [['进数', P.jin + ' 进'], ['坊', (P.wards || []).length + ' 坊'], ['中轴', '坐北朝南']] };
+    }
+  }
+  // ② 地标（衙署/文庙/市集/鼓楼；宫城外）
+  for (const it of (D.landmarks && D.landmarks.items) || []) {
+    if (it.poly && pointInPoly(it.poly, wx, wy)) {
+      const nm = it.kind === 'yamen' ? EW.poi[0] : it.kind === 'temple' ? EW.poi[1] : it.kind === 'market' ? EW.poi[2] : (EW.tower || '鼓楼');
+      return { title: nm, rows: [['占地', Math.round(it.w) + '×' + Math.round(it.d)], ['类别', '地标']] };
+    }
+  }
+  // ③ 江 / 湖
+  for (const l of LAKES) if (Math.hypot(wx - l.x, (wy - l.y) / 0.8) < l.r) return { title: '湖', rows: [['类别', '水面']] };
+  const nr = nearRiver(wx, wy);
+  if (nr.d <= nr.half) return { title: (D.labels && D.labels.river && D.labels.river.name) || '江', rows: [['江面宽', Math.round(nr.half * 2)]] };
+  // ④ 街区 / 宗地
+  let cell = null;
+  for (const c of D.cells) {
+    if (!c.cover || c.cover === 'out' || c.cover === 'river') continue;
+    if (c.length >= 3 && pointInPoly(c, wx, wy)) { cell = c; break; }
+  }
+  if (cell) {
+    const wardName = cell.ward != null && D.labels && D.labels.wards && D.labels.wards[cell.ward] ? D.labels.wards[cell.ward][0] : '';
+    if (cell.cover === 'built') {
+      const par = cell.parcels || [];
+      for (let k = 0; k < par.length; k++) {
+        if (!pointInPoly(par[k], wx, wy)) continue;
+        const hh = occHousehold(cell, k);
+        return { title: hh.trade, rows: [['职业', hh.gname], ['人口', hh.people + ' 口'], ['户', '1 户'], ['占地', Math.round(hh.area) + ' ㎡']] };
+      }
+      return {
+        title: wardName || '街区',
+        rows: [['街坊', '建成'], ['宗地', par.length + ' 块'], ['已建户', par.filter((_, k) => (CFG.pop == null ? 1 : CFG.pop) >= lotBirth(cell, k)).length + ' 户']],
+      };
+    }
+    if (cell.cover === 'park') return { title: '公园', rows: [['类别', '绿地']] };
+    if (cell.cover === 'orchard') return { title: '园圃', rows: [['类别', '林地']] };
+    if (cell.cover === 'belt') return { title: '绿带', rows: [['类别', '墙根绿带']] };
+    if (cell.cover === 'lm') return { title: '地标用地', rows: [] };
+  }
+  // ⑤ 田
+  if (D.country && D.country.blocks) {
+    for (const b of D.country.blocks) {
+      if (pointInPoly(b.poly, wx, wy)) return { title: FIELD_KIND_ZH[b.kind] || '田', rows: [['地类', b.kind]] };
+    }
+  }
+  // ⑥ 路
+  for (const [key, label] of [['arterials', '主干街'], ['major', '主街'], ['minor', '巷']]) {
+    for (const line of D[key] || []) {
+      for (let i = 0; i + 1 < line.length; i++) {
+        if (segDist([wx, wy], line[i], line[i + 1]).d <= 2.2) return { title: label, rows: [['类别', '道路']] };
+      }
+    }
+  }
+  return null;
+}
+
+function updateJobs() {
+  const el = document.getElementById('jobs');
+  if (!el) return;
+  const st = peopleStats();
+  if (!st || !st.people) { el.textContent = ''; return; }
+  const parts = st.groups.map((g) => `${g.name} ${Math.round((g.people / st.people) * 100)}%`).join(' · ');
+  el.textContent = `职业人口：${st.households} 户 · ${st.people} 口 — ${parts}`;
 }
 
 /** 把静态图层烘一张 2 倍图（换 ctx 到离屏画布，draw* 全部照旧） */
@@ -4657,8 +5640,10 @@ function drawBlocksMasked() {
   const erase = (runs, cls) => {
     const R = ROAD[cls];
     if (!R) return;
-    const band = R.case ? Math.max(0.9, R.w * 0.55) : 0;
-    ctx.lineWidth = (R.case || R.w) + 2 * band + 1.4;
+    // 路切房修正（2026-12-20）：旧式把两侧人行道带（2*band）也算进擦穿，路廊半宽达 5.8px，
+    // 但路面实际只占 case/2≈2.9px —— 等于沿路多切掉房子一圈。真地图是房子贴路缘、不多切，
+    // 故只擦路面 case 本身 + 1px 余量；人行道带是铺装层（drawCurbs），不该拿它裁建筑。
+    ctx.lineWidth = (R.case || R.w) + 1;
     for (const seg of runs) {
       if (seg.length < 2) continue;
       ctx.beginPath();
@@ -4687,7 +5672,8 @@ function bakeStatic() {
   drawCountryside();
   drawSuburb();     // P1：关厢 / 残城缺口溢出 / 遗址公园（在田之上、城内街区之下、路网之下）
   drawRelief();     // 观感二轮：山体晕渲叠加（郊野之上、城区之下）
-  drawBlocksMasked();   // P10：街区（含屋顶）按路走廊擦穿 → 房子不跨路
+  buildRoadCorridor();  // 治本：烘焙前建路廊索引，drawBlocks 里逐栋裁剪（不再画完擦穿）
+  drawBlocks();         // 房子放下去前已按路缘裁好，几何上不跨路
   drawStreets();
   drawLandmarks(); // 观感二轮：地标院墙/广场压住穿过的街线（街道终止于院墙外）
   drawWater();      // 水压在路上：湖、支流、护城河不会被白线穿过
@@ -4707,7 +5693,8 @@ function render() {
   if (!BAKE) bakeStatic();
   ctx.drawImage(BAKE, 0, 0, BASE_W, BASE_H);
   drawLabels();
-  document.getElementById('stat').textContent = `时代 ${eraNow().name} · 文化 ${cultureNow().name} · 人口 ${(CFG.pop == null ? 1 : CFG.pop).toFixed(2)}（已建 ${BUILT_N}/${LOT_N} 户） · 街区 ${CITY_DATA.cells.length} · 主街 ${CITY_DATA.major.length} · 副街 ${CITY_DATA.minor.length} · 主干 ${CITY_DATA.arterials.length} · 田 ${CITY_DATA.country ? CITY_DATA.country.blocks.length : 0} · 村 ${CITY_DATA.country ? CITY_DATA.country.hamlets.length : 0} · 城门 ${CITY_DATA.wall ? CITY_DATA.wall.gates.length : 0} · 敌台 ${CITY_DATA.wall ? CITY_DATA.wall.towers.length : 0} · 壕 ${CITY_DATA.wall ? CITY_DATA.wall.moat.length : 0}段 · 生成 ${LAST_BUILD_MS}ms · 烘焙 ${BAKE_MS}ms · 帧 ${Math.round(performance.now() - tR)}ms · 宗地 ${PARCEL_DEBUG}`;
+  updateJobs();
+  document.getElementById('stat').textContent = `时代 ${eraNow().name} · 形态 ${formNow().name} · 人口 ${(CFG.pop == null ? 1 : CFG.pop).toFixed(2)}（已建 ${BUILT_N}/${LOT_N} 户） · 街区 ${CITY_DATA.cells.length} · 主街 ${CITY_DATA.major.length} · 副街 ${CITY_DATA.minor.length} · 主干 ${CITY_DATA.arterials.length} · 田 ${CITY_DATA.country ? CITY_DATA.country.blocks.length : 0} · 村 ${CITY_DATA.country ? CITY_DATA.country.hamlets.length : 0} · 城门 ${CITY_DATA.wall ? CITY_DATA.wall.gates.length : 0} · 敌台 ${CITY_DATA.wall ? CITY_DATA.wall.towers.length : 0} · 壕 ${CITY_DATA.wall ? CITY_DATA.wall.moat.length : 0}段 · 生成 ${LAST_BUILD_MS}ms · 烘焙 ${BAKE_MS}ms · 帧 ${Math.round(performance.now() - tR)}ms · 宗地 ${PARCEL_DEBUG}`;
 }
 function fit() {
   const s = document.getElementById('stage');
@@ -4727,8 +5714,27 @@ function fit() {
 let drag = null;
 const stage = document.getElementById('stage');
 stage.addEventListener('mousedown', (e) => { drag = { x: e.clientX - view.x, y: e.clientY - view.y }; stage.classList.add('drag'); });
-window.addEventListener('mousemove', (e) => { if (!drag) return; view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; render(); });
+window.addEventListener('mousemove', (e) => {
+  if (drag) { view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; render(); return; }
+  hoverTip(e);
+});
 window.addEventListener('mouseup', () => { drag = null; stage.classList.remove('drag'); });
+// 地块 hover 详情（2026-12-19）：屏幕 → 世界坐标（与 ctx.setTransform 的 view 平移缩放同口径），describeAt 命中什么显示什么
+const tipEl = document.getElementById('tip');
+function hoverTip(e) {
+  if (!tipEl) return;
+  if (!CITY_DATA.cells || !CITY_DATA.cells.length) return;
+  const wx = (e.clientX - view.x) / view.k, wy = (e.clientY - view.y) / view.k;
+  const d = describeAt(wx, wy);
+  if (!d) { tipEl.style.display = 'none'; return; }
+  tipEl.innerHTML = `<b>${d.title}</b>` + d.rows.map(([k, v]) => `<div class="r"><span>${k}</span><span>${v}</span></div>`).join('');
+  tipEl.style.display = 'block';
+  let x = e.clientX + 14, y = e.clientY + 14;
+  if (typeof window.innerWidth === 'number' && x + 220 > window.innerWidth) x = e.clientX - 230;
+  if (typeof window.innerHeight === 'number' && y + 110 > window.innerHeight) y = Math.max(0, e.clientY - 120);
+  tipEl.style.left = x + 'px'; tipEl.style.top = y + 'px';
+}
+stage.addEventListener('mouseleave', () => { if (tipEl) tipEl.style.display = 'none'; });
 stage.addEventListener('wheel', (e) => {
   e.preventDefault();
   const f = e.deltaY < 0 ? 1.1 : 0.9;
@@ -4740,14 +5746,141 @@ stage.addEventListener('wheel', (e) => {
 window.addEventListener('resize', fit);
 function regen() { regenCity(); }
 document.getElementById('skeleton').addEventListener('change', (e) => { CFG.skeleton = e.target.value; regen(); });
-document.getElementById('era').addEventListener('change', (e) => { CFG.era = e.target.value; regen(); });
-document.getElementById('culture').addEventListener('change', (e) => { CFG.culture = e.target.value; regen(); });
+document.getElementById('era').addEventListener('change', (e) => { CFG.era = e.target.value; regen(); syncFormPanel(); });
+// ── 形态档面板（数据驱动：用户改任意字段 → 写回 FORM → 重建）──────────────────
+const FORM_STORE = 'sitian-city-form-v1';
+const $ = (id) => document.getElementById(id);
+const PRESET_ALIAS = { ortho: 'ortho', concentric: 'concentric', ridge: 'ridge', woven: 'woven' };
+function markCustom() {
+  CFG.form = 'custom';
+  FORM.name = '自定义';
+  $('formPreset').value = 'custom';
+  $('formName').textContent = '自定义';
+}
+function syncFormPanel() {
+  const f = FORM;
+  $('formName').textContent = f.name || '自定义';
+  $('formPreset').value = PRESET_ALIAS[CFG.form] ? CFG.form : 'custom';
+  const num = ['wob', 'turn', 'ring', 'ringReach', 'river', 'road', 'lane', 'main', 'blk', 'blind', 'lotW', 'court', 'estate'];
+  for (const k of num) {
+    const v = k in f.field ? f.field[k] : f[k];
+    $(k === 'wob' ? 'fwob' : 'f' + k).textContent = Number(v).toFixed(2);
+    $(k === 'wob' ? 'fwobR' : 'f' + k + 'R').value = v;
+  }
+  $('fbody').value = f.body || 'court';
+  // 时代形体：非砖石时代（土城/残城/开城）形体由时代决定，body 下拉不生效 → 标灰 + 提示
+  const elm = eraNow().lm;
+  const lmLabel = { earth: '边地土城', ruin: '残城废墟', modern: '现代平顶' }[elm] || '随形体方案';
+  $('fEraLm').textContent = lmLabel;
+  $('fbody').disabled = !!elm;
+  $('fdistrict').value = f.district || 'wards';
+  $('fpalace').checked = !!f.palace;
+  $('fpeople').value = f.people || 'scholar';
+  const w = f.words;
+  $('wpoi').value = w ? w.poi.join('/') : '';
+  $('wward').value = w ? w.ward : '';
+  $('whwy').value = w ? w.highway.join('/') : '';
+  $('wtower').value = w ? w.tower : '';
+  const ns = f.nameSpec;
+  $('fnameSpec').value = ns ? `${ns.country}/${ns.category}/${ns.salt}` : '';
+}
+function applyFormPanel(regenAfter) {
+  const num = ['wob', 'turn', 'ring', 'ringReach', 'river', 'road'];
+  for (const k of num) FORM.field[k] = Number($('f' + k + 'R').value);
+  for (const k of ['lane', 'main']) FORM.sep[k] = Number($('f' + k + 'R').value);
+  for (const k of ['blk', 'blind', 'lotW', 'court', 'estate']) FORM[k] = Number($('f' + k + 'R').value);
+  FORM.body = $('fbody').value; FORM.district = $('fdistrict').value;
+  FORM.palace = $('fpalace').checked; FORM.people = $('fpeople').value;
+  const poi = $('wpoi').value.trim(), ward = $('wward').value.trim(), hwy = $('whwy').value.trim(), tower = $('wtower').value.trim();
+  FORM.words = (poi || ward || hwy || tower) ? {
+    poi: poi.split('/').map((s) => s.trim()).filter(Boolean),
+    ward: ward || '坊', highway: hwy.split('/').map((s) => s.trim()).filter(Boolean), tower: tower || '楼',
+  } : null;
+  const ns = $('fnameSpec').value.trim();
+  const nsMatch = ns.match(/^([A-Za-z]+)\/([A-Za-z]+)\/(\d+)$/);
+  FORM.nameSpec = nsMatch ? { country: nsMatch[1], category: nsMatch[2], salt: Number(nsMatch[3]) } : null;
+  markCustom();
+  if (regenAfter) regen(); else render();
+}
+// 滑块：拖动只更新读数与 FORM，松手（change）才重建，避免每帧重建卡死
+for (const k of ['wob', 'turn', 'ring', 'ringReach', 'river', 'road', 'lane', 'main', 'blk', 'blind', 'lotW', 'court', 'estate']) {
+  const rid = k === 'wob' ? 'fwobR' : 'f' + k + 'R';
+  const vid = k === 'wob' ? 'fwob' : 'f' + k;
+  $(rid).addEventListener('input', (e) => { $(vid).textContent = Number(e.target.value).toFixed(2); });
+  $(rid).addEventListener('change', () => applyFormPanel(true));
+}
+for (const id of ['fbody', 'fdistrict', 'fpeople']) $(id).addEventListener('change', () => applyFormPanel(true));
+$('fpalace').addEventListener('change', () => applyFormPanel(true));
+for (const id of ['wpoi', 'wward', 'whwy', 'wtower', 'fnameSpec']) $(id).addEventListener('change', () => applyFormPanel(true));
+$('formPreset').addEventListener('change', (e) => {
+  const v = e.target.value;
+  if (v === 'custom') return;
+  CFG.form = v; FORM = cloneForm(FORM_PRESETS[v] || FORM_PRESETS.ortho);
+  syncFormPanel(); regen();
+});
+$('formReset').addEventListener('click', () => {
+  const base = FORM_PRESETS[CFG.form] || FORM_PRESETS.ortho;
+  CFG.form = CFG.form === 'custom' ? 'ortho' : CFG.form;
+  FORM = cloneForm(FORM_PRESETS[CFG.form]);
+  syncFormPanel(); regen();
+});
+$('formSave').addEventListener('click', () => {
+  try { localStorage.setItem(FORM_STORE, JSON.stringify({ preset: CFG.form, form: FORM })); $('formSave').textContent = '已存'; setTimeout(() => ($('formSave').textContent = '存浏览器'), 1200); }
+  catch (e) { $('formSave').textContent = '存储失败'; }
+});
+$('formClear').addEventListener('click', () => {
+  try { localStorage.removeItem(FORM_STORE); } catch (e) {}
+  CFG.form = 'ortho'; FORM = cloneForm(FORM_PRESETS.ortho); syncFormPanel(); regen();
+});
+(function loadFormStore() {
+  try {
+    const raw = localStorage.getItem(FORM_STORE); if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (saved && saved.form && typeof saved.form === 'object') {
+      FORM = saved.form; CFG.form = saved.preset || 'custom';
+    }
+  } catch (e) {}
+})();
 // 人口（P13）：只重画不重建城 —— 宗地几何不变，多出来的是"到这一户的入住人口"的房子
 document.getElementById('pop').addEventListener('input', (e) => { CFG.pop = Number(e.target.value); document.getElementById('vPop').textContent = CFG.pop.toFixed(2); BAKE = null; render(); });
 document.getElementById('curv').addEventListener('input', (e) => { CFG.curvature = Number(e.target.value); document.getElementById('vCurv').textContent = CFG.curvature.toFixed(2); regen(); });
 document.getElementById('den').addEventListener('input', (e) => { CFG.density = Number(e.target.value); document.getElementById('vDen').textContent = CFG.density.toFixed(1); regen(); });
 document.getElementById('blk').addEventListener('input', (e) => { CFG.blockSize = Number(e.target.value); document.getElementById('vBlk').textContent = CFG.blockSize; regen(); });
 document.getElementById('regen').addEventListener('click', () => { SEED = Number(document.getElementById('seed').value) || SEED; regen(); });
+// ── 导出 / 载入（2026-12-21）─────────────────────────────────────────────────
+function _dl(name, url, revoke) {
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  if (revoke) setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 4000);
+}
+const _baseName = () => `sitian-city-${SEED}-${CFG.era}-${CFG.form}`;
+document.getElementById('expPng').addEventListener('click', () => {
+  try { _dl(_baseName() + '.png', exportPNGDataURL(2)); }
+  catch (e) { console.error(e); alert('PNG 导出失败: ' + e.message); }
+});
+document.getElementById('expSvg').addEventListener('click', () => {
+  try {
+    const s = exportSVGString();
+    _dl(_baseName() + '.svg', URL.createObjectURL(new Blob([s], { type: 'image/svg+xml' })), true);
+  } catch (e) { console.error(e); alert('SVG 导出失败: ' + e.message); }
+});
+document.getElementById('expJson').addEventListener('click', () => {
+  try {
+    _dl(_baseName() + '.json', URL.createObjectURL(new Blob([exportJSONText()], { type: 'application/json' })), true);
+  } catch (e) { console.error(e); alert('JSON 导出失败: ' + e.message); }
+});
+document.getElementById('impJson').addEventListener('click', () => document.getElementById('impFile').click());
+document.getElementById('impFile').addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0]; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    try { if (!applyExportJSON(JSON.parse(rd.result))) alert('JSON 内容无效'); }
+    catch (err) { alert('JSON 解析失败: ' + err.message); }
+  };
+  rd.readAsText(f);
+  e.target.value = '';
+});
 (function readUrl() {
   const q = new URLSearchParams(location.search);
   const apply = (id, key, cast, label) => {
@@ -4757,12 +5890,13 @@ document.getElementById('regen').addEventListener('click', () => { SEED = Number
   };
   if (q.get('skel')) apply('skeleton', 'skel', String, 'change');
   if (q.get('era')) apply('era', 'era', String, 'change');
-  if (q.get('culture')) apply('culture', 'culture', String, 'change');
+  if (q.get('form')) apply('formPreset', 'form', String, 'change');
   if (q.get('curv')) apply('curv', 'curv', Number, 'input');
   if (q.get('den')) apply('den', 'den', Number, 'input');
   if (q.get('blk')) apply('blk', 'blk', Number, 'input');
   if (q.get('pop')) apply('pop', 'pop', Number, 'input');
   if (q.get('seed')) { document.getElementById('seed').value = q.get('seed'); document.getElementById('regen').click(); }
+  syncFormPanel();
 })();
 fit();
 </script>

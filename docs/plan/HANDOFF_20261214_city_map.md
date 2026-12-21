@@ -535,7 +535,7 @@ P16 街坊级结构（2026-12-18；同一 `--cultures --gate` 的「街坊级结
 - `estateRate` 会被 `estate` 乘（和风 1.5 → 武家屋敷多）；`court` 是内院宅占比（伊斯兰 0.72）。两者只改观感概率，**不改宗地几何**；`estateFits` 仍与人口无关（P13 的坑）。
 - 词表优先级：`wordsNow()` —— 非 eastern 用 `CULTURE.words`，eastern 走 `eraWords()`；命名池 `namePoolOf/nameAt/cityNameAt` —— 非 eastern 走文化 `pool/cities`，eastern 照旧时代池 + 开城近现代池。**别把 culture 塞进 `ERA_WORDS`**（会打烂 P12 的四档互异校验 `--eras`）；`--eras` 只跑默认 culture，不受影响。
 - 探针 `--cultures` 每文化一个子进程（同 `--grow-snap` 的子进程坑）；读数从 `CITY_DATA` / `landSegments(l, 0, 0.14)` 现算，别读状态栏文字。`--culture-snap --file <旧版>` 可核对旧版基线哈希（eastern 与 HEAD 同为 `3f8c2170`）。
-- P14 当时未抄的下一层（**P15 已补地标形体、P16 已补街坊级结构**）：里坊坊墙已做（P16）、和风武家地/町人地/寺町分层已做（P16）、伊斯兰大清真寺旁巴扎街坊已做（P16）；**仍未抄**：东方中轴宫城按坊排列（现在是单座衙署院落 + 7 大坊区属/坊名（坊墙未绘制），没做宫城占多坊的中轴格局）。P14 本身只是**街网/街区/宗地/词表/命名**层面的四文化形态。
+- P14 当时未抄的下一层（**P15 已补地标形体、P16 已补街坊级结构**）：里坊坊墙已做（P16）、和风武家地/町人地/寺町分层已做（P16）、伊斯兰大清真寺旁巴扎街坊已做（P16）；**已抄（2026-12-19）**：东方中轴宫城按坊排列（buildPalaceAxis 多坊合并 + 4 进中轴院落，见 §6.41）。P14 本身只是**街网/街区/宗地/词表/命名**层面的四文化形态。
 
 **6.39 P15 文化建筑层（地标形体）的坑（2026-12-18）**
 - 形体 = **数据**（`CITY_DATA.landmarks.items[].plan` 的 op 表），不是各写一套 draw 函数：`drawLandmarks` 只做 `runLandmarkPlan(it.plan)`；`--cultures` 读同一份 `plan` 判"画家在画什么"——与 P7 的教训（计数绿≠画面对）互补：数据同源 + 人眼看图。
@@ -544,7 +544,7 @@ P16 街坊级结构（2026-12-18；同一 `--cultures --gate` 的「街坊级结
 - `spire` 的 `v` 是**底边**（顶点 `v-h`），`torii` 的 `v` 也是底边（高 `h` 向上）；坐标超出 `plot`（w/2+2.5, d/2+2.5）就会出院子压到邻街——`buildLandmarks` 只按 `w×d`（LM_SPEC）避让，**别把塔画得比占地大**。
 - 符号型 op（`dome` 同心环+顶饰 / `spire` 菱形+十字 / `torii` 朱色鸟居）是为 1× 可读的**符号化**画法，不是俯视真实投影；`dome` 俯视是圆（别画半圆拱）。
 - 新文化若再加：在 `landmarkPlan` 的 `kind` 分支持续加 op 即可；`--cultures` 的 forms 判据是硬编码四族断言（同 P12/VOCAB 纪律，新增要同步）。
-- 街坊级结构已由 P16 补上（见 §6.40）；仍未抄的是东方中轴宫城按坊排列——那要动多坊合并的中轴格局，不是单座地标或单坊区属。
+- 街坊级结构已由 P16 补上（见 §6.40）；东方中轴宫城按坊排列已于 2026-12-19 抄入（buildPalaceAxis：多坊合并 + 4 进中轴院落），见 §6.41。
 
 **6.40 P16 街坊级结构的坑（2026-12-18）**
 - 区属是**后贴在建成街区上的标签**（`assignDistricts` 跑在 `classifyCells` 之后）：`cell.dist` 不改 `cell` 顶点/`cover`/`sites`/`parcels`/城郭。这样 P13/P14 的几何哈希、宗地数、`--look` 公共空间等既有读数都不漂；代价是区属无法反过来影响站点/街区几何（要改街坊形状必须另起一轮，别在这里偷改 `cellSites`）。
@@ -575,7 +575,7 @@ P16 街坊级结构（2026-12-18；同一 `--cultures --gate` 的「街坊级结
 | 地标形体计划（P15：`landmarkPlan` / `runLandmarkPlan` / `lmPlotOps` / `lmPlazaOp` / `lmStallOps`） | `compose/chinese.ts` 中轴院落（东方，P5 已抄）+ `compose/core.ts` composer 思想；`packs/classic/wa/style.ts`（御殿/寺社/天守 `shiro`+`tenshu`）与 `jokamachi-build`（武家屋敷/町家）；`packs/classic/islamic/style.ts`（清真寺圆顶/经学院伊万/巴扎棚廊/宣礼塔 `medina`）；`packs/classic/western`（教堂/市政厅/钟楼尖顶） | #6 |
 | 街坊级结构（P16：`assignDistricts` / `drawTeraCell` / `drawSouqCell`） | `packs/classic/eastern/lifang.ts`（里坊分区思想；坊墙画法在本原型已撤销）；`packs/classic/wa/jokamachi.ts` + `wa/build`（城下町按身份分圈：武家地 / 町人地 / 寺町）；`packs/classic/islamic/medina.ts` + `islamic/style.ts`（大清真寺周边巴扎铺廊 + 住宅坊） | #6 |
 
-**没抄的部分**：东方中轴宫城按坊排列（要合并多坊做宫城中轴，不是单坊区属；见 §6.40）。街坊级结构的三项里，**和风武家地/町人地/寺町分层、伊斯兰大清真寺+巴扎街坊**已于 P16 吸收；**东方里坊只吸收分区/坊名，坊墙绘制撤销**（见 §6.40）。
+**已抄入（2026-12-19）**：东方中轴宫城按坊排列（多坊合并 + 4 进中轴院落，见 §6.41）。街坊级结构的三项里，**和风武家地/町人地/寺町分层、伊斯兰大清真寺+巴扎街坊**已于 P16 吸收；**东方里坊只吸收分区/坊名，坊墙绘制撤销**（见 §6.40）。
 （P13 已抄：人口连续生长 → `birthOf` / `lotBirth` / `formBirth` / `CFG.pop`，`--grow` 七项闸门；P14 已抄：四文化形态 → `CULTURE` 倍率表 + 词表/命名池，`--cultures` 七项闸门；P15 已抄：文化地标形体 → `landmarkPlan` op 表 + `runLandmarkPlan`，`--cultures` 加地标形体判据；P16 已抄：街坊级结构 → `cell.dist` 后贴标签 + 三套街坊画法，`--cultures` 加街坊判据。）
 （P3 已抄：瓮城 `barbican` → `makeBarbican`、标注避让 → `layoutLabels`。）
 （P9 抄源收尾 2026-12-17 已抄：棱堡 `bastioned` → `drawBastion`、屋脊 `roofLines` → `drawRoofRidges`、等距线 → 江岸水位痕；
@@ -617,9 +617,9 @@ P16 街坊级结构（2026-12-18；同一 `--cultures --gate` 的「街坊级结
    `ERA_WORDS` 只到 POI/坊街/路名/城名基层（石城经典池 / 开城近现代池），纯“世界观→词表”配置未做。
 2. **街区几何层（P0 遗留）**：街区四边率结构性 ~8%（§6.23）——要"方正街区/高四边率"需换几何（街区=路网面，或对齐站点行），
    不是场/街距参数能解；不阻塞 P3，但别在调参上继续磨四边率。
-3. **语义可配置**：`ERA_WORDS` 已按时代切 POI/坊街/路名 + 桥/关厢名；`NAME_A/NAME_B`（城/坊/江名用字）仍硬编码前现代，纯“世界观→词表”配置未做。
+3. **语义可配置**：`ERA_WORDS` 已按时代切 POI/坊街/路名 + 桥/关厢名；`NAME_A/NAME_B` 等 6 组硬编码汉字池已于 2026-12-19 删除，改用 OFMP `vendor/ofmp/name-generator` 词库按 seed 确定性生成（`nameAt` 接口不变，时代/文化换生成参数）。纯“世界观→词表配置层”仍未做（OFMP 词库是 GeoNames 真实地名统计，不是司天自己的词表）。
 4. **生成器阶段**：四项都已做（2026-12-18）—— **人口连续生长 P13**（`CFG.pop` + `birthOf/lotBirth/formBirth` + `--grow` 七项，§5 / §6.37）· **四文化形态 P14**（`CFG.culture` + `CULTURE` + `--cultures` 七项，§5 / §6.38）· **文化建筑层 P15**（地标形体计划 `landmarkPlan`/`runLandmarkPlan` + `--cultures` 地标形体判据，§5 / §6.39）· **街坊级结构 P16**（`assignDistricts` 后贴 `cell.dist` + 7 大坊区属/坊名（坊墙绘制撤销）· 武家地·町人地·寺町 · 巴扎街坊，§5 / §6.40）。
-   仍未做：东方中轴宫城按坊排列（合并多坊做宫城中轴）；hover 人口统计。
+   已做（2026-12-19）：东方中轴宫城按坊排列（buildPalaceAxis，判据 --palace）；已做（2026-12-19）：职业人口统计 + 地块 hover 详情（describeAt，判据 --people）。
 5. **P4 接线**（观感稳定后再做；暮雨 2026-12-17 明确**暂不做**）：生成器进产品 `cityPlan.js` + px→米（§8）。
 
 ## 10. 不许做的事
@@ -631,3 +631,206 @@ P16 街坊级结构（2026-12-18；同一 `--cultures --gate` 的「街坊级结
 - 有城郭时**不许把城区底改回 `urbanAt` 渐变**（会重新出现软边灰斑）。
 - 不许跳过“语法校验 + 截图自检”就报完成；也不许**只看截图**就报"城郭好了"——
   墙架在水上、壕断头悬在草地上，1× 根本看不出来，必须过探针那五个闸门。
+
+## 6.41 东方中轴宫城（2026-12-19）
+
+**抄源**：Cartographer `compose/chinese.ts` 的 `eastCompound` / `jin` / `wingFill`（MIT，SOURCES #6）——
+宫城 = 一个**整体占地的地块**（`ctx.occ.add(court)`），不是逐坊套框；坐北朝南，中轴一进进院落，
+正殿居中最大、前后 `mw×(1-0.3r)` 递减，配殿 `sd=-1/+1` 镜像，宽地盘（`cw≥64`）有东西路值房。
+
+**落地**：`prototype/map-bing-style.html: buildPalaceAxis(cells, landmarks, wall)` ——
+- 取城心 yamen 的朝向为中轴，把它所在的坊 + 北侧合并为宫城（`cell.dist='gongcheng'`），**后贴标签、不改几何**（§6.40 纪律）；
+- 宫城矩形先用 180×260（Cartographer palace 170×200 的原型口径），按 `eastCompound` 的 probe 规则
+  检查四角/边中点：压江/湖/出墙则逐级 `w×0.86 / d×0.82` 收进（默认 seed 收敛后不压水，南缘收在岸线内）；
+- 4 进院落 + 中轴御道 + 每进院墙横线 + 正殿（半宽 42，第 2 进最大）+ 配殿镜像 16 处 + 东西路值房 + 后园池；
+- plan 用与 `landmarkPlan` 相同的 op 词汇（rect/roof/tree/ellipse），在 `drawLandmarks` 里同变换绘制——**画家与判据同源**（§6.39 纪律）；
+- 宫城街区在 `drawBlocks` 里不画民居屋顶（只铺浅院底），让宫城院落露出来。
+
+**判据**：`probe_city_proto.mjs --palace [--gate]` 八项：多坊合并(≥3 坊) · 其余坊保留 · ≥3 进 · 中轴占地 ·
+正殿居中最大 · 配殿镜像 · 东西路 · 与画面同源。默认 seed 全过。
+**证据**：`build/round-1219-palace/{before,after,after2,after3}-full.png`（同机位 A/B，人眼看：
+after2 宫城压江 → after3 收进岸线内；4 进/中轴/配殿/东西路清晰）。
+
+**坑**：
+- 宫城矩形必须和"让位街区"用同一块地，否则宫城外多出一片空地（after1 的病）；先定 `w/d` 再按它选 `gongcheng` 街区。
+- 选址 probe 要用**本次的 wall 参数**，不能用全局 `CITY_DATA.wall`（生成时它还是上一轮的值）。
+- 阿拉伯/西式字形不在本轮范围：宫城只东方（西式/和风/伊斯兰走各自地标形体，不动）。
+- 改 plan 尺寸公式（30→34、150→180）时，判据里的期望位置公式要同步，否则"正殿居中最大"假红。
+- `--cultures` 的 wards 判据原本要求 `fangCells === builtCells`；宫城把城心数坊改标 `gongcheng` 后必然假红。
+  已把 gongcheng 并入 fang 家族口径（`fang + gongcheng === builtCells`），不是产品回退。
+- 宫城街区必须照常 `parcelsOf` 并计数（只不画屋顶），否则核心密度比从 2.29 掉到 1.56——观感回退而非几何变化。
+- 宫城街区用**与普通街区同一 wi 种子**（`(cx*3*73856093 ^ cy*5*19349663)>>>0`），否则 eastern 宗地基线 3851 会漂。
+- `assignDistricts` 先跑、`buildPalaceAxis` 后改 dist → 必须把 `districts.fangCells` 减去宫城数并记 `gongchengCells`，
+  否则 `--cultures` 的 wards 判据（`fangCells + gongchengCells === builtCells`）假红。
+
+## 6.42 职业人口 & 地块 hover（2026-12-19）
+
+**抄源**：Cartographer `settlement/people.ts`（户-行当-人口模型：groups/trades/mix/EXTRA/HOME_AREA=70）
++ 四文化 `packs/classic/{eastern,western,wa,islamic}/people.ts`（组/行当/mix 权重/perHousehold）
++ `settlement/describe.ts` 的 `describeAt` 命中序（地标 > 各色地物 > 田 > 道路）。
+
+**落地** `prototype/map-bing-style.html`：
+- `OCC` 四文化表（groups/trades/mix；只搬原型落得到的 mix 键：eastern common/noble、western common、wa common/noble/temple、islamic common/market）；
+  `OCC_EXTRA` 七大类系数 k/servants 为上游原值；`occHousehold(cell,k)` 按 mix 加权位置哈希抽行当，
+  `people = max(2, round(perHousehold × clamp((area/70)^0.6, .55, 4.5) × k × (0.85+0.3h)))`，
+  `servants = round((people-family) × sv)` 另归 servants 组（yi/labour/zatsu/amma）。
+- `peopleStats()`：遍历已建宗地（`pop >= lotBirth(cell,k)`，与 drawBlocks 同口径）→ 分组/行当 户数、人口；缓存按 `CITY_DATA` 引用 + `culture|pop`。
+- `describeAt(wx,wy)`：宫城 > 地标 > 水 > 宗地/街区 > 绿地 > 田 > 路；只读 CITY_DATA。`hoverTip(e)` 在 window mousemove（非拖拽时）用 `(clientX - view.x)/view.k` 换世界坐标显示 `#tip`。
+- `#jobs` 左下角职业人口条（`updateJobs()` 在 render 内更新）+ `#tip` hover 浮窗。
+- 判据 `probe_city_proto.mjs --people [--gate]`：户数=BUILT_N · 分组和=总人口 · 东方士农工商全 · 可复现 · hover 宗地/坊/文庙/宫城/江/田 六处命中。
+
+**验证**：`--people --gate` 全过（3858 户 = BUILT_N · 18840 口 · 工45% 杂役23% 商12% 士11% 农6% 兵3%）；
+几何哈希 `6b7c2651` 改前(before-people 备份)与改后一致；`--palace` / `--look` 仍过。
+截图 `build/round-1219-people/desktop-full.png`（左下职业人口条）、`build/round-1219-people/hover.png`（真 CDP 鼠标移动 → 浮窗「木匠/职业 工/人口 5 口/户 1 户/占地 66 ㎡」）；脚本 `build/shot-hover.py`。
+
+**坑**：
+- 宫城（P16）中心就是衙署中心、且绘制在衙署之后 → describeAt 必须先判宫城再判地标；地标测试用文庙（pois[1]），不能拿衙署（被宫城盖住，hover 会显示「宫城」）。
+- `describeAt` 遍历 `D.cells` 命中要跳过 `cover` 为 `out`/`river` 的 Voronoi 单元，否则田/路永远到不了。
+- 浏览器（Edge V8）与探针（Node V8）口数可能差个位数（18843 vs 18840）——`Math.pow` 末位差让个别户取整跨界，非逻辑分叉（户数/街区/几何哈希均一致）。
+- `peopleStats` 读 `cell.parcels`（由 `drawBlocks` 首次烘焙时生成）→ 只能在 render/bake 之后调用（探针 `load()` 末尾已跑 fit→render→bake）。
+
+## 6.43 POI 图标（抄 Maki）+ 路切房治本（抄 Cartographer clearOf）2026-12-20
+
+**抄源**：
+- **Maki**（`@mapbox/maki@8.2.0`，CC0-1.0）：22 个 15×15 SVG 的 `<path d>` 原样内嵌进原型 `const MAKI`（townhall/castle-jp/worship/buddhist/christian/shinto/muslim/shop/tower/ferry/harbor/gate/bridge/monument 等），未改形。许可见 `vendor/ofmp/style-presets/Maki-LICENSE.txt`。
+- **Cartographer `ctx.ts` 的 `placeable` / `clearOf`**：建筑放下去之前用 `corridors.clip` 裁掉越出路（河/墙/路）的部分，裁不干净就不放 —— 不是画完再擦。
+
+**参考图纠正**：暮雨 2026-12-20 给的图（`C:/Users/muyu/Pictures/2026-12-20 -202439.png`）是**必应地图**（图底 Microsoft/TomTom 水印），不是高德。必应图的关键：建筑浅灰轮廓贴路缘、路从建筑之间穿过、POI 彩色圆标+文字。
+
+**落地**：
+- POI 图标层：`drawPoiIcon()` 彩色圆底+白边+白色 Maki 图标；`poiIcon(kind)` 按文化分流（和风 castle/shinto、伊斯兰 muslim、西式 christian、东方 townhall/buddhist）；`ICON_COLOR` 按图标类给色。文庙/衙署/市集/鼓楼/渡口/码头/城门/桥/碑 全配图标；`addPoi` 加 icon 参数，`drawLabels` 里 dot 类画圆标、非 dot 类在文字上方画小圆标。**未改标注布局算法**（`layoutLabels` 判据不动）。
+- 路切房治本：旧 `drawBlocksMasked` 用 `destination-out` 按路走廊擦穿已画好的建筑 = 用路切房（擦穿半宽 5.8px，路面实际 2.9px，多切一圈）。先收紧到只擦路面（治标），再抄 `clearOf` 治本：
+  - `buildRoadCorridor()` 烘焙前建路廊段索引（streetGroups 的 runs，16/24px 格）；
+  - `clipRoofOfRoads(roof)`：屋顶放下去之前按路廊裁（clipHalf 保主体侧、退让 half+3），裁完仍被路中线穿（两侧各≥2 顶点且贴路）→ 整栋不画；
+  - `drawBlocks` 屋顶生成后过 `clipRoofOfRoads`，`bakeStatic` 直接调 `drawBlocks()`（撤销 `drawBlocksMasked`）。
+  - 户数统计在裁剪前（`BUILT_N`/`LOT_N` 不变，3858 户），`--people` 同源判据保持。
+- 可读判据 `roadCutStats()`（`probe_city_proto.mjs` 导出）：`before=801 → after=0`（跨路屋顶归零），`dropped=889`（23% 房子被剔除/裁掉 —— 建筑偏稀是当前观感欠账）。
+
+**验证**：`--look` / `--people` / `--grain` / `--p3` / `--cultures` 五项 `--gate` 全过；语法 `new Function` 通过；截图 `build/round-1220-poi/{zoom,after-cut,rootfix,rootfix-zoom8,final}.png`；8× 放大确认路从建筑之间穿过、无硬切断面。
+
+**坑 / 欠账**：
+- 参考图是必应不是高德 —— 看图先看图底水印，别凭印象。
+- 治本过程曾误判"Voronoi 同源能减少切房"：`?rawcell=1` 对照实验证明 rawVoronoi 跨路 78.2% 反而高于 rectify 74.0%，已撤销该开关；四边率 100% 保留。
+- `clipRoofOfRoads` 的整栋剔除必须放在 pass 循环**外**（放在 `if(!changed) break` 后、循环闭合前会漏掉未发生裁剪的栋）；路廊检测必须走空间索引（全量 segs 扫描 3858 栋 = 3.5 分钟）。
+- `roadCutStats()` 的 `crosses` 必须只查屋顶 bbox 附近路段（`nearPoly`），全量扫描会把远路段误判成跨路。
+- **当前观感欠账**：建筑被裁掉 23% 后偏稀、屋顶偏淡；离必应图的密集灰轮廓仍有差距 —— 下一轮观感项（不是路切房本身）。
+
+## 6.44 观感追平必应图第一批：建筑密度 / 浅灰轮廓 / 去暖配色（2026-12-20）
+
+**背景**：§6.43 治本后建筑被裁 889 栋（23%）偏稀、屋顶 `#d8d0c1` 米黄无描边；暮雨 12-20 二次反馈"继续"→ 对照必应图（图底 Microsoft/TomTom）追平三件。
+
+**改动**（全抄现成，不自造）：
+- **密度**：`clipRoofOfRoads` 退让 `half+3`→`half+0.5`（保住主体）、pass 3→8（多遍裁干净）；整栋剔除只剔宽路（`sg.half >= 2`，即 trunk/major），细巷（minor/alley）只裁不剔（1px 细线穿房视觉上是贴巷，不值得整栋删）；`gap` 内缩 1.0/1.15/1.3 → 0.7/0.8/0.9（房子贴得紧）。`dropped` 889→433，`roadCutStats` before 801 / after 470（细巷穿房保留，宽路跨路归零）。
+- **浅灰轮廓**：屋顶画完加 `ctx.strokeStyle='#bab8b0'; lineWidth=0.6` 描边（抄 OSM Carto `areaStrokeWidthPx 0.75` + 必应图浅灰轮廓）。
+- **去暖配色**：`ROOF_TONES` `#d8d0c1/#d4ccbd/#dbd3c5` → `#e0ded7/#dddbd3/#e2e0d9`（中性浅灰，去米黄）；`PAL.block` `#eae8e0` → `#e9e9e4`（街区底去暖）。
+
+**验证**：五项 `--gate` 全过；截图 `build/round-1220-poi/look2.png`（密度+轮廓）→ `look3.png`（去暖配色），人眼看建筑密集浅灰、贴路缘、POI 圆标清晰，明显接近必应图。备份 `build/backup-look-20261220-213741/`。
+
+**坑 / 下一步**：
+- 试过 `?rawcell=1`（回退矩形化）对照：rawVoronoi 跨路 78.2% 反高于 rectify 74.0%，开关已撤销、四边率 100% 保留。
+- 试过全量 segs 剔除：3858 栋 × 数千段 = 3.5 分钟；必须走空间索引（bbox 格）。
+- **未做（下一步整体配色项，不再零敲碎打）**：地标屋顶 `LM_ROOF` 仍是褐色系（东方古风遗留；暮雨已拍板司天多时代，非古风）；水色 `#b2dcf1` 偏亮蓝、官道土黄偏重（必应图水淡灰蓝、路白/浅灰）。四项要一起对标"多时代配色"，不是逐个试色。
+- 细巷穿房 `after=470` 是"提密度"的有意折中，宽路跨路仍归零；若必应图精细度要求更高，再单独开细巷几何层。
+
+## 6.45 多时代配色统一（2026-12-20；暮雨拍板司天多时代、非古风）
+
+**背景**：§6.44 后建筑追平必应图，但地标屋顶 `LM_ROOF` 全局褐瓦（东方古风遗留，西式/和风/伊斯兰也用）、大院 `drawEstate #c9b99f` 与寺院 `drawTeraCell #b6926a` 同样硬编码褐色、水色 `#b2dcf1` 亮蓝 —— 配色不跟时代/文化走，违背"司天多时代"拍板。
+
+**量测（不猜）**：用浏览器 canvas 读必应图（`C:/Users/muyu/Pictures/2026-12-20 -202439.png`，1206×800）高频色 → 建筑面 `#f9faf7`、轮廓 `#b0b0b0~#bcbcbc`、绿地 `#b0e5bd`、国道 `#ffc7a3`、POI 蓝 `#768df1`；与 OFMP `gray.style` 的 building `#e5e6eb`/edge `#d2d5dc`、water `#9dc8de` 吻合。取样脚本 `build/bing-sample/sample.html`。
+
+**改动**（全抄现成，按原型已有 `WALL_PAL` 模式）：
+- `LM_ROOF` 拆成 `LM_ROOF_BY_CULTURE`（eastern 原褐瓦保留 / western 灰石抄 gray.style / wa 中灰瓦 / islamic 浅砂石抄 bright.style），`lmRoofPal()` 按 `CFG.culture` 取色，`lmRoof()` 改用它；**不改 tone 分配、不改形体、不改选址**（`--cultures` forms 判据读 op 签名不读色）。
+- `drawEstate` 大院屋顶硬编码 `#c9b99f`/`rgba(118,102,78,.42)` → `lmRoofPal().mid` 的 fill/stroke；`drawTeraCell` 寺院 `#b6926a` → `lmRoofPal().dark`。
+- 水色全量统一到 OFMP gray.style `#9dc8de`（`PAL.water` / `MOAT_PAL.water` / 地标水景 ell），去亮蓝；路色未动（`--look` 主干对比判据读它）。
+- 和风瓦初抄 `dark.style #8e9296` 太暗（成片深灰压暗全图），调浅到中灰 `#c2c6ca`（在民居 `#e0ded7` 与 dark 之间分层）—— 不是发明，是 gray/bright 之间的灰阶。
+
+**验证**：四文化截图 `build/round-1220-poi/culture{,-2,-3}-*.png`，人眼看西式灰石/和风中灰瓦/伊斯兰浅砂石/东方褐瓦各自成套、水色淡灰蓝；五项 `--gate` 回归中。备份 `build/backup-look-20261220-213741/`。
+
+**坑 / 下一步**：
+- 和风瓦别抄 `dark.style` 的夜模式色（`#8e9296` 太暗）——浅色地图要用 gray/bright 之间的灰阶。
+- 水色改了 `PAL` + `MOAT_PAL` + 地标 ell 三处，全局替换要确认 0 残留亮蓝（`#b2dcf1`/`#8ac6e4`）。
+- **未做（下一步）**：官道土黄 `#f1e1b8` 仍偏重（必应图国道是橙 `#ffc7a3`，但司天官道是古代语义，未必该橙）；时代维度（stone/earth/ruin/open）的地标色还没分档，只做了文化维度。这两项要暮雨拍板方向再动，不自行试色。
+
+## 6.46 修订：配色按【时代/形制】走，不按文化走（2026-12-20 暮雨拍板）
+
+**推翻 §6.45 的文化配色**：暮雨 12-20 明确——司天是**通用发布产品**，"东方/西式/和风/伊斯兰"是现实文明分类、窄化，接入司天会垃圾，可能整个砍掉；"不要塞太多私人和窄化的东西"。我上一轮把 LM_ROOF 拆成四文化色表正是往窄化方向走，本轮纠正。
+
+**改动**：
+- `LM_ROOF_BY_CULTURE`（四文明色表）→ `LM_ROOF_BY_ERA`（stone/earth/ruin/open），`lmRoofPal()` 从 `CFG.culture` 改读 `CFG.era`；`drawEstate`/`drawTeraCell` 的大院/寺院屋顶也跟时代。无文化配色残留。
+- 时代色值抄现成：stone=gray.style 灰石 `#e5e6eb` / earth=WALL_PAL.earth 夯土 `#dccfae` / ruin=WALL_PAL.ruin 风化 `#e9e3d3` / open=必应量测 `#f9faf7`。**零自造色**。
+- 时代维度贯穿形制 + 配色 + 词表：`open` 档市政厅/学堂/市场/街 + 蓝灰现代色，`earth` 档县衙/城隍庙/草市 + 夯土褐。
+
+**验证**：四时代截图 `build/round-1220-poi/era-{stone,earth,ruin,open}.png`（人眼看土城夯土褐成套、开城蓝灰现代成套）；五项 `--gate` 全过（exit=0）。备份 `build/backup-era-20261220-225747/`。
+
+**架构欠账（暮雨提，未执行，需拍板）**：
+- **文化维度可能整个砍掉**：渗透 15 处（A1 场权/街距/面宽 `buildField`/`buildCity`/`parcelsOf`、P15 地标形体 `landmarkPlan`、P16 街坊结构 `assignDistricts`、词表 `wordsNow`、P17 人口 `OCC`、UI 下拉）。砍掉是架构级大工程，暮雨只说"可能"，未下施工令。
+- **关键判断（给暮雨）**：砍文化维度 ≠ 砍形态多样性。正确方向是把"文化"抽象成**参数化形态档**（场权 wob/turn/ring、街距 lane/main/blk、面宽 lotW、尽端巷比例等数值），由世界观配置驱动，而不是硬编码四个文明名。这样通用、不绑死现实文明，同时保住 P14~P16 的生成能力。等暮雨拍板再做。
+- 开城档下文化下拉形同虚设（词表被时代覆盖）——印证文化维度在通用产品里的冗余。
+
+
+---
+
+## 6.47 文化维度 → 参数化形态档（2026-12-21 暮雨拍板落地，取代 §6.46 欠账）
+
+**拍板原文**：「误操作。应为用户可自定义，只提供若干默认配置兜底，后续内容用户都可以自己改」+ 选项「UI 全参数面板」。
+
+**做了什么**（`prototype/map-bing-style.html`）：
+- **去掉现实文明硬编码**：`CFG.culture` / `CULTURE` 表 / `cultureNow()` 全部移除。代码里不再有 `culture==='eastern'` 这类分支，改读形态档字段：`formNow()`（场权 field / 街距 sep / blk / blind / lotW / court / estate）· `FORM.body`（形体）· `FORM.district`（街坊）· `FORM.palace`（中轴宫城）· `FORM.words`（词表）· `FORM.nameSpec`（命名池）· `FORM.people`（人口）。
+- **`FORM_PRESETS` 四套中性默认兜底**：`ortho`（正交里坊=原 eastern 基线）/ `concentric`（同心环市）/ `ridge`（脊街台地）/ `woven`（织巷内院）。数值/形体/街坊/词表/人口**逐字段沿用**原四文化数据 → 观感零退化（`--cultures` 读数与改前逐项一致：499/3858、环向 61.6%、尽端巷 35.1%、宗地 52px²）。
+- **UI 全参数面板**（左侧第二块 `.formpanel`）：预设下拉 + 13 个数值滑块（wob/turn/ring/ringReach/river/road/lane/main/blk/blind/lotW/court/estate）+ 形体/街坊/人口三下拉 + 宫城勾选 + 词表文本框 + 命名池文本框；滑块拖动只更新读数、松手 `change` 才重建（避免每帧 regen 卡死）；改任意字段 → `markCustom()` 标「自定义」→ `regen()`。
+- **localStorage 持久化**：`sitian-city-form-v1` 存 `{preset, form}`，「存浏览器」/「清除自定义」按钮；`?form=` URL 参数优先于本地存储（便于判据/复现）。
+- **probe 同步**：`--culture=` → `--form=`；`--cultures` 判据键改 `ortho/concentric/ridge/woven`（中文说明保留）；沙箱补 `localStorage` mock + `FORM`/`FORM_PRESETS`/`regenCity` 导出。
+
+**验证**：
+- 五项 `--gate` 全过（exit=0）：`--look`（公共空间/密度比/对比度/层级语义/街道渲染）· `--people`（户数同源/分组和/士农工商/hover 六处）· `--grain` · `--p3` · `--cultures`（四套形态全判据）。
+- **CDP 真机**（`build/verify_form_panel.py`，headless Edge）实测交互链路：切预设 `ortho→woven` 街区 499→213、改滑块 blind 0.6→0.9 街区 213→69、状态栏标签变「自定义」；localStorage 存→刷新→读回 lotW=1.4 保持（无 URL 参数时）。截图 `build/form-panel-shot.png` 人眼确认面板布局与地图渲染。
+- `new Function` 语法校验 11 个 script 块全通过。
+
+**改动文件**：`prototype/map-bing-style.html`、`scripts/tests/tools/probe_city_proto.mjs`、本文档。备份 `build/backup-morph-20261221/`。
+
+**未做（沿用旧决策）**：P4 产品接线（`cityPlan.js` 出 UI）仍未解禁；本轮只改原型，不动产品。
+
+---
+
+## 6.48 时代维度形体分档（2026-12-21，时代维度收尾；纯增量）
+
+**背景**：§6.46 / §6.47 只让时代管配色（`lmRoofPal`）+ 墙制 + 词表，地标形体仍全走形态档 `FORM.body` —— 开城也画院落。本轮补上时代形体：`ERA[era].lm` 非空时 `landmarkPlan` 按时代出形体，`stone` 仍走 `FORM.body`（基线不动）。
+
+**做了什么**（`prototype/map-bing-style.html`）：
+- `ERA` 表加 `lm` 字段：`stone: null` · `earth: 'earth'` · `ruin: 'ruin'` · `open: 'modern'`。`landmarkPlan` 在 helper 后先判 `eraNow().lm`，插三段时代形体：
+  - **earth 土城**：夯土矮屋单檐（县衙/城隍庙/草市）+ 望楼（`poly` 夯土台 + 望屋）；无 dome/spire/torii。
+  - **ruin 残城**：断墙段 + 半塌屋顶 + `poly` 瓦砾堆（旧衙/残庙/废市/残楼）。
+  - **modern 开城**：平顶楼 + 窗格（矩形阵列）+ 钟面椭圆 + 旗杆/操场；**零坡顶（roof op 数 = 0）**。
+- **中轴宫城仅砖石时代**：`buildPalaceAxis` 加 `if (eraNow().lm) return P;`（非 stone 不建宫城）。
+- UI 形态面板加「时代形体」只读行（`#fEraLm`：随形体方案 / 边地土城 / 残城废墟 / 现代平顶）；非砖石时代把 `body` 下拉标灰（`disabled`），`era` 切换时 `syncFormPanel()` 刷新。
+- probe `--eras` 判据加「时代形体」段：四档 op 签名互异 + 定向断言（石 roof≥10 无 dome/spire/torii · 土 poly≥1+roof≥1 · 残 poly≥3+roof≥1 · 开 roof=0+rect≥20+ell≥1）+ **宫城仅砖石**（`eraPalace.stone>0 && 其余=0`）。
+
+**验证（全实测）**：
+- `--eras --gate` exit=0：四档墙体/词表判据 + 时代形体全过。op 计数：stone roof 44/rect 18 · earth roof 25/rect 15/poly 1 · ruin roof 4/rect 16/poly 9 · open roof 0/rect 71/ell 1（stone 与 earth/ruin/open 宫城 op = 42/0/0/0）。
+- 其余六项 `--gate` 全 exit=0：`--cultures`（基线读数 499/3858 不变）· `--look` · `--people` · `--palace` · `--grain` · `--p3`。
+- **CDP 真机**（`build/shot_era_forms.py`）截四档全景 + 地标近景 `build/round-1221-eraform/{stone,earth,ruin,open}-{full,yamen}.png` 人眼确认：开城平顶雨格市政厅/钟楼/市场、土城夯土县衙/望楼、残城断墙瓦砾、砖石基线院落不变。
+- 面板接线 CDP 实测：`era=open` → `fEraLm=现代平顶` 且 `fbody.disabled=true`；切回 stone 恢复。`new Function` 语法校验通过。
+
+**改动文件**：`prototype/map-bing-style.html`、`scripts/tests/tools/probe_city_proto.mjs`、本文档。备份 `build/backup-eraform-20261221/`。
+
+**未做**：P4 产品接线仍未解禁；OFMP 建筑风格接线未动。
+
+---
+
+## 6.49 导出 SVG / PNG / JSON（2026-12-21，路线 A 终点环节）
+
+**做了什么**（`prototype/map-bing-style.html`；面板加「导出」行：PNG / SVG / JSON / 载入）：
+- **PNG**：`exportPNGDataURL(2)` —— `BAKE`（2× 静态层）+ 临时 `ctx` 调 `drawLabels()` → `3200×2200` dataURL。
+- **SVG**：`exportSVGString()` + `makeSvgCtx()` Canvas2D 录制器（只实现原型用到的子集：路径/弧/椭圆、fill/stroke、fillRect、clip→`<clipPath>`+嵌套 `<g clip-path>`、矩阵变换→元素 `transform="matrix(...)"`、文本 `<text>`、`drawImage`→内嵌 `<image>`、`setLineDash`/lineDashOffset、globalAlpha→`fill/stroke-opacity`、rgba/#rrggbbaa→hex+opacity）。按 `bakeStatic` 同序重放 `draw*` + `drawLabels` —— 与屏幕同源、同函数，只换 ctx。`drawPoiIcon` 加 `ctx.fillPathD(d)` 分支（Path2D 回读不了路径数据，SVG 模式下直录 Maki path d）。
+- **JSON**：`exportJSONText()` 存种子参数（`seed/era/skeleton/curvature/density/blockSize/pop/formPreset/form`，form 存完整形态档）；`applyExportJSON()` 载入回灌（`载入` 按钮 → 隐藏 file input → 套回 CFG/FORM/UI 并 `regen()`）。
+- 布局坑：导出按钮行把 `.panel` 撑宽到 243px、「载入」被 `formpanel`（left:224）压住（elementFromPoint 命中 formPanel）→ `.panel{width:196px}` + `.row.exp{flex-wrap:wrap}` + 小按钮，四键全部命中。
+
+**验证**：
+- `build/verify_export.py`（headless Edge CDP）：JSON 670B（字段齐）· PNG 7.3MB `3200×2200`（2.1s）· SVG 10.6MB：`path 68110 · rect 23781 · text 76 · clipPath 399 · image 1`，`ElementTree` 解析通过；SVG 独立载入浏览器截图 `build/round-1221-export/svg-render.png` 与 PNG 缩小图 `city-preview.png` 人眼比对一致（街/房/地标/标注/田/水系齐）。
+- JSON 回灌：改 `woven`+`open`（已建 2466/街区 213）导出 → 重载默认 → `applyExportJSON` → 读数回到 2466/213（≠ 默认 3858/499）✓。
+- 按钮：CDP `elementFromPoint` 四键命中 ✓；click 触发 `downloadWillBegin`（文件名 `sitian-city-20261214-stone-ortho.json`，710B）；headless 下浏览器下载停在 inProgress 不落盘（环境行为，非产品 bug；真实浏览器走 anchor download）。
+- 六项 `--gate` 回归全 exit=0（look / people / cultures / grain / p3 / eras）。
+
+**改动文件**：`prototype/map-bing-style.html`、`docs/plan/HANDOFF_20261214_city_map.md`、`docs/plan/MAP_VIEW_ROUTE_20261214.md`。备份 `build/backup-export-20261221/`。一次性脚本 `build/verify_export.py`。
+
+**未做**：SVG 中地形晕渲（`drawRelief`）以内嵌栅格 `<image>` 呈现（本来就来自 ImageData 采样）；SVG 里文字字体依赖本机字体（`Microsoft YaHei` 回退 sans-serif）。

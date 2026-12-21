@@ -128,7 +128,55 @@ street furniture, roof ridges) not present upstream.
 
 原型**不进应用安装包**（`package.json` 的 `build.files` 不含 `prototype/`），MIT 全文见第 6 节。
 
-## 9. 观感参考（未复制代码）
+## 9. OFMP（三模块整目录照搬）— MIT + ODbL + CC BY 4.0
+
+2026-12-19 暮雨拍板「能搬的都搬进来，禁止重复发明（还烂）。注意版权声明」：
+从 [ofoa/OFMP](https://github.com/ofoa/OFMP) 源码（MIT，Copyright (c) 2026 ofoa）
+**整目录照搬三个独立模块**到 `vendor/ofmp/`，保留全部原始 LICENSE / ATTRIBUTION / SOURCES / DATA-PROCESSING 文件。
+源证浅克隆在 `build/ofmp-probe/`（不进版本视野）；`vendor/` **不在 `package.json#build.files` 白名单，不进安装包**。
+
+| 本仓目录 | 上游来源 | 文件/体积 | 性质 | 数据许可 |
+|---|---|---|---|---|
+| `vendor/ofmp/name-generator/` | `src/name_generator/` | 25 文件 / 6.8MB | 整目录照搬（中日 + 6 类拉丁地名生成，多时代词表） | 词库 GeoNames **CC BY 4.0**；TGAZ 历史地名 **CC0-1.0**；中文城区 OSM 补充 **ODbL-1.0**；详见 `vendor/ofmp/name-generator/SOURCES.md` |
+| `vendor/ofmp/building/` | `src/building/` | 68 文件 / 35MB | 整目录照搬（8 风格 OSM 街区模板匹配建筑生成：china/japan/europe/north-america + global-commercial/office/industrial/mixed-residential） | 模板数据 © OpenStreetMap contributors，**ODbL-1.0**；详见 `vendor/ofmp/building/ATTRIBUTION.md`；vendored polygon-clipping 0.15.7（MIT+splaytree+robust-predicates+Apache-2.0 TS 辅助），许可全文在 `vendor/ofmp/building/src/vendor/` |
+| `vendor/ofmp/style-presets/` | `assets/style-presets/` | 8 文件 / 2.6MB | 整目录照搬（OSM/Gray/Bright/Dark 四套样式） | OSM Carto **CC0-1.0** + Maki + Temaki，各自许可全文在同目录 `*-LICENSE.txt` / `*.md` |
+| `vendor/ofmp/LICENSE` | `LICENSE` | MIT 全文 | 主代码许可 | Copyright (c) 2026 ofoa |
+
+```
+MIT License
+
+Copyright (c) 2026 ofoa
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+**必须保留的署名（数据层）**：
+- `© OpenStreetMap contributors`（ODbL-1.0，建筑模板 + 中文城区名）：<https://www.openstreetmap.org/copyright>
+- GeoNames（CC BY 4.0，地名词库）：<https://www.geonames.org/export/>
+- Harvard TGAZ（CC0-1.0，历史地名字符）：<https://gis.harvard.edu/temporal-gazetteer>
+
+**边界**：这次只搬源码资产，**产品侧未接线**（不读 `vendor/` 任何文件）。
+一旦接线进 `src/renderer/`（随包分发），必须：① 把上述署名提到 `版权与许可证.md` 与随包 `THIRD_PARTY_NOTICES.txt`；
+② 确认产品数据流吃得下 ODbL 数据形状（暮雨红线：**产品模块只吃本公司代码写出的数据形状**）——
+届时需把 OFMP 的 OSM 模板转成司天自造形状，或只保留算法不分发原始数据。
+
+## 10. 观感参考（未复制代码）
 
 - **OSM Carto**（openstreetmap-carto）：CC0 1.0 公有领域；`FIELD_COLOR` / `ROAD` 的配色与线宽习惯参考，未复制其 CartoCSS 文件。
 - **Watabou MFCG**：只作量级水平尺，未复制代码。
