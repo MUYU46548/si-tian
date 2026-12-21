@@ -704,14 +704,19 @@ async function main() {
   check('🔴 落库河的渲染路径也裁海岸线（features.js 的 drawRiverPathsLayer 必须调用裁剪）', () => {
     const file = path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'layers', 'features.js');
     const src = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-    const i = src.indexOf('function drawRiverPathsLayer');
-    const j = src.indexOf('function drawReliefIconsLayer');
-    assert(i > 0 && j > i, '找不到 drawRiverPathsLayer 的边界（改名了？同步改用例）');
+    // 2026-12-20：曲线构建搬进 `buildRiverCurveSteps`（首进分帧版），drawRiverPathsLayer 调它。
+    // 判据仍要求“落库河的渲染路径真的裁海岸线 + 越线长度单源”，只是跟着实现认 Builder。
+    const i = src.indexOf('function* buildRiverCurveSteps');
+    const j = src.indexOf('export function drawRiverPathsLayer');
+    const k = src.indexOf('function drawReliefIconsLayer');
+    assert(i > 0 && j > i && k > j, '找不到 buildRiverCurveSteps / drawRiverPathsLayer 的边界（改名了？同步改用例）');
     const body = src.slice(i, j);
     assert(body.indexOf('clipPolylineToCoast') >= 0,
-      'drawRiverPathsLayer 没有裁海岸线 —— 生成河会照旧画进海里（这一条就是 2026-11-04~05 的回归）');
+      'buildRiverCurveSteps 没有裁海岸线 —— 生成河会照旧画进海里（这一条就是 2026-11-04~05 的回归）');
     assert(body.indexOf('MOUTH_OVERSHOOT') >= 0,
       '越线长度没走 MOUTH_OVERSHOOT（又出现了魔法数 6 → 放行 p90 的捅进海）');
+    assert(src.slice(j, k).indexOf('buildRiverCurveSteps') >= 0,
+      'drawRiverPathsLayer 没有调用 buildRiverCurveSteps（裁过的曲线没被用上）');
     return '裁剪在落库渲染路径上，越线长度单源';
   });
 

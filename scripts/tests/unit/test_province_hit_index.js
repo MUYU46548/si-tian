@@ -35,6 +35,15 @@ function check(name, fn) {
     results.push({ name, ok: false, detail: (err && err.message) || String(err) });
   }
 }
+async function checkAsync(name, fn) {
+  try {
+    const detail = await fn();
+    results.push({ name, ok: true, detail: detail || '' });
+  } catch (err) {
+    results.push({ name, ok: false, detail: (err && err.message) || String(err) });
+  }
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function assert(cond, msg) { if (!cond) throw new Error(msg); }
 
 function pickTmpRoot() {
@@ -93,6 +102,7 @@ async function main() {
   const IDX = await import(pathToFileURL(path.join(tmp, 'provinceHitIndex.js')).href);
   const PS = await import(pathToFileURL(path.join(tmp, 'provinceShape.js')).href);
   assert(typeof IDX.buildProvinceHitIndex === 'function', 'buildProvinceHitIndex 没导出');
+  assert(typeof IDX.buildProvinceHitIndexChunked === 'function', 'buildProvinceHitIndexChunked 没导出（2026-12-21 后台预热）');
   assert(typeof IDX.hitProvince === 'function', 'hitProvince 没导出');
   assert(typeof IDX.createProvinceHitCache === 'function', 'createProvinceHitCache 没导出');
 
@@ -260,6 +270,72 @@ async function main() {
     assert(wrong && wrong.id === 'under', `正序模拟应命中 under（得到 ${wrong && wrong.id}）`);
     assert(IDX.hitProvince(index, 50, 50).id === 'over', '真实现必须命中 over');
     return '正序=under（错） / 真实现=over（对）';
+  });
+
+  // ── ⑨ 分块版（2026-12-21，拖动松手 312ms 长任务的根因修复）──────────────────
+  await checkAsync('buildProvinceHitIndexChunked：分块结果与同步版命中逐点一致，且真让出事件循环', async () => {
+    const terrain = [];
+    let seed = 7;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    for (let i = 0; i < 60; i++) {
+      const x = rnd() * 1200 - 600, y = rnd() * 900 - 450;
+      terrain.push({ id: 'c' + i, name: '块' + i, kind: 'land', points: circle(x, y, 20 + rnd() * 60, 12) });
+    }
+    const syncIdx = IDX.buildProvinceHitIndex(terrain);
+    let yields = 0;
+    const asyncIdx = await IDX.buildProvinceHitIndexChunked(terrain, {
+      budgetMs: 0, yieldFn: async () => { yields++; await sleep(0); },
+    });
+    assert(asyncIdx && asyncIdx.entries.length === syncIdx.entries.length, '分块版条目数应与同步版一致');
+    assert(yields > 10, `分块版应真的多次让出（实际 ${yields} 次）`);
+    let mismatches = 0;
+    for (let k = 0; k < 2000; k++) {
+      const x = rnd() * 1600 - 800, y = rnd() * 1200 - 600;
+      const a = IDX.hitProvince(syncIdx, x, y);
+      const b = IDX.hitProvince(asyncIdx, x, y);
+      if ((a && a.id) !== (b && b.id)) mismatches++;
+    }
+    assert(mismatches === 0, `分块/同步命中对拍有 ${mismatches} 处不一致`);
+    // 反向探针：shouldStop 触发必须返回 null（不能把半成品当索引交出去）
+    let ticks = 0;
+    const aborted = await IDX.buildProvinceHitIndexChunked(terrain, {
+      budgetMs: 0, yieldFn: async () => { ticks++; await sleep(0); }, shouldStop: () => ticks >= 2,
+    });
+    assert(aborted === null, 'shouldStop 触发后必须返回 null（取消不污染缓存）');
+    return `60 省：${mismatches} 处不一致；让出 ${yields} 次；shouldStop → null`;
+  });
+
+  // ── ⑩ 缓存 warm / scheduleWarm / cancelWarm ────────────────────────────────
+  await checkAsync('缓存后台预热：warm 落缓存、scheduleWarm 能建好、cancelWarm 阻止落缓存', async () => {
+    const terrain = [];
+    for (let i = 0; i < 12; i++) terrain.push({ id: 'w' + i, name: '预' + i, kind: 'land', points: circle(i * 80, 0, 25, 12) });
+    const c1 = IDX.createProvinceHitCache();
+    const warmed = await c1.warm(terrain, { budgetMs: 1000, yieldFn: async () => {} });
+    assert(warmed && c1.get(terrain) === warmed, 'warm 后 get 必须直接命中同一索引对象');
+    assert(c1.stats().cached === true, 'warm 后 stats 应报已缓存');
+    // scheduleWarm：独立缓存，下一拍建好
+    const c2 = IDX.createProvinceHitCache();
+    c2.scheduleWarm(terrain, { delayMs: 0, budgetMs: 1000, yieldFn: async () => {} });
+    await sleep(80);
+    assert(c2.stats().cached === true && !!c2.get(terrain), 'scheduleWarm 应在后台把索引建好并落缓存');
+    // cancelWarm：排了还没跑就取消 → 不落缓存
+    const c3 = IDX.createProvinceHitCache();
+    c3.scheduleWarm(terrain, { delayMs: 20, budgetMs: 1000, yieldFn: async () => {} });
+    c3.cancelWarm();
+    await sleep(80);
+    assert(c3.stats().cached === false, 'cancelWarm 后定时预热不应落缓存（卸载/换底图清理）');
+    // 换地形引用：warm 旧地形结果不得覆盖新地形缓存
+    const c4 = IDX.createProvinceHitCache();
+    const t2 = terrain.concat([{ id: 'extra', name: '多', kind: 'land', points: circle(1000, 0, 10, 8) }]);
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const pOld = c4.warm(terrain, { budgetMs: 0, yieldFn: async () => { await gate; } });
+    const idxNew = c4.get(t2);                    // 同步建新地形 → 作废旧地形的预热 token
+    release();
+    const oldResult = await pOld;
+    assert(oldResult === null, '地形换了之后旧预热必须作废（返回 null）');
+    assert(c4.get(t2) === idxNew, '新地形索引不被旧预热覆盖');
+    return 'warm 命中 / scheduleWarm 完成 / cancelWarm 阻止 / 换地形作废旧预热';
   });
 
   report(results);

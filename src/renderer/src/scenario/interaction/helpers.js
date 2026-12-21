@@ -384,8 +384,12 @@ function applyCanvasSize() {
   const w = canvasWrap.value.clientWidth;
   const h = canvasWrap.value.clientHeight;
   st.canvasDpr = dpr;
-  canvas.value.width = Math.round(w * dpr);
-  canvas.value.height = Math.round(h * dpr);
+  // 2026-12-20：尺寸没变就不要重领 width/height —— 给 <canvas> 赋同值也会清空位图；
+  // 首进分帧期间 ResizeObserver 的初始回调会走到这里，清了画布却同签名被吸收 → 只剩后半段。
+  const tw = Math.round(w * dpr);
+  const th = Math.round(h * dpr);
+  if (canvas.value.width !== tw) canvas.value.width = tw;
+  if (canvas.value.height !== th) canvas.value.height = th;
   canvas.value.style.width = w + 'px';
   canvas.value.style.height = h + 'px';
   return { w, h, dpr };

@@ -134,7 +134,9 @@ async function main() {
   check('⑤ 源码闸门：省界层真的接上了收口（不是写完没人调）', () => {
     const layer = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'layers', 'provinces.js'), 'utf8')
       .replace(/\r\n/g, '\n');
-    assert(/extendChainEndsToCoast\s*\(/.test(layer), 'provinces.js 没有调用 extendChainEndsToCoast');
+    // 2026-12-20：省界路径改成首进分帧的生成器版（同一份实现分段抽）；判据跟着认 Steps 名，
+    // 仍然要求省界层真的调了收口（不是写完没人调）。
+    assert(/extendChainEndsToCoastSteps\s*\(/.test(layer), 'provinces.js 没有调用 extendChainEndsToCoastSteps（分帧版收口）');
     assert(/edgeIndexFor\s*\(\s*terrain\s*\)/.test(layer), '收口没有拿原始共边索引判海岸（edgeIndexFor）');
     assert(/ringPointsForRender\s*\(/.test(layer), '收口没用填色同一串渲染环顶点（ringPointsForRender）');
     return '收口已接线';

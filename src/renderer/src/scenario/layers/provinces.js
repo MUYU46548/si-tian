@@ -15,14 +15,14 @@
 //   timeline, eraIndex, date, diffMode, mode, isStriped(tl, k, id, at), polityColor(sc, owner),
 //   provinceBBox(rp), selectedProvince, multiSelect, mergeProvId
 
-import { buildPolityOwnerLoops, buildPolityBorderChains } from '../polityBorders.js';
+import { buildPolityOwnerLoops, buildPolityBorderChains, buildPolityBorderChainsSteps } from '../polityBorders.js';
 import { landUnionFor } from '../landUnion.js';
 import { ringAreaCentroid } from '../../utils/polityLabels.js';
 import { mixCssColor } from '../../utils/colorMix';
-import { renderEdgeIndexFor, edgeIndexFor } from '../../utils/vertexSharing.js';
+import { renderEdgeIndexFor, edgeIndexFor, prepareRenderEdgeIndexSteps, prepareEdgeIndexSteps } from '../../utils/vertexSharing.js';
 import { provinceRings, ringPointsForRender } from '../../utils/provinceShape.js';
 import { pickProvinceBorderEdges } from '../../utils/provinceBorderEdges.js';
-import { extendChainEndsToCoast } from '../../utils/borderChainToCoast.js';
+import { extendChainEndsToCoast, extendChainEndsToCoastSteps } from '../../utils/borderChainToCoast.js';
 import { SEA_ZONE_BORDER_COLOR } from '../../utils/scenarioPalette.js';
 
 /** 颜色是否不透明（半透明色描边会变成可见的深色轮廓线） */
@@ -599,11 +599,12 @@ function offsetClosedPolyline(pts, d) {
   return out;
 }
 
-export function drawPolityBordersLayer(c, view) {
-  if (!view.baseMap || !view.baseMap.terrain) return;
-  if (typeof view.polityBorderEdges !== 'function') return;
+/** 2026-12-20 首进分帧：把“建缓存”与“逐势力组描边”拆开（prepare 一次 + 生成器可按组让帧） */
+export function* preparePolityBordersSteps(view) {
+  if (!view.baseMap || !view.baseMap.terrain) return null;
+  if (typeof view.polityBorderEdges !== 'function') return null;
   const edges = view.polityBorderEdges();
-  if (!edges || !edges.length) return;
+  if (!edges || !edges.length) return null;
   // 必须与 `polityBorderEdges()` 建边时**同一个数组**：`e.provs` 是它的下标
   const terrain = typeof view.rawTerrain === 'function' ? view.rawTerrain() : view.baseMap.terrain;
   // 归属只查一次（原来每个边端点都调 ownerKeyOf → 9 万次 time-line 查询，实测 62ms）。
@@ -622,6 +623,7 @@ export function drawPolityBordersLayer(c, view) {
     }
   }
   const ownerOf = (i) => ownerByIdx[i] || '';
+  yield;
   const cacheKey = `${view.colorMode || ''}|${view.diffMode || ''}|${view.eraIndex == null ? '' : view.eraIndex}|${view.date || ''}|${view.altStraight ? '1' : '0'}`;
   // 2026-12-16：国界六线也会在「省界到岸收口」修的那类漂移缺口处断开（用户截图 9 处缺口）。
   // 省界补线（同一串渲染环）里跨势力那些补段直接并进 owner loop 的边表 —— 只并补段，
@@ -684,6 +686,7 @@ export function drawPolityBordersLayer(c, view) {
     }
   }
   let owners = _bandOwnerCache.owners;
+  yield;
   if (!(_bandOwnerCache.edges === bandEdges && _bandOwnerCache.terrain === terrain && _bandOwnerCache.key === cacheKey)) {
     // 2026-12-14：按**势力**分组（不是按无序边链）—— 三国交界的同一点上，某个势力只有两条边
     // 经过它（X-Y、X-Z），按势力切断时它是 degree 2，链**连续穿过三叉口**；按无序边是 degree 3，
@@ -705,6 +708,7 @@ export function drawPolityBordersLayer(c, view) {
         group.list.push(e);
       }
     }
+    yield;
     owners = [];
     // 边的 a→b 是 `buildEdgeIndex` 里**第一个省**的环方向（第一个写入者），不是左右含义；
     // 但“第一省的内侧”由它自己的环朝向决定：CCW → 左侧，CW → 右侧；另一侧省相反。
@@ -768,10 +772,12 @@ export function drawPolityBordersLayer(c, view) {
         light: mixCssColor(col, '#ffffff', POLITY_LIGHT_MIX),
         dark: mixCssColor(col, '#000000', POLITY_DARK_MIX),
       });
+      yield;
     }
     _bandOwnerCache = { edges: bandEdges, terrain, key: cacheKey, owners };
+    yield;
   }
-  if (!owners || !owners.length) return;
+  if (!owners || !owners.length) return null;
   const weight = provinceBorderWeightFor(terrain, view.cameraScale);
   const avgPx = Number(weight && weight.avgPx) || 0;
   const bandScale = Math.max(0.28, Math.min(1, avgPx / POLITY_BAND_REF_PX));
@@ -823,22 +829,44 @@ export function drawPolityBordersLayer(c, view) {
         }
         addChainToPath(seam, smooth, !!loop.closed);
       }
-      seamByOwner.push({ seam: sp, light: o.light, dark: o.dark, clip: o.clip || null });
+      seamByOwner.push({ seam: sp, light: o.light, dark: o.dark, clip: o.clip || null,
+        w: o.loops.reduce((a, lp) => a + ((lp.smooth && lp.smooth.length) || 0), 0) || 1 });
+      yield;
     }
     bandPaths = { lights: hasClip ? null : lights, darks: hasClip ? null : darks, seam, seamByOwner, hasClip };
     _bandOwnerCache.offsetKey = offsetKey;
     _bandOwnerCache.offsetData = bandPaths;
   }
-  c.save();
-  // 2026-12-14：0 度断头用圆头（butt 时两条链在省交界会留一个楔形缺口 —— 用户看到的“条带断裂”）。
-  // 2026-12-19：有本势力裁剪时，圆头多出的部分会裁到本势力一侧/海岸线上，不再卷成钩。
-  c.lineCap = 'round';
-  c.lineJoin = 'round';
+  return { bandPaths, lightW, darkW, seamW, lightBand, darkBand };
+}
+
+/** 同步入口：一次抽干 prepare 生成器（旧调用方/测试不变） */
+export function preparePolityBordersLayer(view) {
+  const it = preparePolityBordersSteps(view);
+  let r = it.next();
+  while (!r.done) r = it.next();
+  return r.value;
+}
+
+/**
+ * 逐势力组描边（每个 yield 是一次可让帧的边界；不在 yield 间持有 canvas save 栈）。
+ * 2026-12-14：0 度断头用圆头（butt 时两条链在省交界会留一个楔形缺口 —— 用户看到的“条带断裂”）。
+ * 2026-12-19：有本势力裁剪时，圆头多出的部分会裁到本势力一侧/海岸线上，不再卷成钩。
+ */
+export function* drawPolityBordersPrepared(c, data) {
+  const { bandPaths, lightW, darkW, seamW, lightBand, darkBand } = data;
   if (bandPaths.hasClip) {
     // 每个势力色组：沿中线描「深外缘 → 浅带」，裁到本势力这一侧；半幅带子即成形。
-    for (const b of bandPaths.seamByOwner || []) {
-      if (!b.clip) continue;
+    const clipped = (bandPaths.seamByOwner || []).filter((b) => b && b.clip);
+    let totalW = 0;
+    for (const b of clipped) totalW += b.w || 1;
+    // 2026-12-20 首进分帧：按几何量分成 12 段，每段结束强制让一帧（整层一次画完的栅格化 ~0.5s）。
+    const targetW = Math.max(1, totalW / 12);
+    let accW = 0;
+    for (const b of clipped) {
       c.save();
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
       c.clip(b.clip);
       c.strokeStyle = b.dark;
       c.lineWidth = darkBand;
@@ -847,16 +875,34 @@ export function drawPolityBordersLayer(c, view) {
       c.lineWidth = lightBand;
       c.stroke(b.seam);
       c.restore();
+      accW += b.w || 1;
+      if (accW >= targetW) { accW = 0; yield 'frame'; } else yield;
     }
+    if (accW > 0) yield 'frame';
   } else {
     // 没有省路径（单测/旧环境 stub）：沿用旧偏移画法
+    c.save();
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
     for (const [color, path] of bandPaths.lights || []) { c.strokeStyle = color; c.lineWidth = lightW; c.stroke(path); }
     for (const [color, path] of bandPaths.darks || []) { c.strokeStyle = color; c.lineWidth = darkW; c.stroke(path); }
+    c.restore();
+    yield 'frame';
   }
+  c.save();
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
   c.strokeStyle = POLITY_SEAM_COLOR;
   c.lineWidth = seamW;
   c.stroke(bandPaths.seam);
   c.restore();
+  yield 'frame';
+}
+
+export function drawPolityBordersLayer(c, view) {
+  const data = preparePolityBordersLayer(view);
+  if (!data) return;
+  for (const _ of drawPolityBordersPrepared(c, data)) { void _; }
 }
 
 /**
@@ -1062,12 +1108,20 @@ function sharedSeaZoneBorderPath(terrain) {
  * （`utils/borderChainToCoast.js`，只补画、不动几何与填充）。
  */
 let _provBorderSharedCache = { terrain: null, skipSea: null, noSmooth: null, path: null, edges: 0, chains: 0, ext: 0, peEdges: null, extendedChains: null };
-function sharedProvinceBorderPath(terrain, skipSea) {
+const _borderClock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+/**
+ * 2026-12-20 首进分帧：`sharedProvinceBorderPath` 的分段版 —— 共边索引（渲染 + 原始）先分段建好，
+ * 再按省/按链分批拼 Path2D（每 8 省 / 16 链 / 4ms 让一次）。输出的缓存对象与同步路径逐字段相同；
+ * 同步 `sharedProvinceBorderPath` 把同一生成器抽干（只有一份实现）。
+ */
+export function* sharedProvinceBorderPathSteps(terrain, skipSea) {
   const noSmooth = (typeof window !== 'undefined' && !!window.__RING_NO_SMOOTH__) ? 1 : 0;
   const hit = _provBorderSharedCache;
   if (hit.terrain === terrain && hit.skipSea === skipSea && hit.noSmooth === noSmooth) return hit;
+  yield* prepareRenderEdgeIndexSteps(terrain);
   const index = renderEdgeIndexFor(terrain);
   const edges = pickProvinceBorderEdges(index, terrain, { skipSea });
+  yield 'provinceBorders.edges';
   const path = (typeof Path2D === 'function') ? new Path2D() : null;
   let chains = 0;
   let ext = 0;
@@ -1076,7 +1130,9 @@ function sharedProvinceBorderPath(terrain, skipSea) {
     // 判「到岸」用**原始共边索引**（原始格点逐位相同，拓扑准，不受平滑漂移影响）。
     const rings = [];
     const rawRings = [];
-    for (const p of terrain) {
+    let last = _borderClock();
+    for (let pi = 0; pi < terrain.length; pi++) {
+      const p = terrain[pi];
       const rs = [], rr = [];
       for (const r of provinceRings(p)) {
         rs.push(ringPointsForRender(r) || []);
@@ -1084,11 +1140,15 @@ function sharedProvinceBorderPath(terrain, skipSea) {
       }
       rings.push(rs);
       rawRings.push(rr);
+      if ((pi & 7) === 7 || _borderClock() - last >= 4) { yield 'provinceBorders.rings'; last = _borderClock(); }
     }
-    const extended = extendChainEndsToCoast(buildPolityBorderChains(edges), {
+    yield* prepareEdgeIndexSteps(terrain);
+    const chainsList = yield* buildPolityBorderChainsSteps(edges);
+    const extended = yield* extendChainEndsToCoastSteps(chainsList, {
       rings, rawRings, rawIndex: edgeIndexFor(terrain),
     });
     ext = extended.extendedEnds;
+    yield 'provinceBorders.extend';
     // 2026-12-16：同一条补线可能被缺口两端各补一次。逐段按量化端点去重 ——
     // 重叠段在一条 path 里会叠两次 66% 透明度，变成用户截图里「粗黑线」。
     const segSeen = new Set();
@@ -1097,26 +1157,56 @@ function sharedProvinceBorderPath(terrain, skipSea) {
       const kb = `${Math.round(b.x * 1000)}|${Math.round(b.y * 1000)}`;
       return ka < kb ? ka + '~' + kb : kb + '~' + ka;
     };
+    let lastPath = _borderClock();
+    let ci = 0;
     for (const ch of extended.chains) {
       const pts = ch && ch.pts;
-      if (!pts || pts.length < 2) continue;
-      let pen = false;
-      for (let i = 1; i < pts.length; i++) {
-        const a = pts[i - 1], b = pts[i];
-        if (a.x === b.x && a.y === b.y) continue;
-        const sk = segKeyOf(a, b);
-        if (segSeen.has(sk)) { pen = false; continue; }
-        segSeen.add(sk);
-        if (!pen) { path.moveTo(a.x, a.y); pen = true; }
-        path.lineTo(b.x, b.y);
+      if (pts && pts.length >= 2) {
+        let pen = false;
+        for (let i = 1; i < pts.length; i++) {
+          const a = pts[i - 1], b = pts[i];
+          if (a.x === b.x && a.y === b.y) continue;
+          const sk = segKeyOf(a, b);
+          if (segSeen.has(sk)) { pen = false; continue; }
+          segSeen.add(sk);
+          if (!pen) { path.moveTo(a.x, a.y); pen = true; }
+          path.lineTo(b.x, b.y);
+        }
+        chains += 1;
       }
-      chains += 1;
+      ci += 1;
+      if ((ci & 15) === 0 || _borderClock() - lastPath >= 4) { yield 'provinceBorders.path'; lastPath = _borderClock(); }
     }
     _provBorderSharedCache = { terrain, skipSea, noSmooth, path, edges: edges.length, chains, ext, peEdges: edges, extendedChains: extended.chains };
     return _provBorderSharedCache;
   }
   _provBorderSharedCache = { terrain, skipSea, noSmooth, path, edges: edges.length, chains, ext, peEdges: edges, extendedChains: null };
   return _provBorderSharedCache;
+}
+function sharedProvinceBorderPath(terrain, skipSea) {
+  const it = sharedProvinceBorderPathSteps(terrain, skipSea);
+  let r = it.next();
+  while (!r.done) r = it.next();
+  return r.value;
+}
+
+/**
+ * 2026-12-20 首进分帧：`drawProvinceBordersLayer` 之前先把共边路径缓存分段建好。
+ * 同步绘制（`altStraight` 直线回退）不走这里 —— 那条路用的是 `provincePathFor`（landUnion 预热已覆盖）。
+ */
+export function* prepareProvinceBorderSteps(view) {
+  if (!view || !view.baseMap || !view.baseMap.terrain) return;
+  const terrain = typeof view.rawTerrain === 'function' ? view.rawTerrain() : view.baseMap.terrain;
+  if (!Array.isArray(terrain) || !terrain.length) return;
+  if (view.altStraight) return;
+  if (typeof Path2D !== 'function' || typeof Path2D.prototype.addPath !== 'function') return;
+  const it = sharedProvinceBorderPathSteps(terrain, true);
+  let r = it.next();
+  while (!r.done) { yield r.value; r = it.next(); }
+  if (view.rasterLayer === 'landsea') {
+    const seaShared = sharedSeaZoneBorderPath(terrain);
+    if (seaShared && seaShared.path && seaShared.edges > 0) yield 'provinceBorders.sea';
+  }
 }
 
 /**

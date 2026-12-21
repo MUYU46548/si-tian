@@ -190,6 +190,29 @@ async function writeProjectFile(filePath, projectOrText, { backup = true, keep =
 }
 
 /**
+ * 高度图通道归一的唯一实现在渲染侧 `src/renderer/src/utils/heightmapAccess.js`
+ * （纯函数、无相对 import —— 渲染进程装载口与 Node 单测都用它）。
+ * 主进程是 CJS 且打包后不会带入整棵 renderer 源码，所以：
+ *   · 把这一份文件列进 electron-builder files（见 package.json build.files）；
+ *   · 运行时读文件正文、用 data URL 动态 import 同一份实现（与 Node 单测同一加载法）。
+ * 加载失败不阻塞打开（渲染侧装载口还会兜底归一，只是慢一点）。
+ */
+let heightmapSharedPromise = null;
+function loadHeightmapShared() {
+  if (!heightmapSharedPromise) {
+    heightmapSharedPromise = (async () => {
+      const p = path.join(__dirname, '..', '..', 'renderer', 'src', 'utils', 'heightmapAccess.js');
+      const src = await fs.readFile(p, 'utf-8');
+      return import('data:text/javascript;base64,' + Buffer.from(src, 'utf8').toString('base64'));
+    })().catch((e) => {
+      console.warn('[project] 共享高度图归一模块加载失败（渲染侧仍会兜底）:', e);
+      return null;
+    });
+  }
+  return heightmapSharedPromise;
+}
+
+/**
  * 读取项目文件（只解析，不校验 —— 校验在渲染进程的 projectSchema）。
  * @returns {{ success: true, filePath, project, bytes, mtime }}
  */
@@ -204,6 +227,34 @@ async function readProjectFile(filePath) {
     bytes: Buffer.byteLength(raw, 'utf8'),
     mtime: stat.mtime.toISOString(),
   };
+}
+
+/**
+ * 打开项目专用的读取形态（2026-12-21，卡：openProject 主线程长任务）：
+ * 不再把整份项目对象经 structured clone 交给渲染进程（大项目里 30 万格高度图的对象形通道
+ * 会让渲染进程主线程卡 1.4s），而是：
+ *   · `projectText` = 去掉底图高度图通道后的项目 JSON 文本（字符串过 IPC 只拷字节）；
+ *   · `heightmapChannels` = 已归一成 typed array 的通道（按二进制拷贝）。
+ * 渲染进程 `materializeOpenResult()` 把通道挂回再用 `adopt()` 装载 —— 数据与
+ * “原样解析 + 装载口归一”完全一致（单测 `test_heightmap_access.js` 守 摘→挂 往返）。
+ */
+async function readProjectForOpen(filePath) {
+  const read = await readProjectFile(filePath);
+  const project = read.project;
+  let heightmapChannels = [];
+  try {
+    const shared = await loadHeightmapShared();
+    if (shared && typeof shared.extractProjectHeightmapChannels === 'function') {
+      heightmapChannels = shared.extractProjectHeightmapChannels(project);
+    }
+  } catch (e) {
+    console.warn('[project] 打开前的高度图通道归一失败（渲染侧兜底）:', e);
+  }
+  const projectText = JSON.stringify(project);
+  // 注意：不要把 `project` 对象一起带回 IPC（它会随 structured clone 整份序列化 —— 大项目
+  // 光是底图高度图通道就有 30 万格对象键，渲染进程主线程会卡 1.4s，等于白做）。
+  const { project: _project, ...meta } = read;
+  return { ...meta, projectText, heightmapChannels };
 }
 
 /** 在 dir 内新建项目文件；同名时自动追加 -2 / -3 …（绝不覆盖已有项目） */
@@ -726,7 +777,7 @@ function registerProjectHandlers(deps) {
         if (res.canceled || !res.filePaths || !res.filePaths[0]) return { success: false, canceled: true };
         target = res.filePaths[0];
       }
-      const read = await readProjectFile(target);
+      const read = await readProjectForOpen(target);
       // 数据安全：打开时留一份“会话基线”（覆盖式，1 份，不参与轮转）
       //   → 本次会话里无论自动保存刷了多少次，“打开时的样子”永远能取回。
       // ⚠️ 基线失败**不阻塞打开**，但也**不能静默**（2026-09-24 修）：用户会以为有回滚点，
@@ -939,6 +990,7 @@ module.exports = {
   atomicWriteJson,
   writeProjectFile,
   readProjectFile,
+  readProjectForOpen,
   createProjectFile,
   listProjectFiles,
   isGitRepo,

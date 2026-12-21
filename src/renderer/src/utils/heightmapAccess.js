@@ -89,17 +89,37 @@ export function hasGrid(heightmap) {
  *     一次涂抹就把 h/temp/prec/biome 换成空数组 → 整张高度图被清空（实测 25000 格 → 0）。
  * 装载口必须把对象形状还原（数组与 typed array 原样保留；旧项目数组不受影响）。
  *
- * @param {object|null} heightmap
- * @returns {object|null} 同一个 heightmap（就地换掉通道）
+ * 口径（2026-12-21 定，主进程与渲染进程共用这**唯一一份**）：
+ *   · 只有形如 `{"0":…, "1":…}` 的普通对象会被转换；数组与 typed array 原样保留（旧项目数组不受影响）；
+ *   · 缺通道不补；长度按 `grid.points.length`，拿不到时退回对象键数；
+ *   · null / undefined 格按 0 处理。
+ *
+ * ⚠️ 本文件必须保持**无相对 import**（纯函数 + 自包含）：主进程 `handlers/projectHandler.js`
+ *    打开项目时会读这个文件、用 data URL 动态 import 同一份实现来预归一通道（它本身是 CJS，
+ *    且打包后只带这一份文件）；Node 单测/工具也一直用 data URL 加载它。
+ *    往里加 import 会同时打断主进程与这些用例（2026-12-21 踩过：加过一次相对 import 立刻红）。
  */
-const HEIGHTMAP_CHANNEL_CTORS = {
-  h: Float32Array, temp: Float32Array, prec: Float32Array,
-  biome: Uint8Array, culture: Uint8Array, religion: Uint8Array,
-};
+export const HEIGHTMAP_CHANNEL_CTORS = Object.freeze({
+  h: Float32Array,
+  temp: Float32Array,
+  prec: Float32Array,
+  biome: Uint8Array,
+  culture: Uint8Array,
+  religion: Uint8Array,
+});
+
+export const HEIGHTMAP_CHANNEL_KEYS = Object.freeze(Object.keys(HEIGHTMAP_CHANNEL_CTORS));
+
+/**
+ * 把高度图的逐格通道统一成 typed array（就地换掉通道）。
+ * @param {object|null} heightmap
+ * @returns {object|null} 同一个 heightmap
+ */
 export function normalizeHeightmapChannels(heightmap) {
   if (!heightmap || typeof heightmap !== 'object') return heightmap;
   const n = heightmap.grid && Array.isArray(heightmap.grid.points) ? heightmap.grid.points.length : 0;
-  for (const [key, Ctor] of Object.entries(HEIGHTMAP_CHANNEL_CTORS)) {
+  for (const key of HEIGHTMAP_CHANNEL_KEYS) {
+    const Ctor = HEIGHTMAP_CHANNEL_CTORS[key];
     const v = heightmap[key];
     if (v === undefined || v === null) continue;
     if (ArrayBuffer.isView(v) || Array.isArray(v)) continue;
@@ -113,6 +133,57 @@ export function normalizeHeightmapChannels(heightmap) {
     heightmap[key] = out;
   }
   return heightmap;
+}
+
+/**
+ * IPC 传输用（主进程读盘口）：把项目里底图高度图的通道归一成 typed array，并从项目对象上摘下来，
+ * 返回摘下来的通道清单（`[{ baseMapKey, key, data }]`），由渲染进程用
+ * `attachProjectHeightmapChannels` 原样挂回去。
+ *
+ * 为什么摘：归一后的 typed array 不能再跟着项目 JSON 走文本（会被序列化成对象丢 length）；
+ * 单独放进 IPC 返回值的二进制字段里跨进程按字节拷贝，项目结构与语义不变。
+ * 原位留 null 占位的理由：projectText 的键顺序可与原文件一致（挂回赋给已有键不改顺序）。
+ *
+ * @param {object} project
+ * @returns {{baseMapKey: string, key: string, data: ArrayBufferView}[]}
+ */
+export function extractProjectHeightmapChannels(project) {
+  const channels = [];
+  const maps = project && project.scenarios && project.scenarios.baseMaps;
+  if (!maps || typeof maps !== 'object') return channels;
+  for (const [baseMapKey, bm] of Object.entries(maps)) {
+    const hm = bm && bm.heightmap;
+    if (!hm || typeof hm !== 'object') continue;
+    normalizeHeightmapChannels(hm);
+    for (const key of HEIGHTMAP_CHANNEL_KEYS) {
+      const v = hm[key];
+      if (ArrayBuffer.isView(v)) {
+        channels.push({ baseMapKey, key, data: v });
+        hm[key] = null;
+      }
+    }
+  }
+  return channels;
+}
+
+/**
+ * 渲染进程装载口：把 `extractProjectHeightmapChannels` 摘下来的通道挂回项目对象（就地）。
+ * 挂回后与直接从文件解析 + 归一的形状一致（通道为 typed array，键顺序不变）。
+ *
+ * @param {object} project
+ * @param {{baseMapKey: string, key: string, data: ArrayBufferView}[]} channels
+ * @returns {object} 同一个 project
+ */
+export function attachProjectHeightmapChannels(project, channels) {
+  const maps = project && project.scenarios && project.scenarios.baseMaps;
+  for (const item of channels || []) {
+    if (!item || typeof item !== 'object') continue;
+    const bm = maps && maps[item.baseMapKey];
+    if (bm && bm.heightmap && typeof bm.heightmap === 'object') {
+      bm.heightmap[item.key] = item.data;
+    }
+  }
+  return project;
 }
 
 /**

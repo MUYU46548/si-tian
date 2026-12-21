@@ -56,6 +56,13 @@ const SEA_AREA = (() => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 6;
 })();
+// 2026-12-21（用户：“EU4 中是非常平直的多边形”）：海-海分界直线化容差 = spacing × 该值（0 = 关）
+const SEA_STRAIGHT = (() => {
+  const v = arg('sea-straight', '');
+  if (v === '') return 1.25;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : 1.25;
+})();
 // 2026-12-19：地图范围（1 全球 / 0 局部）+ 边缘摆动 + 高纬破碎（与 genDefaults 同口径，可命令行覆盖）
 const MAP_SCOPE = arg('map-scope', '') === '0' ? 0 : 1;
 const EDGE_WOBBLE = arg('edge-wobble', '') === '' ? null : Number(arg('edge-wobble', ''));
@@ -165,7 +172,11 @@ async function main() {
     provinceCount: provinces.count,
     rng: rngOf(SEED + 5),
   });
-  const seaGeo = buildSeaZoneGeometry(cells, sea, { smoothIters: SMOOTH, rdpEps: RDP_EPS });
+  const seaGeo = buildSeaZoneGeometry(cells, sea, {
+    smoothIters: SMOOTH,
+    rdpEps: RDP_EPS,
+    innerRdpEps: SPACING * SEA_STRAIGHT,
+  });
   console.log(`[4/6] rings/coast ${Date.now() - t3}ms · ${rings.rings.length} 环 / ${coastRings.length} 海岸 / 海区 ${sea.count}（近海 ${sea.stats.coastalZones} / 内海 ${sea.stats.inlandZones} / 远海 ${sea.stats.openZones}）`);
 
   const padj = provinceAdjacency(cells, provinces.labels, provinces.count);

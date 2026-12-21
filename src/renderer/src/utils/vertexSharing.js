@@ -146,7 +146,12 @@ const EDGE_ID_BASE = 67108864;
  * 额外在返回的 Map 上挂 `lookupEdge(a, b)` —— 用内部顶点 id 表查边，供 `borderChainToCoast`
  * 按原始端点判海岸（它以前自己拼字符串键，正好是热点）。
  */
-function buildEdgeIndexNumeric(provinces, { quantum = VERTEX_QUANTUM, render = false } = {}) {
+/**
+ * 数字键共边索引的**分段构建器**（2026-12-20 首进分帧）：与同步版本逐条同一套遍历/同一套 id 表，
+ * 只是每 16 省或 4ms 让一次（`yield`）。同步 `buildEdgeIndexNumeric` 把同一个生成器抽干 →
+ * 只有一份实现，不会出现“同步一套、分帧一套”。
+ */
+function* buildEdgeIndexNumericSteps(provinces, { quantum = VERTEX_QUANTUM, render = false } = {}) {
   const index = new Map();
   const rows = new Map();          // qx -> Map<qy, 顶点 id>
   let nextId = 1;
@@ -165,7 +170,11 @@ function buildEdgeIndexNumeric(provinces, { quantum = VERTEX_QUANTUM, render = f
     const row = rows.get(Math.round(x / quantum));
     return row === undefined ? undefined : row.get(Math.round(y / quantum));
   };
-  (provinces || []).forEach((prov, provIdx) => {
+  const list = Array.isArray(provinces) ? provinces : [];
+  const clock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+  let last = clock();
+  for (let provIdx = 0; provIdx < list.length; provIdx++) {
+    const prov = list[provIdx];
     for (const ring of provinceRings(prov)) {
       // 与字符串键版同一口径：render=true 用画布实际描的平滑环
       const pts = (render ? (ringPointsForRender(ring) || (ring && ring.points)) : (ring && ring.points)) || [];
@@ -191,7 +200,8 @@ function buildEdgeIndexNumeric(provinces, { quantum = VERTEX_QUANTUM, render = f
         if (!e.provs.includes(provIdx)) e.provs.push(provIdx);
       }
     }
-  });
+    if ((provIdx & 15) === 15 || clock() - last >= 4) { yield 'edgeIndex'; last = clock(); }
+  }
   Object.defineProperty(index, 'lookupEdge', {
     enumerable: false,
     value: (a, b) => {
@@ -203,6 +213,13 @@ function buildEdgeIndexNumeric(provinces, { quantum = VERTEX_QUANTUM, render = f
     },
   });
   return index;
+}
+
+function buildEdgeIndexNumeric(provinces, opts = {}) {
+  const it = buildEdgeIndexNumericSteps(provinces, opts);
+  let r = it.next();
+  while (!r.done) r = it.next();
+  return r.value;
 }
 
 /**
@@ -244,6 +261,36 @@ export function renderEdgeIndexFor(terrain, { quantum = VERTEX_QUANTUM } = {}) {
   const index = buildEdgeIndex(terrain, { quantum, render: true, numericKeys: true });
   if (quantum === VERTEX_QUANTUM) _renderEdgeIndexCache = { terrain, index };
   return index;
+}
+
+/**
+ * 2026-12-20 首进分帧：把带渲染平滑的共边索引分段建好（缓存命中零成本）。
+ * 建完写入同一个引用缓存，之后 `renderEdgeIndexFor` 与同步路径拿到的是**同一个**对象。
+ */
+export function* prepareRenderEdgeIndexSteps(terrain, { quantum = VERTEX_QUANTUM } = {}) {
+  if (quantum === VERTEX_QUANTUM && _renderEdgeIndexCache && _renderEdgeIndexCache.terrain === terrain) {
+    return _renderEdgeIndexCache.index;
+  }
+  const it = buildEdgeIndexNumericSteps(terrain, { quantum, render: true });
+  let r = it.next();
+  while (!r.done) { yield r.value; r = it.next(); }
+  if (quantum === VERTEX_QUANTUM) _renderEdgeIndexCache = { terrain, index: r.value };
+  return r.value;
+}
+
+/**
+ * 2026-12-20 首进分帧：原始（未平滑）共边索引的分段构建（`extendChainEndsToCoast` 判海岸用）。
+ * 与 `edgeIndexFor` 共用同一份引用缓存。
+ */
+export function* prepareEdgeIndexSteps(terrain, { quantum = VERTEX_QUANTUM } = {}) {
+  if (quantum === VERTEX_QUANTUM && _edgeIndexCache && _edgeIndexCache.terrain === terrain) {
+    return _edgeIndexCache.index;
+  }
+  const it = buildEdgeIndexNumericSteps(terrain, { quantum, render: false });
+  let r = it.next();
+  while (!r.done) { yield r.value; r = it.next(); }
+  if (quantum === VERTEX_QUANTUM) _edgeIndexCache = { terrain, index: r.value };
+  return r.value;
 }
 
 /**

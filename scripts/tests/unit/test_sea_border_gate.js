@@ -140,6 +140,8 @@ async function main() {
     '}',
     'export function renderEdgeIndexFor(terrain) { return buildEdgeIndex(terrain); }',
     'export function edgeIndexFor(terrain) { return buildEdgeIndex(terrain); }',
+    'export function* prepareRenderEdgeIndexSteps(terrain) { return renderEdgeIndexFor(terrain); }',
+    'export function* prepareEdgeIndexSteps(terrain) { return edgeIndexFor(terrain); }',
     '',
   ].join('\n'));
   // 2026-12-14 顺手补一个**早就红了**的洞：provinces.js 从 2026-12-11 起 import
@@ -350,7 +352,9 @@ async function main() {
   //    前者是已下线的像素材质口径、后者现在是**分组**要用的归属（不是取色），都已删除。）
   check('k 国界带取色必须与省填色同源（EU4 斜线不许绿国蓝带）', () => {
     const src = fs.readFileSync(SRC, 'utf8').replace(/\r\n/g, '\n');
-    const start = src.indexOf('export function drawPolityBordersLayer');
+    // 2026-12-20：建缓存搬到 preparePolityBordersSteps、描边搬到 drawPolityBordersPrepared（首进分帧），
+    // 取色同源这条判据覆盖“准备 + 描边”两段（不代表放宽）。
+    const start = src.indexOf('export function* preparePolityBordersSteps');
     const end = src.indexOf('export function provinceBorderWeightFor');
     assert(start >= 0 && end > start, '找不到 drawPolityBordersLayer');
     const fn = src.slice(start, end);

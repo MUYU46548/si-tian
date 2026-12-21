@@ -121,6 +121,11 @@ def source_gates():
     # 2026-10-31：绘制与河网动作已搬进 scenario/{layers,interaction}/* —— 判据读合集
     from lib.rsrc import render_src_code_only as _rsrc_all
     sc = _rsrc_all()
+    # 2026-12-20：首进分帧把“层调用/预热（landMask）”搬进 scenario/layerPrep.js，
+    # 掩膜缓存搬进 scenario/landMaskCache.js（rsrc 合集只收 layers/interaction）——
+    # 闸门跟着实现读这两份，守的东西不变（导入河必须裁海岸线 + 自带河受 showRiverBase 管）。
+    for _extra in ('layerPrep.js', 'landMaskCache.js'):
+        sc += _code_only(_read('src/renderer/src/scenario/' + _extra))
     se = _code_only(_read('src/renderer/src/store/geodataModules/scenarioEditing.js'))
     rt = _code_only(_read('src/renderer/src/utils/riverTrace.js'))
     cl = _code_only(_read('src/renderer/src/utils/coastline.js'))
@@ -312,9 +317,13 @@ def source_gates():
     # 2026-12-03：绘制调用外面多了一层分层计时包装 `profRun(prof, 'draw.rivers', () => …)`。
     #   判据从"整行字面量"改成"**同一行里**既有 showRiverBase、又有 drawRiversLayer 调用"
     #   （门控语义不变：自带河必须受 showRiverBase 管）。
+    # 2026-12-20：调用点搬进 layerPrep.js；排除 features.js 里的函数定义 / import 行，只认调用行。
     _river_gate_line = next((ln for ln in sc.split('\n')
-                             if 'drawRiversLayer(' in ln and ln.strip().find('//') != 0), '')
-    if 'showRiverBase' not in _river_gate_line:
+                             if 'drawRiversLayer(' in ln and 'function drawRiversLayer' not in ln
+                             and 'import ' not in ln and ln.strip().find('//') != 0), '')
+    _river_gate_call = next((ln for ln in sc.split('\n')
+                             if 'riverBaseSteps(' in ln and ln.strip().find('//') != 0), '')
+    if 'showRiverBase' not in _river_gate_line or 'showRiverBase' not in _river_gate_call:
         fails.append('🔴 `drawRivers`（自带河）没有走 `showRiverBase` —— 选“只画自动生成”时自带河藏不掉')
     if 'autoRivers.value.length > 0 && showRiverAuto.value' not in sc:
         fails.append('🔴 自动河没有走 `showRiverAuto` —— 选“只画底图自带”时自动河藏不掉')

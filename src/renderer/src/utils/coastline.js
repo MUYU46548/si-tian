@@ -47,14 +47,24 @@ export const MOUTH_PULLBACK = 2.2;
  * @returns {{ringCount:number, bucketCount:number, bucketSize:number,
  *            lookup(x:number,y:number):boolean}}
  */
-export function buildLandMask(provinces, opts = {}) {
+export function* buildLandMaskSteps(provinces, opts = {}) {
   const bucketSize = Number.isFinite(opts.bucketSize) && opts.bucketSize > 0 ? opts.bucketSize : 24;
   const rings = [];
-  for (const poly of (provinces || [])) {
+  const clock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+  let last = clock();
+  const list = Array.isArray(provinces) ? provinces : [];
+  for (let pi = 0; pi < list.length; pi++) {
+    const poly = list[pi];
     // 海域（`kind: 'sea'`）是水，不是陆地 —— 判成陆地会让河流照旧画到海上去
-    if (poly && poly.kind === 'sea') continue;
+    if (poly && poly.kind === 'sea') {
+      if ((pi & 7) === 7 || clock() - last >= 4) { yield 'landMask.ring'; last = clock(); }
+      continue;
+    }
     const raw = (poly && poly.points) || [];
-    if (raw.length < 3) continue;
+    if (raw.length < 3) {
+      if ((pi & 7) === 7 || clock() - last >= 4) { yield 'landMask.ring'; last = clock(); }
+      continue;
+    }
     // 2026-12-16（性能）：环坐标拍平进两个 Float64Array —— lookup 的射线法不再每步
     // `pts[i][0]` 二级数组取值（300 省项目 Node 微基准 3 万次 lookup：47.7→23.2ms）。
     const n = raw.length;
@@ -93,6 +103,7 @@ export function buildLandMask(provinces, opts = {}) {
       for (let s = s0; s <= s1; s++) strips[s].push(i);
     }
     rings.push({ xs, ys, n, minX, minY, maxX, maxY, strips, nStrips, stripH });
+    if ((pi & 7) === 7 || clock() - last >= 4) { yield 'landMask.ring'; last = clock(); }
   }
 
   const grid = new Map();       // cx -> Map<cy, 环下标数组>（两级数字表：lookup 不再拼 "cx,cy" 字符串）
@@ -109,6 +120,7 @@ export function buildLandMask(provinces, opts = {}) {
         if (b) b.push(r); else { row.set(cj, [r]); bucketCount++; }
       }
     }
+    if ((r & 7) === 7 || clock() - last >= 4) { yield 'landMask.grid'; last = clock(); }
   }
 
   function lookup(x, y) {
@@ -141,6 +153,13 @@ export function buildLandMask(provinces, opts = {}) {
   }
 
   return { ringCount: rings.length, bucketCount, bucketSize, lookup };
+}
+
+export function buildLandMask(provinces, opts = {}) {
+  const it = buildLandMaskSteps(provinces, opts);
+  let r = it.next();
+  while (!r.done) r = it.next();
+  return r.value;
 }
 
 /**

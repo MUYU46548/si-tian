@@ -24,6 +24,8 @@ const VUE = path.join(ROOT, 'src', 'renderer', 'src', 'components', 'ScenarioMap
 const FEATURES = path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'layers', 'features.js');
 // 2026-12-03：帧探针的实现搬进 `scenario/renderProfile.js`（SFC 体量闸门），判据跟着代码走
 const PROFILE = path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'renderProfile.js');
+// 2026-12-20：首进分帧把“道路/河流/手画河”的调用搬进 `scenario/layerPrep.js`（yield* 让帧），门控判据跟着代码走
+const PREP = path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'layerPrep.js');
 
 const results = [];
 function check(name, fn) {
@@ -38,6 +40,7 @@ function readText(p) { return fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
 const SRC = readText(VUE);
 const FEAT = readText(FEATURES);
 const PROF = readText(PROFILE);
+const PREP_SRC = readText(PREP);
 
 /** 取包含某段的**整行**（判定“这台调用点有没有门控”就看这一行） */
 function lineWith(text, needle) {
@@ -45,12 +48,13 @@ function lineWith(text, needle) {
   return lines[0] || '';
 }
 
-const CALL_PATHS = lineWith(SRC, 'drawRiverPathsLayer(ctx.value');
+const CALL_PATHS = lineWith(SRC, 'riverPathSteps(ctx.value');
 const CALL_HILITE = lineWith(SRC, 'drawSelectedRiverHighlightLayer(ctx.value');
 
 check('r1 底图河流层的调用点受“河流”开关管（showRiverBase）', () => {
-  assert(CALL_PATHS, '找不到 drawRiverPathsLayer 的调用行');
+  assert(CALL_PATHS, '找不到 riverPathSteps（→ drawRiverPathsLayer）的调用行');
   assert(/showRiverBase/.test(CALL_PATHS), `调用行没有门控：${CALL_PATHS.trim()}`);
+  assert(/drawRiverPathsLayer\s*\(/.test(PREP_SRC), 'layerPrep.js 没有真的调用 drawRiverPathsLayer');
   return CALL_PATHS.trim().slice(0, 96);
 });
 
@@ -87,10 +91,15 @@ check('r4 每帧发一行帧探针（帧号 / 贴基帧 / 相机 / 河流几何�
 check('r5 河流几何版本号只在重建曲线时自增（缓存命中不涨）', () => {
   assert(/ver: \(riverCurveCache\.ver \|\| 0\) \+ 1/.test(FEAT), '没有 ver 自增');
   const iBuild = FEAT.indexOf('riverCurveCache = { rivers, terrain: terrainRef, items');
-  const iIf = FEAT.indexOf('const cacheHit = riverCurveCache.rivers === rivers');
+  const iBuilder = FEAT.indexOf('function* buildRiverCurveSteps');
+  const iDraw = FEAT.indexOf('export function drawRiverPathsLayer');
   assert(iBuild > 0, '找不到缓存写入行');
-  assert(iIf > 0, '找不到缓存命中判断');
-  assert(iBuild > iIf, 'ver 自增必须只在建曲线分支里');
+  assert(iBuilder > 0 && iDraw > iBuilder, '找不到 buildRiverCurveSteps / drawRiverPathsLayer 的边界');
+  assert(iBuild > iBuilder && iBuild < iDraw, 'ver 自增必须只在重建曲线分支（buildRiverCurveSteps）里');
+  assert(FEAT.indexOf('const cacheHit = riverCurveCache.rivers === rivers', iDraw) > 0, '找不到缓存命中判断');
+  assert(FEAT.indexOf('if (!items) {', iDraw) > 0, '找不到缓存未命中分支');
+  assert(FEAT.indexOf('buildRiverCurveSteps(view, rivers, list, terrainRef, widthMax)', iDraw) > 0,
+    '缓存未命中分支没有调用 buildRiverCurveSteps（重建分支被绕过）');
   // 缓存里必须同时带归一化参照（widthMax）：丢了它，生成河会被 1.0 世界单位夹成等宽
   const line = lineWith(FEAT, 'riverCurveCache = { rivers, terrain: terrainRef, items');
   assert(/widthMax/.test(line), `缓存写入行没带 widthMax：${line.trim()}`);
@@ -99,7 +108,13 @@ check('r5 河流几何版本号只在重建曲线时自增（缓存命中不涨�
 
 check('r6 反向探针：把门控去掉，r1 必须红', () => {
   assert(/&& showRiverBase\.value/.test(CALL_PATHS), `调用行形态变了，负向探针要跟着改：${CALL_PATHS.trim()}`);
-  const line = lineWith(SRC.replace('&& showRiverBase.value', ''), 'drawRiverPathsLayer(ctx.value');
+  // 只摘掉**这一条调用行**上的门控（之前 replace 摘的是文件里第一条同形门控 —— 选中的是高亮层那行，
+  // 所以负向探针一直假绿/假红，2026-12-20 一并修成按行定位）
+  const lines = SRC.split('\n');
+  const at = lines.findIndex((l) => l.indexOf('riverPathSteps(ctx.value') >= 0);
+  assert(at >= 0, '找不到 riverPathSteps(ctx.value 调用行');
+  const stripped = lines.map((l, i) => (i === at ? l.replace('&& showRiverBase.value', '') : l)).join('\n');
+  const line = lineWith(stripped, 'riverPathSteps(ctx.value');
   assert(!/showRiverBase/.test(line), '反向探针没生效（去掉门控后仍然命中）');
   return '负向探针有效';
 });

@@ -21,6 +21,7 @@
   python scripts/tests/tools/shot_real_project.py --zoom 3 --focus longest
   python scripts/tests/tools/shot_real_project.py --focus center --zoom 2
   python scripts/tests/tools/shot_real_project.py --focus 1450,400 --zoom 4
+  python scripts/tests/tools/shot_real_project.py --focus 320,800 --abs-scale 1.2  # 固定相机（同机位 A/B）
 产物：<out>/<tag>.png（整页）、<out>/<tag>-zoom.png（放大）、打印各阶段耗时与心跳空洞。
 """
 import base64
@@ -106,6 +107,8 @@ def main():
     project = arg('project', DEFAULT_PROJECT)
     key = arg('key', 'desite')
     zoom = float(arg('zoom', '2.5'))
+    abs_scale = arg('abs-scale', '')
+    abs_scale = float(abs_scale) if str(abs_scale).strip() else None
     focus = arg('focus', 'longest')
     gen = flag('gen')
     out = arg('out', os.path.join(rt.ROOT, 'build', 'regen-terrain'))
@@ -178,10 +181,10 @@ def main():
         cdp.eval("""(() => {
           window.__hb = []; window.__errs = [];
           window.__hbTimer = setInterval(() => window.__hb.push(Math.round(performance.now())), 100);
-          window.addEventListener('error', e => window.__errs.push('error: ' + (e.message || '')));
+          window.addEventListener('error', e => window.__errs.push('error: ' + ((e.error && e.error.stack) || e.message || '')));
           window.addEventListener('unhandledrejection', e => window.__errs.push('reject: ' + String((e.reason && e.reason.message) || e.reason)));
           const ce = console.error;
-          console.error = function () { window.__errs.push('console: ' + Array.from(arguments).map(String).join(' ').slice(0, 300)); return ce.apply(console, arguments); };
+          console.error = function () { window.__errs.push('console: ' + Array.from(arguments).map(a => (a && a.stack) || String(a)).join(' ').slice(0, 900)); return ce.apply(console, arguments); };
           // 渲染分层计时口（2026-11-08）：只在被要求时开，默认不动任何逻辑。
           if (window.__WANT_RENDER_PROFILE__) window.__SITIAN_RENDER_PROFILE__ = true;
           return 'ok';
@@ -287,18 +290,18 @@ def main():
 
         def apply_zoom():
             """把镜头推到 --focus 指向的中心（fit × --zoom）。幂等：重复调用结果相同。"""
+            scale_expr = (repr(abs_scale) if abs_scale is not None
+                          else 'Math.max(%s, %s * %s)' % (json.dumps(0.02), json.dumps(float(info.get('fitScale') or 1)), json.dumps(zoom)))
             did, _ = ask(cdp, """(() => {
               const wrap = document.querySelector('.scenario-map-container');
               const sm = wrap.__vueParentComponent.setupState;
-              const fit = %s;
-              sm.cameraScale = Math.max(%s, fit * %s);
+              sm.cameraScale = %s;
               sm.cameraX = wrap.clientWidth / 2 - (%s) * sm.cameraScale;
               sm.cameraY = wrap.clientHeight / 2 - (%s) * sm.cameraScale;
               if (typeof sm.renderNow === 'function') sm.renderNow();
               else if (typeof sm.render === 'function') sm.render();
               return JSON.stringify({ scale: sm.cameraScale });
-            })()""" % (json.dumps(float(info.get('fitScale') or 1)), json.dumps(0.02),
-                       json.dumps(zoom), json.dumps(cx), json.dumps(cy)))
+            })()""" % (scale_expr, json.dumps(cx), json.dumps(cy)))
             log('放大：%s' % did)
             time.sleep(1.5)
 

@@ -95,6 +95,11 @@ async function main() {
       // 2026-12-19：provinces.js 政治档海区线从 scenarioPalette.js 取色（SEA_ZONE_BORDER_COLOR）。
       .replace(/'\.\.\/\.\.\/utils\/scenarioPalette\.js'/g, "'../utils/scenarioPalette.js'")
       .replace(/'\.\.\/\.\.\/utils\/borderChainToCoast\.js'/g, "'../utils/borderChainToCoast.js'"));
+  // 2026-12-20：coast.js 的新分段预热 import 了 `../../utils/vertexSharing.js`（仓库里是 layers→src/utils）；
+  // 临时目录是 tmp/layers → tmp/utils，按同一口径摊平。
+  const coastCopy = path.join(tmp, 'layers', 'coast.js');
+  fs.writeFileSync(coastCopy, fs.readFileSync(coastCopy, 'utf8')
+    .replace(/'\.\.\/\.\.\/utils\/vertexSharing\.js'/g, "'../utils/vertexSharing.js'"));
   fs.mkdirSync(path.join(tmp, 'utils'), { recursive: true });
   for (const f of ['polityLabels.js', 'labelOrient.js', 'eraTransition.js', 'colorMix.js', 'vertexSharing.js',
     'provinceBorderEdges.js', 'borderChainToCoast.js']) {

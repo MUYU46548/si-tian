@@ -46,7 +46,7 @@ function hm(seed) {
 async function main() {
   const src = fs.readFileSync(SRC, 'utf8');
   const mod = await import('data:text/javascript;base64,' + Buffer.from(src, 'utf8').toString('base64'));
-  const { boundPlanetId, resolveHeightmap, hasGrid, normalizeHeightmapChannels, planBindBaseMapToPlanet, planUnbindBaseMap, buildGridFromTerrain } = mod;
+  const { boundPlanetId, resolveHeightmap, hasGrid, normalizeHeightmapChannels, planBindBaseMapToPlanet, planUnbindBaseMap, buildGridFromTerrain, extractProjectHeightmapChannels, attachProjectHeightmapChannels } = mod;
 
   // ── 1. boundPlanetId ──────────────────────────────────────────────────────
   check('boundPlanetId：无绑定 / 合法 / 空串与非字符串都返回 null', () => {
@@ -133,6 +133,47 @@ async function main() {
     // 反例（机理）：不还原就直接 new Float32Array(对象) → 长度 0 = 一次涂抹清空
     eq(new Float32Array(objH).length, 0, '对象形式传给 Float32Array 会得到长度 0（这正是改前的高度图清空机理）');
     return '对象→typed（25000 格不会变 0）；数组/typed 原样；缺通道不补';
+  });
+
+  // ── 5c. extract / attach（2026-12-21，openProject 的 IPC 拆分传输）────────────
+  check('extract→attach 往返：对象形通道归一后从项目摘出，挂回后与直接归一逐项一致', () => {
+    const objH = { 0: 10, 1: 2, 2: 3, 3: 4 };
+    const project = {
+      scenarios: {
+        baseMaps: {
+          k1: {
+            terrain: [{ id: 'p1' }],
+            heightmap: { grid: { points: [[0, 0], [1, 0], [0, 1], [1, 1]] }, h: objH, biome: { 0: 0, 1: 4, 2: 6, 3: 12 } },
+          },
+          k2: { heightmap: { grid: { points: [[0, 0]] }, h: [7] } },  // 旧数组形态：原样留在项目里
+          k3: {},
+        },
+      },
+      entities: {},
+    };
+    const k1 = project.scenarios.baseMaps.k1;
+    const terrainRef = k1.terrain;
+    const channels = extractProjectHeightmapChannels(project);
+    eq(channels.length, 2, '只摘出 typed array 通道（k1.h / k1.biome）');
+    eq(channels.map(c => `${c.baseMapKey}.${c.key}`).join(','), 'k1.h,k1.biome', '摘出的通道清单');
+    assert(ArrayBuffer.isView(channels[0].data) && channels[0].data instanceof Float32Array, 'h 应为 Float32Array');
+    eq([...channels[0].data].join(','), '10,2,3,4', 'h 数值');
+    assert(channels[1].data instanceof Uint8Array, 'biome 应为 Uint8Array');
+    eq(project.scenarios.baseMaps.k1.heightmap.h, null, '摘出后原位留 null 占位（保持键顺序，不 delete）');
+    eq(project.scenarios.baseMaps.k1.heightmap.biome, null, '摘出后原位留 null 占位');
+    assert(Object.keys(project.scenarios.baseMaps.k1.heightmap).join(',') === 'grid,h,biome', '键顺序不变');
+    assert(Array.isArray(project.scenarios.baseMaps.k2.heightmap.h), '旧数组形态通道不摘、不改成 typed');
+    assert(project.scenarios.baseMaps.k1.terrain === terrainRef, '其余字段不动（同一引用）');
+    // 模拟 IPC 那一段：项目走文本、通道走二进制字段；渲染侧挂回
+    const project2 = JSON.parse(JSON.stringify(project));
+    attachProjectHeightmapChannels(project2, channels);
+    const hm2 = project2.scenarios.baseMaps.k1.heightmap;
+    assert(hm2.h instanceof Float32Array, '挂回后 h 是 Float32Array');
+    eq([...hm2.h].join(','), '10,2,3,4', '挂回后 h 数值一致');
+    assert(hm2.biome instanceof Uint8Array, '挂回后 biome 是 Uint8Array');
+    eq(hm2.grid.points.length, 4, 'grid 随文本走没丢');
+    eq(project2.scenarios.baseMaps.k2.heightmap.h[0], 7, '旧数组形态随文本走没丢');
+    return '摘出 2 个 typed 通道；文本往返后挂回一致；旧数组形态不受影响';
   });
 
   // ── 6. planBindBaseMapToPlanet：冲突必须拒绝（不静默丢一边） ──────────────

@@ -321,11 +321,71 @@ export function buildSeaZoneGeometry(cells, sea, o = {}) {
   const iters = Number.isFinite(o.smoothIters) ? o.smoothIters : 1;
   const amp = Number.isFinite(o.noiseAmp) ? o.noiseAmp : 0;
   const rdpEps = Number.isFinite(o.rdpEps) ? Math.max(0, o.rdpEps) : 0;
+  // 2026-12-21（用户：“EU4 中是非常平直的多边形”）：海-海分界走“直线化”档 ——
+  // 不平滑、不加噪、按 `innerRdpEps` 链级 RDP；海岸链仍用 smoothIters/noiseAmp（与陆地省环同源）。
+  const innerRdpEps = Number.isFinite(o.innerRdpEps) ? Math.max(0, o.innerRdpEps) : 0;
   // 2026-12-19：`buildProvinceBorders` 内部会补图幅边界段（withMapBoundarySegments），
   // 这里不再自己补 —— 否则重复追加边界段。
-  const borders = buildProvinceBorders(cells, sea.labels, { smoothIters: iters, noiseAmp: amp, rdpEps });
-  const rings = buildProvinceRings(cells, sea.labels, borders);
+  //
+  // 2026-12-21：直线化不能把太小的海区压成 <3 点的退化环（甚至整区无环 → payload 直接丢区）。
+  // 若出现退化，就整批降容差重来（1 → .7 → .45 → .25 → 0 = 关掉直线化）—— 整批同一容差
+  // 才能保证相邻海区仍拿同一串共边点，不会只丢一个区的海界线。
+  // 基准面积用「不简化、内部界也不平滑」的同一批链算：外环被压塌时最大环面积会骤降
+  // （只剩岛洞或角点），拿它跟基准比才抓得住，又不依赖与 cell 面积相等的假设。
+  const bestRingAreas = (r) => {
+    const out = new Float64Array(sea.count);
+    for (let k = 0; k < sea.count; k++) {
+      const rs = r.rings[k] || [];
+      let bestA = 0;
+      for (let j = 0; j < rs.length; j++) {
+        if (!Array.isArray(rs[j]) || rs[j].length < 3) continue;
+        const a = ringAreaAbs(rs[j]);
+        if (a > bestA) bestA = a;
+      }
+      out[k] = bestA;
+    }
+    return out;
+  };
+  let baseAreas = null;
+  if (innerRdpEps > 0) {
+    const bb = buildProvinceBorders(cells, sea.labels, {
+      smoothIters: iters, noiseAmp: amp, rdpEps, innerSmoothIters: 0, innerNoiseAmp: 0, innerRdpEps: 0,
+    });
+    baseAreas = bestRingAreas(buildProvinceRings(cells, sea.labels, bb));
+  }
+  const scales = [1, 0.7, 0.45, 0.25, 0];
+  let borders = null;
+  let rings = null;
+  for (let si = 0; si < scales.length; si++) {
+    const eps = innerRdpEps * scales[si];
+    const opts = {
+      smoothIters: iters,
+      noiseAmp: amp,
+      rdpEps,
+      ...(eps > 0 ? { innerSmoothIters: 0, innerNoiseAmp: 0, innerRdpEps: eps } : {}),
+    };
+    const b = buildProvinceBorders(cells, sea.labels, opts);
+    const r = buildProvinceRings(cells, sea.labels, b);
+    const areas = bestRingAreas(r);
+    let ok = true;
+    for (let k = 0; k < sea.count; k++) {
+      if (!(areas[k] > 0)) { ok = false; break; }
+      // 0.3 是「坍缩」阈值：正常 RDP 会把小海区面积改到 0.49× 左右（1600×1000 场景实测最紧一格 0.49），
+      // 但外环塌掉只剩岛洞时会掉到 <0.1×。低于 0.3× 基准才判定为坍缩。
+      if (baseAreas && baseAreas[k] > 0 && areas[k] < baseAreas[k] * 0.3) { ok = false; break; }
+    }
+    if (ok || si === scales.length - 1) { borders = b; rings = r; break; }
+  }
   return { borders, rings };
+}
+
+/** 环面积（绝对值；只用来判退化环，不参与渲染） */
+function ringAreaAbs(pts) {
+  let s = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    s += pts[j].x * pts[i].y - pts[i].x * pts[j].y;
+  }
+  return Math.abs(s / 2);
 }
 
 /**

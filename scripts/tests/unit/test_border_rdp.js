@@ -227,16 +227,18 @@ async function main() {
     const borders = rd('src/renderer/src/utils/provinceGen/borders.js');
     assert(/export function simplifyChain\(/.test(borders), 'borders.js 缺 simplifyChain');
     assert(/rdpEps: o\.rdpEps|const rdpEps = Number\.isFinite\(o\.rdpEps\)/.test(borders), 'borders.js 没读 rdpEps');
-    assert(/simplifyChain\(smoothed, ch\.closed, rdpEps\)/.test(borders), 'buildProvinceBorders 没对链做 simplifyChain');
+    assert(/simplifyChain\(smoothed, ch\.closed, chRdp\)/.test(borders), 'buildProvinceBorders 没对链做 simplifyChain');
     assert(/simplifyChain\(pts, ch\.closed, rdpEps\)/.test(borders), 'buildCoastRings 没对链做 simplifyChain');
     const sea = rd('src/renderer/src/utils/provinceGen/seaZones.js');
-    assert(/rdpEps/.test(sea) && /buildProvinceBorders\(cells, sea\.labels, \{ smoothIters: iters, noiseAmp: amp, rdpEps \}\)/.test(sea),
+    assert(/rdpEps/.test(sea) && /buildProvinceBorders\(cells, sea\.labels, opts\)/.test(sea)
+      && /innerRdpEps/.test(sea) && /innerSmoothIters: 0/.test(sea),
       'seaZones.buildSeaZoneGeometry 没把 rdpEps 传给 buildProvinceBorders');
     const tool = rd('scripts/tests/tools/make_cells_accept_scene.mjs');
     assert(!/simplifyRing\(/.test(tool) && !/function rdp\(/.test(tool), '验收夹具还在用逐环 simplifyRing/rdp（共边会被拆断）');
     assert(/buildProvinceBorders\(cells, provinces\.labels, \{ smoothIters: SMOOTH, rdpEps: RDP_EPS \}\)/.test(tool), '夹具没把 rdpEps 传给 buildProvinceBorders');
     assert(/buildCoastRings\(cells, provinces\.labels, \{ smoothIters: SMOOTH, rdpEps: RDP_EPS \}\)/.test(tool), '夹具没把 rdpEps 传给 buildCoastRings');
-    assert(/buildSeaZoneGeometry\(cells, sea, \{ smoothIters: SMOOTH, rdpEps: RDP_EPS \}\)/.test(tool), '夹具没把 rdpEps 传给 buildSeaZoneGeometry');
+    assert(/buildSeaZoneGeometry\(cells, sea, \{/.test(tool) && /innerRdpEps: SPACING \* SEA_STRAIGHT/.test(tool),
+      '夹具没把 rdpEps/innerRdpEps 传给 buildSeaZoneGeometry');
     return 'borders×4 / seaZones / 夹具×3（无逐环 RDP）';
   });
 

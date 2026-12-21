@@ -56,6 +56,7 @@ export function createCanvasClickHandlers(ctx) {
     openMarkerEditor,
     openProvinceContextMenu,
     openReimportDialog,
+    placeSmartBurg,
     polySplitKeepStart,
     provinceBrush,
     px,
@@ -306,6 +307,15 @@ async function onCanvasClick(event) {  if (event.button === 2) {
     // 提示里写明"再点河身加拐点 / 拖节点" —— 不然这个能力照样没人知道（可发现性纪律）
     statusMsg(`已选中河流“${hit.name || '未命名'}”（${(hit.points || []).length} 个节点）`
       + ' —— 再点河身=加拐点，拖节点=微调，鼠标移到节点上按 Delete=删这个节点');
+    render();
+    return;
+  }
+
+  // 聚落（U）：一次点击放一个城镇/村庄。2026-12-21：原先误放在 onMouseMove 里 ——
+  // 选了“聚落”后鼠标每动一下就在落点附近长一个 burg（实测 4 次 mousemove → 4 个“新城市”）；
+  // 挪回 click，并放在剧本闸门之前（聚落是底图内容，不要求先选剧本）。
+  if (tool.value === 'burg') {
+    placeSmartBurg(world);
     render();
     return;
   }

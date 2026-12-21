@@ -5397,7 +5397,14 @@ export function createScenarioEditingModule(ctx) {
       provinceCount: provinces.count,
       rng: createFmgRandom(seed + 5),
     });
-    const seaGeo = buildSeaZoneGeometry(cells, sea, { smoothIters: borderSmooth, noiseAmp: borderNoise });
+    // 2026-12-21（用户：“EU4 中是非常平直的多边形”）：海-海分界走直线化档（容差 = spacing × seaBorderStraight），
+    // 海岸链仍与陆地省同一套平滑；`seaBorderStraight: 0` 可关掉简化回到旧碎齿。
+    const seaBorderRdp = Math.max(0, genParam(opts, 'seaBorderStraight')) * spacing;
+    const seaGeo = buildSeaZoneGeometry(cells, sea, {
+      smoothIters: borderSmooth,
+      noiseAmp: borderNoise,
+      innerRdpEps: seaBorderRdp,
+    });
     const padj = provinceAdjacency(cells, provinces.labels, provinces.count);
     // 2026-12-02：加权生长 —— 少数大国 + 大量小国（旧 BFS 等速，300 势力一样大）
     // 2026-12-11（用户 S03）：「无主」是**生成时的可选参数**，不写死。默认 0（向后兼容

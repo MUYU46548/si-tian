@@ -120,21 +120,29 @@ def source_gates():
         k = text.find(call, i)
         return k > 0 and (j < 0 or k < j)
 
-    for cond, call in (('showRiverBase', 'drawRiverPathsLayer('),
-                       ('showBorders', 'drawProvinceBordersLayer('),
+    # 2026-12-20：首进分帧把静态层的直接调用搬进 scenario/layerPrep.js（yield* 让帧）；
+    # 门控语义不变：SFC 的调用行必须仍带 `!blitted` + 条件，layerPrep 里必须真的调那一层。
+    with open(os.path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'layerPrep.js'), encoding='utf-8') as f:
+        prep = _code_only(f.read())
+    for cond, call, wrapper in (('showRiverBase', 'drawRiverPathsLayer(', 'riverPathSteps('),
+                       ('showBorders', 'drawProvinceBordersLayer(', 'provinceBorderSteps('),
                        # 2026-10-21：相机移动期还会跳过聚落/标签/小地图（cameraMotion），
                        # 门控条件因此变长；判据只要求"同一行里既有 !blitted 又有 drawBurgs"。
-                       ('showBurgs', 'drawBurgsLayer(')):
-        ln = _line_with(sm, call)
+                       ('showBurgs', 'drawBurgsLayer(', None)):
+        ln = _line_with(sm, wrapper or call)
         if not ln or '!blitted' not in ln or cond not in ln:
             fails.append(f'🔴 静态层没有受“贴图帧”门控：{call}（必要条件：!blitted + {cond}；'
                          f'实测行 {ln.strip()[:120]!r}）—— 贴图帧会把它们再画一遍')
+        if wrapper and call not in prep:
+            fails.append(f'🔴 静态层没有受“贴图帧”门控：{call}（layerPrep 没调这一层；'
+                         f'实测 wrapper={wrapper}）')
     # 自带河那一行自己的条件只有 showRiverBase（`!blitted` 在外层块上）—— 两项都要判
-    _rdl = _line_with(sm, 'drawRiversLayer(')
-    if not _rdl or 'showRiverBase' not in _rdl or not _inside_blitted(sm, 'drawRiversLayer('):
+    _rdl = _line_with(prep, 'drawRiversLayer(')
+    _rb = _line_with(sm, 'riverBaseSteps(')
+    if not _rdl or 'showRiverBase' not in _rdl or not _rb or 'showRiverBase' not in _rb or not _inside_blitted(sm, 'riverBaseSteps('):
         fails.append('🔴 静态层没有受“贴图帧”门控：drawRiversLayer(（必要条件：在 `if (!blitted) {` 块里 + '
-                     f'showRiverBase；实测行 {_rdl.strip()[:120]!r}）—— 贴图帧会把它们再画一遍')
-    _rp = _line_with(sm, 'drawRiverPathsLayer(')
+                     f'showRiverBase；实测行 {_rdl.strip()[:120]!r} / wrapper {_rb.strip()[:120]!r}）—— 贴图帧会把它们再画一遍')
+    _rp = _line_with(sm, 'riverPathSteps(')
     if _rp and '!blitted' not in _rp:
         fails.append('🔴 底图河流又变回动态层了（`!strokeBaseBuilding` 且无 `!blitted`）'
                      '—— 贴图帧每帧重画一遍，白花时间；它应当在基帧里')

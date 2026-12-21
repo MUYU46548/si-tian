@@ -29,6 +29,8 @@ import { setSaveState, setSavePending, setSavedAt } from '../composables/useStat
 import { detectBrokenLinks, normalizeRelPath, baseNameOf } from '../utils/vaultRelink';
 // 手势闸门（第十九修·一）：人在拖的时候自动保存顺延（这条链正是那 519ms 的主因）
 import { createSaveDeferrer, SAVE_DEFER_RETRY_MS } from '../utils/interactionGate';
+// 2026-12-21：openProject 的 IPC 返回值把高度图通道放在单独的二进制字段里（见 projectHandler.readProjectForOpen）
+import { attachProjectHeightmapChannels } from '../utils/heightmapAccess';
 import {
   createEmptyProject,
   createEntity as createEntityShape,
@@ -207,7 +209,10 @@ export const useProjectStore = defineStore('project', () => {
 
   // 从主进程返回值装载项目（统一做“迁移 → 校验 → 装载”）
   function adopt(payload) {
-    const migrated = migrateProject(payload.project);
+    // 2026-12-21：payload.project 是 IPC 返回值 / 新建草稿的独占副本（调用方不再引用它），
+    // 这里直接接管，跳过一次整份深拷（openProject 路径实测省 200–400ms）。migrateProject
+    // 的默认仍是 clone=true，保护其它直接调用方。
+    const migrated = migrateProject(payload.project, { clone: false });
     if (!migrated.ok) {
       return { success: false, error: (migrated.problems || []).join('；') || '项目文件无法识别' };
     }
@@ -667,6 +672,23 @@ export const useProjectStore = defineStore('project', () => {
     openProgress.value = { active: false, text: '', startedAt: 0 };
   }
 
+  /**
+   * 把 `project-open` 的 IPC 返回值还原成 adopt() 认识的形态（2026-12-21，卡：openProject 主线程长任务）。
+   *
+   * 主进程现在把底图高度图通道归一成 typed array 后**单独**放在 `heightmapChannels`（按二进制传），
+   * 项目本体在 `projectText`（字符串只拷字节，不再把 30 万格的对象形通道经 structured clone 灌进
+   * 渲染进程主线程 —— 实测原来卡 1.4s）。这里 JSON.parse 一次项目文本，再把通道原样挂回。
+   * 旧形态（`res.project` 对象，例如 headless mock / 第三方主进程）原样返回。
+   */
+  function materializeOpenResult(res) {
+    if (!res || typeof res.projectText !== 'string') return res;
+    const project = JSON.parse(res.projectText);
+    const channels = Array.isArray(res.heightmapChannels) ? res.heightmapChannels : [];
+    if (channels.length) attachProjectHeightmapChannels(project, channels);
+    const { projectText: _text, heightmapChannels: _channels, ...meta } = res;
+    return { ...meta, project };
+  }
+
   async function openProject(path = '') {
     const a = api();
     if (!a || !a.projectOpen) return { success: false, error: API_MISSING };
@@ -679,7 +701,7 @@ export const useProjectStore = defineStore('project', () => {
       if (!res.success) return { success: false, error: res.error || '打开项目失败' };
       stepOpen('正在载入地图与剧本…');
       await nextPaint();
-      const out = adopt(res);
+      const out = adopt(materializeOpenResult(res));
       // 地图的第一帧很贵（大图实测几秒），所以这一句要**在**重绘之前出现，
       // 而不是等重绘完了再说“正在绘制” —— 那时用户已经卡完了。
       stepOpen('正在绘制地图…（图越大越久，请稍候）');

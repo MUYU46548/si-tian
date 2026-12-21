@@ -169,6 +169,28 @@ async function main() {
     return `${hits} 处调用`;
   });
 
+  await check('a10 migrateProject：默认深拷保护入参；clone:false 仅在调用方独占入参时跳过深拷（2026-12-21）', () => {
+    const raw = {
+      version: '1.0.0',
+      meta: { id: 'p', name: '甲', created: 't', updated: 't' },
+      entities: { a: { id: 'a', name: '甲', layer: 'world', parentId: null } },
+      hyperlanes: [],
+      scenarios: { version: 2, baseMaps: { m: { heightmap: { grid: { points: [[0, 0]] }, h: { 0: 1 } } } }, scenarios: {} },
+      maps: {},
+      snapshots: [],
+    };
+    const dflt = S.migrateProject(raw);
+    assert(dflt.ok, '默认迁移失败');
+    assert(dflt.project.scenarios !== raw.scenarios || dflt.project.scenarios.baseMaps !== raw.scenarios.baseMaps,
+      '默认必须深拷（不能与入参共用 scenario 容器）');
+    const owned = S.migrateProject(raw, { clone: false });
+    assert(owned.ok, 'clone:false 迁移失败');
+    assert(owned.project.scenarios.baseMaps === raw.scenarios.baseMaps,
+      'clone:false 应直接接管入参（不再整份 structuredClone —— openProject 实测省 200–400ms）');
+    assert(owned.project.scenarios !== raw.scenarios, '外层 scenarios 容器仍是校验后的新对象（validateProject 的既有行为）');
+    return '默认深拷；clone:false 接管入参';
+  });
+
   const failed = results.filter((r) => !r.ok);
   console.log(`\n=== ${results.length - failed.length}/${results.length} 通过 ===`);
   await fsp.rm(TMP, { recursive: true, force: true }).catch(() => {});

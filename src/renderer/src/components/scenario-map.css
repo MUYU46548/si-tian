@@ -735,6 +735,36 @@
   animation: scenario-loading-spin 0.8s linear infinite;
 }
 @keyframes scenario-loading-spin { to { transform: rotate(360deg); } }
+/* 2026-12-20 首进分帧绘制中：非阻塞状态条（pointer-events:none，不挡画布与工具） */
+.scenario-firstframe-status {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 24;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: rgba(22, 32, 48, 0.92);
+  border: 1px solid #3b4d66;
+  color: #cbd5e1;
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.scenario-firstframe-status .ffs-spin {
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(148, 163, 184, 0.35);
+  border-top-color: #7fb0ff;
+  border-radius: 50%;
+  animation: scenario-loading-spin 0.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .scenario-firstframe-status .ffs-spin { animation: none; }
+}
 /* 空底图上的“第一笔”提示卡（2026-10-22） */
 .empty-province-hint {
   position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);

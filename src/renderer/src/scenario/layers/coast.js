@@ -8,6 +8,7 @@
 // `view` 字段：rasterLayer, getSeaDetail(), screenToWorld, w, h, px, polylineInView, strokeWorldPolyline
 
 import { openFastSkipHeavy } from '../openFast.js';
+import { prepareRenderEdgeIndexSteps } from '../../utils/vertexSharing.js';
 
 function viewportBounds(view) {
   const tl = view.screenToWorld(0, 0);
@@ -137,4 +138,16 @@ export function drawPoliticalCoastLayer(c, view) {
   c.strokeStyle = 'rgba(24, 52, 72, 0.55)';
   strokePaths(c, paths, d.coasts, coastClose, view);
   c.restore();
+}
+
+/**
+ * 2026-12-20 首进分帧：`drawPoliticalCoastLayer` 的冷缓存大头是海岸共边用的
+ * `renderEdgeIndexFor`（300 省实测 ~100ms，high-DPR 下更久）—— 按省分段建好再画。
+ * 其余接链/合并只吃这份缓存，量级已小（见 `buildLandUnionCoastLines`）。
+ */
+export function* preparePoliticalCoastSteps(view) {
+  if (!view || typeof view.rawTerrain !== 'function') return;
+  const terrain = view.rawTerrain();
+  if (!Array.isArray(terrain) || terrain.length < 2) return;
+  yield* prepareRenderEdgeIndexSteps(terrain);
 }

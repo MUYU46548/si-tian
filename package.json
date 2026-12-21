@@ -83,6 +83,7 @@
       "build/icon-manifest.json",
       "src/main/**/*",
       "src/preload/**/*",
+      "src/renderer/src/utils/heightmapAccess.js",
       "sample/示例世界.sitian",
       "scripts/extract-data.js",
       "scripts/lib/**/*",

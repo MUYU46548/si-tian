@@ -148,6 +148,146 @@ export function drawRoutesLayer(c, view) {
   c.restore();
 }
 
+/**
+ * 2026-12-20 首进分帧：生成/手画河的“平滑 → 加密 → 裁岸线 → 接尾焊接 → 排序”按河分段
+ * （每 8 条河 / 4ms 让一次）。同步路径把同一生成器抽干；输出与逐河同步循环逐字段相同。
+ */
+function* buildRiverCurveSteps(view, rivers, list, terrainRef, widthMax) {
+  const t0 = (typeof performance !== "undefined" ? performance.now() : 0);
+  const clock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+  let last = clock();
+  const built = [];
+  // 🔴 2026-11-05（用户：“河流过穿捅进海洋，为什么修了十几轮还在”）：
+  //    真凶不是画法，是**路径**：生成即落库之后，屏幕上的河来自 `baseMaps.rivers`
+  //    （`river_gen_*`），走的就是本函数；而裁剪只存在于 FMG 内存预览那条路
+  //    （`autoRiverPartsFor`）。于是“结构性保证不可能画出海”只保护了预览，落库那套一条没裁。
+  //    实测（真实 415 省项目 / 573 条）：尾端出陆 267 条，中位 2.77 / p90 6.80 / max 10.90 世界单位。
+  //    这里与导入河/手画河**共用同一个** `clipPolylineToCoast` + `MOUTH_OVERSHOOT`，不另写一份。
+  const coastMask = (typeof view.getLandMask === 'function') ? view.getLandMask() : null;
+  let coastClipped = 0;
+  let coastDropped = 0;
+  let coastCut = 0;
+  const processRiver = (r) => {
+    const path = view.riverNodesForRender(r);
+    if (path.length < 2) return;
+    // 2026-12-03 第一步渲染（用户："形状碎、抖、没有主次"）：**先限曲率去抖，再加密**。
+    // 实测（sample 656 条河）：原始折线转角中位 9.8°、p90 33.3°，而逐点加密后的曲线转角
+    // 中位只有 1.1° —— 曲线并不"折"，是**位置**在抖（曲线忠实地穿过每个抖动的格心）。
+    // 所以低通必须做在控制点上：只抹 ≤35° 的小抖动，大弯一个字不动，端点（源头/河口）钉死。
+    const control = path.map((p) => ({ x: p.x, y: p.y }));
+    const polished = control.length >= 3 ? smoothControlPoints(control) : control;
+    let curve = polished.length >= 3 ? catmullRomPoints(polished, 6) : polished;
+    // 平滑之后再裁：Catmull-Rom 本身会把链尾拖出岸外一小段（旧注释已记过这笔）。
+    let pieces = null;
+    if (coastMask && curve.length >= 2) {
+      // 2026-12-03（用户：「河流过穿入海」）：裁到岸线之后还要**往陆侧回缩半个线宽**——
+      // 描边是 `lineCap:'round'`，端点会再往外画 6 世界单位（最粗河宽 12）≈ 10px。
+      // `MOUTH_PULLBACK` 让"描边的外沿"贴住海岸线，河口既不悬空也不捅进海里。
+      // 回缩量按**这条河自己的半宽**给：细支流 2.2 世界单位就够，干流最粗 12 → 要 6。
+      const halfW = basemapRiverWidthWorld(r, view.getMaxRiverWidth()) / 2;
+      const res = clipPolylineToCoast(curve, coastMask.lookup, {
+        keepOvershoot: MOUTH_OVERSHOOT,
+        pullBack: Math.max(MOUTH_PULLBACK, halfW),
+      });
+      // 🔴 2026-12-14（用户：「生成在海里的河不该出现」）：**整条都在水里的河不画**。
+      // 旧口径是“宁可画着让它可选中/可删，也不静默消失”—— 结果就是 314% 上一条河躺在海里。
+      // 数据侧的根因（生成器产出海里河）另卡；渲染这一层先做到“看不见”。
+      if (res.dropped) { coastDropped++; return; }
+      if (res.trimmed) { curve = res.points; coastClipped++; }
+      // 2026-12-14（用户：「湖里有河流穿过是什么鬼……哪怕是里海也不该有河流从中间穿过」）：
+      // 旧口径**只裁两端、中段一律保留**（注释写“那是湖”）。但这份数据里没有湖对象
+      // （300 省全是 land；landFeatures 洪泛只剩 4 个 ≤15 格的边角洼），画面上那片水就是海。
+      // 现在中段也切：连续水段 ≥ max(3, 1.5×河宽) 世界单位才切 —— 贴着岸擦一下不算。
+      if (!res.dropped) {
+        const minRun = Math.max(3, halfW * 3);
+        const pullBack = Math.max(MOUTH_PULLBACK, halfW);
+        const parts = splitPolylineAtWater(curve, coastMask.lookup, { minRun, pullBack });
+        if (parts.length > 1) {
+          coastCut += parts.length - 1;
+          pieces = parts;
+        } else if (parts.length === 1) {
+          curve = parts[0];
+        }
+      }
+    }
+    if (pieces) {
+      // 被水面切开的每一段各画各的（河口/过水口都已按 pullBack 回缩）
+      for (const pc of pieces) {
+        if (pc.length >= 2) {
+          built.push({ r, curve: pc, discharge: Number(r && (r.discharge || r.width)) || 0 });
+        }
+      }
+      return;
+    }
+    built.push({ r, curve, discharge: Number(r && (r.discharge || r.width)) || 0 });
+  };
+  for (let ri = 0; ri < list.length; ri++) {
+    processRiver(list[ri]);
+    if ((ri & 7) === 7 || clock() - last >= 4) { yield 'riverCurve'; last = clock(); }
+  }
+  let cuts = 0;
+  if (built.length > 1) {
+    const wrappers = built.map((it, i) => ({
+      id: i + 1,
+      discharge: it.discharge,
+      points: it.curve,
+    }));
+    snapRiverTails(wrappers, { spacing: 8 });
+    // 先接尾巴、再焊接（顺序反了会把刚切好的断面又拉出一小段交叉）
+    const wst = weldRiverJunctions(wrappers, { spacing: 8 });
+    cuts = wst.cut;
+    for (let i = 0; i < built.length; i++) {
+      built[i].curve = wrappers[i].points;
+      // 尾巴被焊在别的河上 ⇒ 汇流口要收窄（否则支流是“戳进”主干中心线，见 taperRiverMouth）
+      built[i].atJunction = wrappers[i].endsAtJunction === true;
+    }
+  }
+  // 分层绘制（卡里的 B 项，2026-11-04 第二十修）：**细的先画、粗的后画**。
+  // 几何已经平面化（真横穿 0，见 `--probe-cross`），但两条支流常从主干两侧同时汇入同一个点：
+  // 主干先画就会被两条支流的断面压出十字，读起来正是用户说的“X 交叉”。
+  // 按汇流量升序落笔，主干的带宽会把两个断面盖住 → 读成汇流（Y）。
+  // 排序在建曲线时做一次（缓存里顺序稳定），不在每帧排。
+  built.sort((a, b) => (a.discharge - b.discharge));
+  const items = built;
+  riverCurveCache = { rivers, terrain: terrainRef, items, widthMax, ver: (riverCurveCache.ver || 0) + 1 };
+  const ms = (typeof performance !== "undefined" ? performance.now() : 0) - t0;
+  if (typeof window !== 'undefined') {
+    window.__RIVER_DRAW__ = {
+      jobs: items.length, cuts, coastClipped, coastDropped, coastCut,
+      ms: Math.round(ms * 10) / 10,
+      ver: riverCurveCache.ver, at: Date.now(),
+    };
+    // 排障口（`window.__SITIAN_DUMP_RIVERS__ = true` 才录）：把**真正要描的折线**吐出来
+    if (window.__SITIAN_DUMP_RIVERS__) {
+      window.__RIVER_DRAWN__ = items.slice(0, 1000).map((it) => ({
+        id: String(it.r && it.r.id),
+        w: Number(it.r && it.r.width) || 0,
+        j: it.atJunction === true,
+        pts: it.curve.map((p) => [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100]),
+      }));
+    }
+  }
+  return items;
+}
+
+/** 2026-12-20 首进分帧：河曲线缓存（`river_*` 列表）分段预热；缓存命中零成本 */
+export function* prepareRiverPathsSteps(view) {
+  const rivers = (view.baseMap && view.baseMap.rivers) || [];
+  const list = rivers.filter((r) => r && String(r.id || '').indexOf('river_') === 0);
+  if (!list.length) return null;
+  const terrainRef = (view.baseMap && view.baseMap.terrain) || null;
+  if (riverCurveCache.rivers === rivers && riverCurveCache.terrain === terrainRef) return riverCurveCache.items;
+  let widthMax = 0;
+  for (const r of list) {
+    const w = Number(r && r.width);
+    if (Number.isFinite(w) && w > widthMax) widthMax = w;
+  }
+  const it = buildRiverCurveSteps(view, rivers, list, terrainRef, widthMax);
+  let r = it.next();
+  while (!r.done) { yield r.value; r = it.next(); }
+  return r.value;
+}
+
 /** 手画河（id 前缀 `river_`；导入河由 drawRivers 负责 —— 两边都画会把同一份数据画两遍） */
 export function drawRiverPathsLayer(c, view) {
   const rivers = (view.baseMap && view.baseMap.rivers) || [];
@@ -177,114 +317,10 @@ export function drawRiverPathsLayer(c, view) {
     }
   }
   if (!items) {
-    const t0 = (typeof performance !== "undefined" ? performance.now() : 0);
-    const built = [];
-    // 🔴 2026-11-05（用户：“河流过穿捅进海洋，为什么修了十几轮还在”）：
-    //    真凶不是画法，是**路径**：生成即落库之后，屏幕上的河来自 `baseMaps.rivers`
-    //    （`river_gen_*`），走的就是本函数；而裁剪只存在于 FMG 内存预览那条路
-    //    （`autoRiverPartsFor`）。于是“结构性保证不可能画出海”只保护了预览，落库那套一条没裁。
-    //    实测（真实 415 省项目 / 573 条）：尾端出陆 267 条，中位 2.77 / p90 6.80 / max 10.90 世界单位。
-    //    这里与导入河/手画河**共用同一个** `clipPolylineToCoast` + `MOUTH_OVERSHOOT`，不另写一份。
-    const coastMask = (typeof view.getLandMask === 'function') ? view.getLandMask() : null;
-    let coastClipped = 0;
-    let coastDropped = 0;
-    let coastCut = 0;
-    for (const r of list) {
-      const path = view.riverNodesForRender(r);
-      if (path.length < 2) continue;
-      // 2026-12-03 第一步渲染（用户："形状碎、抖、没有主次"）：**先限曲率去抖，再加密**。
-      // 实测（sample 656 条河）：原始折线转角中位 9.8°、p90 33.3°，而逐点加密后的曲线转角
-      // 中位只有 1.1° —— 曲线并不"折"，是**位置**在抖（曲线忠实地穿过每个抖动的格心）。
-      // 所以低通必须做在控制点上：只抹 ≤35° 的小抖动，大弯一个字不动，端点（源头/河口）钉死。
-      const control = path.map((p) => ({ x: p.x, y: p.y }));
-      const polished = control.length >= 3 ? smoothControlPoints(control) : control;
-      let curve = polished.length >= 3 ? catmullRomPoints(polished, 6) : polished;
-      // 平滑之后再裁：Catmull-Rom 本身会把链尾拖出岸外一小段（旧注释已记过这笔）。
-      let pieces = null;
-      if (coastMask && curve.length >= 2) {
-        // 2026-12-03（用户：「河流过穿入海」）：裁到岸线之后还要**往陆侧回缩半个线宽**——
-        // 描边是 `lineCap:'round'`，端点会再往外画 6 世界单位（最粗河宽 12）≈ 10px。
-        // `MOUTH_PULLBACK` 让"描边的外沿"贴住海岸线，河口既不悬空也不捅进海里。
-        // 回缩量按**这条河自己的半宽**给：细支流 2.2 世界单位就够，干流最粗 12 → 要 6。
-        const halfW = basemapRiverWidthWorld(r, view.getMaxRiverWidth()) / 2;
-        const res = clipPolylineToCoast(curve, coastMask.lookup, {
-          keepOvershoot: MOUTH_OVERSHOOT,
-          pullBack: Math.max(MOUTH_PULLBACK, halfW),
-        });
-        // 🔴 2026-12-14（用户：「生成在海里的河不该出现」）：**整条都在水里的河不画**。
-        // 旧口径是“宁可画着让它可选中/可删，也不静默消失”—— 结果就是 314% 上一条河躺在海里。
-        // 数据侧的根因（生成器产出海里河）另卡；渲染这一层先做到“看不见”。
-        if (res.dropped) { coastDropped++; continue; }
-        if (res.trimmed) { curve = res.points; coastClipped++; }
-        // 2026-12-14（用户：「湖里有河流穿过是什么鬼……哪怕是里海也不该有河流从中间穿过」）：
-        // 旧口径**只裁两端、中段一律保留**（注释写“那是湖”）。但这份数据里没有湖对象
-        // （300 省全是 land；landFeatures 洪泛只剩 4 个 ≤15 格的边角洼），画面上那片水就是海。
-        // 现在中段也切：连续水段 ≥ max(3, 1.5×河宽) 世界单位才切 —— 贴着岸擦一下不算。
-        if (!res.dropped) {
-          const minRun = Math.max(3, halfW * 3);
-          const pullBack = Math.max(MOUTH_PULLBACK, halfW);
-          const parts = splitPolylineAtWater(curve, coastMask.lookup, { minRun, pullBack });
-          if (parts.length > 1) {
-            coastCut += parts.length - 1;
-            pieces = parts;
-          } else if (parts.length === 1) {
-            curve = parts[0];
-          }
-        }
-      }
-      if (pieces) {
-        // 被水面切开的每一段各画各的（河口/过水口都已按 pullBack 回缩）
-        for (const pc of pieces) {
-          if (pc.length >= 2) {
-            built.push({ r, curve: pc, discharge: Number(r && (r.discharge || r.width)) || 0 });
-          }
-        }
-        continue;
-      }
-      built.push({ r, curve, discharge: Number(r && (r.discharge || r.width)) || 0 });
-    }
-    let cuts = 0;
-    if (built.length > 1) {
-      const wrappers = built.map((it, i) => ({
-        id: i + 1,
-        discharge: it.discharge,
-        points: it.curve,
-      }));
-      snapRiverTails(wrappers, { spacing: 8 });
-      // 先接尾巴、再焊接（顺序反了会把刚切好的断面又拉出一小段交叉）
-      const wst = weldRiverJunctions(wrappers, { spacing: 8 });
-      cuts = wst.cut;
-      for (let i = 0; i < built.length; i++) {
-        built[i].curve = wrappers[i].points;
-        // 尾巴被焊在别的河上 ⇒ 汇流口要收窄（否则支流是“戳进”主干中心线，见 taperRiverMouth）
-        built[i].atJunction = wrappers[i].endsAtJunction === true;
-      }
-    }
-    // 分层绘制（卡里的 B 项，2026-11-04 第二十修）：**细的先画、粗的后画**。
-    // 几何已经平面化（真横穿 0，见 `--probe-cross`），但两条支流常从主干两侧同时汇入同一个点：
-    // 主干先画就会被两条支流的断面压出十字，读起来正是用户说的“X 交叉”。
-    // 按汇流量升序落笔，主干的带宽会把两个断面盖住 → 读成汇流（Y）。
-    // 排序在建曲线时做一次（缓存里顺序稳定），不在每帧排。
-    built.sort((a, b) => (a.discharge - b.discharge));
-    items = built;
-    riverCurveCache = { rivers, terrain: terrainRef, items, widthMax, ver: (riverCurveCache.ver || 0) + 1 };
-    const ms = (typeof performance !== "undefined" ? performance.now() : 0) - t0;
-    if (typeof window !== 'undefined') {
-      window.__RIVER_DRAW__ = {
-        jobs: items.length, cuts, coastClipped, coastDropped, coastCut,
-        ms: Math.round(ms * 10) / 10,
-        ver: riverCurveCache.ver, at: Date.now(),
-      };
-      // 排障口（`window.__SITIAN_DUMP_RIVERS__ = true` 才录）：把**真正要描的折线**吐出来
-      if (window.__SITIAN_DUMP_RIVERS__) {
-        window.__RIVER_DRAWN__ = items.slice(0, 1000).map((it) => ({
-          id: String(it.r && it.r.id),
-          w: Number(it.r && it.r.width) || 0,
-          j: it.atJunction === true,
-          pts: it.curve.map((p) => [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100]),
-        }));
-      }
-    }
+    const it = buildRiverCurveSteps(view, rivers, list, terrainRef, widthMax);
+    let rr = it.next();
+    while (!rr.done) rr = it.next();
+    items = rr.value;
   }
   // 排障导出也覆盖「缓存命中」的帧：缓存只在建曲线那次写，之后要靠这里补 dump
   if (typeof window !== 'undefined' && window.__SITIAN_DUMP_RIVERS__ && !window.__RIVER_DRAWN__) {

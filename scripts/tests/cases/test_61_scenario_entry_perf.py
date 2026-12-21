@@ -172,6 +172,20 @@ SC_STATE = r"""JSON.stringify((() => {
   };
 })())"""
 
+# 2026-12-20：首进分帧路径的可见状态（data-testid=scenario-firstframe-loading）
+# 用 MutationObserver 记“出现过/又消失”，避免轮询撞不上 100~300ms 的窗口。
+FF_OBSERVER = r"""(() => {
+  window.__ffSeen = { loading: false, removed: false };
+  if (window.__ffObs) window.__ffObs.disconnect();
+  window.__ffObs = new MutationObserver(() => {
+    const el = document.querySelector('[data-testid="scenario-firstframe-loading"]');
+    if (el) window.__ffSeen.loading = true;
+    else if (window.__ffSeen.loading) window.__ffSeen.removed = true;
+  });
+  window.__ffObs.observe(document.body, { childList: true, subtree: true });
+  return 'ok';
+})()"""
+
 ADD_BASEMAP_LATER = r"""
 (() => {
   const s = __STORE__;
@@ -304,6 +318,9 @@ def run(cdp):
     notes.append(f'fixture: {fx["terrain"]} 省 / {fx["points"]} 点（栅格化 {fx["gridMs"]}ms）')
 
     cdp.eval(FRAME_HOOK)      # 清空帧记录
+    # 2026-12-20：强制走首进分帧（阈值覆盖为 0）；同时记录绘制中状态的出现/消失
+    cdp.eval("window.__SITIAN_FIRSTFRAME_LOG__ = []; window.__SITIAN_FIRSTFRAME_MIN__ = 0; 1")
+    cdp.eval(FF_OBSERVER)
     cdp.eval("""(() => {
       const b = Array.from(document.querySelectorAll('button')).find(x => (x.textContent || '').includes('历史剧本'));
       if (b) b.click(); return 'ok';
@@ -332,6 +349,24 @@ def run(cdp):
                          f'空画布基线 {EMPTY_NONBG}/{EMPTY_COLORS}）')
         else:
             notes.append(f'进入后画布非背景像素 {px["nonBg"]}/4608，{px["colors"]} 色')
+
+    # ── b2. 首进分帧：确认真走了调度器（不是被同步路径兜底），且绘制中状态出现过并消失 ──
+    ff_raw = cdp.eval("JSON.stringify(window.__SITIAN_FIRSTFRAME_LOG__ || [])")
+    try:
+        ff_arr = json.loads(ff_raw) if isinstance(ff_raw, str) else []
+    except ValueError:
+        ff_arr = []
+    phases = [x.get('phase') for x in ff_arr if isinstance(x, dict)]
+    if 'start' not in phases or 'done' not in phases:
+        fails.append(f'强制分帧未真正走到（__SITIAN_FIRSTFRAME_LOG__ phases={phases}）')
+    else:
+        notes.append(f'首进分帧真走了调度器（start→done，日志 {len(phases)} 条）')
+    seen = _js(cdp, "JSON.stringify(window.__ffSeen || {})")
+    if not isinstance(seen, dict) or not seen.get('loading') or not seen.get('removed'):
+        fails.append(f'首进绘制中状态未按预期出现并消失：{seen}')
+    else:
+        notes.append('首进绘制中状态（scenario-firstframe-loading）出现过并消失')
+    cdp.eval("delete window.__SITIAN_FIRSTFRAME_MIN__; 1")
 
     st = _js(cdp, SC_STATE.replace('__SC__', SC).replace('__STORE__', STORE))
     if 'ERR' in st:

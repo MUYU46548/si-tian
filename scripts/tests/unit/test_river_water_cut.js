@@ -88,8 +88,10 @@ async function main() {
 
   check('⑥ 整条在水里的河不画（用户 2026-12-14：“生成在海里的河不该出现”）', () => {
     const src = read(FEATURES);
-    assert(/if\s*\(\s*res\.dropped\s*\)\s*\{\s*coastDropped\+\+;\s*continue;/.test(src),
-      'features.js 里 dropped（整条在水里）没有 continue —— 那条河会照旧画在海面上');
+    // 2026-12-20：逐河处理搬进 buildRiverCurveSteps 的 processRiver（continue 变成 return）；
+    // 判据仍要求 dropped 分支当场跳过、不许把这条河 push 进 built。
+    assert(/if\s*\(\s*res\.dropped\s*\)\s*\{\s*coastDropped\+\+;\s*(?:continue|return);/.test(src),
+      'features.js 里 dropped（整条在水里）没有跳过 —— 那条河会照旧画在海面上');
     assert(!/coastDroppedKept/.test(src), '还留着旧的 coastDroppedKept 口径（画着不删）');
     return 'dropped → 不画';
   });

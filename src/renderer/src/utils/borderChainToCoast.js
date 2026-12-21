@@ -83,7 +83,7 @@ function makeArcGrid(rawPts) {
  * @returns {{ chains: Array<{pts:Array, extStart:number, extEnd:number}>,
  *             extendedEnds:number, addedPoints:number, coastStops:number, weldStops:number }}
  */
-export function extendChainEndsToCoast(chains, ctx) {
+export function* extendChainEndsToCoastSteps(chains, ctx) {
   const list = Array.isArray(chains) ? chains : [];
   const rings = (ctx && ctx.rings) || [];
   const rawRings = (ctx && ctx.rawRings) || [];
@@ -94,6 +94,8 @@ export function extendChainEndsToCoast(chains, ctx) {
   const empty = { chains: list.map((c) => ({ pts: (c && c.pts) || [], extStart: 0, extEnd: 0 })),
     extendedEnds: 0, addedPoints: 0, coastStops: 0, weldStops: 0 };
   if (!list.length || !rawIndex.size) return empty;
+  const clock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+  let last = clock();
 
   // 2026-12-16（性能）：`network` / `endCount` / `wanted` 改用两级数字表（qx -> qy），
   //   不再给 300 省 13 万链点 + 33 万渲染环点逐个拼 `qx|qy` 字符串（开图 CPU 采样里
@@ -110,10 +112,12 @@ export function extendChainEndsToCoast(chains, ctx) {
     return set !== undefined && set.has(qy);
   };
   // ① 网络顶点：所有链上出现过的点（= 已经画了的省界网络）
-  for (const ch of list) {
+  for (let ci = 0; ci < list.length; ci++) {
+    const ch = list[ci];
     const pts = ch && ch.pts;
     if (!pts) continue;
     for (const p of pts) netAdd(p);
+    if ((ci & 63) === 63 || clock() - last >= 4) { yield 'extend.network'; last = clock(); }
   }
   // ② 开链端点：只出现一次（交叉口被两条链共用的点不补）
   const endCount = new Map();       // qx -> Map<qy, 次数>
@@ -123,11 +127,13 @@ export function extendChainEndsToCoast(chains, ctx) {
     if (row === undefined) { row = new Map(); endCount.set(qx, row); }
     row.set(qy, (row.get(qy) || 0) + 1);
   };
-  for (const ch of list) {
+  for (let ci = 0; ci < list.length; ci++) {
+    const ch = list[ci];
     const pts = ch && ch.pts;
     if (!pts || pts.length < 2) continue;
     addEnd(pts[0]);
     addEnd(pts[pts.length - 1]);
+    if ((ci & 63) === 63 || clock() - last >= 4) { yield 'extend.ends'; last = clock(); }
   }
   // ③ 端点 → (省, 环, 下标)；只建被用到的那些
   const wanted = new Map();         // qx -> Set<qy>
@@ -156,6 +162,7 @@ export function extendChainEndsToCoast(chains, ctx) {
         arr.push({ pi, ri, i });
       }
     }
+    if ((pi & 7) === 7 || clock() - last >= 4) { yield 'extend.vindex'; last = clock(); }
   }
   const arcGrids = new Map();       // `${pi}|${ri}` → makeArcGrid 结果（懒建）
   const arcGridFor = (pi, ri) => {
@@ -227,9 +234,15 @@ export function extendChainEndsToCoast(chains, ctx) {
   };
 
   const out = [];
+  let ci = 0;
   for (const ch of list) {
     const pts = ch && ch.pts;
-    if (!pts || pts.length < 2) { out.push({ pts: pts || [], extStart: 0, extEnd: 0 }); continue; }
+    if (!pts || pts.length < 2) {
+      out.push({ pts: pts || [], extStart: 0, extEnd: 0 });
+      ci += 1;
+      if ((ci & 7) === 0 || clock() - last >= 4) { yield 'extend.chain'; last = clock(); }
+      continue;
+    }
     const head = extendOne(pts, true);
     const tail = extendOne(pts, false);
     let merged = pts;
@@ -244,6 +257,15 @@ export function extendChainEndsToCoast(chains, ctx) {
     // 保留调用方链上的附加字段（如边下标 edgeIdxs）：2026-12-16 国界带要用补出来的
     // 链段补 owner loop 的缺口，不能只拿回点。
     out.push({ ...ch, pts: merged, extStart: head ? head.length : 0, extEnd: tail ? tail.length : 0 });
+    ci += 1;
+    if ((ci & 7) === 0 || clock() - last >= 4) { yield 'extend.chain'; last = clock(); }
   }
   return { chains: out, extendedEnds, addedPoints, coastStops, weldStops };
+}
+
+export function extendChainEndsToCoast(chains, ctx) {
+  const it = extendChainEndsToCoastSteps(chains, ctx);
+  let r = it.next();
+  while (!r.done) r = it.next();
+  return r.value;
 }

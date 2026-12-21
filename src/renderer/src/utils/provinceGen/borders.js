@@ -35,8 +35,25 @@ export function withMapBoundarySegments(cells, labels) {
   const h = Number(cells.height) || 0;
   const sp = Number(cells.spacing) || 0;
   const near = sp > 0 ? sp * 2.5 : 0;
-  const extra = [];
-  const eps = 1e-3;
+  // 2026-12-21：外边界不只取“恰好贴图幅边的多边形边”。边界格的多边形在靠图幅处常有
+  // 一个内凹顶点（例：格 183 顶边到 (1470.77,0) 折向 (1471.98,0.49)，再接格 184 的
+  // (1472.78,0)）—— 旧法只补 y=0 的边并用平直段跨过缺口，会把两个不同海区的边链接成
+  // 一条“混合标签链”（链级 la/lb 只看第一条边），`buildProvinceRings` 按单侧拼环时另一
+  // 侧就缺一段 → 少数 open 海区只剩 3 点/两块碎环（环面积仅格面积的 4%~47%）。
+  // 改为：边界格（质心在 near 带内）的**所有不属于 cells.segments 的多边形边**都当外边界边
+  // （frame=true；图幅边与内凹边一视同仁）。端点与格多边形逐位相同 → 不同标签的边在交汇
+  // 点自然断开；不再需要沿图幅边“跨缺口平桥”。省界/海区环因此沿真实格多边形外边界闭合。
+  const Q = 1e-3;
+  const pkey = (x, y) => `${Math.round(x / Q)}|${Math.round(y / Q)}`;
+  const ekey = (x1, y1, x2, y2) => {
+    const a = pkey(x1, y1);
+    const b = pkey(x2, y2);
+    return a < b ? a + '~' + b : b + '~' + a;
+  };
+  const internal = new Set();
+  for (let s = 0; s < base.length; s += 6) internal.add(ekey(base[s], base[s + 1], base[s + 2], base[s + 3]));
+  const outer = [];
+  const seen = new Set();
   if (cells.polys) {
     for (let i = 0; i < cells.count; i++) {
       const cx = cells.centroid[i * 2];
@@ -52,59 +69,17 @@ export function withMapBoundarySegments(cells, labels) {
         const x2 = poly[j * 2];
         const y2 = poly[j * 2 + 1];
         if (x1 === x2 && y1 === y2) continue;
-        let side = '';
-        if (Math.abs(y1) < eps && Math.abs(y2) < eps) side = 'T';
-        else if (Math.abs(y1 - h) < eps && Math.abs(y2 - h) < eps) side = 'B';
-        else if (Math.abs(x1) < eps && Math.abs(x2) < eps) side = 'L';
-        else if (Math.abs(x1 - w) < eps && Math.abs(x2 - w) < eps) side = 'R';
-        if (!side) continue;
-        const c1 = side === 'T' || side === 'B' ? x1 : y1;
-        const c2 = side === 'T' || side === 'B' ? x2 : y2;
-        extra.push({ side, start: Math.min(c1, c2), end: Math.max(c1, c2), cell: i });
+        const kk = ekey(x1, y1, x2, y2);
+        if (internal.has(kk) || seen.has(kk)) continue;
+        seen.add(kk);
+        outer.push(x1, y1, x2, y2, i, -1);
       }
     }
   }
-  const bridged = [];
-  const labelOf = (ci) => (labels && ci >= 0 && labels[ci] >= 0 ? labels[ci] : -1);
-  const sides = [
-    { key: 'T', len: w }, { key: 'B', len: w }, { key: 'L', len: h }, { key: 'R', len: h },
-  ];
-  for (const sd of sides) {
-    const segs = extra.filter((e) => e.side === sd.key).sort((a, b) => a.start - b.start || a.end - b.end);
-    if (!segs.length) continue;
-    const pushSeg = (p, q, cell) => {
-      if (!(q > p + 1e-6) || !(cell >= 0)) return;
-      if (labelOf(cell) < 0) return;
-      if (sd.key === 'T') bridged.push(p, 0, q, 0, cell, -1);
-      else if (sd.key === 'B') bridged.push(p, h, q, h, cell, -1);
-      else if (sd.key === 'L') bridged.push(0, p, 0, q, cell, -1);
-      else bridged.push(w, p, w, q, cell, -1);
-    };
-    if (!segs[0].start || segs[0].start > 1e-6) pushSeg(0, segs[0].start, segs[0].cell);
-    for (let k = 0; k < segs.length; k++) {
-      const cur = segs[k];
-      const next = segs[k + 1] || null;
-      const gapEnd = next ? next.start : sd.len;
-      if (gapEnd > cur.end + 1e-6) {
-        const cell = labelOf(cur.cell) >= 0 ? cur.cell : (next ? next.cell : cur.cell);
-        pushSeg(cur.end, gapEnd, cell);
-      }
-    }
-  }
-  const all = new Float64Array(extra.length * 6 + bridged.length);
-  let p = 0;
-  for (const e of extra) {
-    const x1 = e.side === 'T' || e.side === 'B' ? e.start : (e.side === 'L' ? 0 : w);
-    const y1 = e.side === 'T' || e.side === 'B' ? (e.side === 'T' ? 0 : h) : e.start;
-    const x2 = e.side === 'T' || e.side === 'B' ? e.end : (e.side === 'L' ? 0 : w);
-    const y2 = e.side === 'T' || e.side === 'B' ? (e.side === 'T' ? 0 : h) : e.end;
-    all[p++] = x1; all[p++] = y1; all[p++] = x2; all[p++] = y2; all[p++] = e.cell; all[p++] = -1;
-  }
-  for (let k = 0; k < bridged.length; k++) all[p++] = bridged[k];
-  if (!all.length && base.length) return { ...cells, __frameSegments: true };
-  const segments = new Float64Array(base.length + all.length);
+  if (!outer.length && base.length) return { ...cells, __frameSegments: true };
+  const segments = new Float64Array(base.length + outer.length);
   segments.set(base, 0);
-  segments.set(all, base.length);
+  segments.set(outer, base.length);
   return { ...cells, segments, __frameSegments: true };
 }
 
@@ -338,10 +313,30 @@ export function buildProvinceBorders(cells, labels, o = {}) {
   const iters = Number.isFinite(o.smoothIters) ? o.smoothIters : 1;
   const amp = Number.isFinite(o.noiseAmp) ? o.noiseAmp : 0;
   const rdpEps = Number.isFinite(o.rdpEps) ? Math.max(0, o.rdpEps) : 0;
+  // 2026-12-21（用户：EU4 海区是非常平直的多边形）：内部界（两侧都有主：省—省 / 海区—海区）
+  // 可单独走一套“直线化”参数；海岸链/图幅边界链仍用原 smoothIters/noiseAmp 原样平滑，
+  // 否则海岸链与陆地省环不再是同一串点（`buildLandSeaCoastEdges` 会整条认不出）。
+  // 链在度数 ≠2 处断开，内部界链与海岸链不会混在一条链里（链类型按每条边的权属逐条判）。
+  const innerSmoothIters = Number.isFinite(o.innerSmoothIters) ? Math.max(0, o.innerSmoothIters) : iters;
+  const innerNoiseAmp = Number.isFinite(o.innerNoiseAmp) ? Math.max(0, o.innerNoiseAmp) : amp;
+  const innerRdpEps = Number.isFinite(o.innerRdpEps) ? Math.max(0, o.innerRdpEps) : 0;
   let pts = 0;
   const chains = raw.map((ch) => {
-    const smoothed = smoothChain(ch.points, ch.closed, iters, { amplitude: amp });
-    const points = rdpEps > 0 ? simplifyChain(smoothed, ch.closed, rdpEps) : smoothed;
+    let allInner = ch.segs.length > 0;
+    let allFrame = ch.segs.length > 0;
+    let allCoast = ch.segs.length > 0;
+    for (let k = 0; k < ch.segs.length; k++) {
+      const e = edges[ch.segs[k]];
+      if (!e) { allInner = allFrame = allCoast = false; break; }
+      if (e.frame || e.la < 0 || e.lb < 0) allInner = false;
+      if (!e.frame) allFrame = false;
+      if (e.frame || !(e.la < 0 || e.lb < 0)) allCoast = false;
+    }
+    const chIters = allInner ? innerSmoothIters : iters;
+    const chAmp = allInner ? innerNoiseAmp : amp;
+    const chRdp = allInner ? innerRdpEps : rdpEps;
+    const smoothed = smoothChain(ch.points, ch.closed, chIters, { amplitude: chAmp });
+    const points = chRdp > 0 ? simplifyChain(smoothed, ch.closed, chRdp) : smoothed;
     pts += points.length;
     const seg = edges[ch.segs[0]] || null;
     return {
@@ -351,6 +346,9 @@ export function buildProvinceBorders(cells, labels, o = {}) {
       cb: seg ? seg.cb : -1,
       la: seg ? seg.la : -1,
       lb: seg ? seg.lb : -1,
+      // 2026-12-21：链类型（供海区直线化/测试区分内部界、海岸、图幅边界；不改点/方向）
+      kind: allInner ? 'inner' : (allFrame ? 'frame' : (allCoast ? 'coast' : 'mixed')),
+      segs: ch.segs,
     };
   });
   return {

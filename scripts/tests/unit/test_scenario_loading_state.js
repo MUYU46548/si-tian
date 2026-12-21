@@ -64,8 +64,11 @@ function checkResolvingVar(src) {
   const seg = src.slice(iMounted, iMounted + 9000);
   const iFit = seg.indexOf('fitToView();');
   assert(iFit > 0, 'onMounted 里找不到首帧 fitToView()');
-  assert(/^\s*baseMapResolving\.value = false;/m.test(seg.slice(iFit)),
-    '首帧 fitToView/render 之后必须 `baseMapResolving.value = false`（不能提前清掉载入态）');
+  // 2026-12-20 首进分帧：同步路径立即置 false；分帧路径等 onActive(false) 分帧真的画完再置 false。
+  assert(/^\s*baseMapResolving\.value = firstFrameRunner\.active\(\);?/m.test(seg.slice(iFit)),
+    '首帧 fitToView/render 之后必须按分帧是否还在跑决定 baseMapResolving（同步立即 false、分帧等画完）');
+  assert(/onActive: \(v\) => \{ firstFrameBusy\.value = v; if \(!v\) baseMapResolving\.value = false; \}/.test(src),
+    '分帧结束时必须把 baseMapResolving 置 false（onActive(false)）');
   assert(/if \(!cvs\) \{ baseMapResolving\.value = false; return; \}/.test(seg),
     '!cvs 早退分支也要把 baseMapResolving 置 false（否则永远显示载入中）');
 }
@@ -101,7 +104,7 @@ function negativeProbes() {
   try { checkMapTemplate(SRC.replace('!baseMap && baseMapResolving', '!baseMap')); } catch (e) { hit = true; }
   assert(hit, '负向探针：载入提示去掉 baseMapResolving 条件后检测器没报错');
   hit = false;
-  try { checkResolvingVar(SRC.replace('  baseMapResolving.value = false;   // 首帧', '  // baseMapResolving.value = false;   // 首帧')); } catch (e) { hit = true; }
+  try { checkResolvingVar(SRC.replace('  baseMapResolving.value = firstFrameRunner.active();', '  // baseMapResolving.value = firstFrameRunner.active();')); } catch (e) { hit = true; }
   assert(hit, '负向探针：删掉首帧后置 false 后检测器没报错');
   hit = false;
   try { checkAppEnter(APP_SRC.replace(' && !scenarioEntering.value', '')); } catch (e) { hit = true; }

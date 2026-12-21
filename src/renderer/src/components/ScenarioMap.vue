@@ -660,6 +660,7 @@
           </button>
         </div>
       </div>
+      <div v-if="firstFrameBusy" class="scenario-firstframe-status" data-testid="scenario-firstframe-loading" role="status" aria-live="polite"><span class="ffs-spin" aria-hidden="true"></span>正在绘制地图…</div>
       <!-- 没有可用底图：说清现状 + 差异 + 去处（不是“点了没反应”）；底图还没解析完时先显示载入中（2026-12-19：之前在这里闪“还没有底图”+新建按钮，用户以为是没建底图，实际只是首进慢） -->
       <div v-if="!baseMap && baseMapResolving" class="scenario-empty-hint scenario-loading-hint" data-testid="scenario-loading-hint" role="status" aria-live="polite">
         <p class="eh-title">正在载入底图…</p>
@@ -1017,9 +1018,12 @@ import { reliefRasterForBaseMap, warmReliefForBaseMap, setReliefCacheSink, count
 import { reliefPatchPass } from '../scenario/viewBake';
 import { attachProvinceFillBitmap } from '../scenario/provinceFillBake';   // 规模刀 2：省色块整幅位图
 import { ensureStrokeBaseFrame, strokeBaseKeyOf } from '../scenario/strokeBaseFrame';
-import { createNextFrameRenderer, baseFrameArgsFrom, previewActive, paintShiftedStrokeBase, createCameraSettle } from '../scenario/p0Drag';
+import { createNextFrameRenderer, baseFrameArgsFrom, previewActive, createCameraSettle } from '../scenario/p0Drag';
+import { createStrokeBaseOps } from '../scenario/interaction/strokeBaseOps';
+import { createFirstFrameProgress } from '../scenario/interaction/firstFrameProgress';
+import { runLayerSteps, provinceBorderSteps, riverBaseSteps, riverPathSteps } from '../scenario/layerPrep';
 import { drawSeaDetailLayer, drawPoliticalCoastLayer } from '../scenario/layers/coast';
-import { drawProvincesLayer, drawProvinceBordersLayer, drawPolityBordersLayer, drawProvinceSelectionLayer } from '../scenario/layers/provinces';
+import { drawProvincesLayer, drawPolityBordersLayer, preparePolityBordersSteps, drawPolityBordersPrepared, drawProvinceSelectionLayer } from '../scenario/layers/provinces';
 import { provincePathForCached } from '../scenario/provincePathCache';
 // N1 刀 1：文字标注层（四档统一避让排布 / 地形注记 / 浮动地名）
 import { createLabelLayers } from '../scenario/layers/labels';
@@ -1062,10 +1066,7 @@ import { drawPreviewOverlayLayer } from '../scenario/layers/preview';
 // N1 刀 2：编辑期覆盖层（顶点手柄 / 框选 / 笔刷圈 / 套索）
 import { drawVertexHandlesLayer, drawProvinceBrushOverlayLayer } from '../scenario/layers/editing';
 // N1 刀 2：地图要素层（道路/航路 / 手画河 / 城镇）
-import {
-  drawRoutesLayer, drawRiverPathsLayer, drawBurgsLayer, drawReliefIconsLayer, drawScenarioMarkersLayer,
-  drawRiversLayer, drawSelectedRiverHighlightLayer,
-} from '../scenario/layers/features';
+import { drawBurgsLayer, drawReliefIconsLayer, drawScenarioMarkersLayer, drawSelectedRiverHighlightLayer } from '../scenario/layers/features';
 import { parseMapFile, buildScenariosJson } from '../utils/azgaar-parser';
 // 019：判断“这张底图是否一笔未改”—— 决定同图补数据还是新底图迁移
 import { isBasemapPristine } from '../utils/basemapIdentity';
@@ -1252,7 +1253,8 @@ import {
 } from '../utils/vertexSharing';
 // 2026-10-14：导入的河流要裁到**当前海岸线**上（省份轮廓是后重建的，旧几何的尾巴露在海面上）。
 // 掩膜与裁剪都是纯函数（Node 有单测），画布只做"按引用缓存 + 给判定注入一点容差"。
-import { buildLandMask, clipPolylineToCoast, clipPolylinesToCoast, clipSegmentToLand } from '../utils/coastline';
+import { clipPolylineToCoast, clipPolylinesToCoast, clipSegmentToLand } from '../utils/coastline';
+import { landMaskFor } from '../scenario/landMaskCache';
 // 🔴 颜色**单一来源**（2026-10-15 起改了三次，2026-10-17 第六修才真正收口）：
 //    画布上**只许有一个河色** = `RIVER_DRAW_COLOR`（`utils/riverRender.js`）。
 //    ⚠️ 本文件**不许再 import `RIVER_COLOR`**：那是"写进数据的默认值"，它一旦被用来描边，
@@ -1722,7 +1724,7 @@ const terrainModeTitle = computed(() => {
 
 /** 解绑：行星那份不动，本底图回到“没有地形” */
 const baseMapKey = ref('');   // 空 = 当前项目还没有底图（onMounted 里解析：上次的 → 项目里第一张 → 空）
-const baseMapResolving = ref(true);   // 2026-12-19：解析中 ≠ 没有底图（避免首进时把“慢”显示成“还没有底图”）
+const baseMapResolving = ref(true); const firstFrameBusy = ref(false);   // 2026-12-19：解析中 ≠ 没有底图；2026-12-20：分帧绘制中
 const selectedScenario = ref(null);
 // ⚠️ 势力对象必须随数据**自愈重指向**：`updatePolity`（改名/简称）、撤销、导入都会整体替换
 //    `polities` 数组 → 持有旧对象会让“改完名界面还显示旧名”，而且**不报错**。
@@ -3250,6 +3252,10 @@ function onProvinceCoastChange(e) {
  *    索引按 `terrain` 引用缓存（本仓每次几何写入都换新数组 → 引用变即重建，零手工失效点）。
  */
 const provinceHitCache = createProvinceHitCache();
+// 2026-12-21：命中索引首建 ~175ms（300 省真实项目）→ 后台分块预热，别等拖动松手/点击时同步建
+function warmProvinceHitIndex() {
+  provinceHitCache.scheduleWarm(baseMap.value?.terrain);
+}
 function findProvinceAt(x, y) {
   const terrain = baseMap.value?.terrain;
   if (!terrain) return null;
@@ -3680,16 +3686,9 @@ function polylineInView(pts, minX, minY, maxX, maxY) {
 let displayRiverCache = { terrain: null, rivers: null, out: [] };
 // 导入河的“绘制计划”与“分块 Path2D”两套缓存已随 `drawRivers` 搬进
 // `scenario/layers/features.js`（它们是渲染独占，组件这边不再需要）。
-let landMaskCache = { terrain: null, mask: null };
-
-/** 取当前底图的陆地掩膜（按 terrain 引用缓存） */
+/** 取当前底图的陆地掩膜（按 terrain 引用缓存；缓存与分段预热都在 `scenario/landMaskCache.js`） */
 function getLandMask() {
-  const terrain = baseMap.value?.terrain;
-  if (!terrain || !terrain.length) return null;
-  if (landMaskCache.terrain === terrain && landMaskCache.mask) return landMaskCache.mask;
-  const mask = buildLandMask(terrain);
-  landMaskCache = { terrain, mask };
-  return mask;
+  return landMaskFor(rawTerrain());
 }
 
 // makeRiverLandCheck 已搬到 rivers.js（2026-10-31）
@@ -3840,32 +3839,34 @@ let currentProf = null;
 
 function render() {
   if (renderPaused.value || mapLifecycle.isDeactivated()) return;
+  // 2026-12-20：首进大场景走分帧（同一份渲染顺序，段间让出 rAF）；返回 true = 已接管
+  if (firstFrameRunner.request()) return;
   const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   lastRenderAt = now;
   try {
     renderFrame();
     if (renderErrorCount.value) { renderErrorCount.value = 0; renderError.value = ''; }
   } catch (e) {
-    // ── 渲染护栏 ─────────────────────────────────────────────────────────
-    // render() 里抛出的异常会在 rAF / 事件回调里反复抛出：用户看到的是“画布黑掉 + 整页交互失效”；
-    // 回归里表现为后续用例连环 CDP 超时（2026-09-20 一次负半径 IndexSizeError 连坐 12 个用例）。
-    // 策略：捕获 → 只记录一次（console + 主进程错误日志）→ 连续 3 帧仍失败则**暂停渲染循环**
-    // 并在状态栏给可见提示 + “继续渲染”按钮（可见、可恢复，绝不静默黑屏）。
-    renderErrorCount.value += 1;
-    renderError.value = String((e && e.message) || e);
-    if (!renderErrorLogged) {
-      renderErrorLogged = true;
-      console.error('[ScenarioMap] 渲染异常：', e);
-      window.sitianAPI?.reportError?.({
-        message: `ScenarioMap 渲染异常：${renderError.value}`,
-        stack: e && e.stack,
-        component: 'ScenarioMap.render',
-      });
-    }
-    if (renderErrorCount.value >= 3) {
-      renderPaused.value = true;
-      statusMsg(`渲染已暂停（连续 ${renderErrorCount.value} 帧异常）：${renderError.value}`);
-    }
+    handleRenderError(e);
+  }
+}
+
+/** 渲染护栏（2026-09-20）：捕获 → 只记录一次 → 连续 3 帧仍失败则暂停渲染并给可见提示 */
+function handleRenderError(e) {
+  renderErrorCount.value += 1;
+  renderError.value = String((e && e.message) || e);
+  if (!renderErrorLogged) {
+    renderErrorLogged = true;
+    console.error('[ScenarioMap] 渲染异常：', e);
+    window.sitianAPI?.reportError?.({
+      message: `ScenarioMap 渲染异常：${renderError.value}`,
+      stack: e && e.stack,
+      component: 'ScenarioMap.render',
+    });
+  }
+  if (renderErrorCount.value >= 3) {
+    renderPaused.value = true;
+    statusMsg(`渲染已暂停（连续 ${renderErrorCount.value} 帧异常）：${renderError.value}`);
   }
 }
 
@@ -3921,69 +3922,48 @@ function endStrokeBase(hard = true) {
   if (hard) strokeBase = null;
 }
 
-function strokeBaseLayer() {
-  const cvs = canvas.value;
-  const w = (cvs && cvs.width) | 0;
-  const h = (cvs && cvs.height) | 0;
-  if (!w || !h) return null;
-  let cv = strokeBasePool;
-  if (!cv) { cv = document.createElement('canvas'); strokeBasePool = cv; }
-  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }   // 改尺寸会顺带清空
-  const c = cv.getContext('2d');
-  c.setTransform(1, 0, 0, 1, 0, 0);
-  c.clearRect(0, 0, w, h);
-  return { canvas: cv, ctx: c, w, h };
+// 构建/贴图实现搬到 `scenario/interaction/strokeBaseOps.js`（2026-12-20，行为逐字不变）。
+const strokeBaseOps = createStrokeBaseOps({
+  getCanvas: () => canvas.value, getCtx: () => ctx.value, setCtx: (v) => { ctx.value = v; },
+  renderFrame: () => renderFrame(),
+  getCam: () => ({ x: cameraX.value, y: cameraY.value, s: cameraScale.value }),
+  getDpr: () => canvasDpr, render: () => render(),
+  isArmed: () => strokeBaseArmed, isMotion: () => cameraSettle.motion,
+  isLargeBase: () => (baseMap.value?.terrain?.length || 0) >= 2000,
+  getBase: () => strokeBase, setBase: (v) => { strokeBase = v; },
+  getBuilding: () => strokeBaseBuilding, setBuilding: (v) => { strokeBaseBuilding = v; },
+  getPool: () => strokeBasePool, setPool: (v) => { strokeBasePool = v; },
+  stats: strokeBaseStats, seaColor: SEA_FLAT_CSS,
+  end: (hard) => endStrokeBase(hard),
+});
+function buildStrokeBase(key) { strokeBaseOps.build(key); }
+function blitStrokeBase() { return strokeBaseOps.blit(); }
+function firstFrameSig() {
+  return [...strokeBaseKeyOf(baseFrameArgs()), cameraX.value, cameraY.value, cameraScale.value,
+    canvas.value ? canvas.value.width : 0, canvas.value ? canvas.value.height : 0, canvasDpr, tool.value, viewMode.value,
+    showLabels.value, showPolityLabels.value, showProvinceNames.value, showPlaceNames.value, showTerrainNames.value,
+    tlAxisMode.value, selectedProvince.value && selectedProvince.value.id, selectedRiverId.value, labelHover.value, pendingLabelMove.value];
 }
-
-/** 把“草稿之下的静态层”渲染进离屏画布（**临时把 `ctx` 换到离屏**，见函数内注释） */
-function buildStrokeBase(key) {
-  const layer = strokeBaseLayer();
-  if (!layer) return;
-  // ⚠️ `ctx` 是 `<script setup>` 的 ref，`renderFrame` 通篇走 `ctx.value`（也就 `drawPreviewOverlay`）。
-  //    这里临时改指向再改回来，是**同步**的、且 `strokeBaseBuilding` 期间正好把那唯一的
-  //    外部读者（`drawPreviewOverlay`）挡掉（见上面的守卫），所以不存在"画到别人画布上"。
-  const saved = ctx.value;
-  strokeBaseBuilding = true;
-  ctx.value = layer.ctx;
-  try {
-    renderFrame();
-  } finally {
-    ctx.value = saved;
-    strokeBaseBuilding = false;
-  }
-  strokeBase = {
-    canvas: layer.canvas, w: layer.w, h: layer.h,
-    camX: cameraX.value, camY: cameraY.value, camScale: cameraScale.value,
-    key, warmed: false, dpr: canvasDpr,
-  };
+// 分帧画到“静态层最后一层（burgs）”之后：主画布已呈现过 → 直接拷成基帧（不再离屏重画+首贴同步栅格化）
+function captureStrokeBase() {
+  const layer = strokeBaseOps.layer();
+  if (!layer || !canvas.value) return;
+  layer.ctx.drawImage(canvas.value, 0, 0);
+  strokeBase = { canvas: layer.canvas, w: layer.w, h: layer.h, camX: cameraX.value, camY: cameraY.value,
+    camScale: cameraScale.value, key: strokeBaseKeyOf(baseFrameArgs()), warmed: true, dpr: canvasDpr };
   strokeBaseStats.builds += 1;
-  // 2026-12-17：每个新基帧的首次贴图都会同步栅格化 ~117ms；在下一帧空闲时先贴一次，
-  //   停稳后先消化掉，不让用户下一次拖动/缩放来吃。若用户已先动手，blit 会置 warmed=true。
-  const built = strokeBase;
-  const warm = () => { if (strokeBase === built && !built.warmed && !strokeBaseArmed && !cameraSettle.motion) render(); };
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(warm); else setTimeout(warm, 0);
 }
-
-/** 有可用基帧就贴回来（平移按位移贴、缩放弃帧）；实现见 `scenario/p0Drag.js` */
-function blitStrokeBase() {
-  const cv = canvas.value;
-  if (!cv) return false;
-  // 2026-12-18：相机/缩放不匹配时**保留旧基帧**（运动期按比例贴；11× 全量重绘 ~900ms/帧，
-  //   见 wheelprof-out.txt），只有装不下新画布/DPR 变了才作废。
-  if (strokeBase) {
-    const unusable = strokeBase.w < cv.width || strokeBase.h < cv.height
-      || (strokeBase.dpr != null && strokeBase.dpr !== canvasDpr && (strokeBase.w !== cv.width || strokeBase.h !== cv.height));
-    if (unusable) endStrokeBase();
-  }
-  const allowSettleScale = cameraSettle.motion || ((baseMap.value?.terrain?.length || 0) >= 2000);
-  if (!paintShiftedStrokeBase(ctx.value, strokeBase, cameraX.value, cameraY.value,
-    cameraScale.value, canvasDpr, cv.width, cv.height, SEA_FLAT_CSS, allowSettleScale)) {
-    return false;
-  }
-  if (strokeBase) strokeBase.warmed = true;
-  strokeBaseStats.blits += 1;
-  return true;
-}
+const firstFrameRunner = createFirstFrameProgress({
+  now: () => (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(),
+  requestFrame: (cb) => requestAnimationFrame(cb), cancelFrame: (id) => cancelAnimationFrame(id), requestTask: (cb) => setTimeout(cb, 16), cancelTask: (id) => clearTimeout(id), budgetMs: 12,
+  isEligible: () => !renderPaused.value && (typeof window === 'undefined' || window.__SITIAN_FIRSTFRAME__ !== false) && !!ctx.value && !strokeBase && !strokeBaseBuilding && (rawTerrain()?.length || 0) >= ((typeof window !== 'undefined' && Number.isFinite(Number(window.__SITIAN_FIRSTFRAME_MIN__))) ? Number(window.__SITIAN_FIRSTFRAME_MIN__) : 300),
+  signature: () => firstFrameSig(),
+  shouldStop: () => renderPaused.value || mapLifecycle.isDeactivated(),
+  makeIterator: (job) => renderFrameSteps(true, job),
+  onCancel: (job) => { if (job.state.saved) { job.state.saved = false; try { ctx.value && ctx.value.restore(); } catch (_) { void 0; } } },
+  onActive: (v) => { firstFrameBusy.value = v; if (!v) baseMapResolving.value = false; },
+  onError: (e) => handleRenderError(e), onDone: () => { if (renderErrorCount.value) { renderErrorCount.value = 0; renderError.value = ''; } warmProvinceHitIndex(); }, onAfter: () => render(),
+});
 
 // ── N1 第三阶段：交互处理（2026-10-31）────────────────────────────────────
 // 键盘先搬（纯"读状态→调动作"），鼠标/滚轮随后用同一个 ctx 搬。
@@ -4287,7 +4267,8 @@ function baseFrameArgs() {
   return baseFrameArgsFrom(baseDeps);
 }
 
-function renderFrame() {
+/** 渲染顺序生成器：同步路径由 `renderFrame()` 一次抽干；首进大场景按段 rAF 抽（见 firstFrameProgress.js） */
+function* renderFrameSteps(progressive, job) {
   if (!ctx.value) return;
   const probeT0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
   const cvs = canvas.value;
@@ -4306,7 +4287,7 @@ function renderFrame() {
   // 基帧：同相机/同数据贴图；递归保护见 `strokeBaseBuilding`。
   let blitted = false;
   tSeg = profStart(prof);
-  if (!strokeBaseBuilding) {
+  if (!strokeBaseBuilding && !progressive) {
     // P0：只有笔画手势建基帧；平移/稳态不建（离屏首贴本机实测 3.9s，见 scenario/p0Drag.js）
     blitted = ensureStrokeBaseFrame({ ...baseFrameArgs(), noBuild: !strokeBaseArmed });
   }
@@ -4315,6 +4296,7 @@ function renderFrame() {
 
   tSeg = profStart(prof);
   ctx.value.save();
+  if (job) job.state.saved = true;
   ctx.value.translate(cameraX.value, cameraY.value);
   ctx.value.scale(cameraScale.value, cameraScale.value);
   profEnd(prof, 'frame.camera', tSeg);
@@ -4322,53 +4304,34 @@ function renderFrame() {
   // 一帧只建一份层视图（层只读、全仓无 `view.x =` 赋值）；以前每层各建一次 = 17 次/帧
   const frameView = makeLayerView();
   frameView.materialKey = [...strokeBaseKeyOf(baseFrameArgs()), cameraX.value, cameraY.value, cameraScale.value, cw(), ch(), canvasDpr, frameView.altStraight ? 1 : 0];
+  if (progressive) yield 'view';
 
   if (!blitted) {
     // ── N1 刀 1（2026-10-30）：底图 / 栅格 / 海岸浅滩 / 等深线 / 群系 / 省界 六层走注册表 ──
     //    顺序不再是"读代码才知道"，而是每层自己声明的 `order`；每层读什么见 `makeLayerView()`。
-    scenarioRenderLayers.run(ctx.value, frameView, {}, prof ? prof.hooks : undefined);
+    if (!progressive) {
+      scenarioRenderLayers.run(ctx.value, frameView, {}, prof ? prof.hooks : undefined);
+    } else {
+      for (const layer of scenarioRenderLayers.plan(frameView, {})) {
+        yield* runLayerSteps(layer, ctx.value, frameView, prof);
+        yield 'layer:' + layer.id;
+      }
+    }
 
-    if (showRoutes.value) profRun(prof, 'draw.routes', () => drawRoutesLayer(ctx.value, frameView));
-    if (showRiverBase.value) profRun(prof, 'draw.rivers', () => drawRiversLayer(ctx.value, frameView));
+    yield* riverBaseSteps(ctx.value, frameView, prof, showRoutes.value, showRiverBase.value, progressive);
   }
+  if (progressive) yield 'routes/rivers';
   // 底图河流（含生成河 `river_gen_*`）必须受“河流”开关管（2026-11-04 第二十修）：
   // 原来这一行没有任何门控，于是取消“河流”勾选后河还在画布上（`--probe-capture` 的
   // `flag-off` 探针实测画布指纹一位没变）——嘴上说关了、实际没关。
   // 选中河流的高亮（2026-10-17 暮雨实测“缺乏视觉提示……只能通过工具栏突然往下挤”）：
   // 选中的河画两遍 —— 外层宽半透明光晕 + 内层亮芯，任何底色上都一眼可辨（EU4 选中单位的光圈语义）。
   if (!strokeBaseBuilding && showRiverBase.value) profRun(prof, 'draw.selectedRiver', () => drawSelectedRiverHighlightLayer(ctx.value, frameView));
+  if (progressive) yield 'selectedRiver';
 
-  // v2: 自动生成的河流
-  // 🔴 2026-10-14 修：这一段原来写的是裸 `ctx.xxx(...)` —— `ctx` 是 `ref(null)`，
-  //    在 `<script setup>` 里**不是** Vue 模板，不会被自动解包：`ctx.save` 是 undefined，
-  //    于是**只要画布上有自动河流，第一帧渲染就抛** `ctx.save is not a function`（压缩后
-  //    `Ce.save is not a function`）。它抛在 renderFrame 里 → 从这一行起**后面全不画
-  //    （省界/标签/小地图/势力名全没了）+ 3 帧后渲染护栏自我暂停**，用户看到的就是
-  //    “点了自动河流之后一片空白、点什么都没反应”。
-  //    为什么以前没被发现：`autoRivers` 只由“自动河流”按钮填充，默认是空数组 →
-  //    这一整块**默认永远不执行**；而 92 个 CDP 用例没有一个点过那个按钮。
-  //    教训：`<script setup>` 里的 ref 只有模板会解包；**函数体里一律 `.value`**。
-  //    守卫见 scripts/tests/unit/test_vue_ref_unwrap.js。
-  //
-  // 🔴 2026-10-14 第二修（用户实测“很丑，是僵硬的折线”）：三条一起改 ——
-  //    ① 格心连成的折线先过 `smoothPolyline`（Chaikin 角切割，只切角不外扩，
-  //       端点不动 → 河口/源头位置一字不差）；真实底图实测转角中位数 41.6°、最大 113°，
-  //       不平滑就是一眼假的锯齿。
-  //    ② 线宽按**逐点汇流量**（`flows[k]`）而不是整条河一个数：真实的河**越往下游越宽**，
-  //       整条一个粗细是"一眼假"的最后一块拼图。口径（立方根）在 `utils/riverRender.js`。
-  //    ③ 画法走 `strokeRiver`（两遍描边：外层浅色 + 内层亮芯）。一条 1px 实线在花掉的
-  //       地形上根本认不出来，这是"河流看不清"的由来。
-  //
-  // 🔴 2026-10-14 第三修：**按汇流量升序**画（细的在下、粗的在上）。追踪输出是"大流量在
-  //    前"，照那个顺序画的话，一条细支流会**压住**它所汇入的干流下游段 —— 看起来就是
-  //    "主干忽然变细"。升序画则粗的永远最后落笔，下游不会被细线覆盖。
-  //
-  // 🔴 2026-10-14 第四修（用户实测截图三条一起改）：
-  //    ① “根本画不出树枝状汇聚”→ **改画河网段**（`strokeRiverNetwork`）：段是流向场本身
-  //       （实测 1717 段），支流逐格汇进干流；代表路径只有 12~270 个点，画不出这个结构。
-  //    ② “并没有越往下游越宽”→ 线宽改**归一化口径**（`flowWidthScale(flow, segMaxFlow)`）：
-  //       旧绝对口径在这份地形上只有 1.4 倍变化，等于一样粗。
-  //    ③ “依然过度延伸到海洋”→ 段在 `getAutoRiverNetwork()` 里已逐段裁到海岸线。
+  // v2 自动河（历史口径与踩坑见 docs/agents-archive/map-river-terrain.md）：
+  //   河网段优先（树枝状）；按汇流量升序画；代表路径是“命名/分级”对象。
+  //   `ctx` 是 ref，函数体里一律 `.value`（守卫 test_vue_ref_unwrap.js）。
   tSeg = profStart(prof);
   if ((!blitted || crispOverlay) && autoRivers.value.length > 0 && showRiverAuto.value) {
     const spacing = baseMap.value?.heightmap?.grid?.spacing || 14.4;
@@ -4426,25 +4389,43 @@ function renderFrame() {
     ctx.value.restore();
   }
   profEnd(prof, 'draw.autoRivers', tSeg);
+  if (progressive) yield 'autoRivers';
   // 省界（N1 刀 1）：仍直接调用 —— 它的门控是 `showBorders`，且必须画在河流/草稿之上，
   // 塞进注册表会改变层叠顺序（那是刀 2 的事）。实现已搬到 `scenario/layers/provinces.js`。
-  if ((!blitted || crispOverlay) && showBorders.value) profRun(prof, 'draw.provinceBorders', () => drawProvinceBordersLayer(ctx.value, frameView));
+  if ((!blitted || crispOverlay) && showBorders.value) yield* provinceBorderSteps(ctx.value, frameView, prof, progressive);
+  if (progressive) yield 'provinceBorders';
   // 国界：必须画在省界**之后** —— 省界在共边上每条被描两次（0.66×2 ≈ 0.88 近黑），
   // 压在国界上会把缝线盖成中性黑线。国界带自己是完整色带（multiply 压填色），不借省界线。
   // 2026-12-13：国界已改回**矢量三线**（像素材质下线），单帧 2~5ms，不再需要在相机 motion 里跳过。
-  if (!blitted && showBorders.value && !isFilledBaseMode()) profRun(prof, 'draw.polityBorders', () => drawPolityBordersLayer(ctx.value, frameView));
-  if ((!blitted || crispOverlay) && showRiverBase.value) profRun(prof, 'draw.riverPaths', () => drawRiverPathsLayer(ctx.value, frameView));
+  if (!blitted && showBorders.value && !isFilledBaseMode()) {
+    if (!progressive) profRun(prof, 'draw.polityBorders', () => drawPolityBordersLayer(ctx.value, frameView));
+    else {
+      const it = preparePolityBordersSteps(frameView); let r = it.next();
+      while (!r.done) { yield 'polityBorders.prep'; r = it.next(); }
+      const pb = r.value;
+      if (pb) for (const part of drawPolityBordersPrepared(ctx.value, pb)) { yield part === 'frame' ? 'frame' : 'polityBorders.part'; }
+    }
+  }
+  if (progressive) yield 'polityBorders';
+  if ((!blitted || crispOverlay) && showRiverBase.value) yield* riverPathSteps(ctx.value, frameView, prof, progressive);
   // 选中/多选/合并目标必须压在国界材质**之上**（2026-12-13 用户：高亮在国界线位置被隐藏、轮廓断开）；
   // 也不能进基帧：每次选中重建基帧会连带 2× 材质/首贴重算，体感“点一下就卡五秒”。
   if (!strokeBaseBuilding && showBorders.value) profRun(prof, 'draw.provinceSelection', () => drawProvinceSelectionLayer(ctx.value, frameView));
   if (!strokeBaseBuilding) profRun(prof, 'draw.vertexHandles', () => drawVertexHandlesLayer(ctx.value, frameView));
   if (!blitted && showBurgs.value && (!cameraSettle.motion || strokeBaseBuilding)) profRun(prof, 'draw.burgs', () => drawBurgsLayer(ctx.value, frameView));
+  // 静态层到此结束（labels/overlays 不进基帧）：让出一帧等主画布呈现，再把静态像素拷成基帧
+  if (progressive && !strokeBase && !strokeBaseBuilding) {
+    yield 'frame';
+    if (tool.value === 'select' && !selectedProvince.value && !selectedRiverId.value && !previewActive('select', previewState())) captureStrokeBase();
+  }
+  if (progressive) yield 'staticEnd';
   // 城镇名不能进基帧（会冻住名字）：城镇点进基帧，名字每帧在基帧之上重画
   if (!strokeBaseBuilding && showBurgs.value && !cameraSettle.motion && showPlaceNames.value) {
     profRun(prof, 'labels.placeNames', () => labelLayers.drawPlanned(ctx.value, frameView, ['capital', 'town'], null, true));
   }
   if (!strokeBaseBuilding && (PROVINCE_GRID_TOOLS.has(tool.value) || tool.value === 'ownerBrush' || tool.value === 'provincePaint')) profRun(prof, 'draw.brushOverlay', () => drawProvinceBrushOverlayLayer(ctx.value, frameView));
   if (!strokeBaseBuilding && previewActive(tool.value, previewState())) profRun(prof, 'draw.previewOverlay', () => drawPreviewOverlayLayer(ctx.value, makePreviewView(frameView)));
+  if (progressive) yield 'labels.placeNames';
   // ── 以下四层画在**草稿之上**（省名/势力名/浮雕/标记）——
   //    基帧里**不含**它们（`!strokeBaseBuilding`），所以贴图帧与全量帧的层叠顺序逐层相同：
   //    “基帧（草稿之下的静态层）→ 草稿 → 这四层 → 屏幕空间浮层”。
@@ -4458,9 +4439,11 @@ function renderFrame() {
     profRun(prof, 'draw.reliefIcons', () => drawReliefIconsLayer(ctx.value, frameView));
     profRun(prof, 'draw.markers', () => drawScenarioMarkersLayer(ctx.value, frameView));
   }
+  if (progressive) yield 'markers';
 
   tSeg = profStart(prof);
   ctx.value.restore();
+  if (job) job.state.saved = false;
   profEnd(prof, 'frame.restore', tSeg);
 
   // 以下浮层画在屏幕坐标系：字号与命中不受缩放影响
@@ -4483,6 +4466,11 @@ function renderFrame() {
   if (!strokeBaseBuilding && !cameraSettle.motion && !blitted && !strokeBase) {
     ensureStrokeBaseFrame({ ...baseFrameArgs(), buildOnly: true });
   }
+}
+
+function renderFrame() {
+  if (!ctx.value) return;
+  for (const _ of renderFrameSteps(false, null)) { void _; }   // 同步抽干：调用方仍是同步语义
 }
 
 
@@ -4712,6 +4700,10 @@ onMounted(async () => {
   resetGroupForBaseMap();
   const initialScenarioApplied = applyInitialScenario(props.initialScenarioId);
   mapLifecycle.markApplied(initialScenarioApplied ? props.initialScenarioId : '');
+  // 2026-12-20（首进重复全量帧）：游标必须在首帧前落定。旧实现在 fitToView 之后才 reset →
+  //   首帧用 y=0/空剧本画完，紧接着 watcher 再全量重画一次（2500 省多付一张 519ms + 基帧 44ms）。
+  //   数据晚到的兜底（300ms 的 resetTimelineToStart）保留在下面。
+  if (!initialScenarioApplied) resetTimelineToStart();
   lastFitKey = baseMapKey.value;
   lastFitCount = baseMap.value?.terrain?.length || 0;
   // 🔴 先算镜位、再画第一帧（P-0 实测）：不这么做，首帧用的是未适屏相机 (0,0,1)，
@@ -4722,7 +4714,8 @@ onMounted(async () => {
   } else {
     render();
   }
-  baseMapResolving.value = false;   // 首帧已经画完（这段同步渲染期间 DOM 仍显示“正在载入底图…”）
+  if (!firstFrameRunner.active()) warmProvinceHitIndex();   // 非分帧路径（小场景）：立刻排后台预热
+  baseMapResolving.value = firstFrameRunner.active();   // 分帧首进：分帧还在跑就保持载入态，结束时由 onActive(false) 置 false
   // 布局定稿（时间轴面板占位会让画布变矮）后再补一次适屏；用户一交互就交给用户
   initialFitPending = true;
   settleFitTimer = setTimeout(() => {
@@ -4739,9 +4732,11 @@ onMounted(async () => {
       activeGroupId.value = scenarioGroupIdOf(list[0]);
     }
   }, { deep: false });
+  // 2026-12-21：换底图 / 改省几何（terrain 换新数组）后也重新排一次后台命中索引预热
+  watch(() => baseMap.value?.terrain, () => { if (!firstFrameRunner.active()) warmProvinceHitIndex(); });
 
   // 时间轴游标落到第一个剧本（数据可能刚由 scenarios.json 异步载入）；初始剧本已落定就别再覆盖它
-  if (!initialScenarioApplied) { resetTimelineToStart(); setTimeout(resetTimelineToStart, 300); }
+  if (!initialScenarioApplied) setTimeout(resetTimelineToStart, 300);
 
   // 卡片墙初始剧本没在首帧落定（数据晚到）时的兜底：320ms 后再试
   if (props.initialScenarioId && !initialScenarioApplied) {
@@ -4763,7 +4758,7 @@ onMounted(async () => {
     render();
   });
   // 月日变化也要重绘（同一年内 6 月前后归属不同，底色/标签随之切换）
-  watch(() => [tlDate.value.m, tlDate.value.d], () => { render(); });
+  watch(() => `${tlDate.value.m == null ? '' : tlDate.value.m}|${tlDate.value.d == null ? '' : tlDate.value.d}`, () => { render(); });
 });
 
 onUnmounted(() => {
@@ -4776,6 +4771,8 @@ onUnmounted(() => {
     cancelAnimationFrame(rafRenderId);
     rafRenderId = null;
   }
+  firstFrameRunner.cancel();   // 首进分帧的 rAF 链也要收（卸载后 ctx 已失效）
+  provinceHitCache.cancelWarm();   // 2026-12-21：命中索引后台预热也要收（别在卸载后继续跑分块）
   cameraSettle.dispose();
   // 🔴 `provinceGridTimer` 是格点模型（P2 前）的遗留引用 —— 那个变量**全仓从未声明**，
   //    于是卸载时这里必抛 `ReferenceError: provinceGridTimer is not defined`（0.2.3 用户实测崩溃，
@@ -5705,6 +5702,7 @@ const { onCanvasClick, triggerMapImport, triggerCoastlineRebuild, runBatchSubdiv
   openMarkerEditor,
   openProvinceContextMenu,
   openReimportDialog,
+  placeSmartBurg,
   polySplitKeepStart,
   provinceBrush,
   px,

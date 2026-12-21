@@ -24,7 +24,7 @@ function keyOf(p, eps) {
  * @param {{eps?:number}} [opts]
  * @returns {Array<{pts:Array<{x:number,y:number}>, edgeIdxs:number[]}>}
  */
-export function buildPolityBorderChains(edges, { eps = 0.01 } = {}) {
+export function* buildPolityBorderChainsSteps(edges, { eps = 0.01 } = {}) {
   const list = Array.isArray(edges) ? edges : [];
   if (!list.length) return [];
   const n = list.length;
@@ -49,14 +49,25 @@ export function buildPolityBorderChains(edges, { eps = 0.01 } = {}) {
     const arr = adj.get(k);
     if (arr) arr.push(i); else adj.set(k, [i]);
   };
+  const clock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+  let last = clock();
   for (let i = 0; i < n; i++) {
     const e = list[i];
-    if (!e || !e.a || !e.b) { ka[i] = null; kb[i] = null; continue; }
+    if (!e || !e.a || !e.b) {
+      ka[i] = null; kb[i] = null;
+      if ((i & 63) === 63 || clock() - last >= 4) { yield 'borderChains.edges'; last = clock(); }
+      continue;
+    }
     // 2026-12-14：端点键只算一次（原来每步 extend 都重算，12 个势力 × 4.6 万条边实测 56ms）。
     ka[i] = vidOf(e.a); kb[i] = vidOf(e.b);
-    if (ka[i] === null || kb[i] === null) { ka[i] = null; kb[i] = null; continue; }
+    if (ka[i] === null || kb[i] === null) {
+      ka[i] = null; kb[i] = null;
+      if ((i & 63) === 63 || clock() - last >= 4) { yield 'borderChains.edges'; last = clock(); }
+      continue;
+    }
     add(ka[i], i);
     add(kb[i], i);
+    if ((i & 63) === 63 || clock() - last >= 4) { yield 'borderChains.edges'; last = clock(); }
   }
   const used = new Uint8Array(n);
   const out = [];
@@ -92,8 +103,16 @@ export function buildPolityBorderChains(edges, { eps = 0.01 } = {}) {
     extend(pts, edgeIdxs, true);
     extend(pts, edgeIdxs, false);
     out.push({ pts, edgeIdxs });
+    if ((out.length & 7) === 0 || clock() - last >= 4) { yield 'borderChains.walk'; last = clock(); }
   }
   return out;
+}
+
+export function buildPolityBorderChains(edges, opts) {
+  const it = buildPolityBorderChainsSteps(edges, opts);
+  let r = it.next();
+  while (!r.done) r = it.next();
+  return r.value;
 }
 
 /**

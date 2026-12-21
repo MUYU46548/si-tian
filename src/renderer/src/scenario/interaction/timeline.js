@@ -149,9 +149,20 @@ function daysInMonthOf(y, m) {
 /** 初始化/切换底图后把游标落到第一个剧本 */
 function resetTimelineToStart() {
   const tl = timeline.value;
-  if (!tl.years.length) { tlEra.value = 0; tlDate.value = { y: 0, m: null, d: null }; return; }
-  tlEra.value = 0;
-  tlDate.value = { y: tl.years[0].start, m: null, d: null };
+  if (!tl.years.length) {
+    if (tlEra.value !== 0) tlEra.value = 0;
+    const cur0 = tlDate.value;
+    if (!(cur0 && cur0.y === 0 && cur0.m === null && cur0.d === null)) tlDate.value = { y: 0, m: null, d: null };
+    return;
+  }
+  const start = tl.years[0].start;
+  if (tlEra.value !== 0) tlEra.value = 0;
+  const cur = tlDate.value;
+  // 2026-12-20（首进重复全量帧）：同值重写 tlDate = 新对象也会触发 m/d watcher → 整帧重画。
+  // 只有真的变了才写。
+  if (!(cur && cur.y === start && cur.m === null && cur.d === null)) {
+    tlDate.value = { y: start, m: null, d: null };
+  }
   // 进入剧本模块时默认就是“政治视图”——否则省份按生物群系着色，时间轴等于白拖
   if (viewMode.value !== 'scenario') viewMode.value = 'scenario';
 }

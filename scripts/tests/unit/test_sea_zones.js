@@ -239,10 +239,12 @@ async function main() {
     const f = path.join(ROOT, 'src', 'renderer', 'src', 'store', 'geodataModules', 'scenarioEditing.js');
     const src = fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
     assert(/genParam\(opts, 'seaZoneArea'\)/.test(src), 'seaZoneArea 没有经 genParam 透传');
+    assert(/genParam\(opts, 'seaBorderStraight'\)/.test(src), 'seaBorderStraight 没有经 genParam 透传');
     assert(!/seaCoastalDepth/.test(src), 'scenarioEditing.js 里还残留分带参数 seaCoastalDepth');
     assert(/growSeaZones\(cells, terrain, \{/.test(src), '生成链路没调 growSeaZones');
     assert(/buildSeaZoneGeometry\(cells, sea,/.test(src), '生成链路没调 buildSeaZoneGeometry');
-    return 'genParam(seaZoneArea) → growSeaZones → buildSeaZoneGeometry（无 coastalDepth）';
+    assert(/innerRdpEps/.test(src), 'buildSeaZoneGeometry 没传 innerRdpEps（海-海分界直线化没接线）');
+    return 'genParam(seaZoneArea/seaBorderStraight) → growSeaZones → buildSeaZoneGeometry（无 coastalDepth）';
   });
 
   check('u5 geometry：海区环闭合、面积>0、图幅边界段补齐', () => {
@@ -303,6 +305,101 @@ async function main() {
     assert(metaSea.coastal + metaSea.inland + metaSea.open === metaSea.total,
       `meta.seaZones 三分类和不等于总数：${JSON.stringify(metaSea)}`);
     return `陆 ${landProvs.length} + 海 ${seaProvs.length}（近海 ${metaSea.coastal} / 内海 ${metaSea.inland} / 远海 ${metaSea.open}）· 归属无海区`;
+  });
+
+  check('u8 海-海分界直线化（EU4 平直多边形）：只简化内部界、海岸链原样、退化有兜底', () => {
+    const plain = buildSeaZoneGeometry(cells, sea, { smoothIters: 1 });
+    const straight = buildSeaZoneGeometry(cells, sea, { smoothIters: 1, innerRdpEps: cells.spacing * 1.25 });
+    const SP = cells.spacing;
+    const chainKind = (borders, ch) => {
+      let inner = true, coast = false, frame = false;
+      for (const si of ch.segs) {
+        const e = borders.edges[si];
+        if (!e) return 'other';
+        if (e.frame) { frame = true; inner = false; }
+        else if (e.la < 0 || e.lb < 0) { coast = true; inner = false; }
+      }
+      const hasInner = ch.segs.some((si) => {
+        const e = borders.edges[si];
+        return e && !e.frame && e.la >= 0 && e.lb >= 0;
+      });
+      if (hasInner && !inner) return 'innerMixed';
+      return inner ? 'inner' : (frame && !coast ? 'frame' : (coast && !frame ? 'coast' : 'mixed'));
+    };
+    const sum = (geo, kind) => {
+      let pts = 0, len = 0, mixed = 0;
+      for (const ch of geo.borders.chains) {
+        const k = chainKind(geo.borders, ch);
+        if (k === 'innerMixed') mixed++;
+        if (k !== kind) continue;
+        pts += ch.points.length;
+        for (let i = 1; i < ch.points.length; i++) {
+          len += Math.hypot(ch.points[i].x - ch.points[i - 1].x, ch.points[i].y - ch.points[i - 1].y);
+        }
+      }
+      return { pts, len, mixed };
+    };
+    const pInner = sum(plain, 'inner');
+    const sInner = sum(straight, 'inner');
+    const pCoast = sum(plain, 'coast');
+    const sCoast = sum(straight, 'coast');
+    // 1) 链不混内/岸边：直线化只可能作用在纯内部界链上
+    assert(sInner.mixed === 0 && sCoast.mixed === 0,
+      `有链混了内部界与海岸边（innerMixed=${sInner.mixed + sCoast.mixed}）——海岸链会被一起改形`);
+    // 2) 内部界顶点/点数显著减少（同一条界更直、更少折点）
+    assert(sInner.pts < pInner.pts * 0.75,
+      `海-海内部界没变直：points ${pInner.pts} → ${sInner.pts}`);
+    // 3) 海岸链几何一个点都不动（与陆地省环同源）
+    assert(sCoast.pts === pCoast.pts && Math.abs(sCoast.len - pCoast.len) < 1e-6,
+      `海岸链被直线化改到了：pts ${pCoast.pts} → ${sCoast.pts} / len ${pCoast.len.toFixed(3)} → ${sCoast.len.toFixed(3)}`);
+    // 4) 每个海区仍有闭合环；极大容差下退化时兜底降容差（不丢区、不出 <3 点环）
+    const extreme = buildSeaZoneGeometry(cells, sea, { smoothIters: 1, innerRdpEps: SP * 1000 });
+    for (const [tag, geo] of [['straight', straight], ['extreme', extreme]]) {
+      for (let k = 0; k < sea.count; k++) {
+        const rs = (geo.rings.rings[k] || []).filter((r) => Array.isArray(r) && r.length >= 3);
+        assert(rs.length > 0, `${tag} 下海区 ${k} 无有效环（退化区被丢了）`);
+        let bestA = 0;
+        for (const r of rs) if (ringAbsArea(r) > bestA) bestA = ringAbsArea(r);
+        assert(bestA > 0, `${tag} 下海区 ${k} 面积为 0`);
+      }
+    }
+    const minVert = Math.min(...straight.rings.rings.filter((rs) => rs && rs.length).map((rs) => rs[0].length));
+    return `内部界点 ${pInner.pts} → ${sInner.pts}（平均段长 ${(pInner.len / Math.max(1, pInner.pts)).toFixed(1)} → ${(sInner.len / Math.max(1, sInner.pts)).toFixed(1)}）；海岸链 ${pCoast.pts} 点原样；极端容差 ${sea.count} 区不丢，最短环 ${minVert} 点`;
+  });
+
+  check('u9 图幅边有内凹顶点：外边界按格多边形补全，链不混两个区、环闭合（2026-12-21）', () => {
+    const synCells = {
+      count: 2, width: 10, height: 10, spacing: 10,
+      centroid: Float64Array.from([2.5, 5, 7.5, 5]),
+      points: Float64Array.from([2.5, 5, 7.5, 5]),
+      area: Float64Array.from([50, 50]),
+      neighbors: [[1], [0]],
+      polys: [
+        Float64Array.from([0, 0, 4.5, 0, 5, 0.5, 5, 10, 0, 10]),
+        Float64Array.from([5, 0.5, 5.5, 0, 10, 0, 10, 10, 5, 10]),
+      ],
+      segments: Float64Array.from([5, 0.5, 5, 10, 0, 1]),
+    };
+    const labels = Int32Array.from([0, 1]);
+    const b = buildProvinceBorders(synCells, labels, { smoothIters: 0 });
+    // 每条链的每条边两侧标签一致（旧法：图幅缺口桥段用 cur.cell 标号，会拼出 [46,5] 混合链）
+    let mixed = 0;
+    for (const ch of b.chains) {
+      for (const si of ch.segs) {
+        const e = b.edges[si];
+        if (e.la !== b.edges[ch.segs[0]].la || e.lb !== b.edges[ch.segs[0]].lb) mixed++;
+      }
+    }
+    assert(mixed === 0, `有 ${mixed} 条链内混了两个区的标签（buildProvinceRings 会漏环）`);
+    const r = buildProvinceRings(synCells, labels, b);
+    assert(r.stats.openRings === 0, `内凹图幅边下有 ${r.stats.openRings} 条开链`);
+    for (let k = 0; k < 2; k++) {
+      const rs = (r.rings[k] || []).filter((q) => q.length >= 3);
+      assert(rs.length > 0, `区 ${k} 没拼出环`);
+      const maxA = Math.max(...rs.map((q) => ringAbsArea(q)));
+      assert(maxA > 40, `区 ${k} 环面积 ${maxA.toFixed(1)} 远小于格面积 50（外边界缺一段）`);
+    }
+    return `2 区环闭合（面积 ${r.rings.map((rs) => Math.max(...rs.map((q) => ringAbsArea(q))).toFixed(1)).join(' / ')}）；链无混标签（${b.chains.length} 链）`;
   });
 
   const failed = results.filter((r) => !r.ok);

@@ -101,6 +101,16 @@ async function main() {
     return 'import / ringScreenFlat / 两处调用都在';
   });
 
+  check('w6 无环 label（势力无 rings）：fitArea 不许对 null 取 .length（2026-12-21 实测 TypeError）', () => {
+    const src = read(LABELS);
+    // 真实栈：fitArea (labels.js) @ `visRings.length` —— rawRings=null → visRings 仍是 null
+    assert(/if \(!hit && visRings && visRings\.length\)/.test(src),
+      'fitArea 的“可见领土最大块形心”分支没判 visRings 判空');
+    assert(/p\.kind === 'polity' && visRings && visRings\.length/.test(src),
+      'fitArea 的势力 9×9 网格兜底没判 visRings 判空');
+    return '两处 visRings.length 都有 null 门';
+  });
+
   const failed = results.filter((r) => !r.ok);
   for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.name}${r.detail ? '  —— ' + r.detail : ''}`);
   console.log(`\n=== 省名 fit 环判据 ${results.length - failed.length}/${results.length} 通过 ===`);

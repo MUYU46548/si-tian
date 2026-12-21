@@ -175,6 +175,43 @@ async function main() {
     return '抛错（调用方按 error 上报）';
   });
 
+  // 2026-12-21：打开项目的 IPC 形态（projectText + heightmapChannels）——
+  // 大项目不再把整份对象经 structured clone 传给渲染进程（openProject 主线程长任务卡）。
+  await check('readProjectForOpen：项目走文本、高度图通道摘成 typed array 单独传；无 project 对象字段', async () => {
+    const hp = path.join(DIR, 'heightmap-open.sitian');
+    const draft = sampleProject('带高度图');
+    draft.scenarios.baseMaps = {
+      m: {
+        terrain: [{ id: 'p1', name: '省一', points: [{ x: 0, y: 0 }, { x: 1, y: 0 }] }],
+        heightmap: {
+          grid: { points: [[0, 0], [1, 0], [0, 1], [1, 1]], spacing: 10, cellsX: 2, cellsY: 2 },
+          h: { 0: 10, 1: 2, 2: 3, 3: 4 }, biome: { 0: 0, 1: 4, 2: 6, 3: 12 },
+        },
+      },
+    };
+    await H.writeProjectFile(hp, draft);
+    const r = await H.readProjectForOpen(hp);
+    eq(r.success, true, '读取失败');
+    eq(typeof r.projectText, 'string', 'projectText 应为字符串');
+    assert(!('project' in r), '不得再带整份 project 对象（会走 structured clone 拖死渲染主线程）');
+    eq(r.heightmapChannels.length, 2, '应摘出 h / biome 两个通道');
+    eq(r.heightmapChannels.map(c => `${c.baseMapKey}.${c.key}`).join(','), 'm.h,m.biome', '通道清单');
+    assert(r.heightmapChannels.every(c => ArrayBuffer.isView(c.data)), '通道必须是 typed array');
+    const parsed = JSON.parse(r.projectText);
+    const hm = parsed.scenarios.baseMaps.m.heightmap;
+    eq(hm.h, null, 'projectText 里原位的对象形 h 换成 null 占位（不再带 30 万格对象键，键顺序保留）');
+    eq(hm.grid.points.length, 4, 'grid 随文本走没丢');
+    eq(parsed.scenarios.baseMaps.m.terrain.length, 1, '地形随文本走没丢');
+    // 渲染侧挂回（与 projectStore.materializeOpenResult 同一实现：heightmapAccess.js，无相对 import）
+    const accSrc = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'heightmapAccess.js'), 'utf8');
+    const shared = await import('data:text/javascript;base64,' + Buffer.from(accSrc, 'utf8').toString('base64'));
+    shared.attachProjectHeightmapChannels(parsed, r.heightmapChannels);
+    assert(hm.h instanceof Float32Array, '挂回后 h 是 Float32Array');
+    eq([...hm.h].join(','), '10,2,3,4', 'h 数值一致');
+    assert(hm.biome instanceof Uint8Array, '挂回后 biome 是 Uint8Array');
+    return '文本 1 份 + 通道 2 个 typed；parsed.project 不带 project 对象';
+  });
+
   // ── 5. 原子写 + 旧文件备份 ───────────────────────────────────────────────
   await check('保存：原子写 + 旧内容进备份 + 无 tmp 残留', async () => {
     const next = sampleProject('改名后');
@@ -303,7 +340,10 @@ async function main() {
     dialogPick = created.filePath;
     const opened = await handlers.get('project-open')(null, '');
     eq(opened.success, true, `open 失败：${opened.error}`);
-    eq(opened.project.meta.name, 'IPC测试-改', 'open 读到的内容不对');
+    // 2026-12-21：open 改成文本形态（projectText + heightmapChannels），对象形态不再回传
+    const openedProj = typeof opened.projectText === 'string' ? JSON.parse(opened.projectText) : opened.project;
+    eq(openedProj.meta.name, 'IPC测试-改', 'open 读到的内容不对');
+    assert(!('project' in opened), 'open 不得回传整份 project 对象（拖死渲染主线程）');
     assert(opened.dir === path.dirname(created.filePath), 'open 未返回 dir');
     // 数据安全：打开项目时必须留一份“会话基线”（覆盖式，1 份，不受备份轮转影响）
     assert(opened.baselinePath && opened.baselinePath.endsWith(H.BASELINE_TAG),

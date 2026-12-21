@@ -1744,7 +1744,7 @@ export function createLabelLayers() {
         //   湖/海湾（示例世界“金原”），只试最大块的形心太赌。按面积取前 6 个可见块
         //   （形心必须在自己块内）依次 fitAt —— 只 6 次，不再对整国撒 181 点网格
         //   （上一版把国名也送进网格，整幅档布局从 60ms 涨到 915ms）。
-        if (!hit && visRings.length) {
+        if (!hit && visRings && visRings.length) {
           const ranked = [];
           for (const ring of visRings) {
             const c = ringCentroid2(ring);
@@ -1763,7 +1763,7 @@ export function createLabelLayers() {
         //   量得到“单省能放下的字号”（示例世界“金原”只到 18px，实际国土并集里可放 33px）。
         //   这里在可见领土 bbox 上撒 9×9 粗网格（bbox 预筛 → 约 1ms），取“邻域最靠内”的
         //   点作为落点再 fitAt —— 不再对整国做 181 点二分网格（那会把整幅档布局拖到 0.9s）。
-        if (p.kind === 'polity' && visRings.length && (!hit || hit.fs < fs0)) {
+        if (p.kind === 'polity' && visRings && visRings.length && (!hit || hit.fs < fs0)) {
           let gx0 = Infinity, gy0 = Infinity, gx1 = -Infinity, gy1 = -Infinity;
           const meta = [];
           for (const ring of visRings) {

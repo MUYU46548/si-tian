@@ -40,7 +40,6 @@ export function createMoveHandlers(ctx) {
     markCameraMotion,
     moveRiverNodeTo,
     ownerStrokeSample,
-    placeSmartBurg,
     pokeCapsule,
     polySplitHover,
     provBrushPreview,
@@ -210,14 +209,6 @@ function onMouseMove(event) {
     const world = screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
     // 实时预览：从 roadStart 到当前鼠标的直线（松开时计算实际路径）
     roadPath.value = [roadStart.value, world];
-    render();
-    return;
-  }
-
-  if (tool.value === 'burg') {
-    const rect = canvas.value.getBoundingClientRect();
-    const world = screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
-    placeSmartBurg(world);
     render();
     return;
   }

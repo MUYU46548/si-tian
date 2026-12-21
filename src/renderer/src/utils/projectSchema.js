@@ -754,9 +754,15 @@ export function validateProject(raw) {
 /**
  * 版本迁移：把任意可识别的旧版本项目升到 PROJECT_VERSION。
  * 当前只有 1.0.0（无迁移步骤），函数保留以便将来“只改 MIGRATIONS、不动调用方”。
+ *
+ * @param {object} raw
+ * @param {{clone?: boolean}} [opts] clone=false 只在调用方**独占入参**时使用（例如 openProject 收到的
+ *   IPC 返回值 / 新建项目的本地对象）：跳过一次整份 structuredClone（大项目 200–400ms）。
+ *   直接调用方（测试、外部导入）保持默认 clone=true，不改入参。
  * @returns {{ ok: boolean, project: object|null, from: string, to: string, steps: string[], problems: string[] }}
  */
-export function migrateProject(raw) {
+export function migrateProject(raw, opts = {}) {
+  const clone = opts.clone !== false;
   const from = (isPlainObject(raw) && typeof raw.version === 'string') ? raw.version : PROJECT_VERSION;
   const steps = [];
   if (compareVersion(from, PROJECT_VERSION) > 0) {
@@ -767,7 +773,7 @@ export function migrateProject(raw) {
   //    拒绝加载时磁盘文件一个字节都不动，用户随时能用备份/基线回退。
   let cur = null;
   try {
-    cur = deepClone(raw);
+    cur = clone ? deepClone(raw) : raw;
   } catch (err) {
     return { ok: false, project: null, from, to: PROJECT_VERSION, steps, problems: [`项目文件无法解析（${(err && err.message) || err}）`] };
   }

@@ -15,6 +15,28 @@
 let _cache = { terrain: null, straight: false, path: null };
 
 /**
+ * 2026-12-20 首进分帧：陆地并集之前，先把每个陆地省的 `provincePathFor` 分批预热
+ * （每 8 省 / 4ms 让一次）。真正的大头是 `ringPointsForRender` 的平滑缓存 ——
+ * 预热后 `landUnionFor` 只剩 addPath 循环，省界/共边索引的环平滑也顺带命中同一份缓存。
+ */
+export function* landUnionPrepareSteps(view) {
+  const terrain = view && typeof view.rawTerrain === 'function' ? view.rawTerrain() : null;
+  if (!Array.isArray(terrain) || !terrain.length) return;
+  if (typeof view.provincePathFor !== 'function' || typeof view.rawProvOf !== 'function') return;
+  const straight = !!view.altStraight;
+  if (_cache.terrain === terrain && _cache.straight === straight) return;
+  if (typeof Path2D === 'undefined' || typeof Path2D.prototype.addPath !== 'function') return;
+  const clock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+  let last = clock();
+  for (let i = 0; i < terrain.length; i++) {
+    const rp = view.rawProvOf(terrain[i]);
+    if (rp && rp.kind !== 'sea') view.provincePathFor(rp, straight);
+    if ((i & 7) === 7 || clock() - last >= 4) { yield 'landUnion'; last = clock(); }
+  }
+  landUnionFor(view);
+}
+
+/**
  * @param {object} view 层视图（需要 `rawTerrain` / `rawProvOf` / `provincePathFor`）
  * @returns {Path2D|null} 陆地并集（世界坐标）；拿不到就 null
  */

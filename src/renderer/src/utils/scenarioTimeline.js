@@ -663,9 +663,23 @@ export function settledCount(tl, k, atDate) {
   return { settled, total: e.changed.length };
 }
 
+/** 势力 id → 对象索引（按 polities 数组引用缓存；2026-12-20 首进长任务） */
+const _polityIdIndex = new WeakMap();
+
 /** 势力 → 色/名 查表（容错：缺失时给稳定回退值） */
 export function polityOf(scenario, polityId) {
-  return (scenario?.polities || []).find((p) => p.id === polityId) || null;
+  const list = scenario?.polities;
+  if (!Array.isArray(list)) return null;
+  // 2026-12-20（首进长任务）：每个省取色都要 find 一遍 polities（2500 省 × 数百势力），
+  //   且 find 跑在 Vue 响应式代理上 → 每省都走 proxy get/toReactive。按 polities 数组引用建一次 Map。
+  //   写口一律换数组（仓库纪律），数组引用变 = 自动重建，不引入第二份事实源。
+  let map = _polityIdIndex.get(list);
+  if (!map) {
+    map = new Map();
+    for (const p of list) if (p && p.id != null) map.set(p.id, p);
+    _polityIdIndex.set(list, map);
+  }
+  return map.get(polityId) || null;
 }
 
 export function polityColor(scenario, polityId) {
