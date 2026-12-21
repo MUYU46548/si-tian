@@ -695,7 +695,7 @@ after2 宫城压江 → after3 收进岸线内；4 进/中轴/配殿/东西路�
 - **Maki**（`@mapbox/maki@8.2.0`，CC0-1.0）：22 个 15×15 SVG 的 `<path d>` 原样内嵌进原型 `const MAKI`（townhall/castle-jp/worship/buddhist/christian/shinto/muslim/shop/tower/ferry/harbor/gate/bridge/monument 等），未改形。许可见 `vendor/ofmp/style-presets/Maki-LICENSE.txt`。
 - **Cartographer `ctx.ts` 的 `placeable` / `clearOf`**：建筑放下去之前用 `corridors.clip` 裁掉越出路（河/墙/路）的部分，裁不干净就不放 —— 不是画完再擦。
 
-**参考图纠正**：暮雨 2026-12-20 给的图（`C:/Users/muyu/Pictures/2026-12-20 -202439.png`）是**必应地图**（图底 Microsoft/TomTom 水印），不是高德。必应图的关键：建筑浅灰轮廓贴路缘、路从建筑之间穿过、POI 彩色圆标+文字。
+**参考图纠正**：暮雨 2026-12-20 给的图（`<用户目录>/Pictures/2026-12-20 -202439.png`）是**必应地图**（图底 Microsoft/TomTom 水印），不是高德。必应图的关键：建筑浅灰轮廓贴路缘、路从建筑之间穿过、POI 彩色圆标+文字。
 
 **落地**：
 - POI 图标层：`drawPoiIcon()` 彩色圆底+白边+白色 Maki 图标；`poiIcon(kind)` 按文化分流（和风 castle/shinto、伊斯兰 muslim、西式 christian、东方 townhall/buddhist）；`ICON_COLOR` 按图标类给色。文庙/衙署/市集/鼓楼/渡口/码头/城门/桥/碑 全配图标；`addPoi` 加 icon 参数，`drawLabels` 里 dot 类画圆标、非 dot 类在文字上方画小圆标。**未改标注布局算法**（`layoutLabels` 判据不动）。
@@ -736,7 +736,7 @@ after2 宫城压江 → after3 收进岸线内；4 进/中轴/配殿/东西路�
 
 **背景**：§6.44 后建筑追平必应图，但地标屋顶 `LM_ROOF` 全局褐瓦（东方古风遗留，西式/和风/伊斯兰也用）、大院 `drawEstate #c9b99f` 与寺院 `drawTeraCell #b6926a` 同样硬编码褐色、水色 `#b2dcf1` 亮蓝 —— 配色不跟时代/文化走，违背"司天多时代"拍板。
 
-**量测（不猜）**：用浏览器 canvas 读必应图（`C:/Users/muyu/Pictures/2026-12-20 -202439.png`，1206×800）高频色 → 建筑面 `#f9faf7`、轮廓 `#b0b0b0~#bcbcbc`、绿地 `#b0e5bd`、国道 `#ffc7a3`、POI 蓝 `#768df1`；与 OFMP `gray.style` 的 building `#e5e6eb`/edge `#d2d5dc`、water `#9dc8de` 吻合。取样脚本 `build/bing-sample/sample.html`。
+**量测（不猜）**：用浏览器 canvas 读必应图（`<用户目录>/Pictures/2026-12-20 -202439.png`，1206×800）高频色 → 建筑面 `#f9faf7`、轮廓 `#b0b0b0~#bcbcbc`、绿地 `#b0e5bd`、国道 `#ffc7a3`、POI 蓝 `#768df1`；与 OFMP `gray.style` 的 building `#e5e6eb`/edge `#d2d5dc`、water `#9dc8de` 吻合。取样脚本 `build/bing-sample/sample.html`。
 
 **改动**（全抄现成，按原型已有 `WALL_PAL` 模式）：
 - `LM_ROOF` 拆成 `LM_ROOF_BY_CULTURE`（eastern 原褐瓦保留 / western 灰石抄 gray.style / wa 中灰瓦 / islamic 浅砂石抄 bright.style），`lmRoofPal()` 按 `CFG.culture` 取色，`lmRoof()` 改用它；**不改 tone 分配、不改形体、不改选址**（`--cultures` forms 判据读 op 签名不读色）。
