@@ -157,6 +157,14 @@ export function createFirstFrameProgress(o) {
     const sig = o.signature();
     if (job) {
       if (sameSig(job.sig, sig)) return true;           // 同一输入：吸收重复请求
+      // 2026-12-22 排障：签名变了才取消重来；把差异记进 __SITIAN_FIRSTFRAME_LOG__（只在探针开了该数组时）
+      const prev = Array.isArray(job.sig) ? job.sig : [];
+      const next = Array.isArray(sig) ? sig : [];
+      const diffs = [];
+      for (let i = 0; i < Math.max(prev.length, next.length); i++) {
+        if (String(prev[i]) !== String(next[i])) diffs.push({ i, from: prev[i], to: next[i] });
+      }
+      diag({ phase: 'sig', diffs: diffs.slice(0, 16) });
       cancelJob(true);
       scheduleStart();
       return true;
