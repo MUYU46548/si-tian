@@ -3,6 +3,8 @@
 import { ref } from 'vue';
 // 内存编辑闸门：区域参考图两条路径不走 execute()，只读态必须同样拦
 import { guardWrite } from '../writeGate';
+// 城市底稿 id 前缀契约（cityDocToArea.js）：批量写入只替换 `citydoc-` 前缀对象，手画对象保留
+import { isCityDocLayer } from '../../utils/cityDocToArea.js';
 
 export function createAreaEditingModule(ctx) {
   const { execute, scheduleAutoSave } = ctx;
@@ -31,6 +33,50 @@ export function createAreaEditingModule(ctx) {
       },
     });
     scheduleAutoSave();
+  }
+
+  /**
+   * 批量写入区域底稿（城市预设）——**一条 undo**。
+   * 只替换 `citydoc-` 前缀对象（cityDocToArea 的 id 契约），用户手画的 zone/route/marker/text 原样保留；
+   * 重生成 = 整份替换旧的 citydoc 对象（复用同一条 undo，可整体撤销）。
+   * 走 execute()（其内部已有写闸门）：只读态自动被拦，不进 MEMORY_WRITE_CALLSITES。
+   * @param {string} areaId
+   * @param {{zones?:Array, routes?:Array, markers?:Array, texts?:Array}} payload
+   * @returns {boolean} 是否执行
+   */
+  function replaceAreaCityBase(areaId, payload = {}) {
+    if (!areaId || !payload) return false;
+    const next = {
+      zones: Array.isArray(payload.zones) ? payload.zones : [],
+      routes: Array.isArray(payload.routes) ? payload.routes : [],
+      markers: Array.isArray(payload.markers) ? payload.markers : [],
+      texts: Array.isArray(payload.texts) ? payload.texts : [],
+    };
+    const prev = {
+      zones: areaZones.value[areaId] || [],
+      routes: areaRoutes.value[areaId] || [],
+      markers: areaMarkers.value[areaId] || [],
+      texts: areaTextLabels.value[areaId] || [],
+    };
+    const keepHand = (list) => list.filter((o) => o && !isCityDocLayer(o));
+    execute({
+      type: 'replace-area-city-base',
+      label: '生成城市底稿',
+      undo: () => {
+        areaZones.value[areaId] = prev.zones;
+        areaRoutes.value[areaId] = prev.routes;
+        areaMarkers.value[areaId] = prev.markers;
+        areaTextLabels.value[areaId] = prev.texts;
+      },
+      redo: () => {
+        areaZones.value[areaId] = keepHand(prev.zones).concat(next.zones);
+        areaRoutes.value[areaId] = keepHand(prev.routes).concat(next.routes);
+        areaMarkers.value[areaId] = keepHand(prev.markers).concat(next.markers);
+        areaTextLabels.value[areaId] = keepHand(prev.texts).concat(next.texts);
+      },
+    });
+    scheduleAutoSave();
+    return true;
   }
 
   function removeAreaZone(areaId, zoneId) {
@@ -224,6 +270,7 @@ export function createAreaEditingModule(ctx) {
     areaTextLabels,
     areaReferenceImages,
     addAreaZone,
+    replaceAreaCityBase,
     removeAreaZone,
     updateAreaZone,
     addAreaRoute,

@@ -40,6 +40,9 @@
         <span v-if="settlementMsg" class="settlement-msg" :class="{ err: settlementMsgErr }"
               data-testid="area-settlement-msg">{{ settlementMsg }}</span>
         <template v-if="!editMode">
+          <button class="adopt-btn" data-testid="area-city-base" @click="applyCityBase"
+                  :disabled="store.isReadOnly"
+                  :title="store.isReadOnly ? store.readOnlyReason : '按城市预设生成街道+街区底稿（替换上次生成的城市对象，手画的区域/道路保留）'"><Icon name="building" :size="14"/> 城市底稿</button>
           <button class="adopt-btn edit-entry-btn" @click="enterEditMode" :disabled="store.isReadOnly"
                   :title="store.isReadOnly ? store.readOnlyReason : '进入编辑模式：绘制区域/道路/标记等'"><Icon name="pencil" :size="14"/> 编辑地图</button>
         </template>
@@ -361,6 +364,12 @@ import HistoryPanel from './HistoryPanel.vue';
 import ZoomControls from './ZoomControls.vue';
 import { computeViewBounds } from '../utils/viewport';
 import { getPreset, getPresetForLayer, drawStyledLabel } from '../utils/labelStyles';
+// 区域地形底稿（2026-12-22）：从行星 heightmap 按视口裁切，世界坐标与 zone/节点同系 → 对齐不飘。
+// 纯函数、不写盘、不进 undo；只作底图，用户手画的 zone/route 仍盖在上面。
+import { cropPlanetTerrain } from '../utils/planetTerrainCrop.js';
+// 城市底稿预设（12-22）：cityPlan 生成 → cityDocToArea 转区域容器（citydoc- 前缀，手画保留）。
+import { generateCityDoc } from '../utils/cityDoc.js';
+import { cityDocToArea, isCityDocLayer } from '../utils/cityDocToArea.js';
 
 const props = defineProps({
   areaNode: { type: Object, default: null },
@@ -444,6 +453,17 @@ const referenceImages = computed(() => store.areaReferenceImages[props.areaNode?
 const activeRefIndex = ref(0);
 const referenceImage = computed(() => referenceImages.value[activeRefIndex.value] || null);
 const refImageObjs = reactive({});
+
+// ===== 区域地形底稿（2026-12-22）=====
+// 数据源口径与 PlanetMap 一致：store.mapData[planetId].heightmap。区域节点的 parentId 就是行星 id。
+// 只读展示，不写盘、不进 undo；用户手画的 zone/route/建筑仍盖在地形之上。
+const terrainHeightmap = computed(() => {
+  const pid = props.areaNode?.parentId;
+  if (!pid) return null;
+  const md = store.mapData[pid] || store.mapData[store.currentPlanet?.id] || null;
+  return md?.heightmap || null;
+});
+const showTerrainBase = ref(true);
 
 // ===== 两点校准 =====
 const calibrationMode = ref(false);
@@ -562,6 +582,43 @@ function setSettlementMsg(text, isErr = false) {
   }, 6000);
 }
 
+// ===== 城市底稿预设（2026-12-22）=====
+// 区域底稿 = 多预设并存（城市 / 野外 / 空白手画）——这里只负责「城市预设」：
+//   generateCityDoc（城市街道场+街区）→ cityDocToArea（world 坐标锚到区域节点，citydoc- 前缀）
+//   → store.replaceAreaCityBase（一条 undo；只替换 citydoc- 对象，手画 zone/route 保留）。
+// 未接：野外自然预设（地形已有裁切底图，植被/水系细化待定）、空白手画（现有工具即是）。
+const cityBaseBusy = ref(false);
+function applyCityBase() {
+  const area = props.areaNode;
+  if (!area || cityBaseBusy.value) return;
+  if (store.isReadOnly) {
+    setSettlementMsg(store.readOnlyReason || '当前只读，不能生成底稿', true);
+    return;
+  }
+  const prevCity = (store.areaZones[area.id] || []).filter((z) => isCityDocLayer(z));
+  if (prevCity.length && !confirm(`将替换上次生成的城市街区（${prevCity.length} 块）与街道（你手画的区域/道路保留），继续吗？`)) return;
+  cityBaseBusy.value = true;
+  try {
+    const coord = area.coordinate;
+    const anchor = coord && Number.isFinite(coord.x) && Number.isFinite(coord.y)
+      ? { x: coord.x, y: coord.y } : { x: 0, y: 0 };
+    const doc = generateCityDoc({
+      id: area.id || 'city',
+      name: area.name || '',
+      seed: String(area.id || area.name || 'city'),
+      extent: 300,
+    });
+    const out = cityDocToArea(doc, { anchor });
+    const ok = store.replaceAreaCityBase(area.id, out);
+    if (!ok) { setSettlementMsg('生成城市底稿失败（未写入）', true); return; }
+    setSettlementMsg(`已生成城市底稿：${out.zones.length} 街区 / ${out.routes.length} 道路 / ${out.markers.length} 标记`);
+  } catch (e) {
+    setSettlementMsg(`生成城市底稿出错：${(e && e.message) || e}`, true);
+  } finally {
+    cityBaseBusy.value = false;
+  }
+}
+
 async function exportSettlement() {
   if (settlementBusy.value) return;
   const name = props.areaNode?.name || '聚落';
@@ -645,6 +702,9 @@ const renderer = useCanvasRenderer(canvas, {
     }
 
     const vp = getViewport();
+
+    // 行星地形底稿（最底层：参考图之下、zone 之上；只画视口内单元）
+    drawTerrainBase(ctx, vp);
 
     // 建筑占地的帧缓存：一帧内的绘制与命中复用同一份结果
     _fpCache.clear();
@@ -1061,6 +1121,24 @@ function handleCalibrationClick(worldX, worldY) {
 }
 
 // ===== 绘制函数 =====
+// 行星地形底稿：按视口裁切出的单元，直接在世界坐标画矩形（与 zone/route 同一坐标系）。
+// ⚠️ onRender 之前 renderer 已 ctx.translate(w/2+vt.x) + ctx.scale(vt.scale)（useCanvasRenderer 226-228），
+//    所以这里**直接用世界坐标**，不能再手动变换（否则二次变换画到画布外）。
+// 只画可见格（裁切层保证），不重采样；放大不伪造更高精度。
+function drawTerrainBase(ctx, vp) {
+  if (!showTerrainBase.value || !vp || !terrainHeightmap.value) return;
+  const r = cropPlanetTerrain(terrainHeightmap.value, vp, { padding: 1 });
+  if (!r.cells.length) return;
+  ctx.save();
+  ctx.globalAlpha = 0.85;
+  // 每格多画 1 世界单位消除格子缝（否则低缩放下像网格纸，不是自然地貌）
+  for (const c of r.cells) {
+    ctx.fillStyle = c.color;
+    ctx.fillRect(c.x, c.y, c.size + 1, c.size + 1);
+  }
+  ctx.restore();
+}
+
 function drawGrid(ctx, w, h) {
   const vt = renderer.getViewTransform();
   const cvs = canvas.value;
