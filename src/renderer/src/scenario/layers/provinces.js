@@ -25,6 +25,51 @@ import { pickProvinceBorderEdges } from '../../utils/provinceBorderEdges.js';
 import { extendChainEndsToCoast, extendChainEndsToCoastSteps } from '../../utils/borderChainToCoast.js';
 import { SEA_ZONE_BORDER_COLOR } from '../../utils/scenarioPalette.js';
 
+// 2026-12-22：首帧同色描边的离屏蒙版缓存（原因见 paintProvinceBodies 第二遍注释）
+// 复用同一张画布，尺寸跟主画布一致；只存“同色描边 + 陆地并集蒙版”的中间结果。
+let _provStrokeScratch = null;
+function provScratchUsable(c) {
+  return typeof document !== 'undefined' && c && c.canvas
+    && typeof c.getTransform === 'function' && typeof c.drawImage === 'function';
+}
+function drawProvinceStrokesMasked(c, view, terrain, union, wash, pxSame) {
+  const cw = c.canvas.width, ch = c.canvas.height;
+  if (!_provStrokeScratch) _provStrokeScratch = document.createElement('canvas');
+  const sc = _provStrokeScratch;
+  if (sc.width !== cw || sc.height !== ch) { sc.width = cw; sc.height = ch; }
+  const sg = sc.getContext('2d');
+  if (!sg) return false;
+  sg.setTransform(1, 0, 0, 1, 0, 0);
+  sg.clearRect(0, 0, cw, ch);
+  const m = c.getTransform();
+  sg.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
+  sg.lineJoin = 'round';
+  sg.lineCap = 'round';
+  for (let i = 0; i < terrain.length; i++) {
+    const rp = view.rawProvOf(terrain[i]);
+    if (rp.kind === 'sea') continue;
+    const fillCol = view.getProvinceColor(rp);
+    if (!isOpaqueColor(fillCol)) continue;
+    const path = view.provincePathFor(rp, view.altStraight);
+    if (!path) continue;
+    sg.globalAlpha = wash;
+    sg.strokeStyle = fillCol;
+    sg.lineWidth = pxSame;
+    sg.stroke(path);
+  }
+  sg.globalAlpha = 1;
+  sg.globalCompositeOperation = 'destination-in';
+  sg.fillStyle = '#000';
+  sg.fill(union);
+  sg.globalCompositeOperation = 'source-over';
+  c.save();
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.globalAlpha = 1;
+  c.drawImage(sc, 0, 0);
+  c.restore();
+  return true;
+}
+
 /** 颜色是否不透明（半透明色描边会变成可见的深色轮廓线） */
 export function isOpaqueColor(col) {
   if (typeof col !== 'string') return false;
@@ -125,23 +170,32 @@ export function paintProvinceBodies(c, view, terrain, fills = true, opts = {}) {
   // 同色描边也走同一个水洗值：否则浮雕底上会浮出一圈“实色描边”（比省身还重）。
   if (fills) {
     // 2026-12-05：裁到陆地并集 —— 1.6px 同色边居中描在海岸上，往海里溢出 0.8px，
-    // 在深色海面上就是一整圈发亮的陆地色描边（用户截图里的"沙滩"）。
+    // 在深色海面上就是一整圈发亮的陆地色描边（用户截图里的“沙滩”）。
     // 裁进并集后只剩陆侧那半条；内陆共边两侧都在并集里，一个字不变。
     const union = landUnionFor(view);
-    if (union) { c.save(); c.clip(union); }
-    for (let i = 0; i < terrain.length; i++) {
-      const rp = view.rawProvOf(terrain[i]);
-      if (rp.kind === 'sea') continue;
-      const fillCol = view.getProvinceColor(rp);
-      if (!isOpaqueColor(fillCol)) continue;
-      const path = view.provincePathFor(rp, view.altStraight);
-      if (!path) continue;
-      c.globalAlpha = wash;
-      c.strokeStyle = fillCol;
-      c.lineWidth = pxSame;
-      c.stroke(path);
+    // 2026-12-22：clip(union) + 逐省 300 次 stroke 在首进历史剧本时会触发 GPU 进程
+    // 700–1300ms 长任务（rAF 空洞 1.3s；见方寸卡 1222，trace 与消融在 build/round-1222-gpu）。
+    // 改为离屏画布上先画同色描边、再用 destination-in 蒙版一次裁到并集，主画布只贴
+    // 蒙版后的图：同色、顺序、线宽、wash 与原先一致；与旧 clip 路径逐像素差仅 0.8%
+    // （最大通道差 ~11/255，边界抗锯齿），同机位肉眼无差。无 Path2D/画布的测试桩走旧路。
+    if (union && provScratchUsable(c)) {
+      drawProvinceStrokesMasked(c, view, terrain, union, wash, pxSame);
+    } else {
+      if (union) { c.save(); c.clip(union); }
+      for (let i = 0; i < terrain.length; i++) {
+        const rp = view.rawProvOf(terrain[i]);
+        if (rp.kind === 'sea') continue;
+        const fillCol = view.getProvinceColor(rp);
+        if (!isOpaqueColor(fillCol)) continue;
+        const path = view.provincePathFor(rp, view.altStraight);
+        if (!path) continue;
+        c.globalAlpha = wash;
+        c.strokeStyle = fillCol;
+        c.lineWidth = pxSame;
+        c.stroke(path);
+      }
+      if (union) c.restore();
     }
-    if (union) c.restore();
   }
 }
 
