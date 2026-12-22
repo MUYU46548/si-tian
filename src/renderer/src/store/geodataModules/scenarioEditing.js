@@ -3142,6 +3142,53 @@ export function createScenarioEditingModule(ctx) {
     return { ok: true };
   }
 
+  /**
+   * 更新剧本地名（2026-12-22，底图编辑实测补的写口）：只认 `text` 一个字段，
+   * 口径与 `updateScenarioMarker` 同：一条 undo、按下标原位替换、undo/redo 都排落盘。
+   * `labelRef` 可以是 id（司天新建的条目）或数字下标（FMG `.map` 导入的地名没有 id）。
+   * 空 / 非字符串拒绝（不把地名改成空串或对象）。
+   */
+  function updateScenarioLabel(scenarioId, labelRef, patch) {
+    const scenario = scenarios.value[scenarioId];
+    if (!scenario) return { ok: false, reason: 'no-scenario' };
+    const list = scenario.labels || [];
+    const idx = typeof labelRef === 'number' ? labelRef : list.findIndex(l => l.id === labelRef);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= list.length) return { ok: false, reason: 'no-target' };
+    const oldLabel = list[idx];
+    if (!oldLabel || typeof oldLabel !== 'object') return { ok: false, reason: 'no-target' };
+
+    const next = { ...oldLabel };
+    if (patch && patch.text !== undefined) {
+      if (typeof patch.text !== 'string') return { ok: false, reason: 'bad-text' };
+      const text = patch.text.trim();
+      if (!text) return { ok: false, reason: 'empty-text' };
+      next.text = text;
+    }
+    if (next.text === oldLabel.text) return { ok: true, label: oldLabel, unchanged: true };
+
+    const put = (val) => {
+      const cur = scenarios.value[scenarioId];
+      if (!cur) return;
+      const arr = [...(cur.labels || [])];
+      const at = arr.indexOf(oldLabel);
+      const pos = at >= 0 ? at : idx;
+      if (pos < 0 || pos >= arr.length) return;
+      arr[pos] = val;
+      scenarios.value = {
+        ...scenarios.value,
+        [scenarioId]: { ...cur, labels: arr, updatedAt: new Date().toISOString() },
+      };
+      scheduleAutoSaveScenarios();
+    };
+    execute({
+      type: 'update-label',
+      label: '编辑地名',
+      undo: () => { put(oldLabel); },
+      redo: () => { put(next); },
+    });
+    return { ok: true, label: next };
+  }
+
   function removeScenarioLabel(scenarioId, labelRef) {
     const scenario = scenarios.value[scenarioId];
     if (!scenario) return { ok: false, reason: 'no-scenario' };
@@ -5684,7 +5731,7 @@ export function createScenarioEditingModule(ctx) {
     // 项目装载/快照回放/导入的**统一迁移口**（内部已带 normalizeScenarioDates，绝不要另写一份）
     applyScenarioState,
     exportScenariosPayload, auditScenariosPayload, importScenariosPayload, removeAllScenarios,
-    addScenarioLabel, removeScenarioLabel, addScenarioMarker, removeScenarioMarker,
+    addScenarioLabel, updateScenarioLabel, removeScenarioLabel, addScenarioMarker, removeScenarioMarker,
     // 2026-12-11（手工标签）：把国名/省名拖到指定位置 / 恢复自动位置（各一条 undo）
     setScenarioLabelOverride, clearScenarioLabelOverride,
     // 2026-10-24（第 5 件补“点标记”）：标记面板的唯一写口（一条 undo；只认白名单字段）

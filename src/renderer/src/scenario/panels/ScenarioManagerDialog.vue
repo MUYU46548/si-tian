@@ -96,7 +96,16 @@
         </div>
         <div v-for="row in annoRows" :key="row.key" class="anno-row" :data-testid="'anno-' + row.kind">
           <span class="anno-kind">{{ row.kind === 'label' ? '地名' : '标记' }}</span>
-          <span class="anno-text">{{ row.text }}</span>
+          <input
+            v-if="row.kind === 'label'"
+            class="anno-text anno-input"
+            :value="row.text"
+            :disabled="readOnly"
+            :title="readOnly ? (readOnlyReason || '只读：未打开项目') : '改地名文字（可 Ctrl+Z 撤回）'"
+            :data-testid="'anno-label-' + row.key"
+            @change="$emit('renameAnnotation', row, $event)"
+          />
+          <span v-else class="anno-text">{{ row.text }}</span>
           <button class="anno-del" data-testid="anno-del" :disabled="readOnly"
                   :title="readOnly ? (readOnlyReason || '只读：未打开项目')
                     : ('删除' + (row.kind === 'label' ? '地名' : '标记') + '“' + row.text + '”（可撤销）')"
@@ -220,7 +229,7 @@ const newGroupName = defineModel('newGroupName', { type: String, default: '' });
 defineEmits([
   'close', 'createGroup', 'startRenameGroup', 'commitRenameGroup', 'cancelRenameGroup',
   'deleteGroup', 'moveScenarioToGroup', 'startEditScenario', 'deleteScenario',
-  'clearAllScenarios', 'deleteAnnotation', 'saveEditScenario', 'createNewScenario',
+  'clearAllScenarios', 'deleteAnnotation', 'renameAnnotation', 'saveEditScenario', 'createNewScenario',
   'cancelEditScenario', 'addEmptyBaseMap',
 ]);
 </script>
@@ -426,6 +435,20 @@ defineEmits([
 }
 
 .anno-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.anno-input {
+  min-width: 0;
+  background: #1e293b;
+  border: 1px solid #475569;
+  border-radius: 4px;
+  color: #e2e8f0;
+  padding: 2px 6px;
+  font: inherit;
+}
+
+.anno-input:focus { outline: 1px solid #7c3aed; }
+
+.anno-input:disabled { opacity: 0.45; }
 
 .anno-del {
   background: none;

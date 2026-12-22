@@ -264,6 +264,31 @@ function onHistoryJump() {
   render();
 }
 
+/**
+ * 地名改名（2026-12-22）：管理对话框“标注与标记”里的地名输入框触发。
+ * 写口唯一是 `store.updateScenarioLabel`（一条 undo）；空值 / 失败都把输入框恢复原值，不静默吞掉。
+ */
+function onAnnotationRename(row, e) {
+  const sc = selectedScenario.value;
+  if (!sc || !row || row.kind !== 'label') return;
+  const el = e && e.target;
+  const nextText = String((el && el.value) || '').trim();
+  if (!nextText) {
+    if (el) el.value = row.text || '';
+    statusMsg('地名不能留空 —— 已恢复原值（没写任何东西）');
+    return;
+  }
+  const res = store.updateScenarioLabel(sc.id, row.ref, { text: nextText });
+  if (!res || res.ok === false) {
+    if (el) el.value = row.text || '';
+    statusMsg(`改地名失败（${(res && res.reason) || '未知原因'}）—— 数据没有变`);
+    return;
+  }
+  if (res.unchanged) return;
+  statusMsg(`地名已改名“${nextText}”（可 Ctrl+Z 撤回）`);
+  render();
+}
+
   return {
     mapVisibleRatio,
     labelDetailNow,
@@ -282,6 +307,7 @@ function onHistoryJump() {
     openBurgEditor,
     closeBurgEditor,
     onHistoryJump,
+    onAnnotationRename,
     // B1：标记 / 剧本 ↔ 笔记（VaultLoreSection 的 binding 写口）
     bindMarkerNote,
     unbindMarkerNote,

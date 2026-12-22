@@ -927,7 +927,7 @@
       @start-edit-scenario="startEditScenario"
       @delete-scenario="deleteScenario"
       @clear-all-scenarios="clearAllScenarios"
-      @delete-annotation="deleteAnnotation"
+      @delete-annotation="deleteAnnotation" @rename-annotation="onAnnotationRename"
       @save-edit-scenario="saveEditScenario"
       @create-new-scenario="createNewScenario"
       @cancel-edit-scenario="cancelEditScenario"
@@ -5157,7 +5157,7 @@ const { getSeaDetail, mapWorldSize, riverWidthSeries, applyReimportDialog, setRe
 
 // ── N1.5：城镇悬停 / 标注档位与归属 / 标记面板 / 派生与聚落编辑 / 撤销后重对齐 ──
 // 档位滞回状态（`labelDetailState`）随函数搬进模块 —— 它只影响“这一帧算多细”，不进响应式
-const { mapVisibleRatio, labelDetailNow, labelScaleNow, findMarkerAt, closeMarkerEditor, openMarkerEditor, refreshSelectedMarker, markerRefOf, applyMarkerPatch, onMarkerNameChange, onMarkerTypeChange, onMarkerCoordChange, deleteSelectedMarker, deriveLayers, openBurgEditor, closeBurgEditor, onHistoryJump, bindMarkerNote, unbindMarkerNote, bindScenarioNote, unbindScenarioNote } = createMarkerActions({
+const { mapVisibleRatio, labelDetailNow, labelScaleNow, findMarkerAt, closeMarkerEditor, openMarkerEditor, refreshSelectedMarker, markerRefOf, applyMarkerPatch, onMarkerNameChange, onMarkerTypeChange, onMarkerCoordChange, deleteSelectedMarker, deriveLayers, openBurgEditor, closeBurgEditor, onHistoryJump, onAnnotationRename, bindMarkerNote, unbindMarkerNote, bindScenarioNote, unbindScenarioNote } = createMarkerActions({
   MARKER_TYPES,
   MIN_CAMERA_SCALE,
   baseMap,
