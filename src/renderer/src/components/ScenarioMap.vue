@@ -1041,7 +1041,7 @@ import { createCanvasClickHandlers, installLabelHover, drawLabelFeedback, labelH
 import { createMiscActions } from '../scenario/interaction/misc';
 import { createProvinceOps } from '../scenario/interaction/provinceOps';
 import { createRiverOps } from '../scenario/interaction/riverOps';
-import { createHelperActions } from '../scenario/interaction/helpers';
+import { createHelperActions, waitForLayoutSettled } from '../scenario/interaction/helpers';
 import { createProvinceActions } from '../scenario/interaction/province';
 import { createActionHandlers } from '../scenario/interaction/actions';
 // N1.5（2026-11-02）：时间轴 / 播放 / 切片点（`tlDate` 仍是唯一真源；watch 留在本文件）
@@ -3836,9 +3836,10 @@ const renderOnNextFrame = createNextFrameRenderer({ isPaused: () => renderPaused
 
 // 本帧的渲染计时器（`__SITIAN_RENDER_PROFILE__` 没开就是 null）；只在 `renderFrame` 里设/清
 let currentProf = null;
+let initialLayoutReady = false;   // 2026-12-22：首帧等首帧 DOM（时间轴）落定后再画，避免 824→675 签名变化取消重来
 
 function render() {
-  if (renderPaused.value || mapLifecycle.isDeactivated()) return;
+  if (!initialLayoutReady || renderPaused.value || mapLifecycle.isDeactivated()) return;
   // 2026-12-20：首进大场景走分帧（同一份渲染顺序，段间让出 rAF）；返回 true = 已接管
   if (firstFrameRunner.request()) return;
   const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
@@ -4706,6 +4707,7 @@ onMounted(async () => {
   if (!initialScenarioApplied) resetTimelineToStart();
   lastFitKey = baseMapKey.value;
   lastFitCount = baseMap.value?.terrain?.length || 0;
+  await waitForLayoutSettled(() => !timeline.value.years.length || !!document.querySelector('[data-testid="scenario-timeline"]')); applyCanvasSize(); initialLayoutReady = true;   // 2026-12-22：首帧等时间轴 DOM 落定再适屏
   // 🔴 先算镜位、再画第一帧（P-0 实测）：不这么做，首帧用的是未适屏相机 (0,0,1)，
   //    画布上只有底网格（非背景像素 7%），适屏帧要等 setTimeout(100) 才来 ——
   //    用户观感就是“打开底图编辑卡住 / 画布空白，滚一下才出现”。

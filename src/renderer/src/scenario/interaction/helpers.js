@@ -17,6 +17,21 @@ import { unresolvedConflicts } from '../../utils/basemapIdentity';
 import { toRaw } from 'vue';
 import { mapWorldRect, clampCameraRect } from '../worldFrame.js';
 
+/** 2026-12-22 首帧布局：等首帧 DOM（如时间轴）落定（每帧检查一次，上限 maxMs），避免先按未定稿画布开画、DOM 落定尺寸变化后又被签名变化取消重来 */
+export function waitForLayoutSettled(stable, maxMs = 300) {
+  const now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+  const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (cb) => setTimeout(cb, 16);
+  return new Promise((resolve) => {
+    const t0 = now();
+    const step = () => {
+      const ok = (() => { try { return !!stable(); } catch (_) { return true; } })();
+      if (ok || now() - t0 >= maxMs) resolve();
+      else raf(step);
+    };
+    raf(step);
+  });
+}
+
 export function createHelperActions(ctx) {
   const { st, ...rest } = ctx;
   const {
