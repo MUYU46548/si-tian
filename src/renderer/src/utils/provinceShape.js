@@ -377,7 +377,7 @@ const terrainPins = new WeakMap();
  * @param {Array} terrain 省份数组（含海省；海省也是海岸上的第三个多边形）
  * @returns {Set<string>|null} 交点键集合
  */
-export function buildRingPins(terrain) {
+export function* buildRingPinsSteps(terrain, budgetMs = 6) {
   if (!Array.isArray(terrain) || !terrain.length) return null;
   const cached = terrainPins.get(terrain);
   if (cached) return cached;
@@ -390,6 +390,8 @@ export function buildRingPins(terrain) {
   const occ = new Map();
   const qx = (p) => Math.round(px(p) * 1000);
   const qy = (p) => Math.round(py(p) * 1000);
+  const clock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+  let last = clock();
   for (const p of terrain) {
     for (const r of provinceRings(p)) {
       const pts = dedupeRing(r.points || []);
@@ -408,6 +410,7 @@ export function buildRingPins(terrain) {
         list.push(xs[pi], ys[pi], xs[ni], ys[ni]);
       }
     }
+    if (budgetMs > 0 && clock() - last >= budgetMs) { yield 'ringPins'; last = clock(); }
   }
   const pins = new Set();
   for (const [x, row] of occ) {
@@ -432,6 +435,14 @@ export function buildRingPins(terrain) {
   }
   terrainPins.set(terrain, pins);
   return pins;
+}
+
+/** 同步口径（导出/用例/旧调用方）：抽干 `buildRingPinsSteps`，算法只此一份（2026-12-22） */
+export function buildRingPins(terrain) {
+  const it = buildRingPinsSteps(terrain, 0);
+  let r = it.next();
+  while (!r.done) r = it.next();
+  return r.value;
 }
 
 /** 环 → 需要钉死的顶点（不在 terrain 注册表里时返回 null，退回旧口径） */

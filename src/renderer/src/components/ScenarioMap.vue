@@ -1021,7 +1021,7 @@ import { ensureStrokeBaseFrame, strokeBaseKeyOf } from '../scenario/strokeBaseFr
 import { createNextFrameRenderer, baseFrameArgsFrom, previewActive, createCameraSettle } from '../scenario/p0Drag';
 import { createStrokeBaseOps } from '../scenario/interaction/strokeBaseOps';
 import { createFirstFrameProgress } from '../scenario/interaction/firstFrameProgress';
-import { runLayerSteps, provinceBorderSteps, riverBaseSteps, riverPathSteps } from '../scenario/layerPrep';
+import { runLayerSteps, provinceBorderSteps, riverBaseSteps, riverPathSteps, ringPinsSteps } from '../scenario/layerPrep';
 import { drawSeaDetailLayer, drawPoliticalCoastLayer } from '../scenario/layers/coast';
 import { drawProvincesLayer, drawPolityBordersLayer, preparePolityBordersSteps, drawPolityBordersPrepared, drawProvinceSelectionLayer } from '../scenario/layers/provinces';
 import { provincePathForCached } from '../scenario/provincePathCache';
@@ -4301,7 +4301,7 @@ function* renderFrameSteps(progressive, job) {
   ctx.value.translate(cameraX.value, cameraY.value);
   ctx.value.scale(cameraScale.value, cameraScale.value);
   profEnd(prof, 'frame.camera', tSeg);
-
+  if (progressive) yield* ringPinsSteps(rawTerrain());
   // 一帧只建一份层视图（层只读、全仓无 `view.x =` 赋值）；以前每层各建一次 = 17 次/帧
   const frameView = makeLayerView();
   frameView.materialKey = [...strokeBaseKeyOf(baseFrameArgs()), cameraX.value, cameraY.value, cameraScale.value, cw(), ch(), canvasDpr, frameView.altStraight ? 1 : 0];

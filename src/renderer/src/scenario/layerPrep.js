@@ -15,10 +15,18 @@ import { prepareLandMaskSteps } from './landMaskCache.js';
 import { preparePoliticalCoastSteps } from './layers/coast.js';
 import { prepareProvinceBorderSteps, drawProvinceBordersLayer } from './layers/provinces.js';
 import { drawRoutesLayer, drawRiversLayer, drawRiverPathsLayer, prepareRiverPathsSteps } from './layers/features.js';
+import { buildRingPinsSteps } from '../utils/provinceShape.js';
 
 function* prepSteps(layerId, view) {
   if (layerId === 'basemap.background') yield* landUnionPrepareSteps(view);
   else if (layerId === 'basemap.coastShallow') yield* preparePoliticalCoastSteps(view);
+}
+
+/** 2026-12-22 首帧分帧：交点表（buildRingPins，300 省实测 ~65ms）按省分段预热，view 的 buildRingPins 直接命中缓存 */
+export function* ringPinsSteps(terrain) {
+  const it = buildRingPinsSteps(terrain);
+  let r = it.next();
+  while (!r.done) { yield 'prep.ringPins'; r = it.next(); }
 }
 
 /** 首进分帧的注册表层循环：`yield* runLayerSteps(layer, ctx, view, prof)` */
