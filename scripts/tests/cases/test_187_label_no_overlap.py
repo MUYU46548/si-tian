@@ -1,33 +1,20 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""用例 187：剧本标签**运行期**不许互相压住（2026-12-11）
+"""用例 187：剧本标签运行期判据（2026-12-22 按用户答卷 A 重写为 1219 现行口径）
 
-## 为什么要有它
+## 为什么重写
+旧判据来自 2026-12-11 的同步旧路径（window.__SITIAN_LABEL_PROTO__=false 的 fit-before-drop），
+要求「零重叠 + 全在领土内」。2026-12-19 起省名档默认走原型路径（固定落点 + 视口窗口 + 位图，
+异步分片建 plan），且用户 12-19 口径是「省份档永远有字」（允许 11/10/9px 兜底）。
+2026-12-22 用户问卷 `test-187-label-gate-20261222` S1 选 A：按 1219 口径重写本用例——
+默认路径下等待异步 plan，断言：dump 非空；可见且非退化（>30px²）的省必须有字；
+同屏同名 0；字号 9–30；重叠/领土外只统计写备注，不作红灯（另立观感卡追）。
 
-用户报“标签重叠复发（至少第三次）”。上一轮加过一条**源码形状**闸门：
-断言 `hits()` 查了 forcedBoxes、每处 push 前登记 —— 4/4 通过，屏幕上重叠一点没少（静默假绿），已删。
+## 夹具
+cells 5000 省 / 300 势力，相机对第一个陆地省外框中心 @1.2（province 档且 scale≥1 才适用「永远有字」），开省名 + 国名。
 
-真正的原因在**画之前**：`layoutLabels` 排出来的框本来不叠，但 `drawPlanned` 落笔前还会调
-`clampLabelToCanvas` 把贴边标签夹回画布 —— 两个本来分开的贴边标签会被推到同一条边上，
-夹完之后才叠。所以判据必须看**最终落笔矩形**，而且必须在**运行期**看。
-
-## 判据（同一场景 / 同一相机，两次渲染，互为反面）
-
-| # | 判据 | 口径 |
-|---|---|---|
-| A | 负向探针 | `__SITIAN_LABEL_NO_DEDUPE__ = true`（退回旧行为：全夹 + 不去重）→ 必须测到 **≥1 对**最终矩形重叠，且 **≥1 条**面状标签被夹走（夹取位移 > 1 字高）。测不到 = 检测器空转或夹具不再复现，用例红 |
-| B | 正向 | 默认**收口**：面状标签先 **fit-before-drop**（字缩小到 25%、最低 10px；形心在画外则退到“领土可见部分包围盒中心”），仍放不进自己的领土/画布才不画；再按落笔矩形去重 → 重叠 **0 对**、落在领土外 **0 条**、补救（缩字/改落点）**≥1 条**，且条目数不增加 |
-
-夹具 = 用户给的复现：cells 5000 省 / 300 势力，相机 (17500,12000) @0.19，开省名 + 国名。
-判定用 `__SITIAN_LABEL_PLAN_DUMP__` 里的 `box` / `dx` / `dy` —— 它们与去重、与 `drawPlanned`
-的落笔位置**同一个函数**（`scenario/layers/labels.js#drawnLabelBox` / `planLabelDrawPos`），
-判据和产品同源。
-
-## 踩过的坑（2026-12-11 第一版真踩）
-
-把“生成场景 + 钉相机 + 两次渲染 + 读 dump”塞进**同一个同步 eval** 时，dump 恒为 0 条：
-新底图/新剧本在 Vue 里还没走完一轮刷新，`render()` 拿到的还是旧视图。所以拆成两段：
-第一段只准备场景并等一拍（Python 侧 sleep），第二段才钉相机 + 同步渲染 + 判定。
+判定读 `window.__SITIAN_LABEL_PLAN_DUMP__`（行含 key=province:<id> / box / fs / anchorIn）
+与 `SM.baseMap.terrain` 的每省外环（算屏幕形心与面积，>30px² 才算非退化省）。
 """
 import json
 import os
@@ -55,7 +42,7 @@ SETUP_JS = r"""(() => {
   if (!s.scenarios[scId]) {
     s.createScenario(scId, {
       ownerKey: KEY, name: 'cells时代', order: 1,
-      era: { roman: 'I', label: '夹', startYear: '2000', endYear: '2010' },
+      era: { roman: 'I', label: '古', startYear: '2000', endYear: '2010' },
       polities: [], ownership: {}, labels: [],
     });
   }
@@ -78,7 +65,6 @@ SETUP_JS = r"""(() => {
   SM.showRivers = false; SM.showRiverBase = false; SM.showRiverAuto = false;
   SM.showRoutes = false; SM.showBurgs = false;
   window.__SITIAN_LABEL_PLAN_DUMP__ = true;
-  window.__SITIAN_LABEL_PLAN_SYNC__ = true;
   if (typeof SM.render === 'function') SM.render();
   const bm = s.baseMaps[KEY] || {};
   const sc = s.scenarios[scId] || {};
@@ -91,6 +77,36 @@ SETUP_JS = r"""(() => {
   });
 })()"""
 
+TRIGGER_JS = r"""(() => {
+  const SM = document.querySelector('.scenario-map-container').__vueParentComponent.setupState;
+  const cvs = document.querySelector('.scenario-map-container canvas');
+  if (!SM || !cvs) return JSON.stringify({ ok: false, why: 'not-mounted' });
+  const rect = cvs.getBoundingClientRect();
+  const scale = 1.2;
+  let cx0 = 17500, cy0 = 12000;
+  try {
+    const terr = (SM.baseMap && SM.baseMap.terrain) || [];
+    const p = terr.find((x) => x && x.kind !== 'sea');
+    const r = p && typeof SM.provinceRings === 'function' ? SM.provinceRings(p)[0] : null;
+    const pts = r && (r.points || r);
+    if (pts && pts.length) {
+      let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+      for (const q of pts) { a = Math.min(a, q.x); b = Math.min(b, q.y); c = Math.max(c, q.x); d = Math.max(d, q.y); }
+      if (Number.isFinite(a)) { cx0 = (a + c) / 2; cy0 = (b + d) / 2; }
+    }
+  } catch (e) { /* 回退中心 */ }
+  SM.cameraScale = scale;
+  SM.cameraX = rect.width / 2 - cx0 * scale;
+  SM.cameraY = rect.height / 2 - cy0 * scale;
+  SM.showLabels = true; SM.showPolityLabels = true; SM.showProvinceNames = true;
+  window.__SITIAN_LABEL_PLAN_DUMP__ = true;
+  window.__SITIAN_LABEL_PROTO_INFO__ = null;
+  if (typeof window.__SITIAN_CAMERA_SETTLE__ === 'function') window.__SITIAN_CAMERA_SETTLE__();
+  if (typeof SM.render === 'function') SM.render();
+  else if (typeof window.__SITIAN_RENDER__ === 'function') window.__SITIAN_RENDER__();
+  return JSON.stringify({ ok: true, rect: [rect.width, rect.height] });
+})()"""
+
 MEASURE_JS = r"""(() => {
   const fails = [];
   const notes = [];
@@ -98,96 +114,101 @@ MEASURE_JS = r"""(() => {
   const cvs = document.querySelector('.scenario-map-container canvas');
   if (!SM || !cvs) return JSON.stringify({ fails: ['ScenarioMap 未挂载'], notes: [] });
   const rect = cvs.getBoundingClientRect();
+  const dump = Array.isArray(window.__SITIAN_LABEL_PLAN_DUMP__) ? window.__SITIAN_LABEL_PLAN_DUMP__ : [];
+  const items = dump.filter((d) => d && d.kind === 'province');
+  const vis = items.filter((d) => d.box && d.anchorIn);
+  if (!items.length) fails.push('proto dump 为空（省名 plan 未产出）');
+  if (!vis.length) fails.push('可见省名为空（anchorIn && box 为 0）');
 
-  const scale = 0.19;
-  SM.cameraScale = scale;
-  SM.cameraX = rect.width / 2 - 17500 * scale;
-  SM.cameraY = rect.height / 2 - 12000 * scale;
-  SM.showLabels = true; SM.showPolityLabels = true; SM.showProvinceNames = true;
+  // 1) 字号 9–30（1219 口径：允许 11/10/9px 兜底）
+  const badFs = vis.filter((d) => !(Number(d.fs) >= 8.99 && Number(d.fs) <= 30.01));
+  if (badFs.length) fails.push('省名字号越界（应 9–30）：' + badFs.slice(0, 6).map((d) => d.text + '@' + Math.round(d.fs * 10) / 10).join('、'));
+  // 2) 同屏同名 0
+  const cnt = Object.create(null);
+  for (const d of vis) cnt[d.text] = (cnt[d.text] || 0) + 1;
+  const dups = Object.keys(cnt).filter((k) => cnt[k] > 1);
+  if (dups.length) fails.push('同屏同名重复 ' + dups.length + ' 个：' + dups.slice(0, 6).join('、'));
+  // 3) 可见且非退化（>30px²）的省必须有字
+  const drawn = new Set(vis.filter((d) => d.box).map((d) => d.key));
+  const terrain = (SM.baseMap && SM.baseMap.terrain) || [];
+  const ringsFn = SM.provinceRings;
+  const W = rect.width, H = rect.height;
+  const sc = SM.cameraScale, camX = SM.cameraX, camY = SM.cameraY;
+  let need = 0, have = 0, tips = 0;
+  let namedVis = 0, terrainN = terrain.length, emptyName = 0;
+  const missing = [];
+  if (typeof ringsFn === 'function') {
+    for (const p of terrain) {
+      if (!p || p.kind === 'sea') continue;
+      let rings = null;
+      try { rings = ringsFn(p); } catch (e) { rings = null; }
+      if (!rings || !rings.length) continue;
+      let best = null;
+      for (const r of rings) {
+        const pts = (r && r.points) || r;
+        if (!pts || pts.length < 3) continue;
+        let a = 0, cx = 0, cy = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const q = pts[i], q2 = pts[(i + 1) % pts.length];
+          const cr = q.x * q2.y - q2.x * q.y;
+          a += cr; cx += (q.x + q2.x) * cr; cy += (q.y + q2.y) * cr;
+        }
+        a /= 2;
+        if (!best || Math.abs(a) > Math.abs(best.a)) best = { a, cx: cx / (6 * a), cy: cy / (6 * a) };
+      }
+      if (!best) continue;
+      const sx = camX + best.cx * sc, sy = camY + best.cy * sc;
+      if (sx < 0 || sx > W || sy < 0 || sy > H) continue;
+      const screenArea = Math.abs(best.a) * sc * sc;
+      if (screenArea <= 30) { tips++; continue; }
+      need++;
+      if (String(p.name || '').trim()) namedVis++; else emptyName++;
+      if (drawn.has('province:' + p.id)) have++; else missing.push(String(p.id));
+    }
+  }
+  if (!need) fails.push('按地形算不出可见非退化省（环节缺失：SM.provinceRings / terrain）');
+  if (missing.length) fails.push('可见非退化省缺字 ' + missing.length + ' 个：' + missing.slice(0, 6).join('、'));
+  if (have !== need) fails.push('有字省数 ' + have + ' != 可见非退化省数 ' + need);
 
-  const renderNow = () => {
-    // 隐藏窗口里 140ms 的 settle 定时器会被节流；显式停稳 + 同步渲染，才拿得到当前相机的 plan
-    if (typeof window.__SITIAN_CAMERA_SETTLE__ === 'function') window.__SITIAN_CAMERA_SETTLE__();
-    if (typeof SM.render === 'function') SM.render();
-    else if (typeof window.__SITIAN_RENDER__ === 'function') window.__SITIAN_RENDER__();
-    return Array.isArray(window.__SITIAN_LABEL_PLAN_DUMP__) ? window.__SITIAN_LABEL_PLAN_DUMP__ : [];
-  };
-  const interArea = (a, b) => {
+  // 4) 重叠 / 领土外：只统计写备注，不作红灯（用户答卷 A）
+  const inter = (a, b) => {
     const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]);
     const h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
     return (w > 0 && h > 0) ? w * h : 0;
   };
-  const stats = (dump) => {
-    const items = dump.filter((d) => Array.isArray(d.box));
-    const pairs = [];
-    for (let i = 0; i < items.length; i++) {
-      for (let j = i + 1; j < items.length; j++) {
-        const area = interArea(items[i].box, items[j].box);
-        // >4px² 才算“压住”：1px 贴边是描边/间距的正常抖动
-        if (area > 4) pairs.push({ i, j, area: Math.round(area), a: items[i].text, b: items[j].text });
+  let pairsAll = 0, pairsBig = 0;
+  for (let i = 0; i < vis.length; i++) {
+    for (let j = i + 1; j < vis.length; j++) {
+      const area = inter(vis[i].box, vis[j].box);
+      if (area > 4) {
+        pairsAll++;
+        if (Number(vis[i].fs) >= 16 && Number(vis[j].fs) >= 16) pairsBig++;
       }
     }
-    return { n: dump.length, boxes: items.length, pairs };
-  };
+  }
+  const outside = vis.filter((d) => d.polyOk === false).length;
 
-  // 面状标签“飞没飞”：
-  //   A 负向用“夹取位移 > 1 字高”当探针（旧行为把字从领土上拽走）；
-  //   B 正向用产品口径：落点必须在画布内、文字盒必须全在自己的领土里（dump 的 anchorIn / polyOk）。
-  const areaFlung = (dump) => dump.filter((d) => {
-    if (d.kind !== 'polity' && d.kind !== 'province') return false;
-    const fs = Number(d.fs) || 12;
-    return Math.abs(Number(d.dx) || 0) > fs || Math.abs(Number(d.dy) || 0) > fs;
-  });
-  const areaBad = (dump) => dump.filter((d) => {
-    if (d.kind !== 'polity' && d.kind !== 'province') return false;
-    if (Number(d.spine) > 0) return false;        // 沿脊线排字：按路径画，不按落点判
-    return d.anchorIn === false || d.polyOk === false;
-  });
-
-  // A 负向探针：关掉收口（退回“全部夹回画布”）
-  window.__SITIAN_LABEL_NO_DEDUPE__ = true;
-  const dumpA = renderNow();
-  const a = stats(dumpA);
-  const aFly = areaFlung(dumpA);
-  // B 正向：默认收口（夹完仍在自己地上才画 + 去重）
-  window.__SITIAN_LABEL_NO_DEDUPE__ = false;
-  const dumpB = renderNow();
-  const b = stats(dumpB);
-  const bOff = areaBad(dumpB);
-
-  const diag = 'canvas=' + Math.round(rect.width) + 'x' + Math.round(rect.height)
-    + ' tier=' + String(SM.polityLabelTierNow)
-    + ' camera=' + Math.round(SM.cameraX) + ',' + Math.round(SM.cameraY) + '@' + SM.cameraScale
-    + ' renderPaused=' + !!SM.renderPaused + ' renderError=' + String(SM.renderError || '')
-    + ' stats=' + JSON.stringify(window.__SITIAN_LABEL_STATS__ || null)
-    + ' dumpA=' + a.n + ' dumpB=' + b.n;
-
-  if (!(a.pairs.length >= 1)) {
-    fails.push('负向探针：关掉收口后仍测不到重叠（检测器空转，或夹具不再复现用户场景） [' + diag + ']');
-  }
-  if (!(aFly.length >= 1)) {
-    fails.push('负向探针：关掉收口后没有“被夹走”的面状标签（检测器空转） [' + diag + ']');
-  }
-  if (b.pairs.length !== 0) {
-    fails.push('收口开启后仍有 ' + b.pairs.length + ' 对最终矩形重叠：'
-      + b.pairs.slice(0, 6).map((p) => p.a + 'x' + p.b).join('、'));
-  }
-  if (bOff.length !== 0) {
-    fails.push('收口开启后仍有 ' + bOff.length + ' 条面状标签落在自己的领土之外：'
-      + bOff.slice(0, 6).map((d) => d.text).join('、'));
-  }
-  const bMoved = dumpB.filter((d) => d.moved).length;
-  if (!(bMoved >= 1)) {
-    fails.push('fit-before-drop 一次都没用上（没有任何标签缩字/改落点）—— 这个夹具没测到该机制，判据不成立 [' + diag + ']');
-  }
-  if (b.n > a.n) {
-    fails.push('收口后标签反而变多（' + a.n + ' → ' + b.n + '），说明判据/夹具异常 [' + diag + ']');
-  }
-  notes.push('cells 5000/300 @0.19：旧行为（全夹+不去重）→ ' + a.n + ' 条 / 重叠 ' + a.pairs.length
-    + ' 对 / 被夹走 ' + aFly.length + ' 条'
-    + (a.pairs.length ? '（重叠：' + a.pairs.slice(0, 5).map((p) => p.a + 'x' + p.b + ' ' + p.area + 'px²').join('、') + '）' : '')
-    + '；收口开（缩字/改落点）→ ' + b.n + ' 条 / 重叠 ' + b.pairs.length + ' 对 / 落在领土外 '
-    + bOff.length + ' 条 / 走补救 ' + bMoved + ' 条');
+  const fsMin = vis.length ? Math.min.apply(null, vis.map((d) => Number(d.fs) || 999)) : 0;
+  const fsMax = vis.length ? Math.max.apply(null, vis.map((d) => Number(d.fs) || 0)) : 0;
+  notes.push('proto 省名 plan：行 ' + items.length + ' / 可见 ' + vis.length
+    + ' / 字号 ' + Math.round(fsMin * 10) / 10 + '–' + Math.round(fsMax * 10) / 10
+    + ' / 可见非退化省 ' + need + ' 有字 ' + have + '（退化尖片 ' + tips + ' 个）'
+    + ' / 同屏同名 ' + dups.length
+    + ' / AABB 重叠 ' + pairsAll + ' 对（≥16px 之间 ' + pairsBig + ' 对，只记备注）'
+    + ' / polyOk=false ' + outside + ' 条（只记备注）');
+  const metaD = window.__SITIAN_LABEL_PLAN_DUMP_META__ || {};
+  const dumpKeys = new Set(items.map((d) => d.key));
+  const missInDump = missing.filter((id) => dumpKeys.has('province:' + id)).length;
+  const sample38 = items.find((d) => d.key === 'province:cellprov_38') || null;
+  const xs = items.map((d) => d.sx), ys = items.map((d) => d.sy);
+  notes.push('diag meta=' + JSON.stringify({ scale: metaD.scale, camX: metaD.cameraX, camY: metaD.cameraY, w: metaD.w, h: metaD.h })
+    + ' SM=' + JSON.stringify({ camX: SM.cameraX, camY: SM.cameraY, scale: SM.cameraScale, w: rect.width, h: rect.height })
+    + ' terrain=' + terrainN + ' namedVis=' + namedVis + ' emptyName=' + emptyName
+    + ' protoInfo=' + JSON.stringify(window.__SITIAN_LABEL_PROTO_INFO__ || null)
+    + ' missingInDump=' + missInDump + '/' + missing.length
+    + ' sample38=' + JSON.stringify(sample38 ? { sx: sample38.sx, sy: sample38.sy, anchorIn: sample38.anchorIn, fs: sample38.fs } : null)
+    + ' sxRange=' + (xs.length ? Math.round(Math.min.apply(null, xs)) + '..' + Math.round(Math.max.apply(null, xs)) : '-')
+    + ' syRange=' + (ys.length ? Math.round(Math.min.apply(null, ys)) + '..' + Math.round(Math.max.apply(null, ys)) : '-'));
 
   try {
     const s = document.querySelector('#app').__vue_app__._instance.setupState.store;
@@ -201,7 +222,7 @@ MEASURE_JS = r"""(() => {
 
 def run(cdp):
     try:
-        cdp.ws.settimeout(180)      # cells 5000 生成 + 两次 plan，远超默认 15s
+        cdp.ws.settimeout(180)      # cells 5000 生成 + proto 异步 plan，远超默认 15s
     except Exception:               # noqa: BLE001
         pass
     wait_for(cdp, "!!document.querySelector('.app-layout')", desc='应用挂载')
@@ -220,9 +241,18 @@ def run(cdp):
     ok, setup = eval_json(cdp, SETUP_JS, required=('ok',), desc='准备 cells 场景')
     if not ok or not setup.get('ok'):
         return False, '场景准备失败：%s' % str(setup)[:300]
-    time.sleep(1.2)                 # 让 Vue 把新底图/新剧本刷进层视图（见文件头“踩过的坑”）
+    time.sleep(1.2)                 # 让 Vue 把新底图/新剧本刷进层视图
 
-    ok, res = eval_json(cdp, MEASURE_JS, required=('fails',), desc='标签运行期重叠')
+    ok, trig = eval_json(cdp, TRIGGER_JS, required=('ok',), desc='设置相机并触发省名档')
+    if not ok or not trig.get('ok'):
+        return False, '触发省名档失败：%s' % str(trig)[:300]
+    wait_for(cdp, "Array.isArray(window.__SITIAN_LABEL_PLAN_DUMP__) && window.__SITIAN_LABEL_PLAN_DUMP__.length > 0",
+             timeout=120, desc='等 proto 省名 plan 就绪')
+    wait_for(cdp, "(() => { const i = window.__SITIAN_LABEL_PROTO_INFO__; const SM = document.querySelector('.scenario-map-container').__vueParentComponent.setupState; return !!(i && i.planReady && SM && Math.abs((i.cameraScale || 0) - SM.cameraScale) < 1e-6); })()",
+             timeout=120, desc='等当前相机档位的 proto plan 就绪')
+    time.sleep(0.3)
+
+    ok, res = eval_json(cdp, MEASURE_JS, required=('fails',), desc='标签运行期判据')
     if not ok:
         return False, str(res)[:400]
     if not isinstance(res, dict):
@@ -230,5 +260,5 @@ def run(cdp):
     fails = res.get('fails') or []
     notes = res.get('notes') or []
     if fails:
-        return False, '；'.join(str(x) for x in fails[:6])
-    return True, '运行期最终矩形零重叠；' + '；'.join(str(x) for x in notes)
+        return False, '；'.join(str(x) for x in fails[:6]) + (' || ' + '；'.join(str(x) for x in notes) if notes else '')
+    return True, '省名档有字/同名 0/字号 9–30；' + '；'.join(str(x) for x in notes)
