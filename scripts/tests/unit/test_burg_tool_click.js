@@ -10,7 +10,7 @@
  * 判据（源码闸门，防以后拆文件再搬回去）：
  *   b1 move.js 不再有 tool==='burg' 的落点 / 不再解构 placeSmartBurg
  *   b2 canvasClick.js 在 click 层有 burg 分支且调用 placeSmartBurg(world)
- *   b3 该分支在 `viewMode !== 'scenario'` 闸门之前（聚落是底图内容，不要求先选剧本）
+ *   b3 该分支在剧本数据闸门（needsScenario：涂归属/地名/标记缺剧本才挡）之前（聚落是底图内容，不要求先选剧本）
  *   b4 ScenarioMap 把 placeSmartBurg 传进了 createCanvasClickHandlers 的 ctx
  */
 'use strict';
@@ -52,10 +52,13 @@ check('b2 canvasClick.js：有 burg 点击分支并调用 placeSmartBurg(world)'
 check('b3 burg 分支在剧本闸门之前（不要求先选剧本）', () => {
   const src = read(CLICK);
   const burgAt = src.indexOf("if (tool.value === 'burg') {");
-  // 注意：文件里更早的注释也引用了这句（“底下那句 …”）——只认行首的代码行
-  const gateAt = src.indexOf("\n  if (viewMode.value !== 'scenario' || !selectedScenario.value) return;");
-  assert(burgAt >= 0 && gateAt > burgAt, `burg 分支 (${burgAt}) 不在剧本闸门 (${gateAt}) 之前`);
-  return `burg@${burgAt} < gate@${gateAt}`;
+  // 2026-12-22：旧单闸门 `viewMode !== 'scenario' || !selectedScenario` 改成按工具需要的
+  // `needsScenario` 闸门（底图内容工具不再被挡）；判据改成 burg 分支在它两条之前。
+  const needsAt = src.indexOf('const needsScenario = ');
+  const gateAt = src.indexOf('\n  if (needsScenario && !selectedScenario.value) {');
+  assert(burgAt >= 0 && needsAt > burgAt && gateAt > burgAt,
+    `burg 分支 (${burgAt}) 不在剧本数据闸门 (needsScenario@${needsAt}, gate@${gateAt}) 之前`);
+  return `burg@${burgAt} < needsScenario@${needsAt} < gate@${gateAt}`;
 });
 
 check('b4 ScenarioMap：placeSmartBurg 传进 createCanvasClickHandlers ctx', () => {
