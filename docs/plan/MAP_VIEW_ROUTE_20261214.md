@@ -114,6 +114,44 @@
 
 - **数据模型**：`docs/plan/CITY_DOC_SCHEMA_20261221.md`；代码 `utils/cityDoc.js`（schema/normalize/validate/generateCityDoc）+ `utils/cityDocRender.js`（Canvas2D 渲染）。
 - **已接**：cityPlan（街道场+街区）→ `generateCityDoc` → JSON（`scripts/gen-city-doc.mjs`）+ 预览（`build/round-1222-citydoc/`）。单测 `test_city_doc.js` 10/10、`test_city_doc_render.js` 4/4。
-- **未接（下轮）**：产品 Vue 视图（CityMap / AreaMap 下钻）、store 容器、`.sitian` 落盘（`cities` 顶层）、城市层级入口。
 - **仍没迁**：原型的完整生成链（宗地/城郭/地标/郊野/标注/水系）——当前产品生成器只到街道+街区；cityDoc 的预留层等它来填。
-- **编辑器前置问题（未定）**：重生成与手改如何共存（整体替换 vs 覆盖层）。
+- **编辑器前置问题（2026-12-22 已拍板：整份替换）**：重生成 = 整份覆盖 cityDoc + 破坏性确认 + 整文件备份；schema 不加 rev/覆盖标记。理由与升级条件见 `CITY_DOC_SCHEMA_20261221.md` §6。
+
+### 12-22 修正：城市 = 区域地图的生成器底稿，不插新视图层
+
+> 暮雨连问「风险如此大 / 城市地图会不会就是当时想要的区域地图 / 画的房子在行星上有没有对应位置」，查代码后推翻了下面几条早期设想。**以此段为准。**
+
+- **城市层不新增 viewLevel**：现有七层链 `world/domain/system/system_detail/planet/area/interior` 里，`city`/`town`/`village` 是 **node.layer**，不是视图级；城市节点下钻进的就是 `area` 层（`currentArea` 注释原文「城市/地点节点」）。新插第八层 = 动 App.vue 视图链 + 面包屑 + 返回栈，无谓风险。
+- **城市 = AreaMap 的生成器底稿**：cityDoc 的 `blocks[].poly` ↔ `areaZones[].points`、`roads[].pts` ↔ `areaRoutes[].points`、`landmarks[]` ↔ `areaMarkers[]`、`labels[]` ↔ `areaTextLabels[]` —— 结构同构，都是世界坐标下的多边形/折线/点/文字。正确接法：生成结果转成 AreaMap 现有容器，复用其 undo/自动存/整文件备份与编辑工具。
+- **跨层坐标早已统一，不需自建变换**：节点 `coordinate` 是**全局米制坐标**，行星/区域/城市共用同一坐标空间。Proof `scripts/tests/unit/test_city_anchor_proof.js` 6/6（往返稳定/缩放无关/锚点必填）。同层缩放靠 `viewTransform` 单一来源；跨层是**点击下钻跳转**（不是连续缩放）。
+- **行星不显示单栋房（尺度决定，非缺陷）**：`currentPlanetPlaces` 硬过滤 `parentId===planet.id && layer∈[city,town,village,location]`；building 不是行星直接子节点，行星地图本就不画它。「每栋房在行星上有对应位置」在画面上不成立，是产品尺度设计，不是 bug。
+- **作废的早期设想**（保留痕迹，勿照做）：① 插 `viewLevel='city'` + 新 CityMap.vue；② `cities[cityId]` 顶层容器 + `cityVariantSet` 落盘（模块已写但无消费者，暂缓接入）；③ 跨层坐标变换层 + 行星「聚合渲染」通道（building 不下传，伪需求）。形态档/时代切片/视图模式的多形态诉求仍有效，但落点改为**生成参数**（生成时选 form/era），不再落盘成 variant 容器。
+- **接法（待施工）**：城市节点进 AreaMap → 「生成底稿」按钮 → `generateCityDoc` 结果转成 `areaZones/areaRoutes/areaMarkers/areaTextLabels` 写进现有容器 → 用户用现有工具改。房子若需独立存在，建为 building 子节点（存 coordinate，区域可见、行星按尺度不显示）。
+- **转换层已落地（12-22）**：`utils/cityDocToArea.js`（纯函数：`cityPointToArea` 锚点+y翻转 / `cityDocToArea` 四层形状转换 / `isCityDocLayer` 前缀识别）+ 单测 `test_city_doc_to_area.js` 10/10。产出 id 统一 `citydoc-` 前缀，与用户手画 `zone_<ts>` 隔离；重生成时调用方按前缀整批替换（符合整份替换）。**尚未接 UI / store**（不写盘、不进 undo）。
+- **地形裁切层已落地（12-22）**：`utils/planetTerrainCrop.js`（纯函数：`cropPlanetTerrain` 按世界坐标视口裁切 heightmap 单元 / `cropCellColor` 编码→BIOME_COLORS 同源配色）+ 单测 `test_planet_terrain_crop.js` 10/10。只取视口内网格点（世界坐标与节点 coordinate 同系 → 对齐不飘）、不重采样（放大不伪造精度）、非法 biome 编码兜底（测试抓到负数/越界两处真 bug 已修）。群系配色唯一实现在 `biomeColors.js`，未复制第二份。
+- **AreaMap 已接地形底图（12-22）**：`AreaMap.vue` 四处小改（import `cropPlanetTerrain` / `terrainHeightmap` computed 读 `store.mapData[areaNode.parentId].heightmap` / `drawTerrainBase` 画在参考图之下 zone 之上 / 渲染循环调用）。**只读展示，不写盘、不进 undo**。真机验证 `drill_area_terrain_base.py`（副本项目 `roundtrip.sitian`，乐园星→丰竹镇）：`hasHm:true hmCount:26910`、视口内裁切 2331 格、focus 丰竹镇后地形铺满（绿色草原+蓝色湖泊，位置对齐）、放大后连续不飘；截图 `build/verify-area-terrain-1222/area-terrain-zoom{1,2}.png` 人眼确认。
+  - 🔴 **坑**：renderer 在 onRender 前已 `ctx.translate(w/2+vt.x)+ctx.scale(vt.scale)`（useCanvasRenderer 226-228），onRender 内**直接用世界坐标**画；我第一版又手动变换 → 地形画到画布外（截图空白），已修。
+  - 🔴 **坑**：组件 setupState 的 ref 已 unwrap，真机回读别写 `.value`（否则假 FAIL）。
+  - **构建环境**：主仓 `npm run build` 报 html-inline-proxy 错（index.html 哈希与 HEAD 一致、非代码问题）；同 4 个改动文件在临时 worktree 构建成功（15.03s），证明代码可编译。真机走 dev server 验证通过。主仓 build 失败属本机 shim/环境状态，待发版点处理。
+
+### 12-22 再修正：城市只是区域底稿的「一种预设」，不是通用底稿
+
+> 暮雨反问「只画零星几栋房、大部分是自然地貌呢？」——查代码证实上一段「城市=区域底稿」太绝对，收回通用化表述。
+
+- **AreaMap 没有地形数据**：`mapData/heightmap/biome` 在 AreaMap.vue 零命中；自然地貌（高度图/群系/河流）全在行星层 `mapData[planet.id]`。区域层只有 zone/route/marker（**抽象标注**，无地貌语义）+ building 子节点（屏幕像素夹逼的符号，非米制精确）。
+- **cityDoc 只适合密集城市**：生成的是街道场 + 127 个 Voronoi 街区；往「自然地貌 + 零星房子」上盖这套 = 错误形态。
+- **拍板（12-22）**：区域底稿是**多预设并存**——① 城市预设（cityDoc，密集街道+街区）② 野外自然预设（待建，地形/水系/植被）③ 空白手画（现有 zone/route/marker 工具）。用户进区域时选其一，互不冒充。城市生成器不假装能画自然地貌。
+- **野外自然预设的地形来源（2026-12-22 暮雨拍板：裁切行星 + 独立叠加）**：区域层默认**裁切行星 `mapData`** 出自然地貌底子（位置与行星天然对齐、不飘）；城市底稿 / 区域细化作为**独立来源叠加**，不写回行星地形、不冒充全球精度。同竞品主流（见下方竞品依据）。不再走「区域新建独立地形容器」那条路。
+
+**竞品依据（2026-12-22 查证，供拍板参考）**：
+- **Azgaar / Wonderdraft / Inkarnate**：单张地图 + 多图层叠（Wonderdraft「洋葱式」= 地形/水文底 + 道路聚落 + 迷雾 + 笔记）；城市地图是**同一种编辑器的预设**，不是另一套系统。支持「城市=一种预设」的方向。
+- **Dreamulator**（`docs/design/pipelines/map/map-system.md` + `frontend-entry.md`）：最贴本卡点——① 区域网页**从同一份全球高程图按像素中心投影裁切**（位置天然对齐）；② 区域没有可复用成果时**回退到全球高程预览**；③ 但**区域细化成果作为独立来源列出，不混入全球档位**（独立画布链，不写回全球）；④ 验收「切换档位不改变相机与选区」。
+- **结论倾向**：竞品是「两者都要」——区域默认从全球数据裁切（保证不飘），区域细化/城市底稿作为**独立来源**叠加（不冒充全球精度、不写回）。映射到司天：区域层默认裁切行星 `mapData`（对齐），城市底稿/野外细化作为独立标注层叠加。Gleba/World Creator 则把 LOD 藏在渲染管线里不告诉用户来源——司天不该学这点（用户要能看出数据来自哪）。
+
+### 城市预设已接 AreaMap（2026-12-22 晚）
+
+- **入口**：AreaMap header-actions「城市底稿」按钮（`data-testid="area-city-base"`，非编辑模式，只读灰禁）。
+- **链路**：`generateCityDoc({ seed: area.id, extent: 300 })` → `cityDocToArea(doc, { anchor: area.coordinate })` → `store.replaceAreaCityBase(areaId, out)`（`areaEditing.js` 新写口，**一条 undo**）。
+- **写入契约**：只替换 `citydoc-` 前缀对象（`isCityDocLayer`），用户手画 zone/route/marker/text 保留；重生成先 `confirm` 列明将替换多少块。走 `execute()`（自带写闸门），不登记 `MEMORY_WRITE_CALLSITES`。
+- **验证**：`scripts/tests/drill_area_city_base.py`（副本 roundtrip → 乐园星 → 丰竹镇）：点按钮 0→118 街区/20 道路、undo→0、redo→118、重生成 118→118（不叠加）；截图 `build/verify-area-citybase-1222/citybase-after.png` 人眼确认（橙色道路+浅色街区叠在地形底图上）。`test_undefined_identifiers` 9/9。
+- **未做**：野外自然预设细化（只裁切地形，无植被/水系细化）；房子建 building 子节点（可选，现有 `citydoc-` 街区已能展示）。

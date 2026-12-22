@@ -55,7 +55,7 @@
   - `arterial` 待迁原型的 `pickArterials`；其余待迁。
 - **cover**：`built` / `park` / `garden` / `green`。
 - **id**：层内唯一、字符串；`generateCityDoc` 用 `<grade>-<i>` / `ward-<i>`（稳定到"同输入必同 id"）。
-  - 编辑器改单个对象时按 id 定位；**重生成会换 id**（整份文档被替换）——「重生成不覆盖手改」留待覆盖层设计（见 §6）。
+  - 编辑器改单个对象时按 id 定位；**重生成会换 id**（整份文档被替换）。已拍板走「整份替换」策略（见 §6），故重生成前必须有破坏性确认 + 整文件备份，手改靠备份回滚。
 - **v1 已产出**：`roads`（main+lane）+ `blocks`（Voronoi 多边形 127 块 / 20 条路，seed=aurelia extent=300，压缩后 ~118 KB）。
 - **v1 预留（空数组，不删字段）**：`water/rivers`、`parcels`、`landmarks`、`walls`、`labels`、`districts` —— 迁原型对应层时填。
 
@@ -68,15 +68,40 @@
 ## 5. 与 cityPlan / 产品的关系（本轮接线到哪）
 
 - **已接**：`cityDoc.js` 消费 `cityPlan.generateCityBlocks`；`cityDocRender.js` 只吃文档（不依赖 cityPlan）；`scripts/gen-city-doc.mjs` 跑通「生成 → 校验 → JSON → Canvas 预览」（`build/round-1222-citydoc/preview.png` 人眼确认）。
-- **还没接**：产品 Vue 视图（新 `CityMap.vue` 或 AreaMap 下钻）· store 容器 · `.sitian` 落盘 · 七层链上的城市入口。
-- **落盘规划（下轮）**：`.sitian` 顶层加 `cities: { [cityId]: cityDoc }`（与 `maps` 同级，MB 级 → 走整文件备份，不进快照 diff）；打开项目时写进 geodata 容器，关闭时随项目恢复（`canvasBridge` / `readEditorContainers` 同款）。
+- **还没接**：见下方 12-22 修正——城市 = 区域地图的**一种**底稿预设（密集城市档），**不**新建视图/store 容器/顶层落盘；野外自然/空白手画是另外的预设，本生成器不冒充。
+- **~~落盘规划（2026-12-22 修订：多形态容器）~~ 已作废（12-22 晚）**：`.sitian` 顶层加 `cities: { [cityId]: cityVariantSet }` 的设想已撤回。原因：城市节点下钻进的是现有 `area` 层（不是新视图级），cityDoc 的结构与 AreaMap 的 zones/routes/markers/labels 同构——生成结果应转成现有容器，不另建顶层。下面的 cityVariantSet 描述保留作历史痕迹，**勿照做**。
+  - **cityVariantSet**（一城多形态，暮雨 12-22 拍板）：
+    ```jsonc
+    {
+      "id": "city-1", "name": "",
+      "activeView": "terrain",          // 视图模式，纯渲染开关，不进 cityDoc：terrain/political/population/culture
+      "variants": [
+        { "key": "ortho@stone", "form": "ortho", "era": "stone",
+          "params": { "seed": "…", "extent": 300, "roadSep": 60, "…": "…" },
+          "doc": null },                 // null = 未手改，按 params 懒生成；非 null = 手改过的完整 cityDoc
+        { "key": "woven@open", "form": "woven", "era": "open",
+          "params": { "…": "…" }, "doc": { "schema": "sitian.city", "…": "…" } }
+      ]
+    }
+    ```
+  - **存参数 + 懒生成**：`form`/`era` 是生成参数（几十字节），不是独立资产；`doc` 仅当用户手改过该 variant 才落盘（那时按 §6.3「整份替换」写入）。未手改的 variant 打开时按 params 重算，不占体积——避免 4 形态 × 4 时代 = 16 份全量 doc 把 `.sitian` 撑爆。
+  - **key 稳定**：`<form>@<era>`，与 `variantIndex` 一一对应；切形态/时代 = 切 active variant，不是新建 doc。
 - **原型 vs 产品生成器**：原型那套完整生成链（场/流线/站点/街区/宗地/城郭/地标/郊野/标注）**还没迁**；产品 `cityPlan.js` 目前只到「街道场 + Voronoi 街区」。迁的时候按层填 cityDoc 的预留层，接口不变。
+- **容器模块已落地但暂缓接入（2026-12-22）**：`utils/cityVariantSet.js`（`empty/normalize` 幂等深拷贝 / `validate` / `getVariant` / `setVariant` 不可变 / `resolveVariant` 懒生成 / `stats`）+ 单测 `test_city_variant_set.js` 15/15。因确认城市=AreaMap 底稿、不需要新容器，本模块**暂无消费者**；保留代码（纯函数、无副作用、已过测），不接产品。形态档/时代若要做，落为生成参数（生成时选 form/era），不必落盘成 variant。
+- **跨层坐标 Proof（2026-12-22）**：`scripts/tests/unit/test_city_anchor_proof.js` 6/6——节点 `coordinate` 是全局米制、三层共用同一坐标空间，往返稳定/缩放无关/锚点必填；行星地图按 layer 过滤不显示 building（尺度设计，非缺陷）。细节见 `MAP_VIEW_ROUTE_20261214.md` §七 12-22 修正段。
 
 ## 6. 编辑器接下来怎么用它（路线预告，不在本轮）
 
 1. **选择/命中**：按 `layers.<layer>[].id` 命中；对象不可变替换（`doc = {...doc, layers: {...}}`），与产品 `store/undo.js` 的 `execute()` 纪律同款。
 2. **数据保障**：undo 栈 + 自动存（.sitian）+ 整文件备份；文档体量 118 KB~MB，按整份 JSON 快照即可。
-3. **重生成与手改的关系**：生成器 = 底稿；手改 = 文档写入。重生成要么提示并整体替换，要么做「覆盖层」（保留手改的 id 集合）。**这个要先定再写编辑器**。
+3. **重生成与手改的关系（2026-12-22 暮雨拍板：整份替换）**：生成器 = 底稿；手改 = 文档写入。重生成 = **整份覆盖 cityDoc**，前置破坏性确认（列明会丢什么）+ `.sitian` 整文件备份，手改靠备份回滚。
+   - **schema 不加 `rev` / `origin` / `protected` / `overrides` 等覆盖层字段**，`meta` 里预留位置但不写值；`id` 允许重生成时变化（本就按输入确定性生成）。
+   - **取舍理由**：同类产品三条路线——① 整份替换（Vastways `region-edit-consistency`、Azgaar heightmap 的 Erase 模式）；② 覆盖层保护手改（Vista 3.3 Terrain Seal、维也纳理工城市布局论文 `protected=true` + anchored assignments）；③ 差异存储（天美地形 PCG 明确否定：差异复用价值模糊、出错难察觉）。选①因当前产品 `cityPlan.js` 只到街道场+街区、完整生成链未迁，覆盖层等于给没成型的生成器配保护壳；且 cityDoc 的 id 是序号、重生成换 id，覆盖层按 id 匹配不可靠，须先做稳定 id/锚点（大工程）。
+   - **升级条件（何时重开覆盖层）**：完整生成链迁入 + 编辑器上线暴露真实痛点（用户高频重生成且手改被冲）后，再按 anchored assignments 路线做稳定锚点 + 覆盖层，届时升 version 并在 `normalizeCityDoc` 补迁移。
+4. **一城多形态（2026-12-22 暮雨拍板；12-22 晚修正落点）**：城市这一级同时支持三种正交维度——① 形态档并存（规整/同心/山脊/编织）② 时代切片（石/土/残/开城）③ 多视图模式（地貌/政治/人口/文化）。
+   - **修正后的落点**：①② 是**生成参数**（生成时选 form/era，结果转成 AreaMap 容器），不再落盘成 `cityVariantSet` 容器；③ 是 AreaMap 渲染层的显示开关，不进数据。
+   - **③ 的前置**：cityDoc 当前只有 roads+blocks，无政治/人口/文化数据，三种视图要等生成链补全对应层才接，否则是假视图。
+   - **与 §6.3 的关系**：整份替换 = 单份生成结果被手改后的重写规则；多形态 = 生成时选哪套参数。两者正交。
 
 ## 7. 复验
 
