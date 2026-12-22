@@ -1132,7 +1132,7 @@ if (args.includes('--people')) {
   console.log('── 职业人口 / 地块 hover 读数（--people）──');
   console.log(`职业人口：${S.households} 户（绘制 BUILT_N=${P.BUILT_N}）· ${S.people} 口 · ${S.groups.length} 组`);
   console.log('  分组：' + S.groups.map((g) => `${g.name} ${((g.people / (S.people || 1)) * 100).toFixed(0)}%`).join(' · '));
-  console.log(`  hover：宗地「${hLot && hLot.title}」· 坊「${hCell && hCell.title}」· 地标「${hLm && hLm.title}」· 宫城「${hPal && hPal.title}」· 江「${hRiver && hRiver.title}」· 田「${hField && hField.title}」`);
+  console.log(`  hover：宗地“${hLot && hLot.title}”· 坊“${hCell && hCell.title}”· 地标“${hLm && hLm.title}”· 宫城“${hPal && hPal.title}”· 江“${hRiver && hRiver.title}”· 田“${hField && hField.title}”`);
   console.log(`判据（people）：户数=绘制同源 ${flag(test.sameDrawn)} · 分组和=总人口 ${flag(test.sums)} · 士农工商全 ${flag(test.groups)} · 可复现 ${flag(test.stable)} · hover 宗地 ${flag(test.hoverLot)} · 坊 ${flag(test.hoverCell)} · 衙署 ${flag(test.hoverLandmark)} · 宫城 ${flag(test.hoverPalace)} · 江 ${flag(test.hoverRiver)} · 田 ${flag(test.hoverField)}`);
   console.log(bad ? `${bad} 项不达标` : '职业人口 / hover 读数达标');
   process.exit(args.includes('--gate') && bad ? 1 : 0);

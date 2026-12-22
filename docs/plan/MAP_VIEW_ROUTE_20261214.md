@@ -53,8 +53,8 @@
 - 生成器阶段（观感>生成器>编辑器）：
   - ~~**人口连续生长**~~ → 已做（P13：`CFG.pop` 人口滑块 0.15~1.0；`birthOf/lotBirth/formBirth` 按 `history.ts groupForm` 的 0.88 位置 + 0.09 沿街连片序号 + 微抖动定入住序（12-18 修掉纯哈希乱长）；没住人的街区画空园地；`--grow` 八项判据：单调/嵌套/几何不动/先城心/可复现/换 seed 不同/与绘制同源/满档全建）
   - ~~**四文化形态**~~ → 已做（P14：`CFG.culture` 东方/西式/和风/伊斯兰；`CULTURE` 倍率表改生成器倾向——场权 wob/turn/ring/river/road、街距 lane/main/blk、尽端巷 blind、面宽 lotW、内院 court、大院 estate、词表与命名池；eastern 全 1 倍 = 既有基线；`--cultures` 七项判据：几何互异/词表互异/西式环向最高/伊斯兰尽端巷最高/和风宗地最细/东方=基线/可复现）
-  - ~~**文化建筑层（地标形体）**~~ → 已做（P15：`landmarkPlan(kind,w,d)` 纯几何 op 表存 `item.plan`，`drawLandmarks → runLandmarkPlan` 与探针同读一份；东方=既有院落逐 op 等价（像素一致）· 西式=尖顶+十字/教堂/喷泉广场/钟楼 · 和风=鸟居/石垣天守三层檐/御殿池庭/町市 · 伊斯兰=圆顶大清真寺/经学院/巴扎棚廊/宣礼塔；`--cultures` 加「地标形体」判据）
-  - ~~**街坊级结构**~~ → 已做（P16：`assignDistricts` 后贴 `cell.dist` 不改几何——东方 **7 大坊区属 + 坊名标注**（坊墙绘制已撤销：逐街区套框/断渣/Voronoi 斜切都失败）· 和风 `buke`/`machi`/`teramachi`（武家屋敷/町家/寺町殿堂）· 伊斯兰 `souq`（清真寺旁有顶铺位）/`hara` · 西式 `town` 不改；`--cultures` 加「街坊级结构」判据；截图 `build/round-1218-fix5/`）
+  - ~~**文化建筑层（地标形体）**~~ → 已做（P15：`landmarkPlan(kind,w,d)` 纯几何 op 表存 `item.plan`，`drawLandmarks → runLandmarkPlan` 与探针同读一份；东方=既有院落逐 op 等价（像素一致）· 西式=尖顶+十字/教堂/喷泉广场/钟楼 · 和风=鸟居/石垣天守三层檐/御殿池庭/町市 · 伊斯兰=圆顶大清真寺/经学院/巴扎棚廊/宣礼塔；`--cultures` 加“地标形体”判据）
+  - ~~**街坊级结构**~~ → 已做（P16：`assignDistricts` 后贴 `cell.dist` 不改几何——东方 **7 大坊区属 + 坊名标注**（坊墙绘制已撤销：逐街区套框/断渣/Voronoi 斜切都失败）· 和风 `buke`/`machi`/`teramachi`（武家屋敷/町家/寺町殿堂）· 伊斯兰 `souq`（清真寺旁有顶铺位）/`hara` · 西式 `town` 不改；`--cultures` 加“街坊级结构”判据；截图 `build/round-1218-fix5/`）
   - 已做（2026-12-19）：东方中轴宫城按坊排列（`buildPalaceAxis` 多坊合并 + 4 进中轴院落，判据 `--palace`）；已做（2026-12-19）：职业人口统计 + 地块 hover 详情（`describeAt`/`peopleStats`，判据 `--people`）；已做（2026-12-20）：POI 图标层（抄 Maki CC0）+ 路切房治本（抄 Cartographer `clearOf`，放房前裁路廊，`roadCutStats after=0`）；P4 产品接线（暮雨 12-17 明确暂不做）
 
 ## 四、下一阶段要守的两条
@@ -79,12 +79,12 @@
 | **P7 观感四轮（街道渲染层）** | **已做（2026-12-17）**：不动路网几何，抄上游 Cartographer/OSM Carto 的街道家具——路缘石/人行道两侧铺装带（`drawCurbs`）· 主干行道树（`buildStreetDetail`，只种主干+避屋顶/地标/水）· 主干路口斑马线（`buildCrosswalks`，非满城）；`--look` 加 ⑤ 街道渲染语义读数 | 同 seed 1× A/B（`build/backup-street-render-20261217/ab-core.png`）+ `--look --gate` ⑤：路缘石覆盖 **100%** · 行道树 **160 棵/14.8 棵每千px** · 斑马线 **494 条贴主路口 ✓**；`--look`/`--grain`/`--eras`/`--suburb`/`--p3`/`--p3b`/`--sweep` 全过，几何值不变（街区 499/400、四边率 9.3%）；坑见 HANDOFF §6.32 | **完成** |
 | **P8 骨架治本（矩形街区几何层）** | **已做（2026-12-17）**：暮雨催"别等几百亿 token 再动骨架"→ `rectifyCells` 把 Voronoi 单元换成沿最长边定向的矩形（面积守恒+shrink 留巷缝），**不动路网一行** | A/B `build/backup-street-render-20261217/ab-p8-core.png`；`--grain` **四边率 9.3%→100% / 均边 5.95→4.00**（长宽比 2.02→1.81）；宗地 4660→5039；`--look`/`--eras`/`--suburb`/`--p3`/`--p3b`/`--sweep` 全过；四条试错失败路径见 HANDOFF §6.33 | **完成** |
 | **P9 抄源收尾** | **已做（2026-12-17）**：棱堡 `drawBastion`（替方马面，画法层不动 towers）· 四坡顶屋脊 `drawRoofRidges`（只给大院大屋，低倍不成噪声）· 江岸两条等距水位痕（只画陆地侧）；城门外接路 `extendCountryRoads` 已等价实现不照搬 A*；Magna Urbis 分层已读、架构级不搬 | 城门近景 `build/backup-street-render-20261217/p9-gate.png` + 全图 `p9-full.png` 人眼看；`--look`/`--grain`/`--eras`/`--suburb`/`--p3`/`--p3b`/`--sweep` 全过；坑见 HANDOFF §6.34 | **完成** |
-| **P10 修「路砍断房子」** | **已做（2026-12-17）**：① `rectifyCells` 面积公式修正（原 = 2× 原胞 → 守恒，长宽比 1.81→2.79）；② `drawBlocksMasked` 街区层（含屋顶）离屏画 → 按路走廊 `destination-out` 擦穿 → 贴回 → 再画路 | `--grain` 四边 100% / 长宽比 2.79 / 均面积 1094；8× 图 `p10b-zoom8.png`（房子在路走廊边整齐切断，无白线穿屋顶）；`--look`/`--eras`/`--suburb`/`--p3`/`--p3b`/`--sweep` 全过；坑见 HANDOFF §6.35 | **完成** |
-| **P11 门楼/闸楼细部** | **已做（2026-12-17）**：`pavDetail` 楼层线 + 檐下斗拱小齿（闸楼 / 瓮城门楼 / 城楼各接一处），补 ROUTE「城郭再细」 | 9× 近景 `p11-gate.png`；`--p3 --gate` 五项全过 | **完成** |
+| **P10 修“路砍断房子”** | **已做（2026-12-17）**：① `rectifyCells` 面积公式修正（原 = 2× 原胞 → 守恒，长宽比 1.81→2.79）；② `drawBlocksMasked` 街区层（含屋顶）离屏画 → 按路走廊 `destination-out` 擦穿 → 贴回 → 再画路 | `--grain` 四边 100% / 长宽比 2.79 / 均面积 1094；8× 图 `p10b-zoom8.png`（房子在路走廊边整齐切断，无白线穿屋顶）；`--look`/`--eras`/`--suburb`/`--p3`/`--p3b`/`--sweep` 全过；坑见 HANDOFF §6.35 | **完成** |
+| **P11 门楼/闸楼细部** | **已做（2026-12-17）**：`pavDetail` 楼层线 + 檐下斗拱小齿（闸楼 / 瓮城门楼 / 城楼各接一处），补 ROUTE“城郭再细” | 9× 近景 `p11-gate.png`；`--p3 --gate` 五项全过 | **完成** |
 | **P13 生成器·人口连续生长** | **已做（2026-12-18；当晚修"虫卵式乱长"）**：`CFG.pop` 人口滑块（0.15~1.0，默认 1.0）+ `?pop=`；`birthOf/lotBirth/formBirth`（抄 `history.ts groupForm/schedule`：位置 0.88 + **沿街连片序号 0.09** + 微抖动；`lotBirth` 的 h = 0.85×序号 + 0.15×微哈希，不再 14% 纯哈希撒点；整片形态大院一次建成）；未到入住人口的地块画空园地；状态栏 `人口 X（已建 a/b 户）`；探针 `--grow --gate` 八项判据 | 修正后 `--grow --gate` 六档 59→558→1100→1847→3217→3851 户、平均 ring 0.072→0.572、整片 1→26；八项全过；修正证据 `build/round-1218-fix-wards/fix-pop05.png`（沿街连片），旧证据 `build/round-1218-grow/pop-*.png` | **完成** |
-| **P14 生成器·四文化形态** | **已做（2026-12-18）**：`CFG.culture`（eastern 默认/ western / wa / islamic）+ 面板「文化」下拉 + `?culture=`；`CULTURE` 表（场权 wob/turn/ring+reach/river/road · 街距 lane/main/blk · 尽端巷 blind · 面宽 lotW · 内院 court · 大院 estate · 词表 + 命名池/城名池）；**eastern 全 1 倍 = 既有基线**；`--cultures --gate` 七项判据 | 读数：西式 环向 61.6% 最高 / 伊斯兰 尽端巷 35.1% 最多+213 街区 / 和风 均宗地 51px² 最细+81 巷 / 东方 = 基线（499 街区·3851 宗地·几何哈希 `3f8c2170` 同 HEAD）；四文化词表互异（衙署…/市政厅…/御殿…/清真寺…）；截图 `build/round-1218-culture/culture-*.png` | **完成** |
-| **P15 文化建筑层·地标形体** | **已做（2026-12-18）**：`landmarkPlan(kind,w,d)` → `item.plan`（op：rect/roof/tree/plaza/ellipse/poly/dome/spire/torii），`drawLandmarks → runLandmarkPlan`；东方=既有院落逐 op 等价，西式=市政厅/教堂/钟楼三处尖顶+十字、喷泉广场；和风=鸟居+三重塔寺社、石垣天守三层层檐、御殿池庭；伊斯兰=清真寺 3 圆顶+净池、经学院四面伊万+圆顶、巴扎棚廊、宣礼塔叠层+圆顶；`--cultures` 加「地标形体」判据 | `forms` 判据全过（四套 op 签名互异 + 各文化定向断言）；东方重构后画布与 P14 逐像素一致（全文 diff 仅状态栏计时）；截图 `build/round-1218-forms/{p15-eastern,zoom-western,zoom-wa,zoom-islamic,full-*}.png`；全闸门回归过 | **完成** |
-| **P16 街坊级结构** | **已做（2026-12-18；当晚修"虫卵"病）**：`assignDistricts` 在 `classifyCells` 后给建成街区后贴 `cell.dist`（不改几何/cover/宗地）；东方 **7 大坊区属 + 坊名标注**（坊墙绘制**撤销**：逐街区套框=虫卵、锚点比边=断渣、Voronoi 直线=斜切房子）、和风 `buke`/`machi`/`teramachi`（武家屋敷/町家/寺町殿堂）、伊斯兰 `souq`（清真寺 111px 内有顶铺位）/`hara`、西式 `town` 不改；整片形态按 `formBirth` 逐片入住；`--cultures` 加「街坊级结构」判据 | `wards` 判据全过：东方 7 大坊、346 建成街区全部归属（规划门数 28，不绘制；**判据限坊数 5~20，防每街区一坊复发**）· 和风 buke109(ring0.25/73 大院)/machi280/teramachi14(41 殿) · 伊斯兰 souq11(67 铺/≤111px)/hara120 · 西式全 town；最终干净图 `build/round-1218-fix5/{zoom,full}.png`（旧病图 `build/round-1218-wards/eastern-zoom.png`） | **完成** |
+| **P14 生成器·四文化形态** | **已做（2026-12-18）**：`CFG.culture`（eastern 默认/ western / wa / islamic）+ 面板“文化”下拉 + `?culture=`；`CULTURE` 表（场权 wob/turn/ring+reach/river/road · 街距 lane/main/blk · 尽端巷 blind · 面宽 lotW · 内院 court · 大院 estate · 词表 + 命名池/城名池）；**eastern 全 1 倍 = 既有基线**；`--cultures --gate` 七项判据 | 读数：西式 环向 61.6% 最高 / 伊斯兰 尽端巷 35.1% 最多+213 街区 / 和风 均宗地 51px² 最细+81 巷 / 东方 = 基线（499 街区·3851 宗地·几何哈希 `3f8c2170` 同 HEAD）；四文化词表互异（衙署…/市政厅…/御殿…/清真寺…）；截图 `build/round-1218-culture/culture-*.png` | **完成** |
+| **P15 文化建筑层·地标形体** | **已做（2026-12-18）**：`landmarkPlan(kind,w,d)` → `item.plan`（op：rect/roof/tree/plaza/ellipse/poly/dome/spire/torii），`drawLandmarks → runLandmarkPlan`；东方=既有院落逐 op 等价，西式=市政厅/教堂/钟楼三处尖顶+十字、喷泉广场；和风=鸟居+三重塔寺社、石垣天守三层层檐、御殿池庭；伊斯兰=清真寺 3 圆顶+净池、经学院四面伊万+圆顶、巴扎棚廊、宣礼塔叠层+圆顶；`--cultures` 加“地标形体”判据 | `forms` 判据全过（四套 op 签名互异 + 各文化定向断言）；东方重构后画布与 P14 逐像素一致（全文 diff 仅状态栏计时）；截图 `build/round-1218-forms/{p15-eastern,zoom-western,zoom-wa,zoom-islamic,full-*}.png`；全闸门回归过 | **完成** |
+| **P16 街坊级结构** | **已做（2026-12-18；当晚修"虫卵"病）**：`assignDistricts` 在 `classifyCells` 后给建成街区后贴 `cell.dist`（不改几何/cover/宗地）；东方 **7 大坊区属 + 坊名标注**（坊墙绘制**撤销**：逐街区套框=虫卵、锚点比边=断渣、Voronoi 直线=斜切房子）、和风 `buke`/`machi`/`teramachi`（武家屋敷/町家/寺町殿堂）、伊斯兰 `souq`（清真寺 111px 内有顶铺位）/`hara`、西式 `town` 不改；整片形态按 `formBirth` 逐片入住；`--cultures` 加“街坊级结构”判据 | `wards` 判据全过：东方 7 大坊、346 建成街区全部归属（规划门数 28，不绘制；**判据限坊数 5~20，防每街区一坊复发**）· 和风 buke109(ring0.25/73 大院)/machi280/teramachi14(41 殿) · 伊斯兰 souq11(67 铺/≤111px)/hara120 · 西式全 town；最终干净图 `build/round-1218-fix5/{zoom,full}.png`（旧病图 `build/round-1218-wards/eastern-zoom.png`） | **完成** |
 | **P4 接线** | 生成器进产品：把 `cellSites`/`rectifyCells`/`parcelsOf`/`buildCountry`/`buildWall` 迁进 `src/renderer/src/utils/cityPlan.js`，**px→米**（产品 CELL=16m、STEP=5m），出 UI 底稿 | 单测 `test_city_plan.js` 绿；产品出图与原型同 seed 同构 | 高：跨原型与产品；观感 P5~P10 已完成，**可提上**（用户暂不要） |
 
 **P0 改后遗留（记进交接 §6.23）**：街区四边率由生成方式决定（Voronoi 单元均边 ≈6），调场/街距/merge 治不了；
@@ -101,7 +101,7 @@
 
 ## 六、导出（2026-12-21 落地；路线 A 终点环节）
 
-原型面板「导出」行四键（`prototype/map-bing-style.html`；详见 HANDOFF §6.49）：
+原型面板“导出”行四键（`prototype/map-bing-style.html`；详见 HANDOFF §6.49）：
 - **PNG** `exportPNGDataURL(2)`：BAKE 2× + `drawLabels` → 3200×2200。
 - **SVG** `exportSVGString()`：`makeSvgCtx` 录 Canvas2D 调用、与 `bakeStatic` 同序重放（同源函数）→ 真矢量（`path/rect/text`，clip→`clipPath`，晕渲→内嵌 `<image>`）。
 - **JSON** `exportJSONText()` / `applyExportJSON()`：种子参数（含完整形态档）导出+载入回灌。
@@ -109,8 +109,8 @@
 
 ## 七、产品接线（2026-12-21 开题，暮雨拍板）
 
-> 拍板原文：「显然要『点进城市能看到可交互的画布』，生成器只能跑出大体的毛胚，编辑器是用户重点要用的（同类产品中，用户往往花十几个小时以上去画地图，需要极强的编辑体验和数据保障）」。
-> 路径选择：「先定数据模型 + 产品接线出静态底稿」。
+> 拍板原文：“显然要‘点进城市能看到可交互的画布’，生成器只能跑出大体的毛胚，编辑器是用户重点要用的（同类产品中，用户往往花十几个小时以上去画地图，需要极强的编辑体验和数据保障）”。
+> 路径选择：“先定数据模型 + 产品接线出静态底稿”。
 
 - **数据模型**：`docs/plan/CITY_DOC_SCHEMA_20261221.md`；代码 `utils/cityDoc.js`（schema/normalize/validate/generateCityDoc）+ `utils/cityDocRender.js`（Canvas2D 渲染）。
 - **已接**：cityPlan（街道场+街区）→ `generateCityDoc` → JSON（`scripts/gen-city-doc.mjs`）+ 预览（`build/round-1222-citydoc/`）。单测 `test_city_doc.js` 10/10、`test_city_doc_render.js` 4/4。
@@ -119,14 +119,14 @@
 
 ### 12-22 修正：城市 = 区域地图的生成器底稿，不插新视图层
 
-> 暮雨连问「风险如此大 / 城市地图会不会就是当时想要的区域地图 / 画的房子在行星上有没有对应位置」，查代码后推翻了下面几条早期设想。**以此段为准。**
+> 暮雨连问“风险如此大 / 城市地图会不会就是当时想要的区域地图 / 画的房子在行星上有没有对应位置”，查代码后推翻了下面几条早期设想。**以此段为准。**
 
-- **城市层不新增 viewLevel**：现有七层链 `world/domain/system/system_detail/planet/area/interior` 里，`city`/`town`/`village` 是 **node.layer**，不是视图级；城市节点下钻进的就是 `area` 层（`currentArea` 注释原文「城市/地点节点」）。新插第八层 = 动 App.vue 视图链 + 面包屑 + 返回栈，无谓风险。
+- **城市层不新增 viewLevel**：现有七层链 `world/domain/system/system_detail/planet/area/interior` 里，`city`/`town`/`village` 是 **node.layer**，不是视图级；城市节点下钻进的就是 `area` 层（`currentArea` 注释原文“城市/地点节点”）。新插第八层 = 动 App.vue 视图链 + 面包屑 + 返回栈，无谓风险。
 - **城市 = AreaMap 的生成器底稿**：cityDoc 的 `blocks[].poly` ↔ `areaZones[].points`、`roads[].pts` ↔ `areaRoutes[].points`、`landmarks[]` ↔ `areaMarkers[]`、`labels[]` ↔ `areaTextLabels[]` —— 结构同构，都是世界坐标下的多边形/折线/点/文字。正确接法：生成结果转成 AreaMap 现有容器，复用其 undo/自动存/整文件备份与编辑工具。
 - **跨层坐标早已统一，不需自建变换**：节点 `coordinate` 是**全局米制坐标**，行星/区域/城市共用同一坐标空间。Proof `scripts/tests/unit/test_city_anchor_proof.js` 6/6（往返稳定/缩放无关/锚点必填）。同层缩放靠 `viewTransform` 单一来源；跨层是**点击下钻跳转**（不是连续缩放）。
-- **行星不显示单栋房（尺度决定，非缺陷）**：`currentPlanetPlaces` 硬过滤 `parentId===planet.id && layer∈[city,town,village,location]`；building 不是行星直接子节点，行星地图本就不画它。「每栋房在行星上有对应位置」在画面上不成立，是产品尺度设计，不是 bug。
-- **作废的早期设想**（保留痕迹，勿照做）：① 插 `viewLevel='city'` + 新 CityMap.vue；② `cities[cityId]` 顶层容器 + `cityVariantSet` 落盘（模块已写但无消费者，暂缓接入）；③ 跨层坐标变换层 + 行星「聚合渲染」通道（building 不下传，伪需求）。形态档/时代切片/视图模式的多形态诉求仍有效，但落点改为**生成参数**（生成时选 form/era），不再落盘成 variant 容器。
-- **接法（待施工）**：城市节点进 AreaMap → 「生成底稿」按钮 → `generateCityDoc` 结果转成 `areaZones/areaRoutes/areaMarkers/areaTextLabels` 写进现有容器 → 用户用现有工具改。房子若需独立存在，建为 building 子节点（存 coordinate，区域可见、行星按尺度不显示）。
+- **行星不显示单栋房（尺度决定，非缺陷）**：`currentPlanetPlaces` 硬过滤 `parentId===planet.id && layer∈[city,town,village,location]`；building 不是行星直接子节点，行星地图本就不画它。“每栋房在行星上有对应位置”在画面上不成立，是产品尺度设计，不是 bug。
+- **作废的早期设想**（保留痕迹，勿照做）：① 插 `viewLevel='city'` + 新 CityMap.vue；② `cities[cityId]` 顶层容器 + `cityVariantSet` 落盘（模块已写但无消费者，暂缓接入）；③ 跨层坐标变换层 + 行星“聚合渲染”通道（building 不下传，伪需求）。形态档/时代切片/视图模式的多形态诉求仍有效，但落点改为**生成参数**（生成时选 form/era），不再落盘成 variant 容器。
+- **接法（待施工）**：城市节点进 AreaMap → “生成底稿”按钮 → `generateCityDoc` 结果转成 `areaZones/areaRoutes/areaMarkers/areaTextLabels` 写进现有容器 → 用户用现有工具改。房子若需独立存在，建为 building 子节点（存 coordinate，区域可见、行星按尺度不显示）。
 - **转换层已落地（12-22）**：`utils/cityDocToArea.js`（纯函数：`cityPointToArea` 锚点+y翻转 / `cityDocToArea` 四层形状转换 / `isCityDocLayer` 前缀识别）+ 单测 `test_city_doc_to_area.js` 10/10。产出 id 统一 `citydoc-` 前缀，与用户手画 `zone_<ts>` 隔离；重生成时调用方按前缀整批替换（符合整份替换）。**尚未接 UI / store**（不写盘、不进 undo）。
 - **地形裁切层已落地（12-22）**：`utils/planetTerrainCrop.js`（纯函数：`cropPlanetTerrain` 按世界坐标视口裁切 heightmap 单元 / `cropCellColor` 编码→BIOME_COLORS 同源配色）+ 单测 `test_planet_terrain_crop.js` 10/10。只取视口内网格点（世界坐标与节点 coordinate 同系 → 对齐不飘）、不重采样（放大不伪造精度）、非法 biome 编码兜底（测试抓到负数/越界两处真 bug 已修）。群系配色唯一实现在 `biomeColors.js`，未复制第二份。
 - **AreaMap 已接地形底图（12-22）**：`AreaMap.vue` 四处小改（import `cropPlanetTerrain` / `terrainHeightmap` computed 读 `store.mapData[areaNode.parentId].heightmap` / `drawTerrainBase` 画在参考图之下 zone 之上 / 渲染循环调用）。**只读展示，不写盘、不进 undo**。真机验证 `drill_area_terrain_base.py`（副本项目 `roundtrip.sitian`，乐园星→丰竹镇）：`hasHm:true hmCount:26910`、视口内裁切 2331 格、focus 丰竹镇后地形铺满（绿色草原+蓝色湖泊，位置对齐）、放大后连续不飘；截图 `build/verify-area-terrain-1222/area-terrain-zoom{1,2}.png` 人眼确认。
@@ -134,23 +134,23 @@
   - 🔴 **坑**：组件 setupState 的 ref 已 unwrap，真机回读别写 `.value`（否则假 FAIL）。
   - **构建环境**：主仓 `npm run build` 报 html-inline-proxy 错（index.html 哈希与 HEAD 一致、非代码问题）；同 4 个改动文件在临时 worktree 构建成功（15.03s），证明代码可编译。真机走 dev server 验证通过。主仓 build 失败属本机 shim/环境状态，待发版点处理。
 
-### 12-22 再修正：城市只是区域底稿的「一种预设」，不是通用底稿
+### 12-22 再修正：城市只是区域底稿的“一种预设”，不是通用底稿
 
-> 暮雨反问「只画零星几栋房、大部分是自然地貌呢？」——查代码证实上一段「城市=区域底稿」太绝对，收回通用化表述。
+> 暮雨反问“只画零星几栋房、大部分是自然地貌呢？”——查代码证实上一段“城市=区域底稿”太绝对，收回通用化表述。
 
 - **AreaMap 没有地形数据**：`mapData/heightmap/biome` 在 AreaMap.vue 零命中；自然地貌（高度图/群系/河流）全在行星层 `mapData[planet.id]`。区域层只有 zone/route/marker（**抽象标注**，无地貌语义）+ building 子节点（屏幕像素夹逼的符号，非米制精确）。
-- **cityDoc 只适合密集城市**：生成的是街道场 + 127 个 Voronoi 街区；往「自然地貌 + 零星房子」上盖这套 = 错误形态。
+- **cityDoc 只适合密集城市**：生成的是街道场 + 127 个 Voronoi 街区；往“自然地貌 + 零星房子”上盖这套 = 错误形态。
 - **拍板（12-22）**：区域底稿是**多预设并存**——① 城市预设（cityDoc，密集街道+街区）② 野外自然预设（待建，地形/水系/植被）③ 空白手画（现有 zone/route/marker 工具）。用户进区域时选其一，互不冒充。城市生成器不假装能画自然地貌。
-- **野外自然预设的地形来源（2026-12-22 暮雨拍板：裁切行星 + 独立叠加）**：区域层默认**裁切行星 `mapData`** 出自然地貌底子（位置与行星天然对齐、不飘）；城市底稿 / 区域细化作为**独立来源叠加**，不写回行星地形、不冒充全球精度。同竞品主流（见下方竞品依据）。不再走「区域新建独立地形容器」那条路。
+- **野外自然预设的地形来源（2026-12-22 暮雨拍板：裁切行星 + 独立叠加）**：区域层默认**裁切行星 `mapData`** 出自然地貌底子（位置与行星天然对齐、不飘）；城市底稿 / 区域细化作为**独立来源叠加**，不写回行星地形、不冒充全球精度。同竞品主流（见下方竞品依据）。不再走“区域新建独立地形容器”那条路。
 
 **竞品依据（2026-12-22 查证，供拍板参考）**：
-- **Azgaar / Wonderdraft / Inkarnate**：单张地图 + 多图层叠（Wonderdraft「洋葱式」= 地形/水文底 + 道路聚落 + 迷雾 + 笔记）；城市地图是**同一种编辑器的预设**，不是另一套系统。支持「城市=一种预设」的方向。
-- **Dreamulator**（`docs/design/pipelines/map/map-system.md` + `frontend-entry.md`）：最贴本卡点——① 区域网页**从同一份全球高程图按像素中心投影裁切**（位置天然对齐）；② 区域没有可复用成果时**回退到全球高程预览**；③ 但**区域细化成果作为独立来源列出，不混入全球档位**（独立画布链，不写回全球）；④ 验收「切换档位不改变相机与选区」。
-- **结论倾向**：竞品是「两者都要」——区域默认从全球数据裁切（保证不飘），区域细化/城市底稿作为**独立来源**叠加（不冒充全球精度、不写回）。映射到司天：区域层默认裁切行星 `mapData`（对齐），城市底稿/野外细化作为独立标注层叠加。Gleba/World Creator 则把 LOD 藏在渲染管线里不告诉用户来源——司天不该学这点（用户要能看出数据来自哪）。
+- **Azgaar / Wonderdraft / Inkarnate**：单张地图 + 多图层叠（Wonderdraft“洋葱式”= 地形/水文底 + 道路聚落 + 迷雾 + 笔记）；城市地图是**同一种编辑器的预设**，不是另一套系统。支持“城市=一种预设”的方向。
+- **Dreamulator**（`docs/design/pipelines/map/map-system.md` + `frontend-entry.md`）：最贴本卡点——① 区域网页**从同一份全球高程图按像素中心投影裁切**（位置天然对齐）；② 区域没有可复用成果时**回退到全球高程预览**；③ 但**区域细化成果作为独立来源列出，不混入全球档位**（独立画布链，不写回全球）；④ 验收“切换档位不改变相机与选区”。
+- **结论倾向**：竞品是“两者都要”——区域默认从全球数据裁切（保证不飘），区域细化/城市底稿作为**独立来源**叠加（不冒充全球精度、不写回）。映射到司天：区域层默认裁切行星 `mapData`（对齐），城市底稿/野外细化作为独立标注层叠加。Gleba/World Creator 则把 LOD 藏在渲染管线里不告诉用户来源——司天不该学这点（用户要能看出数据来自哪）。
 
 ### 城市预设已接 AreaMap（2026-12-22 晚）
 
-- **入口**：AreaMap header-actions「城市底稿」按钮（`data-testid="area-city-base"`，非编辑模式，只读灰禁）。
+- **入口**：AreaMap header-actions“城市底稿”按钮（`data-testid="area-city-base"`，非编辑模式，只读灰禁）。
 - **链路**：`generateCityDoc({ seed: area.id, extent: 300 })` → `cityDocToArea(doc, { anchor: area.coordinate })` → `store.replaceAreaCityBase(areaId, out)`（`areaEditing.js` 新写口，**一条 undo**）。
 - **写入契约**：只替换 `citydoc-` 前缀对象（`isCityDocLayer`），用户手画 zone/route/marker/text 保留；重生成先 `confirm` 列明将替换多少块。走 `execute()`（自带写闸门），不登记 `MEMORY_WRITE_CALLSITES`。
 - **验证**：`scripts/tests/drill_area_city_base.py`（副本 roundtrip → 乐园星 → 丰竹镇）：点按钮 0→118 街区/20 道路、undo→0、redo→118、重生成 118→118（不叠加）；截图 `build/verify-area-citybase-1222/citybase-after.png` 人眼确认（橙色道路+浅色街区叠在地形底图上）。`test_undefined_identifiers` 9/9。
