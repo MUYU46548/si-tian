@@ -320,7 +320,20 @@ async function onCanvasClick(event) {  if (event.button === 2) {
     return;
   }
 
-  if (viewMode.value !== 'scenario' || !selectedScenario.value) return;
+  // 2026-12-22（底图编辑视图实测）：旧闸门 `viewMode !== 'scenario' || !selectedScenario` 把
+  // 底图内容工具（道路 / 地貌）与地名 / 标记一起挡在“底图编辑”视图外 → 点了完全没反应也没提示。
+  // 底图内容不再看剧本/着色模式；地名 / 标记 / 涂归属仍要剧本数据，缺剧本时给明确回执。
+  const needsScenario = tool.value === 'paint' || tool.value === 'label' || tool.value === 'marker';
+  if (needsScenario && !selectedScenario.value) {
+    statusMsg(tool.value === 'paint'
+      ? '涂归属需要先在左栏选一个历史剧本（或新建一个）'
+      : `${tool.value === 'label' ? '地名' : '标记'}属于历史剧本 —— 先在左栏选一个剧本（或新建一个）`);
+    return;
+  }
+  if (tool.value === 'paint' && viewMode.value !== 'scenario') {
+    statusMsg('涂归属在“剧本”视图才有颜色可看 —— 先切到剧本视图再涂（或到属性面板改归属）');
+    return;
+  }
 
   if (tool.value === 'paint') {
     const prov = findProvinceAt(world.x, world.y);
@@ -401,7 +414,7 @@ async function onCanvasClick(event) {  if (event.button === 2) {
     }
   } else if (tool.value === 'marker') {
     // 点击放置标记（P1-T5 标记类型系统）
-    if (viewMode.value === 'scenario' && selectedScenario.value) {
+    if (selectedScenario.value) {
       // 2026-10-24：点在**已有标记**上 = 打开它的面板，而不是又叠一个（同一位置两个图标
       // 谁也分不清，而且两个都点不开）。要用新标记请稍微挪开一点。
       const exist = findMarkerAt(world);
@@ -426,7 +439,7 @@ async function onCanvasClick(event) {  if (event.button === 2) {
         render();
       }
     } else {
-      alert('请先在剧本模式下使用标记工具');
+      statusMsg('标记属于历史剧本 —— 先在左栏选一个剧本（或新建一个）');
     }
   } else if (tool.value === 'relief') {
     // Relief 图标放置（P1-T1）
