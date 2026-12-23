@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""真机验证：AreaMap「城市底稿」预设（12-22）。
+"""真机验证：AreaMap“城市底稿”参数面板（12-23）。
 
-副本项目 roundtrip.sitian → 乐园星 → 丰竹镇 → 点「城市底稿」→ 街区/道路出现
-→ 截图（人眼）→ undo/redo 一条命令验证 → 重生成（替换不叠加）。
+副本项目 roundtrip.sitian → 乐园星 → 丰竹镇：
+  A 点“城市底稿”→ 面板出现（默认 半径 300 / 街距 60 / 种子=区域 id）→ 点“生成”→ 街区/道路出现，面板收起
+  B undo 一条 → 回 0；redo → 恢复
+  C 再开面板 → 回显上次参数 → 点“换一个”换种子 → 生成 → 布局与第一次不同（同参数换种子）
+  D 改城市半径 500 → 生成 → 街区更多（规模参数生效）
+  E 同参数再生成 → 数量不叠加（= 上次）、布局逐字节同（可复现）
+  F 面板“生成”按钮 elementFromPoint 命中（不被遮挡）
 纪律：副本制不碰真实项目；只杀自己拉起的 dev/Edge（按 PID）。
 """
 import base64
@@ -22,9 +27,17 @@ from lib.cdp import CDP, wait_for                             # noqa: E402
 from lib.helpers import ensure_data_ready                     # noqa: E402
 
 SOURCE = os.path.join(ROOT, 'build', 'final-acceptance', 'roundtrip.sitian')
-OUT = os.path.join(ROOT, 'build', 'verify-area-citybase-1222')
+OUT = os.path.join(ROOT, 'build', 'verify-area-citybase-1223')
 PLANET = '乐园星'
 AREA = '丰竹镇'
+
+STORE = "const s = document.querySelector('#app').__vue_app__._instance.setupState.store; const aid = s.currentArea.id;"
+
+SIG_JS = STORE + """
+const sig = JSON.stringify([s.areaZones[aid].map(z => z.points), s.areaRoutes[aid].map(r => r.points)]);
+let h = 0;
+for (let i = 0; i < sig.length; i++) h = (h * 31 + sig.charCodeAt(i)) | 0;
+"""
 
 
 def log(msg):
@@ -39,6 +52,34 @@ def shot(cdp, path):
     with open(path, 'wb') as f:
         f.write(base64.b64decode(data))
     return len(data)
+
+
+def counts_js():
+    return """(async () => {
+      %s
+      await new Promise(r => setTimeout(r, 300));
+      return JSON.stringify({
+        zones: (s.areaZones[aid] || []).length,
+        routes: (s.areaRoutes[aid] || []).length,
+        markers: (s.areaMarkers[aid] || []).length,
+        canUndo: s.canUndo, undoLabel: s.undoLabel,
+      });
+    })()""" % STORE
+
+
+def panel_js():
+    return """(() => {
+      const p = document.querySelector('[data-testid="area-citybase-panel"]');
+      const q = (id) => document.querySelector('[data-testid="' + id + '"]');
+      const val = (id) => { const el = q(id); return el ? el.value : null; };
+      return JSON.stringify({
+        open: !!p,
+        extent: val('area-citybase-extent'),
+        roadSep: val('area-citybase-roadsep'),
+        seed: val('area-citybase-seed'),
+        warn: !!q('area-citybase-warn'),
+      });
+    })()"""
 
 
 def main():
@@ -94,7 +135,7 @@ def main():
             const { useProjectStore } = await import('/src/store/projectStore.js');
             const proj = useProjectStore(pinia);
             window.__projects = window.__projects || {};
-            const path = 'verify-citybase/%s';
+            const path = 'verify-citybase-1223/%s';
             window.__projects[path] = JSON.parse(window.__realJson);
             const r = await proj.openProject(path);
             return JSON.stringify({ ok: !!(r && r.success), err: (r && r.error) || '' });
@@ -122,78 +163,134 @@ def main():
         if not json.loads(entered).get('ok'):
             return 4
 
-        # 读初始状态 + 点按钮
-        before = cdp.eval("""(() => {
-          const s = document.querySelector('#app').__vue_app__._instance.setupState.store;
-          return JSON.stringify({
-            zones: (s.areaZones[%s] || []).length,
-            routes: (s.areaRoutes[%s] || []).length,
-            markers: (s.areaMarkers[%s] || []).length,
-            texts: (s.areaTextLabels[%s] || []).length,
-            btn: !!document.querySelector('[data-testid="area-city-base"]'),
-          });
-        })()""" % ((json.dumps(AREA),) * 4))
-        log('生成前：%s' % before)
+        # confirm 打桩（重生成会弹 confirm；headless 弹窗会阻塞）
+        cdp.eval("window.__origConfirm = window.confirm; window.confirm = () => true; 1")
 
-        clicked = cdp.eval("""(() => {
+        # ── A：点按钮 → 面板出现 → 默认参数 → 点生成 ──
+        open1 = cdp.eval("""(async () => {
           const b = document.querySelector('[data-testid="area-city-base"]');
           if (!b) return 'no-btn';
           b.click();
-          return 'clicked';
+          await new Promise(r => setTimeout(r, 100));
+          return 'opened';
         })()""")
-        log('点城市底稿：%s' % clicked)
-        if clicked != 'clicked':
+        log('点城市底稿：%s' % open1)
+        if open1 != 'opened':
             return 5
+        p1 = json.loads(cdp.eval(panel_js()))
+        log('面板（默认）：%s' % p1)
 
-        time.sleep(1.2)
-        after = cdp.eval("""(() => {
-          const s = document.querySelector('#app').__vue_app__._instance.setupState.store;
-          return JSON.stringify({
-            zones: (s.areaZones[%s] || []).length,
-            routes: (s.areaRoutes[%s] || []).length,
-            markers: (s.areaMarkers[%s] || []).length,
-            texts: (s.areaTextLabels[%s] || []).length,
-            canUndo: s.canUndo, undoLabel: s.undoLabel,
-          });
-        })()""" % ((json.dumps(AREA),) * 4))
-        log('生成后：%s' % after)
+        # F：生成按钮命中测试（不被遮挡）
+        hit = cdp.eval("""(() => {
+          const b = document.querySelector('[data-testid="area-citybase-generate"]');
+          if (!b) return JSON.stringify({ hit:false, why:'no-btn' });
+          const r = b.getBoundingClientRect();
+          const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return JSON.stringify({ hit: !!(el && (el === b || b.contains(el))),
+            x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2),
+            top: el ? (el.getAttribute && el.getAttribute('data-testid')) || el.tagName : null });
+        })()""")
+        log('生成按钮命中：%s' % hit)
 
-        p1 = os.path.join(OUT, 'citybase-after.png')
-        log('截图：%s (%d B)' % (p1, shot(cdp, p1)))
+        sp = os.path.join(OUT, 'citybase-panel-open.png')
+        log('截图（面板打开）：%s (%d B)' % (sp, shot(cdp, sp)))
 
-        # undo 一条 → 数量回 0；redo → 恢复
+        cdp.eval("document.querySelector('[data-testid=\"area-citybase-generate\"]').click(); 1")
+        time.sleep(1.0)
+        a1 = json.loads(cdp.eval(counts_js()))
+        log('A 默认生成后：%s' % a1)
+        p1b = json.loads(cdp.eval(panel_js()))
+        log('生成后面板：%s' % p1b)
+        s1 = os.path.join(OUT, 'citybase-a-default.png')
+        log('截图：%s (%d B)' % (s1, shot(cdp, s1)))
+
+        sig1 = cdp.eval("(async () => { %s await new Promise(r => setTimeout(r, 100)); return String(h); })()" % SIG_JS)
+        log('A 布局签名：%s' % sig1)
+
+        # ── B：undo 一条 → 0；redo → 恢复 ──
         undo1 = cdp.eval("""(async () => {
-          const s = document.querySelector('#app').__vue_app__._instance.setupState.store;
+          %s
           s.undo();
           await new Promise(r => setTimeout(r, 300));
-          const afterUndo = (s.areaZones[%s] || []).length;
+          const afterUndo = (s.areaZones[aid] || []).length;
           s.redo();
           await new Promise(r => setTimeout(r, 300));
-          const afterRedo = (s.areaZones[%s] || []).length;
+          const afterRedo = (s.areaZones[aid] || []).length;
           return JSON.stringify({ afterUndo, afterRedo });
-        })()""" % (json.dumps(AREA), json.dumps(AREA)))
-        log('undo/redo：%s' % undo1)
+        })()""" % STORE)
+        log('B undo/redo：%s' % undo1)
 
-        # 重生成：数量应不叠加（等于一次生成后的数）
-        # 先给 confirm 打桩：headless 弹窗会阻塞（只是验证脚本，不改产品）
-        cdp.eval("window.__origConfirm = window.confirm; window.confirm = () => true; 1")
-        regen = cdp.eval("""(async () => {
-          const s = document.querySelector('#app').__vue_app__._instance.setupState.store;
-          const b = document.querySelector('[data-testid="area-city-base"]');
-          if (!b) return JSON.stringify({ ok:false, why:'no-btn' });
-          b.click();
-          await new Promise(r => setTimeout(r, 800));
-          return JSON.stringify({ ok:true, zones: (s.areaZones[%s] || []).length,
-            routes: (s.areaRoutes[%s] || []).length });
-        })()""" % (json.dumps(AREA), json.dumps(AREA)))
-        log('重生成：%s' % regen)
+        # ── C：再开面板（回显参数）→ 换一个种子 → 生成 → 布局不同 ──
+        cdp.eval("document.querySelector('[data-testid=\"area-city-base\"]').click(); 1")
+        time.sleep(0.15)
+        p2 = json.loads(cdp.eval(panel_js()))
+        log('C 面板（回显）：%s' % p2)
+        cdp.eval("document.querySelector('[data-testid=\"area-citybase-dice\"]').click(); 1")
+        time.sleep(0.15)
+        p2b = json.loads(cdp.eval(panel_js()))
+        log('C 换种子后：%s' % p2b)
+        cdp.eval("document.querySelector('[data-testid=\"area-citybase-generate\"]').click(); 1")
+        time.sleep(1.0)
+        a2 = json.loads(cdp.eval(counts_js()))
+        log('C 换种子生成后：%s' % a2)
+        sig2 = cdp.eval("(async () => { %s await new Promise(r => setTimeout(r, 100)); return String(h); })()" % SIG_JS)
+        log('C 布局签名：%s' % sig2)
+        s2 = os.path.join(OUT, 'citybase-b-seed.png')
+        log('截图：%s (%d B)' % (s2, shot(cdp, s2)))
 
-        a = json.loads(after)
+        # ── D：改城市半径 500 → 生成 → 街区更多 ──
+        cdp.eval("document.querySelector('[data-testid=\"area-city-base\"]').click(); 1")
+        time.sleep(0.15)
+        set_ext = cdp.eval("""(async () => {
+          const el = document.querySelector('[data-testid="area-citybase-extent"]');
+          if (!el) return 'no-input';
+          el.value = '500';
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          await new Promise(r => setTimeout(r, 50));
+          const q = document.querySelector('[data-testid="area-citybase-extent"]');
+          return q ? q.value : 'gone';
+        })()""")
+        log('D 设城市半径：%s' % set_ext)
+        time.sleep(0.15)
+        cdp.eval("document.querySelector('[data-testid=\"area-citybase-generate\"]').click(); 1")
+        time.sleep(1.2)
+        a3 = json.loads(cdp.eval(counts_js()))
+        log('D 半径 500 生成后：%s' % a3)
+        sig3 = cdp.eval("(async () => { %s await new Promise(r => setTimeout(r, 100)); return String(h); })()" % SIG_JS)
+        log('D 布局签名：%s' % sig3)
+        s3 = os.path.join(OUT, 'citybase-c-extent500.png')
+        log('截图：%s (%d B)' % (s3, shot(cdp, s3)))
+
+        # ── E：同参数再生成 → 不叠加 + 布局逐字节同（可复现） ──
+        cdp.eval("document.querySelector('[data-testid=\"area-city-base\"]').click(); 1")
+        time.sleep(0.15)
+        p3 = json.loads(cdp.eval(panel_js()))
+        log('E 面板（应保留半径 500 / 同种子）：%s' % p3)
+        cdp.eval("document.querySelector('[data-testid=\"area-citybase-generate\"]').click(); 1")
+        time.sleep(1.2)
+        a4 = json.loads(cdp.eval(counts_js()))
+        log('E 同参数再生成后：%s' % a4)
+        sig4 = cdp.eval("(async () => { %s await new Promise(r => setTimeout(r, 100)); return String(h); })()" % SIG_JS)
+
         u = json.loads(undo1)
-        rg = json.loads(regen)
-        ok = (a['zones'] > 0 and a['routes'] > 0 and a['canUndo']
-              and u['afterUndo'] == 0 and u['afterRedo'] == a['zones']
-              and rg['ok'] and rg['zones'] == a['zones'])
+        log('E 签名一致：%s vs %s' % (sig3, sig4))
+
+        ok = (p1['open'] and p1['extent'] == '300' and p1['roadSep'] == '60' and bool(p1['seed'])
+              and json.loads(hit)['hit']
+              and a1['zones'] > 0 and a1['routes'] > 0 and a1['canUndo']
+              and a1['undoLabel'] == '生成城市底稿'
+              and not p1b['open']
+              and u['afterUndo'] == 0 and u['afterRedo'] == a1['zones']
+              and p2['open'] and p2['seed'] == p1['seed'] and p2['warn']
+              and p2b['seed'] != p1['seed']
+              and a2['zones'] > 0 and sig2 != sig1
+              and set_ext == '500' and a3['zones'] > a1['zones']
+              and p3['extent'] == '500' and p3['seed'] == p2b['seed']
+              and a4['zones'] == a3['zones'] and sig4 == sig3)
+        if not ok:
+            log('FAIL 明细：p1=%s hit=%s a1=%s p1b=%s u=%s p2=%s p2b=%s a2=%s sig1=%s sig2=%s a3=%s sig3=%s sig4=%s p3=%s a4=%s' % (
+                p1, hit, a1, p1b, u, p2, p2b, a2, sig1, sig2, a3, sig3, sig4, p3, a4))
         log('PASS' if ok else 'FAIL')
         return 0 if ok else 6
     finally:

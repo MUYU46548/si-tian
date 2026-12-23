@@ -315,7 +315,7 @@ async function main() {
     // 2026-11-14 加建筑外观时按目的重写了判据：要么不碰 three，要么进白名单且同时满足
     // ① 只有动态 import（没有 `from 'three'`）；② 有完整的释放纪律。
     // 白名单每加一个，就得在下面把纪律也断言一遍 —— 不是把文件名列进来就完事。
-    const THREE_LAZY = ['ExteriorView.vue'];
+    const THREE_LAZY = ['ExteriorView.vue', 'AreaLandscape3D.vue'];
     const DISCIPLINE = [
       'renderer.dispose()', 'forceContextLoss()', 'onBeforeUnmount(',
       "document.addEventListener('visibilitychange'",

@@ -25,6 +25,15 @@
         </p>
       </div>
       <div class="header-actions">
+        <!-- 区域地图多形态（2026-12-23 暮雨定）：3D 只是其中一种形态，2D 城市图不能丢。
+             切形态不写盘、不动任何 zone/route/undo 历史；3D 关闭即销毁 three 资源。 -->
+        <div class="area-form-switch" title="区域地图的呈现形态">
+          <button class="adopt-btn" :class="{ active: areaForm === '2d' }" data-testid="area-form-2d"
+                  @click="switchAreaForm('2d')" title="2D 城市图：街道与街区底稿，可编辑"><Icon name="map" :size="14"/> 2D 城市图</button>
+          <button class="adopt-btn" :class="{ active: areaForm === '3d' }" data-testid="area-form-3d"
+                  @click="switchAreaForm('3d')" title="3D 地表：查看林地与起伏，只读预览"><Icon name="mountain" :size="14"/> 3D 地表</button>
+        </div>
+        <template v-if="areaForm === '2d'">
         <select v-model="settlementPreset" data-testid="area-settlement-preset"
                 :disabled="settlementBuildingCount === 0"
                 class="settlement-preset" title="鸟瞰图用的投影角度（等轴测 / 二测 / 高视）">
@@ -40,11 +49,12 @@
         <span v-if="settlementMsg" class="settlement-msg" :class="{ err: settlementMsgErr }"
               data-testid="area-settlement-msg">{{ settlementMsg }}</span>
         <template v-if="!editMode">
-          <button class="adopt-btn" data-testid="area-city-base" @click="applyCityBase"
+          <button class="adopt-btn" data-testid="area-city-base" @click="openCityBasePanel"
                   :disabled="store.isReadOnly"
-                  :title="store.isReadOnly ? store.readOnlyReason : '按城市预设生成街道+街区底稿（替换上次生成的城市对象，手画的区域/道路保留）'"><Icon name="building" :size="14"/> 城市底稿</button>
+                  :title="store.isReadOnly ? store.readOnlyReason : '打开城市底稿面板：选规模/街巷间距/种子后生成街道+街区（替换上次生成的城市对象，手画的区域/道路保留）'"><Icon name="building" :size="14"/> 城市底稿</button>
           <button class="adopt-btn edit-entry-btn" @click="enterEditMode" :disabled="store.isReadOnly"
                   :title="store.isReadOnly ? store.readOnlyReason : '进入编辑模式：绘制区域/道路/标记等'"><Icon name="pencil" :size="14"/> 编辑地图</button>
+        </template>
         </template>
       </div>
     </div>
@@ -79,7 +89,7 @@
         </div>
 
         <div class="toolbar-group" title="操作">
-          <button @click="deleteSelected" :disabled="!selectedNode && selectedNodeIds.length === 0" title="删除选中节点 (Del)"><Icon name="trash" :size="13"/> 删除</button>
+          <button @click="deleteSelected" :disabled="!selectedNode && selectedNodeIds.length === 0 && !areaObjectSelection" title="删除选中对象 (Del)"><Icon name="trash" :size="13"/> 删除</button>
           <template v-if="selectedNodeIds.length >= 2">
             <button @click="alignSelected('left')" title="左对齐">⇤ 左</button>
             <button @click="alignSelected('hcenter')" title="水平居中对齐">⇹ 中</button>
@@ -259,6 +269,25 @@
       <zoom-controls :renderer="renderer" :on-fit-all="fitAllContent" :on-fit-selection="fitSelection" />
       <!-- P0-3 撤销历史面板（可折叠；点任意步跳转） -->
       <history-panel :open="historyPanelOpen" @close="historyPanelOpen = false" />
+      <!-- 选中对象属性条（2026-12-23）：照同类做法（FMG 对象编辑器的 Name 改名 + Delete 删除、
+           OFMP 属性栏 / 右键菜单）自写实现：选中区域 / 道路 / 标记 / 文本后就地改名、删除；
+           Delete 键同效，Esc 先取消选择再退出编辑（见 AREA_EDITOR_RESEARCH_20261223.md）。 -->
+      <div v-if="areaObjectSelection" class="area-obj-bar" data-testid="area-object-bar">
+        <span class="obj-kind">{{ areaObjectSelection.kindLabel }}</span>
+        <input class="obj-name" :value="areaObjectSelection.name" :disabled="store.isReadOnly"
+               :placeholder="areaObjectSelection.namePlaceholder" data-testid="area-object-name"
+               @change="renameSelectedAreaObject($event.target.value)" @keydown.stop />
+        <button class="obj-btn danger" :disabled="store.isReadOnly" data-testid="area-object-delete"
+                title="删除选中对象（Delete）" @click="deleteSelectedAreaObject">删除</button>
+        <button class="obj-btn" data-testid="area-object-close" title="取消选择（Esc）"
+                @click="clearAreaSelection()">×</button>
+        <button v-if="areaObjectSelection.kind === 'route'" class="obj-btn" data-testid="area-route-simplify"
+                title="简化这条道路的控制点（不明显的弯折会去掉，一条撤销可撤回）"
+                @click="simplifySelectedRoute">简化</button>
+        <span v-if="areaObjectSelection.kind === 'route'" class="obj-hint" data-testid="area-route-hint">
+          拖控制点改线 · 点线加控制点 · 点已有点删点 · 大改请新建道路
+        </span>
+      </div>
     </div>
 
     <!-- 选中节点详情浮窗 -->
@@ -329,6 +358,55 @@
         </div>
       </div>
     </div>
+
+    <!-- 城市底稿参数面板（2026-12-23）：12-22 版把 extent:300 / seed:area.id 写死在按钮里；
+         现在按钮只开面板，城市半径/街巷间距/种子在这里选，点“生成”才写入（一条 undo，
+         只替换上次生成的 citydoc- 对象，手画的区域/道路保留）。
+         Teleport 到 body + 固定定位 + z-index 80：与 ScenarioMap 的生成类浮层同一套口径
+         （避免被左栏压住 / 被工具栏裁剪 —— 内联工具栏里按钮点不到的坑）。 -->
+    <Teleport to="body">
+      <div v-if="cityBaseOpen" class="citybase-float" data-testid="area-citybase-panel">
+        <div class="cb-head">
+          <strong>城市底稿</strong>
+          <span class="cb-sub">同种子 + 同参数 = 同一座城</span>
+          <button class="cb-x" title="收起面板" data-testid="area-citybase-close" @click="cityBaseOpen = false">×</button>
+        </div>
+        <div class="cb-row">
+          <label for="cb-extent">城市半径</label>
+          <input id="cb-extent" v-model.number="cityBaseParams.extent" type="range" min="150" max="600" step="50"
+                 data-testid="area-citybase-extent" />
+          <span class="cb-val">{{ cityBaseParams.extent }}（直径 {{ cityBaseParams.extent * 2 }}）</span>
+        </div>
+        <div class="cb-row">
+          <label for="cb-roadsep">街巷间距</label>
+          <input id="cb-roadsep" v-model.number="cityBaseParams.roadSep" type="range" min="30" max="100" step="5"
+                 data-testid="area-citybase-roadsep" />
+          <span class="cb-val">{{ cityBaseParams.roadSep }}（越小越密）</span>
+        </div>
+        <div class="cb-row">
+          <label for="cb-seed">种子</label>
+          <input id="cb-seed" v-model="cityBaseParams.seed" type="text" class="cb-seed" spellcheck="false"
+                 placeholder="留空 = 用区域 id" data-testid="area-citybase-seed"
+                 title="同一个种子 + 同一组参数重新生成，布局完全一样" />
+          <button class="cb-btn" data-testid="area-citybase-dice" title="随机换一个种子" @click="rollCityBaseSeed">换一个</button>
+        </div>
+        <div v-if="cityBasePrevCount" class="cb-warn" data-testid="area-citybase-warn">
+          将替换上次生成的城市街区（{{ cityBasePrevCount }} 块）与街道；你手画的区域/道路保留。
+        </div>
+        <div class="cb-actions">
+          <button class="cb-btn primary" :disabled="cityBaseBusy" data-testid="area-citybase-generate"
+                  @click="applyCityBase">{{ cityBaseBusy ? '生成中…' : '生成（一条撤销可撤回）' }}</button>
+          <button class="cb-btn" data-testid="area-citybase-cancel" @click="cityBaseOpen = false">取消</button>
+        </div>
+        <div class="cb-note">
+          生成街道 + 街区底稿，叠在区域地形底图上；同一区域再次生成会整份替换上次的城市对象。
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- 3D 地表形态：覆盖整个区域视图，关闭即销毁；2D 城市底稿与手画对象原样保留 -->
+    <AreaLandscape3D v-if="areaForm === '3d'" :area-node="areaNode" :heightmap="terrainHeightmap"
+                     @close="switchAreaForm('2d')" />
   </div>
 </template>
 
@@ -359,6 +437,8 @@ import { setClipboard, getClipboard, cloneItem } from '../utils/clipboard';
 import { showStatusBar, hideStatusBar, setStatusThrottled, setStatus } from '../composables/useStatusBar';
 import { openObsidianUri } from '../utils/vault';
 import CanvasSkeleton from './CanvasSkeleton.vue';
+// 区域地图的 3D 地表形态（2026-12-23）：只读预览，算法内核在 utils/landscape/
+import AreaLandscape3D from './AreaLandscape3D.vue';
 import EagleEye from './EagleEye.vue';
 import HistoryPanel from './HistoryPanel.vue';
 import ZoomControls from './ZoomControls.vue';
@@ -370,6 +450,11 @@ import { cropPlanetTerrain } from '../utils/planetTerrainCrop.js';
 // 城市底稿预设（12-22）：cityPlan 生成 → cityDocToArea 转区域容器（citydoc- 前缀，手画保留）。
 import { generateCityDoc } from '../utils/cityDoc.js';
 import { cityDocToArea, isCityDocLayer } from '../utils/cityDocToArea.js';
+// 区域对象命中/几何（2026-12-23）：道路线段距离、顶点命中、文本包围盒（纯函数，单测 test_area_hit.js）。
+// 交互约定照 Azgaar FMG / OFMP 的做法自写，不复制外部代码（见 docs/plan/AREA_EDITOR_RESEARCH_20261223.md）。
+import { nearestPolylineSegment, hitPolylineVertex, estimateTextWidth, hitTextLabel } from '../utils/areaHit.js';
+// OFMP（MIT）纯几何：道路控制点简化（纯 JS 回退，不引 WASM）；许可证见 vendor/ofmp/README.md
+import { simplifyPolylinePoints } from '../utils/ofmp/simplify.js';
 
 const props = defineProps({
   areaNode: { type: Object, default: null },
@@ -388,6 +473,13 @@ const layers = useLayersStore();
 const canvas = ref(null);
 // U4: 骨架屏显隐——首帧渲染后淡出
 const skeletonReady = ref(false);
+// 区域呈现形态（'2d' 城市图 | '3d' 地表）：会话内状态，不写盘、不改数据、不碰 undo
+const areaForm = ref('2d');
+function switchAreaForm(form) {
+  if (form !== '2d' && form !== '3d') return;
+  if (form === '3d') cityBaseOpen.value = false; // 收起 2D 参数浮层，不与 3D 覆盖层叠放
+  areaForm.value = form;
+}
 const editMode = ref(false);
 const interactionMode = ref('pan');
 const selectedNode = ref(null);
@@ -552,6 +644,45 @@ const selectedZone = ref(null);
 // P2-1：区域多边形顶点编辑 —— 选中区域后拖顶点，松手落一条 undo
 const zoneVertexDrag = ref(null);
 const zoneDragSnapshot = ref(null);
+// 2026-12-23：区域对象统一选中（照同类做法：点谁选谁；同一时间只选一个对象）
+//   四类对象各一个 ref；selectedZone 已存在沿用。属性条/Delete/Esc 走 areaObjectSelection。
+const selectedRoute = ref(null);
+const selectedMarker = ref(null);
+const selectedText = ref(null);
+// 区域整块拖 / 道路控制点拖 的进行态（拖拽中被直接改写，松手提交一条 undo，同 zoneVertexDrag 口径）
+const zoneMoveDrag = ref(null);
+const routeVertexDrag = ref(null);
+const routeDragSnapshot = ref(null);
+
+// 选中对象属性条的唯一数据来源：{ kind, kindLabel, obj, name, namePlaceholder } | null
+const areaObjectSelection = computed(() => {
+  if (selectedZone.value) {
+    return { kind: 'zone', kindLabel: '区域', obj: selectedZone.value, name: selectedZone.value.name || '', namePlaceholder: '区域名称' };
+  }
+  if (selectedRoute.value) {
+    return { kind: 'route', kindLabel: '道路', obj: selectedRoute.value, name: selectedRoute.value.name || '', namePlaceholder: '道路名称' };
+  }
+  if (selectedMarker.value) {
+    return { kind: 'marker', kindLabel: '标记', obj: selectedMarker.value, name: selectedMarker.value.name || '', namePlaceholder: '标记名称' };
+  }
+  if (selectedText.value) {
+    return { kind: 'text', kindLabel: '文本', obj: selectedText.value, name: selectedText.value.text || '', namePlaceholder: '文本内容' };
+  }
+  return null;
+});
+
+/** 清掉区域对象选中（keep 指定保留哪一类；选节点/点空白时也调它） */
+function clearAreaSelection(keep = null) {
+  if (keep !== 'zone') selectedZone.value = null;
+  if (keep !== 'route') selectedRoute.value = null;
+  if (keep !== 'marker') selectedMarker.value = null;
+  if (keep !== 'text') selectedText.value = null;
+  zoneMoveDrag.value = null;
+  if (keep !== 'route') {
+    routeVertexDrag.value = null;
+    routeDragSnapshot.value = null;
+  }
+}
 
 // 定位高亮
 const focusHighlightNode = ref(null);
@@ -582,12 +713,57 @@ function setSettlementMsg(text, isErr = false) {
   }, 6000);
 }
 
-// ===== 城市底稿预设（2026-12-22）=====
-// 区域底稿 = 多预设并存（城市 / 野外 / 空白手画）——这里只负责「城市预设」：
+// ===== 城市底稿预设（2026-12-22；2026-12-23 参数化）=====
+// 区域底稿 = 多预设并存（城市 / 野外 / 空白手画）——这里只负责“城市预设”：
 //   generateCityDoc（城市街道场+街区）→ cityDocToArea（world 坐标锚到区域节点，citydoc- 前缀）
 //   → store.replaceAreaCityBase（一条 undo；只替换 citydoc- 对象，手画 zone/route 保留）。
 // 未接：野外自然预设（地形已有裁切底图，植被/水系细化待定）、空白手画（现有工具即是）。
+//
+// 2026-12-23 参数化：12-22 版把 extent:300 / seed:area.id 写死在按钮里 —— 现在按钮只开面板，
+// 城市半径（extent）/ 街巷间距（roadSep）/ 种子（seed）在面板里选，点“生成”才写入。
+// 参数只在本次视图会话里按区域记（不写盘：整份替换的结果本身已在 areaZones 里，
+// 重开项目再点生成回到默认值）。默认值 = 12-22 写死的那组（300 / 60 / 区域 id）。
+const CITY_BASE_DEFAULT_EXTENT = 300;
+const CITY_BASE_DEFAULT_ROADSEP = 60;
+const cityBaseOpen = ref(false);
 const cityBaseBusy = ref(false);
+const cityBaseAreaId = ref('');
+// 按区域记上次用的参数（组件会话内；AreaMap 切区域不重挂，不按区域存会串）
+const cityBaseParamStore = reactive({});
+const cityBaseParams = reactive({
+  extent: CITY_BASE_DEFAULT_EXTENT,
+  roadSep: CITY_BASE_DEFAULT_ROADSEP,
+  seed: '',
+});
+const cityBasePrevCount = computed(() => {
+  const id = props.areaNode && props.areaNode.id;
+  return id ? (store.areaZones[id] || []).filter((z) => isCityDocLayer(z)).length : 0;
+});
+
+function openCityBasePanel() {
+  const area = props.areaNode;
+  if (!area) return;
+  if (store.isReadOnly) {
+    setSettlementMsg(store.readOnlyReason || '当前只读，不能生成底稿', true);
+    return;
+  }
+  const id = String(area.id || area.name || 'city');
+  cityBaseAreaId.value = id;
+  const saved = cityBaseParamStore[id];
+  if (saved) Object.assign(cityBaseParams, saved);
+  else Object.assign(cityBaseParams, {
+    extent: CITY_BASE_DEFAULT_EXTENT,
+    roadSep: CITY_BASE_DEFAULT_ROADSEP,
+    seed: id,
+  });
+  cityBaseOpen.value = true;
+}
+
+function rollCityBaseSeed() {
+  // 6 位随机数字种子（粘贴回输入框即可复现同一座城）
+  cityBaseParams.seed = String(Math.floor(Math.random() * 1000000)).padStart(6, '0');
+}
+
 function applyCityBase() {
   const area = props.areaNode;
   if (!area || cityBaseBusy.value) return;
@@ -595,6 +771,9 @@ function applyCityBase() {
     setSettlementMsg(store.readOnlyReason || '当前只读，不能生成底稿', true);
     return;
   }
+  const extent = Math.max(100, Math.round(Number(cityBaseParams.extent) || CITY_BASE_DEFAULT_EXTENT));
+  const roadSep = Math.max(20, Math.round(Number(cityBaseParams.roadSep) || CITY_BASE_DEFAULT_ROADSEP));
+  const seed = String(cityBaseParams.seed || '').trim() || String(area.id || area.name || 'city');
   const prevCity = (store.areaZones[area.id] || []).filter((z) => isCityDocLayer(z));
   if (prevCity.length && !confirm(`将替换上次生成的城市街区（${prevCity.length} 块）与街道（你手画的区域/道路保留），继续吗？`)) return;
   cityBaseBusy.value = true;
@@ -605,12 +784,15 @@ function applyCityBase() {
     const doc = generateCityDoc({
       id: area.id || 'city',
       name: area.name || '',
-      seed: String(area.id || area.name || 'city'),
-      extent: 300,
+      seed,
+      extent,
+      roadSep,
     });
     const out = cityDocToArea(doc, { anchor });
     const ok = store.replaceAreaCityBase(area.id, out);
     if (!ok) { setSettlementMsg('生成城市底稿失败（未写入）', true); return; }
+    cityBaseParamStore[cityBaseAreaId.value || String(area.id || '')] = { extent, roadSep, seed };
+    cityBaseOpen.value = false;
     setSettlementMsg(`已生成城市底稿：${out.zones.length} 街区 / ${out.routes.length} 道路 / ${out.markers.length} 标记`);
   } catch (e) {
     setSettlementMsg(`生成城市底稿出错：${(e && e.message) || e}`, true);
@@ -1121,20 +1303,55 @@ function handleCalibrationClick(worldX, worldY) {
 }
 
 // ===== 绘制函数 =====
-// 行星地形底稿：按视口裁切出的单元，直接在世界坐标画矩形（与 zone/route 同一坐标系）。
+// 行星地形底稿：按视口裁切出的单元 → 1 格 1 像素的离屏小图 → drawImage 一次放大到世界坐标。
 // ⚠️ onRender 之前 renderer 已 ctx.translate(w/2+vt.x) + ctx.scale(vt.scale)（useCanvasRenderer 226-228），
 //    所以这里**直接用世界坐标**，不能再手动变换（否则二次变换画到画布外）。
-// 只画可见格（裁切层保证），不重采样；放大不伪造更高精度。
+// 只画可见格（裁切层保证），不重采样（小图 1 格 1px，放大用浏览器双线性平滑，不伪造更高精度）。
+// 🔴 2026-12-23：**不许**逐格半透明 `fillRect(x, y, size+1, size+1)` —— 接缝重叠 1 单位、
+//    globalAlpha 0.85 叠两遍，整片地形亮出一张 14.4 单位的格栅（暮雨：格栅是万恶之源）。
+//    同 CITY 原型 HANDOFF §6.30 的坑；解法同原型 drawRelief：低分辨率小图 → drawImage。
+let _terrainTile = { key: '', hm: null, canvas: null };
+
 function drawTerrainBase(ctx, vp) {
   if (!showTerrainBase.value || !vp || !terrainHeightmap.value) return;
   const r = cropPlanetTerrain(terrainHeightmap.value, vp, { padding: 1 });
   if (!r.cells.length) return;
+  const size = r.spacing;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const c of r.cells) {
+    if (c.x < minX) minX = c.x;
+    if (c.y < minY) minY = c.y;
+    if (c.x > maxX) maxX = c.x;
+    if (c.y > maxY) maxY = c.y;
+  }
+  const cols = Math.max(1, Math.round((maxX - minX) / size) + 1);
+  const rows = Math.max(1, Math.round((maxY - minY) / size) + 1);
+  const key = minX + ',' + minY + ',' + cols + 'x' + rows;
   ctx.save();
   ctx.globalAlpha = 0.85;
-  // 每格多画 1 世界单位消除格子缝（否则低缩放下像网格纸，不是自然地貌）
-  for (const c of r.cells) {
-    ctx.fillStyle = c.color;
-    ctx.fillRect(c.x, c.y, c.size + 1, c.size + 1);
+  try {
+    if (_terrainTile.key !== key || _terrainTile.hm !== terrainHeightmap.value || !_terrainTile.canvas) {
+      const off = document.createElement('canvas');
+      off.width = cols;
+      off.height = rows;
+      const octx = off.getContext('2d');
+      for (const c of r.cells) {
+        const ix = Math.round((c.x - minX) / size);
+        const iy = Math.round((c.y - minY) / size);
+        if (ix < 0 || iy < 0 || ix >= cols || iy >= rows) continue;
+        octx.fillStyle = c.color;
+        octx.fillRect(ix, iy, 1, 1);
+      }
+      _terrainTile = { key, hm: terrainHeightmap.value, canvas: off };
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(_terrainTile.canvas, minX, minY, cols * size, rows * size);
+  } catch (_) {
+    // 假 ctx（探针没有 document.createElement('canvas')/drawImage）：退回逐格、不重叠
+    for (const c of r.cells) {
+      ctx.fillStyle = c.color;
+      ctx.fillRect(c.x, c.y, c.size, c.size);
+    }
   }
   ctx.restore();
 }
@@ -1425,16 +1642,32 @@ function drawZones(ctx, vp) {
 function drawRoutes(ctx, vp) {
   const routes = areaRoutes.value;
   const fast = renderer.isFastMode(); // 批次C2：拖拽中跳过顶点圆与名称
+  const scale = Math.max(0.01, renderer.viewTransform.scale || 0.01);
   routes.forEach(route => {
     if (!route.points || route.points.length < 2) return;
     if (!bboxInViewport(pointsBBox(route.points), vp, 40)) return;
     const color = route.color || '#F39C12';
+    const isSelected = selectedRoute.value?.id === route.id;
 
     ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 3;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    // 2026-12-23 选中高亮：底层白色光晕（屏幕宽度恒定），被选路线一眼可辨
+    if (isSelected) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+      ctx.lineWidth = 12 / scale;
+      if (route.dashed) ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(route.points[0].x, route.points[0].y);
+      for (let i = 1; i < route.points.length; i++) {
+        ctx.lineTo(route.points[i].x, route.points[i].y);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
     if (route.dashed) {
       ctx.setLineDash([6, 4]);
     }
@@ -1456,6 +1689,25 @@ function drawRoutes(ctx, vp) {
         ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
       });
       ctx.fill();
+      // 选中路线：控制点画成白心圆点（拖=改线 / 点线=加点 / 点已有点=删点，提示见属性条）
+      // 稠密折线按相邻间距封顶，避免低缩放下圆点糊成一条白链
+      if (isSelected) {
+        const src = route.points;
+        ctx.strokeStyle = color;
+        for (let i = 0; i < src.length; i++) {
+          const p = src[i];
+          let gap = Infinity;
+          if (i > 0) gap = Math.min(gap, Math.hypot(p.x - src[i - 1].x, p.y - src[i - 1].y));
+          if (i < src.length - 1) gap = Math.min(gap, Math.hypot(src[i + 1].x - p.x, src[i + 1].y - p.y));
+          const hr = Math.min(5 / scale, Math.max(1.2 / scale, (Number.isFinite(gap) ? gap : 1e9) * 0.42));
+          ctx.fillStyle = '#ffffff';
+          ctx.lineWidth = Math.min(2 / scale, hr * 0.5);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, hr, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
     }
 
     if (route.name && !fast) {
@@ -1496,6 +1748,19 @@ function drawMarkers(ctx, vp) {
     ctx.fillStyle = '#FFFFFF';
     drawIconOrEmoji(ctx, marker.icon || 'map-pin', x, y, 16, '#FFFFFF');
 
+    // 2026-12-23 选中高亮：外圈虚环（屏幕宽度恒定）
+    if (selectedMarker.value?.id === marker.id) {
+      const sc = Math.max(0.01, renderer.viewTransform.scale || 0.01);
+      ctx.save();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5 / sc;
+      ctx.setLineDash([6 / sc, 4 / sc]);
+      ctx.beginPath();
+      ctx.arc(x, y, 19, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     if (marker.name) {
       drawStyledLabel(ctx, marker.name, x, y + 22, getPreset('building'), {
         align: 'center',
@@ -1522,6 +1787,22 @@ function drawTexts(ctx, vp) {
     };
     // 批次C2：拖拽中跳过描边（3 倍文字成本），保留正文
     if (fast) style.stroke = { enabled: false, color: '#000000', width: 1 };
+
+    // 2026-12-23 选中高亮：估算包围盒（CJK 1em / 其余 0.56em，口径在 utils/areaHit.js）
+    if (selectedText.value?.id === label.id && !fast) {
+      const sc = Math.max(0.01, renderer.viewTransform.scale || 0.01);
+      const fz = Number(style.fontSize) || 16;
+      const bw = estimateTextWidth(label.text || '', fz) + 10 / sc;
+      const bh = fz * 1.2 + 6 / sc;
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 215, 0, 0.12)';
+      ctx.strokeStyle = '#FFD700';
+      ctx.lineWidth = 1.5 / sc;
+      ctx.setLineDash([5 / sc, 4 / sc]);
+      ctx.fillRect(x - bw / 2, y - bh / 2, bw, bh);
+      ctx.strokeRect(x - bw / 2, y - bh / 2, bw, bh);
+      ctx.restore();
+    }
 
     drawStyledLabel(ctx, label.text, x, y, style, {
       align: 'center',
@@ -1642,6 +1923,14 @@ function handleDragStart(wx, wy, button, shiftKey, ctrlKey, panTry) {
     return { mode: 'node', nodeId: 'zoneVertex:' + selectedZone.value.id };
   }
 
+  // 2026-12-23：选中道路的控制点拖拽（拖=改线；松手一条 undo，照 FMG Route Editor 的约定）
+  const rvHit = hitRouteVertex(wx, wy);
+  if (rvHit) {
+    routeDragSnapshot.value = { points: selectedRoute.value.points.map(p => ({ ...p })) };
+    routeVertexDrag.value = { routeId: selectedRoute.value.id, index: rvHit.index };
+    return { mode: 'node', nodeId: 'routeVertex:' + selectedRoute.value.id };
+  }
+
   const hit = hitTest(wx, wy);
   if (hit) {
     if (shiftKey || ctrlKey) {
@@ -1674,6 +1963,17 @@ function handleDragStart(wx, wy, button, shiftKey, ctrlKey, panTry) {
 
     renderer.requestRender();
     return { mode: 'node', nodeId: hit.id };
+  }
+
+  // 2026-12-23：选中区域的整块拖动（拖区域内部 = 平移整块；顶点仍可单独拖，见上）
+  if (selectedZone.value && !shiftKey && !ctrlKey && Array.isArray(selectedZone.value.points) && selectedZone.value.points.length >= 3
+      && pointInPolygon(wx, wy, selectedZone.value.points)) {
+    zoneMoveDrag.value = {
+      zoneId: selectedZone.value.id,
+      start: { x: wx, y: wy },
+      snapshot: { points: selectedZone.value.points.map(p => ({ ...p })) },
+    };
+    return { mode: 'node', nodeId: 'zoneMove:' + selectedZone.value.id };
   }
 
   if (!shiftKey && !ctrlKey) {
@@ -1716,6 +2016,30 @@ function handleDragMove(wx, wy, info) {
       }
       renderer.requestRender();
     }
+    return;
+  }
+
+  if (routeVertexDrag.value && selectedRoute.value) {
+    const p = selectedRoute.value.points[routeVertexDrag.value.index];
+    if (p) {
+      if (gridSnapEnabled.value) {
+        p.x = Math.round(wx / gridSize.value) * gridSize.value;
+        p.y = Math.round(wy / gridSize.value) * gridSize.value;
+      } else {
+        p.x = wx;
+        p.y = wy;
+      }
+      renderer.requestRender();
+    }
+    return;
+  }
+
+  if (zoneMoveDrag.value && selectedZone.value) {
+    const z = zoneMoveDrag.value;
+    const dx = wx - z.start.x;
+    const dy = wy - z.start.y;
+    selectedZone.value.points = z.snapshot.points.map(p => ({ x: p.x + dx, y: p.y + dy }));
+    renderer.requestRender();
     return;
   }
 
@@ -1771,6 +2095,35 @@ function handleDragEnd(wx, wy, info) {
     if (snapshot) {
       // 以 snapshot 为 oldSnapshot 提交：拖拽中被直接改写的 points 由 redo 重新落定，
       // undo 回滚到涂抹/绘制出的原始形状（一条命令，不是每个 mousemove 一条）
+      store.updateAreaZone(props.areaNode.id, zone.id, {
+        points: zone.points.map(p => ({ ...p })),
+      }, snapshot);
+      renderer.requestRender();
+    }
+    return;
+  }
+
+  if (routeVertexDrag.value && selectedRoute.value) {
+    const route = selectedRoute.value;
+    const snapshot = routeDragSnapshot.value;
+    routeVertexDrag.value = null;
+    routeDragSnapshot.value = null;
+    if (snapshot && info && info.didPan) {
+      // 以拖前快照为 oldSnapshot 提交（口径同区域顶点拖拽）：拖拽中被直接改写的 points 由 redo 重新落定
+      // 没真拖动（只是点了一下控制点）不提交 —— 否则每次点击都多一条空 undo
+      store.updateAreaRoute(props.areaNode.id, route.id, {
+        points: route.points.map(p => ({ ...p })),
+      }, snapshot);
+      renderer.requestRender();
+    }
+    return;
+  }
+
+  if (zoneMoveDrag.value && selectedZone.value) {
+    const zone = selectedZone.value;
+    const snapshot = zoneMoveDrag.value.snapshot;
+    zoneMoveDrag.value = null;
+    if (snapshot && info && info.didPan) {
       store.updateAreaZone(props.areaNode.id, zone.id, {
         points: zone.points.map(p => ({ ...p })),
       }, snapshot);
@@ -1890,14 +2243,14 @@ function handleCanvasClick(hit, wx, wy) {
     if (!selectedNodeIds.value.includes(hit.id)) {
       selectedNodeIds.value = [hit.id];
     }
-    selectedZone.value = null;
-  } else {
-    // P2-1：没点到子节点时看是否点在区域多边形内 → 进入该区域的顶点编辑态
-    const zone = hitZonePolygon(wx, wy);
-    selectedNode.value = null;
-    selectedNodeIds.value = [];
-    selectedZone.value = zone || null;
+    clearAreaSelection();
+    renderer.requestRender();
+    return;
   }
+  // 2026-12-23：选中道路时的控制点操作（点已有点=删点 / 点线=加点）先于重新点选（照 FMG Route Editor 约定）
+  if (selectedRoute.value && handleSelectedRouteClick(wx, wy)) return;
+  // 点谁选谁：文本 → 标记 → 道路 → 区域（按绘制顺序自上而下）；点空白 = 取消选择
+  selectAreaObject(pickAreaObjectAt(wx, wy));
   renderer.requestRender();
 }
 
@@ -1991,6 +2344,135 @@ function hitZoneVertex(wx, wy) {
     }
   }
   return best >= 0 ? { index: best, dist: bestD } : null;
+}
+
+// ── 2026-12-23：区域对象统一命中（文本 → 标记 → 道路 → 区域，按绘制顺序自上而下）──
+// 同类做法：FMG 单击地图对象即开该对象的编辑入口 / OFMP Select 工具点选（见 AREA_EDITOR_RESEARCH_20261223.md）
+function pickAreaObjectAt(wx, wy) {
+  const scale = Math.max(0.01, renderer.viewTransform.scale || 0.01);
+  const tPad = 4 / scale;
+  const texts = areaTexts.value;
+  for (let i = texts.length - 1; i >= 0; i--) {
+    const t = texts[i];
+    if (hitTextLabel(t, wx, wy, tPad)) return { kind: 'text', obj: t };
+  }
+  const markers = areaMarkers.value;
+  const mr = Math.max(16, 10 / scale);
+  for (let i = markers.length - 1; i >= 0; i--) {
+    const m = markers[i];
+    if (Math.hypot(wx - (m.x || 0), wy - (m.y || 0)) <= mr) return { kind: 'marker', obj: m };
+  }
+  const routes = areaRoutes.value;
+  const rr = 8 / scale;
+  for (let i = routes.length - 1; i >= 0; i--) {
+    if (nearestPolylineSegment(routes[i].points, wx, wy, rr)) return { kind: 'route', obj: routes[i] };
+  }
+  const zone = hitZonePolygon(wx, wy);
+  if (zone) return { kind: 'zone', obj: zone };
+  return null;
+}
+
+/** 把 pick 结果设为唯一选中（清掉节点选中与其它三类对象）；pick 为 null = 取消选择 */
+function selectAreaObject(pick) {
+  clearAreaSelection(pick ? pick.kind : null);
+  selectedNode.value = null;
+  selectedNodeIds.value = [];
+  if (!pick) return;
+  if (pick.kind === 'zone') selectedZone.value = pick.obj;
+  else if (pick.kind === 'route') selectedRoute.value = pick.obj;
+  else if (pick.kind === 'marker') selectedMarker.value = pick.obj;
+  else if (pick.kind === 'text') selectedText.value = pick.obj;
+}
+
+/** 选中道路的控制点命中（沿用区域顶点轮的口径：10 屏幕像素折算世界半径，取最近） */
+function hitRouteVertex(wx, wy) {
+  const r = selectedRoute.value;
+  if (!r || !Array.isArray(r.points) || r.points.length < 2) return null;
+  return hitPolylineVertex(r.points, wx, wy, vertexHitRadius());
+}
+
+/** 选中对象改名（区域/道路/标记的 name；文本的 text）——@change 时一条 undo */
+function renameSelectedAreaObject(value) {
+  const sel = areaObjectSelection.value;
+  const areaId = props.areaNode && props.areaNode.id;
+  if (!sel || !areaId) return;
+  const name = String(value == null ? '' : value).trim();
+  if (sel.kind === 'zone') {
+    if ((sel.obj.name || '') === name) return;
+    store.updateAreaZone(areaId, sel.obj.id, { name });
+  } else if (sel.kind === 'route') {
+    if ((sel.obj.name || '') === name) return;
+    store.updateAreaRoute(areaId, sel.obj.id, { name });
+  } else if (sel.kind === 'marker') {
+    if ((sel.obj.name || '') === name) return;
+    store.updateAreaMarker(areaId, sel.obj.id, { name });
+  } else if (sel.kind === 'text') {
+    if ((sel.obj.text || '') === name) return;
+    if (!name) return; // 文本不允许改成空串
+    store.updateAreaTextLabel(areaId, sel.obj.id, { text: name });
+  }
+  renderer.requestRender();
+}
+
+/** 删除选中对象（区域/道路/标记/文本），带确认；每类走 store 自带的一条 undo */
+function deleteSelectedAreaObject() {
+  const sel = areaObjectSelection.value;
+  const areaId = props.areaNode && props.areaNode.id;
+  if (!sel || !areaId) return;
+  if (store.isReadOnly) {
+    setSettlementMsg(store.readOnlyReason || '当前只读，不能删除', true);
+    return;
+  }
+  const label = sel.name ? `“${sel.name}”` : sel.kindLabel;
+  if (!confirm(`确定删除${sel.kindLabel}${label}？`)) return;
+  if (sel.kind === 'zone') {
+    store.removeAreaZone(areaId, sel.obj.id);
+  } else if (sel.kind === 'route') {
+    store.removeAreaRoute(areaId, sel.obj.id);
+  } else if (sel.kind === 'marker') {
+    store.removeAreaMarker(areaId, sel.obj.id);
+  } else if (sel.kind === 'text') {
+    store.removeAreaTextLabel(areaId, sel.obj.id);
+  }
+  clearAreaSelection();
+  renderer.requestRender();
+}
+
+/** 选中道路时点击的两件事（照 Azgaar FMG Route Editor 的约定：拖=改 / 点已有点=删 / 点线=加；自写实现）
+ *  返回 true 表示已处理（调用方不再走常规点选）。 */
+function handleSelectedRouteClick(wx, wy) {
+  const route = selectedRoute.value;
+  if (!route || !Array.isArray(route.points) || route.points.length < 2) return false;
+  const rv = hitRouteVertex(wx, wy);
+  if (rv) {
+    // 只剩 2 个点时不许再删（一条线至少要有两个顶点）
+    if (route.points.length < 3) return true;
+    const next = route.points.filter((_, i) => i !== rv.index).map(p => ({ ...p }));
+    store.updateAreaRoute(props.areaNode.id, route.id, { points: next });
+    renderer.requestRender();
+    return true;
+  }
+  const scale = Math.max(0.01, renderer.viewTransform.scale || 0.01);
+  const seg = nearestPolylineSegment(route.points, wx, wy, 8 / scale);
+  if (seg) {
+    const next = route.points.map(p => ({ ...p }));
+    next.splice(seg.index + 1, 0, { x: Math.round(seg.x * 100) / 100, y: Math.round(seg.y * 100) / 100 });
+    store.updateAreaRoute(props.areaNode.id, route.id, { points: next });
+    renderer.requestRender();
+    return true;
+  }
+  return false;
+}
+
+/** 简化选中道路的控制点（复用 OFMP simplifyPolylinePoints，容差 4 世界单位，一条 undo） */
+function simplifySelectedRoute() {
+  const route = selectedRoute.value;
+  const areaId = props.areaNode && props.areaNode.id;
+  if (!route || !areaId || !Array.isArray(route.points) || route.points.length < 4) return;
+  const next = simplifyPolylinePoints(route.points.map(p => ({ x: p.x, y: p.y })), 4);
+  if (next.length < 2 || next.length >= route.points.length) return;
+  store.updateAreaRoute(areaId, route.id, { points: next });
+  renderer.requestRender();
 }
 
 function finishZoneDrawing() {
@@ -2134,6 +2616,7 @@ function confirmAddPlace() {
 }
 
 function deleteSelected() {
+  if (areaObjectSelection.value) { deleteSelectedAreaObject(); return; }
   if (!selectedNode.value) return;
   if (!confirm(`确定删除“${selectedNode.value.name}”？`)) return;
   store.removeNode(selectedNode.value.id);
@@ -2353,6 +2836,11 @@ function handleKeydown(e) {
   }
 
   if (e.key === 'Delete' && !isEditingInput) {
+    // 2026-12-23：选中区域/道路/标记/文本时，Delete 删选中对象（一条 undo，带确认）
+    if (areaObjectSelection.value) {
+      deleteSelectedAreaObject();
+      return;
+    }
     if (selectedNodeIds.value.length > 1) {
       if (confirm(`确定删除选中的 ${selectedNodeIds.value.length} 个节点？`)) {
         for (const id of [...selectedNodeIds.value]) {
@@ -2367,7 +2855,10 @@ function handleKeydown(e) {
     }
   }
   if (e.key === 'Escape' && !isEditingInput) {
-    if (editMode.value) exitEditMode();
+    // Esc 先取消对象选择；没有选中对象时保持原行为（编辑模式退出 / 清节点选择）
+    if (areaObjectSelection.value) {
+      clearAreaSelection();
+    } else if (editMode.value) exitEditMode();
     else {
       selectedNode.value = null;
       selectedNodeIds.value = [];
@@ -2489,6 +2980,7 @@ defineExpose({ canvas, renderer });
 <style scoped>
 /* 复用之前定义的所有样式 */
 .area-map-container {
+  position: relative; /* 3D 地表覆盖层的定位上下文，避免浮层跑到全局顶栏底下 */
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -2582,6 +3074,72 @@ defineExpose({ canvas, renderer });
 }
 .settlement-preset:disabled { opacity: 0.5; cursor: default; }
 
+/* ===== 城市底稿参数面板（2026-12-23）=====
+   与 ScenarioMap 的生成类浮层（.gen-float）同口径：固定定位 + z-index 80 + 深色底（不跟主题切），
+   Teleport 到 body 后不吃容器作用域的裁剪/遮挡。 */
+.citybase-float {
+  position: fixed;
+  left: 50%;
+  top: 64px;
+  transform: translateX(-50%);
+  z-index: 80;
+  width: min(460px, calc(100vw - 96px));
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
+  color: #cbd5e1;
+  font-size: 12px;
+}
+.citybase-float .cb-head { display: flex; align-items: baseline; gap: 8px; }
+.citybase-float .cb-head strong { color: #f1f5f9; font-size: 13px; }
+.citybase-float .cb-sub { opacity: 0.65; font-size: 11px; }
+.citybase-float .cb-x {
+  margin-left: auto;
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 2px;
+}
+.citybase-float .cb-x:hover { color: #f1f5f9; }
+.citybase-float .cb-row { display: flex; align-items: center; gap: 8px; }
+.citybase-float .cb-row label { width: 64px; flex-shrink: 0; opacity: 0.85; }
+.citybase-float .cb-row input[type="range"] { flex: 1; min-width: 0; accent-color: #f59e0b; }
+.citybase-float .cb-val { width: 132px; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.citybase-float .cb-seed {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  background: #0f172a;
+  color: #e2e8f0;
+  border: 1px solid #475569;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.citybase-float .cb-btn {
+  padding: 4px 10px;
+  background: #334155;
+  color: #e2e8f0;
+  border: 1px solid #475569;
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.citybase-float .cb-btn:hover { background: #475569; }
+.citybase-float .cb-btn.primary { background: #d97706; border-color: #d97706; color: #0b1220; font-weight: 600; }
+.citybase-float .cb-btn.primary:hover { background: #f59e0b; }
+.citybase-float .cb-btn:disabled { opacity: 0.5; cursor: default; }
+.citybase-float .cb-warn { color: #fca5a5; line-height: 1.6; }
+.citybase-float .cb-actions { display: flex; gap: 8px; }
+.citybase-float .cb-note { opacity: 0.6; font-size: 11px; line-height: 1.6; }
+
 /* 与行星地图同款按钮基底（批次D4：此前缺失导致编辑入口退化为浏览器默认按钮样式） */
 .adopt-btn {
   padding: 6px 12px;
@@ -2601,6 +3159,20 @@ defineExpose({ canvas, renderer });
 
 .adopt-btn.ghost {
   background: transparent;
+}
+
+.area-form-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 8px;
+  border-right: 1px solid var(--nav-border);
+}
+.adopt-btn.active {
+  background: #e2f0e8;
+  border-color: #8bbda0;
+  color: #20513a;
+  font-weight: 600;
 }
 
 .edit-entry-btn {
@@ -2783,6 +3355,50 @@ defineExpose({ canvas, renderer });
   width: 100%;
   height: 100%;
 }
+
+/* 选中对象属性条（2026-12-23）：浮在画布上方居中（走主题变量；z-index 18，低于节点详情浮窗 20） */
+.area-obj-bar {
+  position: absolute;
+  left: 50%;
+  top: 10px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  padding: 6px 10px;
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  z-index: 18;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.area-obj-bar .obj-kind { color: var(--text-primary); font-weight: 600; }
+.area-obj-bar .obj-name {
+  width: 160px;
+  padding: 3px 6px;
+  font-size: 12px;
+  color: var(--text-primary);
+  background: var(--bg-secondary, #131a26);
+  border: 1px solid var(--border-color, #2d3646);
+  border-radius: 4px;
+}
+.area-obj-bar .obj-btn {
+  padding: 3px 8px;
+  font-size: 12px;
+  cursor: pointer;
+  color: var(--text-secondary);
+  background: var(--btn-bg);
+  border: 1px solid var(--nav-border);
+  border-radius: var(--radius-sm);
+}
+.area-obj-bar .obj-btn:hover { color: var(--text-primary); background: var(--btn-bg-hover); }
+.area-obj-bar .obj-btn.danger { color: #f87171; }
+.area-obj-bar .obj-btn:disabled { opacity: 0.5; cursor: default; }
+.area-obj-bar .obj-hint { opacity: 0.7; font-size: 11px; white-space: nowrap; }
 
 .node-detail-popover {
   position: absolute;

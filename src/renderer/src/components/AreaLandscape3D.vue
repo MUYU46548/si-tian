@@ -1,0 +1,399 @@
+<template>
+  <div class="area-landscape-3d" data-testid="area-landscape-3d">
+    <div class="landscape-bar">
+      <div class="landscape-title">
+        <Icon name="mountain" :size="15"/>
+        <span>{{ areaNode?.name || '区域' }} — 3D 地表</span>
+        <span class="landscape-stat" data-testid="landscape-stat">{{ statText }}</span>
+      </div>
+      <div class="landscape-controls">
+        <label class="landscape-field" title="林地的茂密程度">
+          <span>林地</span>
+          <input type="range" min="0" max="200" step="10" v-model.number="forestDensity"
+                 data-testid="landscape-forest"/>
+        </label>
+        <button class="landscape-btn" :class="{ active: showWater }"
+                data-testid="landscape-water" @click="showWater = !showWater"
+                title="显示或隐藏水系"><Icon name="droplet" :size="13"/> 水系</button>
+        <button class="landscape-btn" data-testid="landscape-back" @click="$emit('close')"
+                title="回到 2D 城市图，已画的内容原样保留"><Icon name="map" :size="13"/> 返回 2D</button>
+      </div>
+    </div>
+    <div ref="host" class="landscape-host" data-testid="landscape-canvas-host"></div>
+    <div v-if="error" class="landscape-error" data-testid="landscape-error">{{ error }}</div>
+  </div>
+</template>
+
+<script setup>
+/**
+ * AreaLandscape3D.vue —— 区域地图的 3D 地表形态（只读预览，不改变任何项目数据）
+ *
+ * 数据源与 2D 城市图完全同源：store.mapData[planetId].heightmap（行星裁切）。
+ * 3D 只是区域的一种呈现形态；关闭即销毁 three 资源，2D 城市底稿与手画对象不受影响。
+ *
+ * 算法内核自 Terrace Lab (XiaoQiGe7/godot-lowpoly-terrain, MIT, Copyright (c) 2026 BugMaker)
+ * 移植为纯 JS，见 src/renderer/src/utils/landscape/ 各文件头署名与出处。
+ */
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import Icon from './Icon.vue';
+import { BIOME_COLORS } from '../utils/biomeColors.js';
+import { sampleHeightmapRegion, buildTerrainGeometry } from '../utils/landscape/terrainGrid.js';
+import { generateFloraSites, chunkSites, treeDimensions } from '../utils/landscape/floraSites.js';
+import { computeHydrology } from '../utils/landscape/hydrology.js';
+
+const props = defineProps({
+  areaNode: { type: Object, default: null },
+  heightmap: { type: Object, default: null },
+});
+defineEmits(['close']);
+
+const host = ref(null);
+const error = ref('');
+const forestDensity = ref(100);
+const showWater = ref(true);
+const statText = ref('');
+
+let THREE = null;
+let renderer = null;
+let scene = null;
+let camera = null;
+let controls = null;
+let resizeObs = null;
+let raf = 0;
+let destroyed = false;
+let paused = false;
+let region = null;
+let lastHydro = null;
+let terrainGroup = null;
+let forestGroup = null;
+let waterGroup = null;
+let chunks = [];
+let lastEye = { x: Infinity, y: Infinity, z: Infinity };
+const DETAIL_RANGE = 260;
+const SHADOW_MARGIN = 6;
+
+function colorOf(hex) {
+  return new THREE.Color(hex);
+}
+
+function seedOf(node) {
+  const s = String((node && node.id) || (node && node.name) || 'city');
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0) % 999999 + 1;
+}
+
+function disposeObject(obj) {
+  if (!obj) return;
+  obj.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) {
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of ms) m.dispose();
+    }
+  });
+  if (obj.parent) obj.parent.remove(obj);
+}
+
+function buildTerrain() {
+  disposeObject(terrainGroup);
+  terrainGroup = new THREE.Group();
+  scene.add(terrainGroup);
+  if (!props.heightmap) return;
+  const center = props.areaNode?.coordinate || null;
+  region = sampleHeightmapRegion(props.heightmap, center, { cols: 34, rows: 34 });
+  if (!region) { error.value = '没有可用的地形高度数据'; return; }
+  const hydro = computeHydrology(region, { thermal: 2, runoff: 50 });
+  lastHydro = hydro;
+  // 用下切后的高度铺地形（河道是真实地形，不是贴上去的蓝线）
+  const geoData = buildTerrainGeometry({ ...region, h: hydro.elevation }, { elevationScale: 1 });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(geoData.positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(geoData.colors, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(geoData.normals, 3));
+  geo.setIndex(new THREE.BufferAttribute(geoData.indices, 1));
+  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  mesh.name = 'landscape-terrain';
+  terrainGroup.add(mesh);
+  buildWater(hydro);
+  buildForest();
+  updateStat();
+}
+
+function buildWater(hydro) {
+  disposeObject(waterGroup);
+  waterGroup = new THREE.Group();
+  scene.add(waterGroup);
+  if (!region || !showWater.value) return;
+  const span = region.spacing;
+  const x0 = region.originX;
+  const z0 = region.originY;
+  const mat = new THREE.MeshPhongMaterial({
+    color: colorOf(BIOME_COLORS.ocean),
+    transparent: true, opacity: 0.72, shininess: 60,
+    side: THREE.DoubleSide, depthWrite: false,
+  });
+  waterGroup.userData.mat = mat;
+  // 1) 海平面：铺满整块区域，低于海平面的地形自然透出
+  const sea = new THREE.Mesh(
+    new THREE.PlaneGeometry(region.cols * span, region.rows * span),
+    mat,
+  );
+  sea.rotation.x = -Math.PI / 2;
+  sea.position.set(x0 + (region.cols - 1) * span / 2, 0, z0 + (region.rows - 1) * span / 2);
+  waterGroup.add(sea);
+  // 2) 抬升河湖/水道：surface 高于下切后地面的格，铺一小片水面（抄 Terrace Lab surface 语义）
+  const surf = hydro && hydro.surface;
+  if (surf) {
+    const positions = [];
+    const indices = [];
+    let v = 0;
+    for (let r = 0; r < region.rows - 1; r++) {
+      for (let c = 0; c < region.cols - 1; c++) {
+        const k = r * region.cols + c;
+        const y = surf[k];
+        if (y <= hydro.elevation[k] + 0.05 || y <= 0.1) continue;
+        const x = x0 + c * span, z = z0 + r * span;
+        positions.push(x, y, z, x + span, y, z, x, y, z + span, x + span, y, z + span);
+        indices.push(v, v + 2, v + 1, v + 1, v + 2, v + 3);
+        v += 4;
+      }
+    }
+    if (v) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      g.setIndex(indices);
+      g.computeVertexNormals();
+      waterGroup.add(new THREE.Mesh(g, mat.clone()));
+    }
+  }
+}
+
+function buildForest() {
+  disposeObject(forestGroup);
+  forestGroup = new THREE.Group();
+  scene.add(forestGroup);
+  chunks = [];
+  if (!region || forestDensity.value <= 0) { updateStat(); return; }
+  const sites = generateFloraSites(region, {
+    seed: seedOf(props.areaNode),
+    density: forestDensity.value / 100,
+    minSpacing: region.spacing * 0.62,
+    elevationScale: 1,
+  });
+  const groups = chunkSites(sites, 48);
+  const trunkGeo = new THREE.CylinderGeometry(0.16, 0.26, 1, 5);
+  const crownGeo = new THREE.ConeGeometry(1, 1, 6);
+  const farGeo = new THREE.ConeGeometry(1, 1, 4);
+  const trunkMat = new THREE.MeshLambertMaterial({ color: '#664336' });
+  for (const ch of groups) {
+    const n = ch.sites.length;
+    const detail = new THREE.Group();
+    const far = new THREE.Group();
+    const trunk = new THREE.InstancedMesh(trunkGeo, trunkMat, n);
+    const crown = new THREE.InstancedMesh(crownGeo, new THREE.MeshLambertMaterial({ color: '#ffffff' }), n);
+    const low = new THREE.InstancedMesh(farGeo, new THREE.MeshLambertMaterial({ color: '#ffffff' }), n);
+    const dummy = new THREE.Object3D();
+    ch.sites.forEach((s, i) => {
+      const d = treeDimensions(s.species, s.scale, region.spacing);
+      const trunkH = d.height * 0.42;
+      dummy.position.set(s.x, s.y + trunkH / 2, s.z);
+      dummy.scale.set(d.reach * 0.14, trunkH, d.reach * 0.14);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      trunk.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(s.x, s.y + trunkH + d.height * 0.34, s.z);
+      dummy.scale.set(d.reach * 0.62, d.height * 0.72, d.reach * 0.62);
+      dummy.updateMatrix();
+      crown.setMatrixAt(i, dummy.matrix);
+      low.setMatrixAt(i, dummy.matrix);
+      const col = colorOf(s.tint);
+      crown.setColorAt(i, col);
+      low.setColorAt(i, col);
+    });
+    trunk.instanceMatrix.needsUpdate = true;
+    crown.instanceMatrix.needsUpdate = true;
+    low.instanceMatrix.needsUpdate = true;
+    if (crown.instanceColor) crown.instanceColor.needsUpdate = true;
+    if (low.instanceColor) low.instanceColor.needsUpdate = true;
+    detail.add(trunk, crown);
+    far.add(low);
+    forestGroup.add(detail, far);
+    chunks.push({ cx: ch.cx, cz: ch.cz, detail, far, detailed: true, count: n });
+  }
+  // 共享几何由多个 chunk 复用，统一在 forestGroup 上不重复 dispose 由 Three 内部处理
+  lastEye = { x: Infinity, y: Infinity, z: Infinity };
+  updateStat();
+}
+
+function updateStat() {
+  const n = chunks.reduce((s, c) => s + c.count, 0);
+  statText.value = region ? `${n} 株林地 · 网格 ${region.cols}×${region.rows}` : '无地形数据';
+}
+
+function updateLod() {
+  if (!camera || !chunks.length) return;
+  const e = camera.position;
+  if (Math.hypot(e.x - lastEye.x, e.y - lastEye.y, e.z - lastEye.z) < 1.0) return;
+  lastEye = { x: e.x, y: e.y, z: e.z };
+  for (const ch of chunks) {
+    const d = Math.hypot(e.x - ch.cx, e.y, e.z - ch.cz);
+    // 滞回 6m，避免相机在临界距离反复切换（抄 Terrace Lab TreeChunk.update）
+    const wantDetail = d < DETAIL_RANGE + (ch.detailed ? SHADOW_MARGIN : -SHADOW_MARGIN);
+    if (wantDetail !== ch.detailed) {
+      ch.detailed = wantDetail;
+      ch.detail.visible = wantDetail;
+      ch.far.visible = !wantDetail;
+    }
+  }
+}
+
+function resize() {
+  if (!host.value || !renderer || !camera) return;
+  const w = Math.max(1, host.value.clientWidth);
+  const h = Math.max(1, host.value.clientHeight);
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+
+function onVisibility() {
+  paused = document.hidden;
+  if (!paused) startLoop();
+}
+
+function startLoop() {
+  if (destroyed || raf) return;
+  const tick = () => {
+    raf = 0;
+    if (destroyed || paused) return;
+    if (controls) controls.update();
+    updateLod();
+    renderer.render(scene, camera);
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+}
+
+function disposeAll() {
+  if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  if (resizeObs) { resizeObs.disconnect(); resizeObs = null; }
+  if (controls) { controls.dispose(); controls = null; }
+  for (const g of [terrainGroup, forestGroup, waterGroup]) disposeObject(g);
+  terrainGroup = forestGroup = waterGroup = null;
+  chunks = [];
+  if (renderer) {
+    renderer.dispose();
+    renderer.forceContextLoss();
+    renderer = null;
+  }
+  scene = null;
+  camera = null;
+}
+
+async function init() {
+  try {
+    THREE = await import('three');
+    const mod = await import('three/examples/jsm/controls/OrbitControls.js');
+    if (destroyed) return;
+    const canvas = document.createElement('canvas');
+    canvas.className = 'landscape-canvas';
+    canvas.setAttribute('data-testid', 'landscape-canvas');
+    host.value.appendChild(canvas);
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    if ('outputEncoding' in renderer) renderer.outputEncoding = THREE.sRGBEncoding;
+    if ('toneMapping' in renderer) {
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+    }
+    scene = new THREE.Scene();
+    scene.background = colorOf('#dfeaf0');
+    camera = new THREE.PerspectiveCamera(45, 1, 0.1, 20000);
+    controls = new mod.OrbitControls(camera, canvas);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.maxPolarAngle = Math.PI * 0.48;
+    scene.add(new THREE.HemisphereLight('#eef2f7', '#b6ada0', 0.55));
+    const sun = new THREE.DirectionalLight('#fff6e2', 1.9);
+    sun.position.set(-180, 300, 220);
+    scene.add(sun);
+    const fill = new THREE.DirectionalLight('#dfe8f2', 0.35);
+    fill.position.set(200, 120, -180);
+    scene.add(fill);
+
+    buildTerrain();
+    const cx = region ? region.originX + (region.cols - 1) * region.spacing / 2 : 0;
+    const cz = region ? region.originY + (region.rows - 1) * region.spacing / 2 : 0;
+    const span = region ? (region.cols - 1) * region.spacing : 400;
+    controls.target.set(cx, 0, cz);
+    camera.position.set(cx + span * 0.62, span * 0.52, cz + span * 0.62);
+    controls.update();
+    resize();
+    if (typeof ResizeObserver !== 'undefined' && host.value) {
+      resizeObs = new ResizeObserver(() => resize());
+      resizeObs.observe(host.value);
+    }
+    document.addEventListener('visibilitychange', onVisibility);
+    startLoop();
+  } catch (e) {
+    error.value = `3D 地表加载失败：${(e && e.message) || e}`;
+  }
+}
+
+onMounted(init);
+onBeforeUnmount(() => { destroyed = true; disposeAll(); });
+
+watch(forestDensity, () => { if (scene && region) buildForest(); });
+watch(showWater, () => { if (scene && region) buildWater(lastHydro); });
+</script>
+
+<style scoped>
+.area-landscape-3d {
+  position: absolute;
+  inset: 0;
+  z-index: 90;
+  background: #dfeaf0;
+  display: flex;
+  flex-direction: column;
+  color: #1f2933;
+}
+.landscape-bar {
+  flex: none;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 14px;
+  background: #ffffff;
+  border-bottom: 1px solid #d5dfe6;
+}
+.landscape-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #1f2933;
+}
+.landscape-stat { font-size: 12px; font-weight: 400; color: #5c6b76; }
+.landscape-controls { display: flex; align-items: center; gap: 10px; }
+.landscape-field { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #3b4a54; }
+.landscape-field input { width: 96px; accent-color: #3b7d5a; }
+.landscape-btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  min-height: 28px; min-width: 64px; padding: 4px 10px;
+  border: 1px solid #c6d2da; border-radius: 5px;
+  background: #f7fafb; color: #26343d; font-size: 12px; cursor: pointer;
+}
+.landscape-btn:hover { background: #eaf2f5; }
+.landscape-btn.active { background: #e2f0e8; border-color: #8bbda0; color: #20513a; }
+.landscape-host { flex: 1; min-height: 0; position: relative; }
+.landscape-canvas { display: block; width: 100%; height: 100%; }
+.landscape-error {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  padding: 12px 18px; background: #fff4f2; color: #a33327;
+  border: 1px solid #ecc9c4; border-radius: 6px; font-size: 13px;
+}
+</style>

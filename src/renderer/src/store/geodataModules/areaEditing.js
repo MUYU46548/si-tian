@@ -142,11 +142,20 @@ export function createAreaEditingModule(ctx) {
     scheduleAutoSave();
   }
 
-  function updateAreaRoute(areaId, routeId, updates) {
+  function updateAreaRoute(areaId, routeId, updates, oldSnapshot = null) {
     if (!areaRoutes.value[areaId]) return;
     const route = areaRoutes.value[areaId].find(r => r.id === routeId);
     if (!route) return;
-    const oldState = { ...route };
+    // oldSnapshot：拖拽控制点时对象已被就地改写 —— 由调用方传拖前快照（口径同 updateAreaZone）；
+    // 不传时按 updates 的键从当前值兜底（数组做浅拷贝，防别名）
+    const oldState = {};
+    if (oldSnapshot) {
+      Object.assign(oldState, oldSnapshot);
+    } else {
+      for (const key of Object.keys(updates || {})) {
+        oldState[key] = Array.isArray(route[key]) ? route[key].map(p => ({ ...p })) : route[key];
+      }
+    }
     execute({
       type: 'update-area-route',
       label: '编辑道路',
