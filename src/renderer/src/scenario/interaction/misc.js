@@ -6,7 +6,7 @@
 
 import { DEFAULT_SCENARIO_GROUP } from '../../utils/scenarioGroups';
 import { buildSkeleton, conformToSkeleton } from '../../utils/provinceShape';
-import { clipPolylinesToCoast, clipSegmentToLand, MOUTH_OVERSHOOT } from '../../utils/coastline';
+import { clipPolylinesToCoast, clipSegmentToLand, splitPolylineAtWater, MOUTH_OVERSHOOT, MOUTH_PULLBACK } from '../../utils/coastline';
 import { collapseReversedRiverPoints } from '../../utils/riverRender';
 import { politicalOwnerRef } from '../../utils/scenarioTimeline';
 import { nextProvinceColor } from '../../utils/scenarioPalette';
@@ -39,6 +39,7 @@ export function createMiscActions(ctx) {
     rasterLayer,
     render,
     riverActiveNode,
+    riverWidthSeries,
     riverNodesForRender,
     scenarios,
     segmentHitsBox,
@@ -155,7 +156,70 @@ function getDisplayRivers() {
     // 2026-12-03（用户：「河流过穿入海」）：这里原来写死 `keepOvershoot: 8`（世界单位），
     // 158% 档 ≈ 12.6 屏幕像素 —— 每条入海河都拖出去一截。改成与导入河/手画河**同一个**
     // `MOUTH_OVERSHOOT`（0.6 ≈ 1px），河口仍然咬住海面，但不再捅进海里。
-    out = clipPolylinesToCoast(imported, mask.lookup, { keepOvershoot: MOUTH_OVERSHOOT }).list;
+    const clipped = clipPolylinesToCoast(imported, mask.lookup, { keepOvershoot: MOUTH_OVERSHOOT }).list;
+    // 🔴 2026-12-23（用户 12-14：「湖里有河流穿过是什么鬼……哪怕是里海也不该有河流从中间穿过」）：
+    //    `.map` 导入河（id 非 `river_` 前缀）此前只裁两端，中段过水照样横穿湖/海。
+    //    与 `river_*` / 生成河通路同一份 `splitPolylineAtWater` 口径（minRun 1、回缩 MOUTH_PULLBACK）。
+    //    实测 415 省旧 `desite` 底图：160 条导入河 → 折中心线+裁两端后 3 条 4 个水点
+    //    （river 190 中段过水 6.79 世界单位）；切开后 156 条、水点 0。
+    out = [];
+    for (const r of clipped) {
+      const src = r.points || [];
+      const parts = splitPolylineAtWater(src, mask.lookup, { minRun: 1, pullBack: MOUTH_PULLBACK });
+      if (!parts.length) continue;
+      if (parts.length === 1) { out.push({ ...r, points: parts[0] }); continue; }
+      // 🔴 河宽语义：拆段后不能各自当“新河”重算（下游段会在切口处又从源头细起）。
+      //   先按整条原河算逐点宽度，再按每段在原河弧长上的区间取 33 个样点存成 `widths`
+      //   （drawRiversLayer 的 riverWidthSeries 会按 widths 沿曲线重建）。
+      let fullW = null;
+      if (typeof riverWidthSeries === 'function') {
+        try { fullW = riverWidthSeries(r, src); } catch (_) { fullW = null; }
+      }
+      const cum = new Float64Array(src.length);
+      for (let i = 1; i < src.length; i++) {
+        cum[i] = cum[i - 1] + Math.hypot(src[i].x - src[i - 1].x, src[i].y - src[i - 1].y);
+      }
+      const total = cum[src.length - 1] || 1;
+      // 点 p 在原河折线上的弧长比例（投影到最近线段）
+      const fracOf = (p) => {
+        let best = Infinity, bestF = 0;
+        for (let i = 1; i < src.length; i++) {
+          const ax = src[i - 1].x, ay = src[i - 1].y, bx = src[i].x, by = src[i].y;
+          const dx = bx - ax, dy = by - ay;
+          const l2 = dx * dx + dy * dy;
+          let t = l2 > 0 ? ((p.x - ax) * dx + (p.y - ay) * dy) / l2 : 0;
+          t = t < 0 ? 0 : (t > 1 ? 1 : t);
+          const qx = ax + dx * t, qy = ay + dy * t;
+          const d2 = (p.x - qx) * (p.x - qx) + (p.y - qy) * (p.y - qy);
+          if (d2 < best) { best = d2; bestF = (cum[i - 1] + Math.sqrt(l2) * t) / total; }
+        }
+        return bestF;
+      };
+      const fullAt = (u) => {
+        if (!fullW || fullW.length < 2) return null;
+        const target = u * total;
+        let lo = 0, hi = src.length - 1;
+        while (lo + 1 < hi) { const mid = (lo + hi) >> 1; if (cum[mid] <= target) lo = mid; else hi = mid; }
+        const span = cum[hi] - cum[lo] || 1;
+        const t = Math.max(0, Math.min(1, (target - cum[lo]) / span));
+        const a = Number(fullW[lo]) || 0, b = Number(fullW[hi]) || 0;
+        return a + (b - a) * t;
+      };
+      for (let k = 0; k < parts.length; k++) {
+        const piece = parts[k];
+        const pieceObj = { ...r, id: `${r.id}_p${k + 1}`, points: piece };
+        if (fullW) {
+          const u0 = fracOf(piece[0]), u1 = fracOf(piece[piece.length - 1]);
+          const ws = [];
+          for (let j = 0; j < 33; j++) {
+            const w = fullAt(u0 + (u1 - u0) * (j / 32));
+            if (w != null) ws.push(w);
+          }
+          if (ws.length >= 2) pieceObj.widths = ws;
+        }
+        out.push(pieceObj);
+      }
+    }
   }
   st.displayRiverCache = { terrain, rivers, out };
   return out;

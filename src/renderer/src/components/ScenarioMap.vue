@@ -5306,6 +5306,7 @@ const { ctxDeleteProvince, clearAllScenarios, getAutoRiverNetwork, getDisplayRiv
   rasterLayer,
   render,
   riverActiveNode,
+  riverWidthSeries,
   riverNodesForRender,
   scenarios,
   segmentHitsBox,

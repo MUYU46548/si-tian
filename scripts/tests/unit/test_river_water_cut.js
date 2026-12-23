@@ -21,6 +21,8 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const COAST = path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'coastline.js');
 const FEATURES = path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'layers', 'features.js');
+const MISC = path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'interaction', 'misc.js');
+const MAP = path.join(ROOT, 'src', 'renderer', 'src', 'components', 'ScenarioMap.vue');
 
 const results = [];
 function check(name, fn) {
@@ -96,6 +98,21 @@ async function main() {
       'features.js 里 dropped（整条在水里）没有跳过 —— 那条河会照旧画在海面上');
     assert(!/coastDroppedKept/.test(src), '还留着旧的 coastDroppedKept 口径（画着不删）');
     return 'dropped → 不画';
+  });
+
+  check('⑦ 导入河（.map / 非 river_ 前缀）也切中段：getDisplayRivers 调用了它（2026-12-23）', () => {
+    const src = read(MISC);
+    assert(/function getDisplayRivers/.test(src), 'misc.js 缺 getDisplayRivers');
+    assert(/splitPolylineAtWater\s*\(/.test(src), 'getDisplayRivers 没调用 splitPolylineAtWater（中段仍横穿湖/海）');
+    assert(/minRun:\s*1,\s*pullBack:\s*MOUTH_PULLBACK/.test(src),
+      '导入河中段切水口径不是 minRun 1 + MOUTH_PULLBACK');
+    // 2026-12-23 河宽语义：拆段要按整条原河的 width series 取样，不能拆完各自从源头重算
+    assert(/riverWidthSeries\s*\(r,\s*src\)/.test(src), '导入河拆段没按整条原河取 widths');
+    assert(/pieceObj\.widths\s*=\s*ws/.test(src), '导入河拆段没把取样的 widths 写到分段');
+    const map = read(MAP);
+    assert(/createMiscActions\(\{[\s\S]{0,4000}?riverWidthSeries,/.test(map),
+      'ScenarioMap 没把 riverWidthSeries 传给 createMiscActions');
+    return '导入河也切中段';
   });
 
   const failed = results.filter((r) => !r.ok);
