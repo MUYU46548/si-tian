@@ -68,6 +68,7 @@
 ## 5. 与 cityPlan / 产品的关系（本轮接线到哪）
 
 - **已接**：`cityDoc.js` 消费 `cityPlan.generateCityBlocks`；`cityDocRender.js` 只吃文档（不依赖 cityPlan）；`scripts/gen-city-doc.mjs` 跑通“生成 → 校验 → JSON → Canvas 预览”（`build/round-1222-citydoc/preview.png` 人眼确认）。
+- **参数化（2026-12-23）**：`extent` / `roadSep` / `seed` 已从 AreaMap“城市底稿”按钮里的写死值（300 / 60 / 区域 id）改为浮层面板可调；参数只在视图会话内按区域记、不写盘（不扩 `.sitian` schema）。详见 `MAP_VIEW_ROUTE_20261214.md` §七“城市底稿参数化”。
 - **还没接**：见下方 12-22 修正——城市 = 区域地图的**一种**底稿预设（密集城市档），**不**新建视图/store 容器/顶层落盘；野外自然/空白手画是另外的预设，本生成器不冒充。
 - **~~落盘规划（2026-12-22 修订：多形态容器）~~ 已作废（12-22 晚）**：`.sitian` 顶层加 `cities: { [cityId]: cityVariantSet }` 的设想已撤回。原因：城市节点下钻进的是现有 `area` 层（不是新视图级），cityDoc 的结构与 AreaMap 的 zones/routes/markers/labels 同构——生成结果应转成现有容器，不另建顶层。下面的 cityVariantSet 描述保留作历史痕迹，**勿照做**。
   - **cityVariantSet**（一城多形态，暮雨 12-22 拍板）：

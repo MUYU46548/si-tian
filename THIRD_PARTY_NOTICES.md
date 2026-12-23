@@ -128,11 +128,13 @@ street furniture, roof ridges) not present upstream.
 
 原型**不进应用安装包**（`package.json` 的 `build.files` 不含 `prototype/`），MIT 全文见第 6 节。
 
-## 9. OFMP（三模块整目录照搬）— MIT + ODbL + CC BY 4.0
+## 9. OFMP（整仓 + 两纯几何模块进产品）— MIT + ODbL + CC BY 4.0
 
-2026-12-19 暮雨拍板「能搬的都搬进来，禁止重复发明（还烂）。注意版权声明」：
+2026-12-19 暮雨拍板「能搬的都搬进来，禁止重复发明（还烂）。注意版权声明」；
+2026-12-23 暮雨追加「能复制代码的当然要全部复制啊」：
 从 [ofoa/OFMP](https://github.com/ofoa/OFMP) 源码（MIT，Copyright (c) 2026 ofoa）
-**整目录照搬三个独立模块**到 `vendor/ofmp/`，保留全部原始 LICENSE / ATTRIBUTION / SOURCES / DATA-PROCESSING 文件。
+先整目录照搬三个独立模块，再**整仓复制编辑器核心**（`vendor/ofmp/core/`，去掉 `.git` 的 1330 文件 / 74MB，
+逐文件保留上游原样与全部 LICENSE / ATTRIBUTION / SOURCES 文件）。
 源证浅克隆在 `build/ofmp-probe/`（不进版本视野）；`vendor/` **不在 `package.json#build.files` 白名单，不进安装包**。
 
 | 本仓目录 | 上游来源 | 文件/体积 | 性质 | 数据许可 |
@@ -140,6 +142,9 @@ street furniture, roof ridges) not present upstream.
 | `vendor/ofmp/name-generator/` | `src/name_generator/` | 25 文件 / 6.8MB | 整目录照搬（中日 + 6 类拉丁地名生成，多时代词表） | 词库 GeoNames **CC BY 4.0**；TGAZ 历史地名 **CC0-1.0**；中文城区 OSM 补充 **ODbL-1.0**；详见 `vendor/ofmp/name-generator/SOURCES.md` |
 | `vendor/ofmp/building/` | `src/building/` | 68 文件 / 35MB | 整目录照搬（8 风格 OSM 街区模板匹配建筑生成：china/japan/europe/north-america + global-commercial/office/industrial/mixed-residential） | 模板数据 © OpenStreetMap contributors，**ODbL-1.0**；详见 `vendor/ofmp/building/ATTRIBUTION.md`；vendored polygon-clipping 0.15.7（MIT+splaytree+robust-predicates+Apache-2.0 TS 辅助），许可全文在 `vendor/ofmp/building/src/vendor/` |
 | `vendor/ofmp/style-presets/` | `assets/style-presets/` | 8 文件 / 2.6MB | 整目录照搬（OSM/Gray/Bright/Dark 四套样式） | OSM Carto **CC0-1.0** + Maki + Temaki，各自许可全文在同目录 `*-LICENSE.txt` / `*.md` |
+| `vendor/ofmp/core/` | OFMP 仓库整仓（不含 `.git`） | 1330 文件 / 74MB | 2026-12-23 整仓照搬（编辑器核心 `src/editor` 316 文件 / 13MB + `src/smart-roads` / `src/geometry-native` / `src/planet` / `assets` / `docs` 等）；内含第三方依赖的各自许可全文（`src/vendor/*-LICENSE*`、`assets/vendor/*/LICENSE` 等） | 主代码 MIT；其中数据/素材沿用各自原始许可，**不随包分发、不进 `src/renderer/`** |
+| `src/renderer/src/utils/ofmp/line-math.js` | `vendor/ofmp/core/src/editor/geometry/line-math.js` | 135 行 | 原样复制进产品（纯几何算法，无数据资产）：`AreaMap` 的道路最近线段/加点命中经 `utils/areaHit.js` 复用其 `nearestOnPoints` | **MIT**（文件头已带 Copyright (c) 2026 ofoa 声明） |
+| `src/renderer/src/utils/ofmp/simplify.js` | `vendor/ofmp/core/src/editor/geometry/simplify-kernel.js` | 85 行 | 复制进产品（纯 JS 简化算法）；唯一改动：不引上游 WASM 加速入口，改为返回 null 走原文件的纯 JS 回退（结果一致）；用于「简化道路」按钮 | **MIT**（文件头已带 Copyright (c) 2026 ofoa 与改动说明） |
 | `vendor/ofmp/LICENSE` | `LICENSE` | MIT 全文 | 主代码许可 | Copyright (c) 2026 ofoa |
 
 ```
@@ -171,10 +176,11 @@ SOFTWARE.
 - GeoNames（CC BY 4.0，地名词库）：<https://www.geonames.org/export/>
 - Harvard TGAZ（CC0-1.0，历史地名字符）：<https://gis.harvard.edu/temporal-gazetteer>
 
-**边界**：这次只搬源码资产，**产品侧未接线**（不读 `vendor/` 任何文件）。
-一旦接线进 `src/renderer/`（随包分发），必须：① 把上述署名提到 `版权与许可证.md` 与随包 `THIRD_PARTY_NOTICES.txt`；
-② 确认产品数据流吃得下 ODbL 数据形状（暮雨红线：**产品模块只吃本公司代码写出的数据形状**）——
-届时需把 OFMP 的 OSM 模板转成司天自造形状，或只保留算法不分发原始数据。
+**边界**：`vendor/ofmp/` 整仓是源码资产，**产品侧只接线两个纯几何 MIT 模块** `src/renderer/src/utils/ofmp/{line-math.js,simplify.js}`
+（算法无数据资产，文件头已带 MIT 署名；`vendor/` 本身不进安装包、不被 `src/renderer/` 直接 import）。
+其余核心模块（如 `node-edit.js` / `affine-selection.js` / `area-operations.js`）依赖 OFMP 的 `p.nodes` / `p.features` 形状（含 OSM 语义），
+要接线进产品需先做「司天自造形状 → 算法入参」的适配层，符合暮雨红线「产品模块只吃本公司代码写出的数据形状」；
+ODbL 模板数据继续只留 `vendor/`，不进 `src/renderer/`。
 
 ## 10. 观感参考（未复制代码）
 
@@ -182,3 +188,17 @@ SOFTWARE.
 - **Watabou MFCG**：只作量级水平尺，未复制代码。
 - **Magna Urbis**（AGPL-3.0）：只读 README 分层思想（架构对标），**未复制代码**（AGPL 不入本仓）。
 - **EU4 / Paradox** 截图：只作观感参考，不随包分发（`refs/src` 在 `.gitignore`）。
+
+## 11. Terrace Lab / godot-lowpoly-terrain — MIT
+
+2026-12-23 暮雨抓到的 3D 地表景观竞品，按“能复制代码的全部复制、注意版权声明”整仓复制：
+从 [XiaoQiGe7/godot-lowpoly-terrain](https://github.com/XiaoQiGe7/godot-lowpoly-terrain)
+复制除 `.git` 外的全部文件到 `vendor/lowpoly-terrain/`（**67 文件 / 1.5MB**，含 `Scripts/` 17 个 GDScript 4061 行、
+`Scenes/`、`Shaders/`、`Tests/`、`docs/`、`README.md` / `README.zh-CN.md` / `CHANGELOG.md` / `ROADMAP.md` / `project.godot`）。
+上游许可：**MIT License, Copyright (c) 2026 BugMaker**，全文原样保留在 `vendor/lowpoly-terrain/LICENSE`。
+源证浅克隆在 `build/lowpoly-probe/`（不进版本视野）。
+
+**边界**：`vendor/` 不在 `package.json#build.files` 白名单，不进安装包，也不被 `src/renderer/` 直接 import。
+如后续把其中算法（自然世界 Voronoi+CA、热力侵蚀、Priority-Flood+D8、植被间距/分块 LOD、地形笔刷）移植进产品，
+须在移植文件头保留 `Copyright (c) 2026 BugMaker` 的 MIT 声明，且输入只吃司天自造的数据形状（暮雨红线），
+不引入 Godot 运行时或上游 `.lpmap` 格式。

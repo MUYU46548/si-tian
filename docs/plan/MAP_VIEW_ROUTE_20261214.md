@@ -155,3 +155,32 @@
 - **写入契约**：只替换 `citydoc-` 前缀对象（`isCityDocLayer`），用户手画 zone/route/marker/text 保留；重生成先 `confirm` 列明将替换多少块。走 `execute()`（自带写闸门），不登记 `MEMORY_WRITE_CALLSITES`。
 - **验证**：`scripts/tests/drill_area_city_base.py`（副本 roundtrip → 乐园星 → 丰竹镇）：点按钮 0→118 街区/20 道路、undo→0、redo→118、重生成 118→118（不叠加）；截图 `build/verify-area-citybase-1222/citybase-after.png` 人眼确认（橙色道路+浅色街区叠在地形底图上）。`test_undefined_identifiers` 9/9。
 - **未做**：野外自然预设细化（只裁切地形，无植被/水系细化）；房子建 building 子节点（可选，现有 `citydoc-` 街区已能展示）。
+
+### 城市底稿参数化（2026-12-23）
+
+- **问题**：12-22 版“城市底稿”按钮把 `extent: 300` / `seed: area.id` 写死在回调里 —— 用户不能换规模、不能换布局。
+- **做法**：“城市底稿”按钮改为只开浮层面板（`data-testid="area-citybase-panel"`，Teleport 到 body + 固定定位 + z-index 80，与 ScenarioMap 生成类浮层同口径），三参数：
+  - 城市半径（`extent`，滑杆 150–600 步 50，默认 300；读数同时显示直径）
+  - 街巷间距（`roadSep`，滑杆 30–100 步 5，默认 60；越小越密）
+  - 种子（文本框，默认 = 区域 id，带“换一个”随机 6 位数字；面板标“同种子 + 同参数 = 同一座城”）
+  - 点“生成”才写入：`generateCityDoc({seed, extent, roadSep})` → `cityDocToArea` → `store.replaceAreaCityBase`（一条 undo，仍 `confirm` 列明替换 N 块、保留手画对象）；生成后面板自动收起。
+- **参数不写盘**：只在 AreaMap 组件会话内按区域记（切区域不串、重开项目回默认）——不扩 `.sitian` schema（延续 12-22“整份替换、不加覆盖标记”拍板）。
+- **验证**：`drill_area_city_base.py`（更新）：面板默认 300 / 60 / 区域 id → 生成 118 街区 20 道路 → undo 0 / redo 118 → 换种子生成 143/24（布局签名变）→ 半径 500 生成 341/42 → 同参数再生成 341/42 且布局签名逐字节相同（可复现）；“生成”按钮 `elementFromPoint` 命中；截图 `build/verify-area-citybase-1223/`（面板 / 默认 / 换种子 / 半径 500）。源码守卫 `test_area_city_base_panel.js` 7/7（面板与控件 / 按钮改绑 openCityBasePanel / 无写死 extent:300 / 按钮有文字 / 零工程术语 / 负向探针）。
+
+### 区域地形底图格栅修复（2026-12-23）
+
+- **现象**（暮雨看截图指出）：区域地形底图整片是 14.4 单位的细网格 —— “为什么如此多的网格？格栅可是万恶之源”。
+- **根因**：`AreaMap.drawTerrainBase` 逐格 `fillRect(c.x, c.y, c.size + 1, c.size + 1)` 且 `globalAlpha = 0.85` —— 接缝重叠 1 个世界单位、alpha 叠两遍 → 每格边缘亮一条线。像素实测：纯绿区 `(162,194,84)` 基色上每 7.7px 一条 `(171,205,88)` 亮线（= spacing 14.4 × 视口缩放 0.53，重叠 1 单位）。同 CITY 原型 HANDOFF §6.30 的坑（半透明 fillRect 不许 step+1 重叠）。
+- **修法**：裁切单元 → 1 格 1 像素离屏小图（cols×rows，按裁剪 key + heightmap 引用缓存）→ `drawImage` 一次放大（`imageSmoothingEnabled = true`，双线性平滑）；0.85 alpha 只对整层施一次，不再叠；假 ctx 退回逐格不重叠。
+- **验证**：`drill_area_city_base.py` 重跑 PASS；修复后纯绿区像素全为 `(155,186,82)`（无周期亮线），截图 328KB → 180KB；新增 `test_area_terrain_draw.js` 4/4（禁 c.size+1 重叠 + 必须走离屏小图 drawImage + 负向探针）。
+
+### 区域多形态：3D 地表（2026-12-23）
+
+- **暮雨定调**：区域地图可有多种形态，**3D 只是其中一种，已有的 2D 城市图不能丢**；并抓到 3D 地表竞品 Terrace Lab（`XiaoQiGe7/godot-lowpoly-terrain`，MIT，Copyright 2026 BugMaker）。
+- **复制与版权**：整仓复制 `vendor/lowpoly-terrain/`（67 文件 / 1.5MB，MIT 全文保留，源证 `build/lowpoly-probe/`）；登记 `refs/SOURCES.md` #14、`THIRD_PARTY_NOTICES.md` §11。上游 GDScript 不可直跑，逐函数移植为纯 JS，每个文件头保留 MIT 署名与上游出处：
+  - `src/renderer/src/utils/landscape/terrainGrid.js`（区域裁切 / 三角网格 / 法线 / 顶点色，颜色唯一口 `biomeColors.js`）
+  - `src/renderer/src/utils/landscape/floraSites.js`（群系→树种、最小间距、坡度/水面筛选、48m 分块）
+  - `src/renderer/src/utils/landscape/hydrology.js`（热力侵蚀 + Priority-Flood 最小堆 + D8 汇流 + 河道下切）
+- **接线**：`AreaMap.vue` header 增形态切换（`area-form-2d` / `area-form-3d`，默认 2D，`areaForm` 只在会话内，不写盘、不碰 zone/route/undo）；3D 形态覆盖 `AreaLandscape3D.vue`（three 动态 import + OrbitControls + 地形网格 + 水面 + 林地 InstancedMesh 分块 LOD，关闭即销毁）。输入只吃司天 `heightmap.{h,biome,grid}`。
+- **验证**：`test_landscape_core.js` 7/7、`test_area_landscape_form.js` 6/6、`test_system3d_scene.js` 28/28（新组件进 three 白名单）、toolbar 4/4、undef 9/9、quote 4/4；`drill_area_landscape_3d.py` 全 PASS：丰竹镇 2D 城市底稿 118 街区/20 道路 → 切 3D → 回 2D 布局签名逐字节不变；风云线（真实陆地）3D 长出 **157 株林地**，林地滑块 0/200 可控，工具栏未被顶栏遮挡；截图 `build/verify-area-landscape-1223/`。
+- **已知差距（不冒充完成）**：① 3D 网格直接读行星 14.4 单位/格高度场且未细分，陆地只占 17.5%，观感仍偏平（见 `landscape-3d-forest.png`）；② 尚未移植 Terrace Lab 的树形几何/灌木/木桥营地/地形笔刷；③ 区域高分辨率地形细化即文档中的“野外自然预设细化”，是达到该类景观观感的前置条件。
