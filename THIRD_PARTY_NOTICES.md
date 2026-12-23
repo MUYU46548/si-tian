@@ -116,14 +116,16 @@ THIS SOFTWARE.
 | `parcelsOf` | `src/settlement/wards.ts` subdivide | 语义移植（Vanegas 2012 思路） |
 | `buildLandmarks` / `drawYamen` / `drawTemple` / `drawMarket` / `drawTower` | `src/settlement/landmarkWards.ts`、`compose/chinese.ts`、`zoning.ts` | 语义移植 |
 | `drawRoofRidges` / `drawCurbs` / 行道树 | `src/render/settlementMap.ts`（roofLines / pal.curb / treeLayers）、`generate.ts avenueTrees` | 语义移植 |
+| `src/renderer/src/utils/provinceGen/plates.js`（2026-12-23） | `src/gen/terrain.ts` 板块段（buildTerrain：扭曲 Voronoi 板块 / 汇聚造山 / 离散裂谷 / 洋中脊 / 陆洋板块偏置 / 最佳候选采样 + Fisher–Yates） | 语义移植（TS→JS；适配司天 cells 0..100 标尺；噪声改用本仓 `provinceGen/noise.js` 的值噪声 fBm） |
+| `src/renderer/src/utils/provinceGen/coupledErosion.js`（2026-12-23） | `src/gen/erosion.ts#streamPowerErosion`（填洼 → 最陡下降受水点 → 拓扑序汇水面积 → 隐式解 dh/dt = U − K·A^m·S → 坡面扩散） | 语义移植（TS→JS；在司天 cells 的 Voronoi 邻居图上自写，不是规则栅格；面积/距离按 `REF_SPACING` 归一化并适配 0..100 高度标尺） |
 
 ```
 Copyright (c) 2026 Jianqi Pan
 Licensed under the MIT License.
 Source: https://github.com/Jannchie/cartographer
-Modifications: TypeScript → single-file HTML/JS prototype; explicit hashed RNG (ihash) instead of
-upstream rng objects; pixel-space step constants; added SiTian-specific layers (rectified blocks,
-street furniture, roof ridges) not present upstream.
+Modifications: TypeScript → single-file HTML/JS prototype (city) and JS cells modules (world plates + coupled uplift/stream-power erosion);
+explicit hashed RNG (ihash / mulberry32) instead of upstream rng objects; pixel-space step constants;
+added SiTian-specific layers (rectified blocks, street furniture, roof ridges) not present upstream.
 ```
 
 原型**不进应用安装包**（`package.json` 的 `build.files` 不含 `prototype/`），MIT 全文见第 6 节。

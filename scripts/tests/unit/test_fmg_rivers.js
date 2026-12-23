@@ -390,6 +390,21 @@ async function main() {
     ok('a25 只有一条支流时不动它（收口只在“同点”才触发）',
       st5.declumped === 0 && t5.x === 50 && t5.y === 0,
       `declumped=${st5.declumped} tail=(${t5.x},${t5.y})`);
+
+    // 长直主干没有中间顶点：advanceToVertex 那一侧够不到下一个顶点（旧实现 no-room），
+    // 2026-12-23 局部平面化兜底沿主干线段找落点，仍必须把两条支流错开且不横穿。
+    const T6 = { id: 30, discharge: 100, points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] };
+    const A6 = { id: 31, discharge: 10, points: [{ x: 50, y: -20 }, { x: 50, y: 0 }] };
+    const B6 = { id: 32, discharge: 5, points: [{ x: 50, y: 20 }, { x: 50, y: 0 }] };
+    const st6 = R.weldRiverJunctions([T6, A6, B6], { spacing: 8 });
+    const tA6 = A6.points[A6.points.length - 1];
+    const tB6 = B6.points[B6.points.length - 1];
+    const sep6 = Math.hypot(tA6.x - tB6.x, tA6.y - tB6.y);
+    ok('a26 同点汇入兜底：主干没有可挪顶点时仍沿主干错开 ≥ gap',
+      st6.declumped >= 1 && sep6 >= 1.6 - 1e-6
+      && Math.abs(tA6.y) < 1e-6 && Math.abs(tB6.y) < 1e-6
+      && B6.parent === 30,
+      `declumped=${st6.declumped} 间距=${sep6.toFixed(2)} parent=${B6.parent} A=(${tA6.x},${tA6.y}) B=(${tB6.x},${tB6.y})`);
   }
 
   // ⑦e 河宽量纲（2026-11-04 第二十二修）：生成河存的是**相对量纲**，必须按本图最宽归一化，

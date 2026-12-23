@@ -125,6 +125,24 @@
                 <option v-for="k in baseMapKeys" :key="k" :value="k">{{ k }}</option>
               </select>
             </div>
+            <!-- 2026-12-23（用户：“生成器参数尽量全部暴露”）：一键生成的两个写死值（360 省 / 14 势力）改成可调；默认不变 -->
+            <div class="mt-2 flex flex-wrap items-center gap-3" data-testid="simple-gen-params">
+              <label class="text-xs text-slate-400">省数
+                <input
+                  type="number" min="60" max="3000" step="20" :disabled="!!busy"
+                  class="ml-1 w-24 rounded-md border border-slate-600 bg-slate-800 px-2 py-1 text-xs text-slate-100"
+                  data-testid="simple-gen-provinces" v-model.number="genProvinces"
+                />
+              </label>
+              <label class="text-xs text-slate-400">势力数
+                <input
+                  type="number" min="2" max="300" step="1" :disabled="!!busy"
+                  class="ml-1 w-20 rounded-md border border-slate-600 bg-slate-800 px-2 py-1 text-xs text-slate-100"
+                  data-testid="simple-gen-polities" v-model.number="genPolities"
+                />
+              </label>
+              <span class="text-xs text-slate-500">默认 360 省 / 14 势力；更多参数到完整模式的“现成模板 → 高级参数”</span>
+            </div>
             <div class="mt-3 flex flex-wrap items-center gap-2">
               <button
                 class="rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
@@ -267,6 +285,14 @@ const newName = ref('我的第一张地图');
 const fileInput = ref(null);
 /** 简易模式自己挑的底图（只在本次打开期间有效；不写任何持久化偏好） */
 const pickedKey = ref('');
+/** 一键生成的数量（2026-12-23：从写死的 360/14 改成可调；默认保持原值，点一下照旧出图） */
+const genProvinces = ref(360);
+const genPolities = ref(14);
+function clampGenCount(v, min, max, fallback) {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
 
 const readOnly = computed(() => !!store.isReadOnly);
 const readOnlyReason = computed(() => String(store.readOnlyReason || '只读：未打开项目'));
@@ -448,8 +474,8 @@ async function generateNow() {
     // 以前这里调 `generateLandmass`（Voronoi 凸块铺底），与 FmgPanel 的 cells 是两套世界，
     // 形状/名字/势力的口径都不一样。现在统一走 `store.generateWorld`（内部 = generateCellsProvinces）。
     const r = await store.generateWorld(key, {
-      provinces: 360,
-      polities: 14,
+      provinces: clampGenCount(genProvinces.value, 60, 3000, 360),
+      polities: clampGenCount(genPolities.value, 2, 300, 14),
       onProgress: (p) => { message.value = (p && p.message) || '正在生成…'; },
     });
     if (!r || r.ok === false) {

@@ -61,7 +61,7 @@ async function main() {
   fs.mkdirSync(path.join(TMP, 'fmg'), { recursive: true });
   // 2026-12-15 修 fixture：`terrain.js` 现在 import './genDefaults.js'（生成参数表），名单漏了它
   // → 用例从那天起就「模块找不到」自己崩溃（不是产品红）。
-  for (const f of ['cells.js', 'heap.js', 'genDefaults.js', 'terrain.js', 'provinces.js', 'borders.js', 'polities.js', 'scenario.js']) {
+  for (const f of ['cells.js', 'heap.js', 'genDefaults.js', 'noise.js', 'plates.js', 'coupledErosion.js', 'terrain.js', 'provinces.js', 'borders.js', 'polities.js', 'scenario.js']) {
     fs.copyFileSync(path.join(SRC, 'provinceGen', f), path.join(TMP, 'provinceGen', f));
   }
   fs.copyFileSync(path.join(SRC, 'fmg', 'lattice.js'), path.join(TMP, 'fmg', 'lattice.js'));
@@ -71,7 +71,8 @@ async function main() {
   // 所以按 import 图自动走一遍；顺带补齐省略的 .js 扩展名（Vite 能解析，Node 不能）。
   const fixSpec = (src) => src.replace(/from '(\.{1,2}\/[^']+)'/g,
     (all, spec) => (spec.endsWith('.js') ? all : `from '${spec}.js'`));
-  const queue = ['heightMath.js', 'lakes.js', 'cultureDerive.js'];
+  // 2026-12-23：terrain.js 现在 import '../terrainErosion.js'（可选侵蚀层）——它的传递依赖也要搬
+  const queue = ['heightMath.js', 'lakes.js', 'cultureDerive.js', 'terrainErosion.js'];
   const done = new Set();
   while (queue.length) {
     const f = queue.pop().replace(/\\/g, '/');

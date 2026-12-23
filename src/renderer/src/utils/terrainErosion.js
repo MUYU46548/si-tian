@@ -41,11 +41,11 @@
 //     · 河格不反坡：河床格只许被"抬高修复"，绝不因削峰/拓谷降到下游以下；
 //     · 同输入同输出：没有 `Math.random`，所有顺序都是确定性的（邻居表按点序排序）。
 
-import { traceRivers } from './riverTrace';
-import { buildGridIndexWithCellSize, pointXY } from './gridSpatialIndex';
+import { traceRivers } from './riverTrace.js';
+import { buildGridIndexWithCellSize, pointXY } from './gridSpatialIndex.js';
 // 2026-11-04（P2-A）：**坡面侵蚀**的迭代核要用 D8 与汇流量。这两样只许有一份实现
 // （`fmg/rivers.js`：河网引擎自己也在用），所以直接引过来，不在本文件另写一套。
-import { downslope, accumulateFlux } from './fmg/rivers';
+import { downslope, accumulateFlux } from './fmg/rivers.js';
 
 /** 坡面侵蚀迭代核的版本号（P2-A 实验报告要写明是哪一版跑出的数） */
 export const GRID_EROSION_VERSION = 1;

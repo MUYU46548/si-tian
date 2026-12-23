@@ -16,56 +16,13 @@
 
 import { MinHeap } from './heap.js';
 import { genParam } from './genDefaults.js';
+import { erodeTerrain } from '../terrainErosion.js';
+import { coupledErosion } from './coupledErosion.js';
+import { clamp, smoothstep, hash2, fbm, fbmDev } from './noise.js';
+import { buildPlateField } from './plates.js';
 
 /** 海平面（与司天既有高度标尺一致：0..100，海平面 20） */
 export const SEA_LEVEL = 20;
-
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const smoothstep = (t) => {
-  const x = clamp(t, 0, 1);
-  return x * x * (3 - 2 * x);
-};
-
-function hash2(ix, iy, s) {
-  let h = Math.imul(ix | 0, 374761393) ^ Math.imul(iy | 0, 668265263) ^ Math.imul(s | 0, 1442695041);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-function vnoise(x, y, s) {
-  const ix = Math.floor(x);
-  const iy = Math.floor(y);
-  const fx = x - ix;
-  const fy = y - iy;
-  const u = smoothstep(fx);
-  const v = smoothstep(fy);
-  const a = hash2(ix, iy, s);
-  const b = hash2(ix + 1, iy, s);
-  const c = hash2(ix, iy + 1, s);
-  const d = hash2(ix + 1, iy + 1, s);
-  return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v;
-}
-
-function fbm(x, y, s, oct = 5) {
-  let sum = 0;
-  let amp = 0.5;
-  let f = 1;
-  let norm = 0;
-  for (let i = 0; i < oct; i++) {
-    sum += amp * vnoise(x * f, y * f, s + i * 131);
-    norm += amp;
-    amp *= 0.5;
-    f *= 2.02;
-  }
-  return sum / norm;
-}
-
-/**
- * fBm 的归一化偏差（2026-12-19）：`fbm` 是 [0,1] 均值 0.5 的混合，实测 std≈0.18，
- * 直接 `(fbm-0.5)` 当 -1..1 用只有 ±0.2 → 噪声幅度要乘 ~5 才到设计量级。
- * 这里统一除 0.18（约等于 1 个标准差），调用方再乘自己的振幅。
- */
-const fbmDev = (v) => (v - 0.5) / 0.18;
 
 /**
  * 在 cells 上生成地形骨架。
@@ -115,6 +72,17 @@ export function buildTerrain(cells, o = {}) {
   const ridgeFreq = Math.max(0.5, genParam(o, 'ridgeFreq'));
   const ridgeBias = genParam(o, 'ridgeBias');
   const ridgeInlandOnly = genParam(o, 'ridgeInlandOnly') ? 1 : 0;
+  // ── 板块构造（2026-12-23；默认见 genDefaults.plateCount）────────────────────
+  // 结构参照 Cartographer（MIT）板块段；`plateCount <= 0` 时 buildPlateField 返回 null，
+  // 后面的 score/h 一个点都不动 → 关掉 = 旧输出逐字节一致（见 unit/test_plate_tectonics.js）。
+  const plateCount = Math.round(genParam(o, 'plateCount'));
+  const plateWarp = genParam(o, 'plateWarp');
+  const plateBias = genParam(o, 'plateBias');
+  const plateMountains = genParam(o, 'plateMountains');
+  const plateRifts = genParam(o, 'plateRifts');
+  const PLATE_BIAS_SCALE = 1.5;
+  const PLATE_UPLIFT_SCALE = 36;
+  const PLATE_RIFT_SCALE = 14;
 
   const px = (i) => cells.points[i * 2];
   const py = (i) => cells.points[i * 2 + 1];
@@ -127,6 +95,9 @@ export function buildTerrain(cells, o = {}) {
   // 现在：核决定大陆、噪声只做海岸细节、**先把核放大到覆盖率足够**、边缘用乘性闭合。
   const seedN = typeof seed === 'number' ? seed : 1;
   const hash01 = (k) => hash2(k, 0, seedN);
+  const plates = plateCount > 0
+    ? buildPlateField(cells, { seed: seedN, plateCount, landRatio, plateWarp })
+    : null;
   const blobCount = blobCountMin + Math.floor(hash01(101) * (blobCountSpan + 1));
   const blobs = [];
   for (let k = 0; k < blobCount; k++) {
@@ -189,6 +160,14 @@ export function buildTerrain(cells, o = {}) {
     // 海岸由两者共同决定：核给大陆，细节给海湾/半岛。细节必须放大到与核同量级，
     // 否则 fBm 的方差太小（±0.1），海岸仍是一圈光滑椭圆（2026-11-28 前两版就是这样）。
     let v = mask * coreAmp + detail * detailAmp;
+    if (plates) {
+      // 板块偏置在高纬破碎带里淡出（2026-12-23）：否则板块把陆地吸成整块、高纬群岛/峡湾被压没
+      // （test_map_scope m3 实测带内陆块 7→5）；海洋性高纬破碎由 polarFrag 自己管，两者别互相抵消。
+      const latDist = Math.min(y, height - y) / height;
+      const biasFade = (mapScope && polarFragBand > 0)
+        ? smoothstep((latDist - polarFragBand) / Math.max(1e-6, polarFragBand)) : 1;
+      v += plates.bias[i] * plateBias * PLATE_BIAS_SCALE * biasFade;
+    }
     if (mapScope) {
       // 全球图（2026-12-19 返工）：原来 edgeDist 无噪声 → 四边永远留一圈等宽海带，
       // 陆地被切出一个明显矩形框（实测顶陆 y p25/p50/p75 = 76.9/81.6/86.2）。
@@ -253,6 +232,10 @@ export function buildTerrain(cells, o = {}) {
       const ridge = 1 - Math.abs(2 * rn - 1);          // 0..1，尖脊
       const mk = ridgeInlandOnly ? maskArr[i] : 1;
       hh += mk * mk * (ridge - ridgeBias) * 2 * ridgeAmp * relief;
+      if (plates) {
+        hh += plates.uplift[i] * plateMountains * PLATE_UPLIFT_SCALE;
+        hh -= plates.rift[i] * plateRifts * PLATE_RIFT_SCALE;
+      }
       h[i] = clamp(hh, SEA_LEVEL, 100);
       land[i] = 1;
     } else {
@@ -262,6 +245,50 @@ export function buildTerrain(cells, o = {}) {
       // 海深（浅海贴岸、深海在外），与旧项目同一条干净的大陆架。
       h[i] = SEA_LEVEL - 8;
       land[i] = 0;
+    }
+  }
+
+  // ── 3.4 构造抬升 × 河流侵蚀耦合（可选；2026-12-23）────────────────────────────
+  // 与 3.5 的“后处理式侵蚀”不同：这一层把**板块抬升**和**河流下切**放进同一个迭代循环
+  // （填洼 → 最陡下降 → 拓扑序汇水面积 → 隐式解 dh/dt = U − K·A^m·S → 坡面扩散），
+  // 结构照 Cartographer（MIT）`src/gen/erosion.ts#streamPowerErosion`，实现是本仓
+  // `coupledErosion.js` 的 cells 图版本。默认 40 轮（2026-12-23 用户拍板；0 = 关、旧输出逐字节不变）。
+  // 只改陆格：海格仍 12、陆地集合/格数不变（下面的填洼/湖/坡/汇流按新 h 重算）。
+  const upliftErosionIterations = Math.max(0, Math.min(200, Math.round(genParam(o, 'upliftErosionIterations'))));
+  const upliftErosionRate = genParam(o, 'upliftErosionRate');
+  const upliftErosionK = genParam(o, 'upliftErosionK');
+  const upliftErosionDiffusion = genParam(o, 'upliftErosionDiffusion');
+  let coupled = null;
+  if (upliftErosionIterations > 0) {
+    coupled = coupledErosion(cells, h, {
+      seaLevel: SEA_LEVEL,
+      iterations: upliftErosionIterations,
+      upliftRate: upliftErosionRate,
+      kf: upliftErosionK,
+      diffusion: upliftErosionDiffusion,
+      uplift: plates ? plates.uplift : null,
+    });
+  }
+
+  // ── 3.5 河成侵蚀（可选；2026-12-23 P2 接入 cells）────────────────────────────
+  // 默认 `erodeIterations: 0` → 一个点都不动，输出与旧版逐字节一致。
+  // 开启时复用唯一实现 `terrainErosion.js#erodeTerrain`（stream-power 下切 + V 谷 + 坡面松弛），
+  // 只改陆地格（海格保持 SEA_LEVEL-8，海岸线/陆地占比不动）；随后填洼/湖/坡/汇流都按新 h 重算。
+  // ⚠️ 实测（验收-20261205 / 23912 格）：2~6 轮扇状度只降 0.018、最长源—海路径反而回退，
+  //    所以默认保持 0，是否开启由用户/后续验收决定（详见卡 `底图程序化生成…`）。
+  const erodeIterations = Math.max(0, Math.min(6, Math.round(genParam(o, 'erodeIterations'))));
+  const erodeStrength = genParam(o, 'erodeStrength');
+  let erosion = null;
+  if (erodeIterations > 0) {
+    const gridPoints = Array.from({ length: n }, (_, i) => [px(i), py(i)]);
+    const hm = {
+      h: Array.from(h),
+      grid: { points: gridPoints, cellsX: cells.cellsX, cellsY: cells.cellsY, spacing },
+    };
+    erosion = erodeTerrain(hm, { seaLevel: SEA_LEVEL, iterations: erodeIterations, strength: erodeStrength });
+    for (let i = 0; i < n; i++) {
+      if (land[i] !== 1) continue;
+      h[i] = clamp(hm.h[i], SEA_LEVEL, 100);
     }
   }
 
@@ -360,6 +387,12 @@ export function buildTerrain(cells, o = {}) {
   for (let i = 0; i < n; i++) landCells += land[i];
   let maxFluxUnits = 0;
   for (let i = 0; i < n; i++) if (fluxUnits[i] > maxFluxUnits) maxFluxUnits = fluxUnits[i];
+  let landOnContinental = 0;
+  if (plates) {
+    for (let i = 0; i < n; i++) {
+      if (land[i] === 1 && plates.plates[plates.plateId[i]].continental) landOnContinental++;
+    }
+  }
 
   return {
     h,
@@ -377,6 +410,35 @@ export function buildTerrain(cells, o = {}) {
       lakeCells,
       riverCells,
       maxFluxUnits,
+      ...(coupled ? {
+        coupledErosion: {
+          iterations: coupled.iterations,
+          meanBefore: coupled.meanBefore,
+          meanAfter: coupled.meanAfter,
+          carved: coupled.carved,
+          raised: coupled.raised,
+          erodedCells: coupled.erodedCells,
+          ms: coupled.ms,
+        },
+      } : {}),
+      ...(erosion ? {
+        erosion: {
+          iterations: erosion.iterations,
+          carved: Math.round((erosion.carved || 0) * 100) / 100,
+          widenCells: erosion.widenCells || 0,
+          relaxCells: erosion.relaxCells || 0,
+          brokenRivers: erosion.brokenRivers || 0,
+          repaired: erosion.repaired || 0,
+          ms: erosion.ms || 0,
+        },
+      } : {}),
+      ...(plates ? {
+        plates: {
+          ...plates.stats,
+          landOnContinental,
+          landContFrac: landOnContinental / Math.max(1, landCells),
+        },
+      } : {}),
       elapsedMs: Date.now() - t0,
     },
   };

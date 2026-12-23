@@ -142,7 +142,9 @@ async function main() {
     for (const [k, n] of deg) {
       if (n !== 1) continue;
       const p = nodes.get(k);
-      if (Math.abs(p.x) <= 1 || Math.abs(p.x - W) <= 1 || Math.abs(p.y) <= 1 || Math.abs(p.y - H) <= 1) { frame++; continue; }
+      // 2026-12-23：外边界按格多边形补全（borders.js withMapBoundarySegments，2026-12-21），
+      // 边界格的凹顶点可以离图幅直线 1~2.5u（实测 1.2u）；“在图幅边上”按外边界顶点判定，不再只认 y=0 线。
+      if (Math.abs(p.x) <= 2.5 || Math.abs(p.x - W) <= 2.5 || Math.abs(p.y) <= 2.5 || Math.abs(p.y - H) <= 2.5) { frame++; continue; }
       // 海岸端点允许 ≤4u：陆地省与海区各自按链平滑/RDP，海岸链的分段点不同 → 最大差
       // 实测产品（无 RDP）1.23u、链级 RDP eps=1.5 下 3.7u；超过 4u 才算“开海断头”。
       if (distToLand(p, segs) <= 4) { coast++; continue; }

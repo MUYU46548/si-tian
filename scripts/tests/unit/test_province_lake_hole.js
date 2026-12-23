@@ -49,13 +49,29 @@ function signedArea(pts) {
 async function main() {
   fs.mkdirSync(path.join(TMP, 'provinceGen'), { recursive: true });
   fs.mkdirSync(path.join(TMP, 'fmg'), { recursive: true });
-  for (const f of ['cells.js', 'heap.js', 'genDefaults.js', 'terrain.js', 'provinces.js', 'borders.js']) {
+  for (const f of fs.readdirSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'provinceGen')).filter((x) => x.endsWith('.js'))) {
     fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'provinceGen', f),
       path.join(TMP, 'provinceGen', f));
   }
-  // cells.js → '../fmg/lattice.js'（placePoints）
-  fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'fmg', 'lattice.js'),
-    path.join(TMP, 'fmg', 'lattice.js'));
+  // 2026-12-23：terrain.js 现在 import '../terrainErosion.js'（可选侵蚀层）—— 逐文件列名单会漏，
+  // 改为把 utils 下的 product modules 全部搬进 TMP，并按 test_cell_scenario 的口径补 .js。
+  const SRC = path.join(ROOT, 'src', 'renderer', 'src', 'utils');
+  for (const f of fs.readdirSync(path.join(SRC, 'fmg'))) {
+    if (f.endsWith('.js')) fs.copyFileSync(path.join(SRC, 'fmg', f), path.join(TMP, 'fmg', f));
+  }
+  for (const f of fs.readdirSync(SRC)) {
+    if (f.endsWith('.js')) fs.copyFileSync(path.join(SRC, f), path.join(TMP, f));
+  }
+  const fixSpec = (s) => s.replace(/from '(\.{1,2}\/[^']+)'/g,
+    (m, p) => (p.endsWith('.js') ? m : `from '${p}.js'`));
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith('.js')) fs.writeFileSync(p, fixSpec(fs.readFileSync(p, 'utf8')));
+    }
+  };
+  walk(TMP);
   fs.writeFileSync(path.join(TMP, 'package.json'), JSON.stringify({ type: 'module' }));
   const mod = (f) => import(pathToFileURL(path.join(TMP, 'provinceGen', f)).href);
   const { buildCells } = await mod('cells.js');

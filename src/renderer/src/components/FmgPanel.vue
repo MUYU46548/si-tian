@@ -69,6 +69,25 @@
       </div>
     </div>
 
+    <!-- 2026-12-23：cells 生成器全部可调参数（默认折叠；默认值 = CELLS_GEN_DEFAULTS，点“生成省（cells）”仍一键出图） -->
+    <details class="fmg-adv" data-testid="fmg-advanced">
+      <summary>高级参数（cells 生成省 · {{ ADV_TOTAL }} 项）</summary>
+      <div v-for="g in advGroups" :key="g.name" class="fmg-adv-group">
+        <div class="fmg-adv-title">{{ g.name }}</div>
+        <div class="fmg-adv-grid">
+          <label v-for="m in g.items" :key="m.key" class="fmg-adv-row" :title="m.hint || m.label">
+            <span class="fmg-adv-label">{{ m.label }}</span>
+            <select v-if="m.options" class="fmg-adv-input" v-model.number="cellsExtra[m.key]" :data-testid="'fmg-adv-' + m.key">
+              <option v-for="o in m.options" :key="o.v" :value="o.v">{{ o.t }}</option>
+            </select>
+            <input v-else class="fmg-adv-input" type="number" :min="m.min" :max="m.max" :step="m.step"
+                   :placeholder="m.auto ? '自动' : ''" v-model.number="cellsExtra[m.key]" :data-testid="'fmg-adv-' + m.key" />
+          </label>
+        </div>
+      </div>
+      <div class="fmg-adv-note">只作用于“生成省（cells）”；上面的模板 / 陆地 / 崎岖度属于“应用所选（FMG 模板地形）”。默认值原样，点“生成省（cells）”仍是一键出图。</div>
+    </details>
+
     <label class="fmg-check" title="重生成时把已手绘的高度按图幅相对位置搬到新图（换种子则不保留）。关掉 = 手绘全部丢弃。">
       <input type="checkbox" v-model="keepHandEdits" data-testid="fmg-keep-hand" />
       重生成保留手绘地形
@@ -125,7 +144,7 @@ import Icon from './Icon.vue';
 import { useGeodataStore } from '../store/geodata';
 // 默认省数按地图面积给（2026-11-29 用户：不做 EU5 超碎地块，EU4 密度够看）
 import { cellsDefaultsForSize } from '../utils/cellsDensity';
-import { CELLS_GEN_DEFAULTS } from '../utils/provinceGen/genDefaults';
+import { CELLS_GEN_DEFAULTS, GEN_PARAM_META } from '../utils/provinceGen/genDefaults';
 import { TEMPLATE_IDS, HEIGHT_TEMPLATES } from '../utils/fmg/templates';
 import { drawHeightThumb } from '../utils/heightThumb';
 
@@ -150,6 +169,19 @@ const coveragePct = computed({
   get: () => Math.round(params.coverage * 100),
   set: (v) => { params.coverage = Math.max(0.05, Math.min(0.9, Number(v) / 100)); },
 });
+// 2026-12-23（用户：“生成器参数尽量全部暴露”）：cells 生成器里**没在主行出现的**参数全部进“高级参数”。
+// 主行已有 seed/unowned/ridgeAmp/relief/cellsPerProvince/mapScope（meta 标 basic:true），
+// 这里只列其余；默认值直接取 CELLS_GEN_DEFAULTS（点一下出图的行为不变）。
+const ADV_META = GEN_PARAM_META.filter((m) => !m.basic);
+const ADV_TOTAL = ADV_META.length;
+const advGroups = [];
+for (const m of ADV_META) {
+  let g = advGroups.find((x) => x.name === m.group);
+  if (!g) { g = { name: m.group, items: [] }; advGroups.push(g); }
+  g.items.push(m);
+}
+const cellsExtra = reactive({});
+for (const m of ADV_META) cellsExtra[m.key] = m.auto ? '' : CELLS_GEN_DEFAULTS[m.key];
 const keepHandEdits = ref(true);
 const candidates = ref([]);
 const selected = ref(0);
@@ -245,9 +277,22 @@ function generateCells() {
     try {
       const size = mapSizeForCells();
       const defaults = cellsDefaultsForSize(size.width, size.height);
+      // 高级参数：auto 项（省数/势力数）留空走面积默认；其余按面板值（默认 = CELLS_GEN_DEFAULTS）
+      const extra = {};
+      for (const m of ADV_META) {
+        if (m.auto) continue;
+        const v = cellsExtra[m.key];
+        if (v === '' || v == null) continue;
+        const n = Number(v);
+        if (Number.isFinite(n)) extra[m.key] = n;
+      }
+      const provinces = cellsExtra.provinces === '' || cellsExtra.provinces == null
+        ? defaults.provinces : Number(cellsExtra.provinces);
+      const polities = cellsExtra.polities === '' || cellsExtra.polities == null
+        ? defaults.polities : Number(cellsExtra.polities);
       r = store.generateCellsProvinces(props.baseMapKey, {
-        provinces: defaults.provinces,
-        polities: defaults.polities,
+        provinces: Number.isFinite(provinces) ? provinces : defaults.provinces,
+        polities: Number.isFinite(polities) ? polities : defaults.polities,
         seed: params.seed,
         // 无主是**生成参数**，不写死（用户 2026-12-11 S03）：0 = 全归属，默认 0 向后兼容。
         unowned: params.unownedPct / 100,
@@ -256,6 +301,7 @@ function generateCells() {
         relief: params.relief,
         cellsPerProvince: params.cellsPerProvince,
         mapScope: params.mapScope,
+        ...extra,
       });
     } catch (err) {
       r = { ok: false, message: `生成失败：${(err && err.message) || err}` };
@@ -316,6 +362,15 @@ if (props.baseMapKey || props.planetId) runPreview();
 .fmg-dice { border: 1px solid #475569; background: transparent; color: #cbd5e1; border-radius: 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; white-space: nowrap; padding: 2px 5px; }
 .fmg-check { display: flex; align-items: center; gap: 6px; color: #cbd5e1; font-size: 12px; cursor: pointer; }
 .fmg-check input[type='checkbox'] { accent-color: #38bdf8; }
+.fmg-adv { border: 1px solid #334155; border-radius: 6px; padding: 4px 8px; }
+.fmg-adv > summary { cursor: pointer; color: #cbd5e1; font-size: 12px; font-weight: 600; padding: 2px 0; }
+.fmg-adv-group { margin-top: 6px; }
+.fmg-adv-title { color: #94a3b8; font-size: 11px; margin-bottom: 2px; }
+.fmg-adv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 4px 12px; }
+.fmg-adv-row { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 6px; color: #cbd5e1; font-size: 11px; }
+.fmg-adv-label { color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fmg-adv-input { background: #0f172a; color: #e2e8f0; border: 1px solid #475569; border-radius: 4px; padding: 2px 6px; font-size: 12px; min-width: 0; }
+.fmg-adv-note { color: #94a3b8; font-size: 11px; line-height: 1.6; margin-top: 6px; }
 .fmg-cands-head { display: flex; align-items: center; gap: 8px; color: #94a3b8; }
 .fmg-mini { border: 1px solid #475569; background: transparent; color: #cbd5e1; border-radius: 4px; padding: 1px 8px; font-size: 11px; cursor: pointer; }
 .fmg-cands { display: flex; gap: 8px; flex-wrap: wrap; }

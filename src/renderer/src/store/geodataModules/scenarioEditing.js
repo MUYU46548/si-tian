@@ -5425,6 +5425,19 @@ export function createScenarioEditingModule(ctx) {
       edgeWobble: genParam(opts, 'edgeWobble'),
       polarFragBand: genParam(opts, 'polarFragBand'),
       polarFragAmp: genParam(opts, 'polarFragAmp'),
+      erodeIterations: genParam(opts, 'erodeIterations'),
+      erodeStrength: genParam(opts, 'erodeStrength'),
+      // 2026-12-23：板块构造 5 项 + 抬升侵蚀耦合 4 项（FmgPanel 高级参数里都有控件；
+      // 这里必须逐项透传 —— 不传时 buildTerrain 会静默回落 genDefaults 的默认值，用户调了等于没调）
+      plateCount: genParam(opts, 'plateCount'),
+      plateMountains: genParam(opts, 'plateMountains'),
+      plateRifts: genParam(opts, 'plateRifts'),
+      plateBias: genParam(opts, 'plateBias'),
+      plateWarp: genParam(opts, 'plateWarp'),
+      upliftErosionIterations: genParam(opts, 'upliftErosionIterations'),
+      upliftErosionRate: genParam(opts, 'upliftErosionRate'),
+      upliftErosionK: genParam(opts, 'upliftErosionK'),
+      upliftErosionDiffusion: genParam(opts, 'upliftErosionDiffusion'),
     });
     const provinces = growProvinces(cells, terrain, { count: provinceCount, rng: createFmgRandom(seed + 1) });
     // 省界观感（2026-12-03 用户批注 2「锯齿感太强、恐怖恶心」）：
@@ -5532,7 +5545,14 @@ export function createScenarioEditingModule(ctx) {
       const mask = landMaskFor(payload.terrain || []);
       const net = buildRiverNetwork(
         { grid: hm.grid, h: hm.h, lakes: hm.lakes, temp: hm.temp, prec: hm.prec, biome: hm.biome },
-        { minFlux: MIN_FLUX_TO_FORM_RIVER + genParam(opts, 'riverFluxBonus') },
+        {
+          minFlux: MIN_FLUX_TO_FORM_RIVER + genParam(opts, 'riverFluxBonus'),
+          // 2026-12-23：阈值解耦入口（0 = 旧 flux 口径，行为不变）
+          ...(genParam(opts, 'riverMinDrainageArea') > 0
+            ? { minDrainageArea: genParam(opts, 'riverMinDrainageArea') } : {}),
+          ...(genParam(opts, 'riverMinSourceRise') > 0
+            ? { minSourceRise: genParam(opts, 'riverMinSourceRise') } : {}),
+        },
       );
       riversAfter = toStoredRivers(net, { isLand: mask ? mask.lookup : undefined });
     } catch (e) {

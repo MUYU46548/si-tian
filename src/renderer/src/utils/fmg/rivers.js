@@ -683,8 +683,9 @@ export function buildRiverNetwork(hm, opts = {}) {
   //   · 保住 id 的河，把它自己的格子标成自己的（重叠格 = 汇流点）；
   //   · 河宽按 `getOffset` 逐点算（源头细、河口粗，且随点数继续变粗）。
   const kept = [];
+  let droppedShort = 0;
   for (const [id, cells] of riversData) {
-    if (!cells || cells.length < minCells) continue;
+    if (!cells || cells.length < minCells) { droppedShort++; continue; }
     kept.push({ id, cells: cells.slice() });
   }
   const keptIds = new Set(kept.map((k) => k.id));
@@ -931,6 +932,11 @@ export function buildRiverNetwork(hm, opts = {}) {
       minFlux,
       cellModifier: Math.round(cellModifier * 1000) / 1000,
       minCells,
+      // 成河诊断（2026-12-23）：formed = 过阈值起出来的河 id 数；droppedShort = 因 minCells 被丢掉的；
+      // kept = 进 defineRivers 的条数（后面还会被 minSourceRise 再筛一遍）
+      formed: riversData.size,
+      droppedShort,
+      kept: kept.length,
       // 排水面自检：`stalled` = 没有更低下游的陆格数，`refilled` = 因此被重新填平的格数。
       // 产品传进来的高度图本来就已经填过（合成地形）→ 两个数都是 0；手画/导入的图才非 0。
       stalled, refilled,
@@ -1169,6 +1175,49 @@ export function weldRiverJunctions(rivers, opts = {}) {
     return null;
   };
 
+  /** 沿主干从 (x,y) 的最近点走 dist 弧长，返回**线段上的一个点**（不要求是顶点）。
+   *  为什么要它：`advanceToVertex` 只能落到离散顶点；主干在那一侧没有顶点、或顶点折回后
+   *  与已认领落点的 Euclidean 距离仍 < gap 时，同点汇入拆不开（验收项目 4 对残留全是这两类）。
+   *  兜底只沿主干本身走，点仍落在干流线上；`pick` 用来拒绝离已认领落点太近/会横穿的候选。 */
+  const advanceToPoint = (pts, x, y, dist, dir, pick) => {
+    if (!Array.isArray(pts) || pts.length < 2) return null;
+    let bestD = Infinity, bestI = 0, bestU = 0;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const L2 = dx * dx + dy * dy;
+      if (!L2) continue;
+      const u = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / L2));
+      const qx = a.x + dx * u, qy = a.y + dy * u;
+      const d = Math.hypot(x - qx, y - qy);
+      if (d < bestD) { bestD = d; bestI = i; bestU = u; }
+    }
+    const cum = [0];
+    for (let i = 0; i + 1 < pts.length; i++) {
+      cum.push(cum[i] + Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y));
+    }
+    const total = cum[cum.length - 1];
+    const s0 = cum[bestI] + (cum[bestI + 1] - cum[bestI]) * bestU;
+    const step = Math.max(0.25, dist / 8);
+    const maxTravel = dist * 3;
+    const rq = Number.isFinite(opts.round) && opts.round >= 0 ? Math.pow(10, Math.floor(opts.round)) : 0;
+    for (let d = step; d <= maxTravel + 1e-9; d += step) {
+      const s = s0 + dir * d;
+      if (s < -1e-9 || s > total + 1e-9) break;
+      let i = 0;
+      while (i + 1 < cum.length - 1 && cum[i + 1] < s) i++;
+      const segLen = cum[i + 1] - cum[i];
+      const t = segLen > 0 ? Math.max(0, Math.min(1, (s - cum[i]) / segLen)) : 0;
+      const a = pts[i], b = pts[i + 1];
+      let cx = a.x + (b.x - a.x) * t;
+      let cy = a.y + (b.y - a.y) * t;
+      if (rq) { cx = Math.round(cx * rq) / rq; cy = Math.round(cy * rq) / rq; }
+      const cand = { x: cx, y: cy };
+      if (pick(cand)) return cand;
+    }
+    return null;
+  };
+
   /** 挂 parent 前先验环：命中河的 parent 链上若已经有我们，这条边就不能加（湖进出口会出现双向） */
   const wouldCycle = (fromId, toId) => {
     let cur = toId;
@@ -1374,16 +1423,36 @@ export function weldRiverJunctions(rivers, opts = {}) {
     const host = { rid: hostRid };
     // ② 类尾巴：贴上了也算汇流（渲染侧要靠这个标记收窄河口，否则就是一根戳进去的断头）
     if (!r.endsAtJunction) r.endsAtJunction = true;
+    // 贴主干顶点、没被焊接截断的尾巴以前永远拿不到 parent（a24 的 4 对残留里 3 对如此）；
+    // 补挂 parent 后，下游分级/掉头/绘图层序才认得出它是支流。先验环，不覆盖已有 parent。
+    if (!r.parent && hostRid && !wouldCycle(r.id, hostRid)) { r.parent = hostRid; joined++; }
     const used = accepted.get(host.rid) || [];
     if (used.some((p) => Math.hypot(p.x - tail.x, p.y - tail.y) < declumpGap)) {
       const hostPts = (byId.get(host.rid) || {}).points;
+      const prev = pts[pts.length - 2];
+      // 候选必须同时满足：离已认领落点 ≥ gap（Euclidean，不能只看沿干流的弧长 —— 实测顶点会
+      // 折回，弧长够了 Euclidean 仍只有 0.47–1.01，同点视觉没拆开），且不横穿任何已索引河。
+      // ⚠️ 查的是**移动后真正的尾段** `prev → 候选`，不是 `旧尾 → 候选`：旧代码查错线段，
+      //    第一遍放行、第二遍才被 `prev → 新尾` 复验退回（验收项目 106 就是这一类）。
+      const pick = (v) => {
+        if (!v) return false;
+        for (const p of used) if (Math.hypot(p.x - v.x, p.y - v.y) < declumpGap - 1e-6) return false;
+        return !crossesIndexed(prev, v, r.id);
+      };
       let v = advanceToVertex(hostPts, tail.x, tail.y, declumpGap, 1);
-      let ok = !!v && !crossesIndexed(tail, v, r.id);
+      let ok = pick(v);
       if (!ok) {
         const back = advanceToVertex(hostPts, tail.x, tail.y, declumpGap, -1);
-        if (back && !crossesIndexed(tail, back, r.id)) { v = back; ok = true; }
+        if (pick(back)) { v = back; ok = true; }
       }
-      if (v) {
+      // 顶点兜底：主干这一侧没有可挪顶点（no-room）时，沿主干线段找一个落点（局部平面化）。
+      if (!ok) {
+        for (const dir of [1, -1]) {
+          const p = advanceToPoint(hostPts, tail.x, tail.y, declumpGap, dir, pick);
+          if (p) { v = p; ok = true; break; }
+        }
+      }
+      if (ok && v) {
         origTail.set(r.id, { x: tail.x, y: tail.y });
         // ⚠️ 就地改（不要换成新对象）：网格里存的段引用指向**这个点对象**，
         //    换对象会让后面的复验看到旧几何（假阴性/假阳性都会出现）。
