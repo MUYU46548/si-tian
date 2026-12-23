@@ -215,6 +215,50 @@ const read = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
     return `searoutes ${seas.length} 条端点全在岸格；portRoads ${res.stats.portRoads}`;
   });
 
+  check('r9 同陆块沿海航线：只在海路比陆路短时连（端点同陆块、cells 全海、与 stats 对得上）', () => {
+    const seas = routes.filter((r) => r.group === 'searoutes');
+    const nearestCell = (p) => {
+      let best = -1, bd = Infinity;
+      for (let i = 0; i < cells.count; i++) {
+        const dx = cells.points[i * 2] - p.x, dy = cells.points[i * 2 + 1] - p.y;
+        const d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = i; }
+      }
+      return best;
+    };
+    // 可走陆地连通分量（与 r4 同口径）
+    const comp = new Int32Array(cells.count).fill(-1);
+    const qq = [];
+    let cc = 0;
+    for (let s = 0; s < cells.count; s++) {
+      if (comp[s] >= 0 || terrain.land[s] !== 1 || terrain.lake[s] === 1) continue;
+      qq.length = 0; qq.push(s); comp[s] = cc;
+      for (let h = 0; h < qq.length; h++) {
+        for (const j of cells.neighbors[qq[h]]) {
+          if (comp[j] >= 0 || terrain.land[j] !== 1 || terrain.lake[j] === 1) continue;
+          comp[j] = cc; qq.push(j);
+        }
+      }
+      cc++;
+    }
+    let same = 0;
+    for (const r of seas) {
+      const a = nearestCell(r.points[0]), b = nearestCell(r.points[r.points.length - 1]);
+      assert(comp[a] >= 0 && comp[b] >= 0, `海路端点不在可走陆地：${r.name}`);
+      if (comp[a] === comp[b]) {
+        same++;
+        assert(a !== b, `沿海航线两端是同一格：${r.name}`);
+        for (const c of r.cells) assert(terrain.land[c] !== 1, `沿海航线 ${r.name} 的 cell ${c} 不在海里`);
+      }
+    }
+    assert(res.stats.coastalSeaLinks > 0, `本小图没有同陆块沿海航线（coastalSeaLinks=${res.stats.coastalSeaLinks}）`);
+    assert(same === res.stats.coastalSeaLinks,
+      `同陆块海路 ${same} 条 ≠ stats.coastalSeaLinks ${res.stats.coastalSeaLinks}`);
+    const noSea = run({ seaLanes: 0 });
+    assert((noSea.stats.coastalSeaLinks || 0) === 0, 'seaLanes=0 仍生成沿海航线');
+    return `searoutes ${seas.length}（同陆块沿海 ${same} / 跨陆块 ${seas.length - same}）`;
+  });
+
   check('r7 接线闸门：store import + 调 generateRoads + 写 baseMap.routes；genDefaults 2 参数', () => {
     const store = read(path.join(ROOT, 'src', 'renderer', 'src', 'store', 'geodataModules', 'scenarioEditing.js'));
     const defaults = read(path.join(GEN, 'genDefaults.js'));

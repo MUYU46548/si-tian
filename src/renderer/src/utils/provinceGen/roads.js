@@ -2,16 +2,18 @@
 //
 // 结构参照 **Cartographer**（Jannchie/cartographer，MIT，Copyright (c) 2026 Jianqi Pan）
 // `src/gen/roads.ts`：陆路代价（坡度/海拔/群系/大河）+ 最近几城候选 + 最小生成树 + 绕路捷径 +
-// 已有道路打折（后修的路并入干道）+ 陆块间海路（港口多源 Dijkstra + 陆块 MST）。
+// 已有道路打折（后修的路并入干道）+ 陆块间海路（港口多源 Dijkstra + 陆块 MST）+
+// 同陆块沿海航线（2026-12-23：海路比陆路短 ≥10% 才连；端点接岸格 + 港口短陆路）。
 // 本文件为纯 JS 自写（非复制上游 TS），在司天 cells 的 Voronoi 邻接图上直接做 A*/Dijkstra：
 //   · 不建规则粗网格：代价挂在每个 cell（不可通 = 海/湖）；邻接用 `cells.neighbors`；
 //   · 输出 `baseMap.routes` 既有形状（azgaar-parser / features.drawRoutesLayer / routeDensity）：
 //     { id, group: 'roads'|'trails'|'searoutes', name, points:[{x,y}], cells:[...] }；
-//     major 边 = roads（实线干道），捷径 = trails（虚线支线），跨陆块 = searoutes（海路）。
-//   · 纯函数、确定性（无 Math.random），points 已 RDP 简化 + Chaikin 平滑，端点锚在聚落上。
+//     major 边 = roads（实线干道），捷径/港口短陆路 = trails（虚线支线），海路 = searoutes。
+//   · 纯函数、确定性（无 Math.random），points 已 RDP 简化 + Chaikin 平滑；
+//     陆路端点锚在聚落上，海路端点接岸格（岸格→城市补港口短陆路）。
 //
 // 默认参数见 genDefaults.js：roadDensity（0 = 不生成陆路；候选最近城数 = round(4×density)）
-// / seaLanes（1 = 生成跨陆块海路，0 = 关）。
+// / seaLanes（1 = 生成跨陆块 + 同陆块沿海航线，0 = 关）。
 
 import { MinHeap } from './heap.js';
 
@@ -111,7 +113,7 @@ export function generateRoads(o = {}) {
   const terrain = o.terrain;
   const biome = o.biome;
   const burgs = Array.isArray(o.burgs) ? o.burgs : null;
-  const empty = (reason) => ({ routes: [], stats: { total: 0, roads: 0, trails: 0, searoutes: 0, portRoads: 0, reason } });
+  const empty = (reason) => ({ routes: [], stats: { total: 0, roads: 0, trails: 0, searoutes: 0, portRoads: 0, coastalSeaLinks: 0, reason } });
   if (!cells || !terrain || !biome || !burgs || !(cells.count > 0) || biome.length < cells.count) return empty('missing-input');
   const density = Math.max(0, num(o.density, 1));
   const seaLanes = num(o.seaLanes, 1) > 0;
@@ -361,7 +363,8 @@ export function generateRoads(o = {}) {
   // ── 陆块间海路（港口多源 Dijkstra + 陆块 MST）────────────────────────────
   const seaLinks = [];
   let portRoads = 0;
-  if (seaLanes && byComp.size > 1) {
+  let coastalSeaLinks = 0;
+  if (seaLanes) {
     const seaLand = (i) => terrain.land[i] !== 1;   // 海格（湖格 land=1，不算）
     const seaCost = new Float64Array(n).fill(Infinity);
     const seaList = [];
@@ -410,31 +413,53 @@ export function generateRoads(o = {}) {
       }
       if (use.length) portsByComp.set(k, use);
     }
-    if (portsByComp.size > 1) {
-      const seaFrom = new Int32Array(n);
-      const seaSeen = new Uint32Array(n);
-      let sStamp = 0;
-      const seaDistRun = (sources) => {
-        const st = ++sStamp;
-        const dist = new Float64Array(n).fill(Infinity);
-        const hp = new MinHeap(Math.max(1024, Math.min(n, 1 << 16)));
-        for (const s of sources) { dist[s] = 0; seaFrom[s] = -1; seaSeen[s] = st; hp.push(0, s); }
-        while (hp.pop()) {
-          const d = hp.lastKey, c = hp.lastValue;
-          if (d > dist[c]) continue;
-          const nb = cells.neighbors[c];
-          if (!nb) continue;
-          const cx = px(c), cy = py(c);
-          for (let k = 0; k < nb.length; k++) {
-            const j = nb[k];
-            if (!Number.isFinite(seaCost[j])) continue;
-            const dd = Math.hypot(px(j) - cx, py(j) - cy) / spacing;
-            const nd = d + dd * 0.5 * (seaCost[c] + seaCost[j]);
-            if (nd < dist[j]) { dist[j] = nd; seaFrom[j] = c; hp.push(nd, j); }
-          }
+    const seaFrom = new Int32Array(n);
+    const seaSeen = new Uint32Array(n);
+    let sStamp = 0;
+    const seaDistRun = (sources) => {
+      const st = ++sStamp;
+      const dist = new Float64Array(n).fill(Infinity);
+      const hp = new MinHeap(Math.max(1024, Math.min(n, 1 << 16)));
+      for (const s of sources) { dist[s] = 0; seaFrom[s] = -1; seaSeen[s] = st; hp.push(0, s); }
+      while (hp.pop()) {
+        const d = hp.lastKey, c = hp.lastValue;
+        if (d > dist[c]) continue;
+        const nb = cells.neighbors[c];
+        if (!nb) continue;
+        const cx = px(c), cy = py(c);
+        for (let k = 0; k < nb.length; k++) {
+          const j = nb[k];
+          if (!Number.isFinite(seaCost[j])) continue;
+          const dd = Math.hypot(px(j) - cx, py(j) - cy) / spacing;
+          const nd = d + dd * 0.5 * (seaCost[c] + seaCost[j]);
+          if (nd < dist[j]) { dist[j] = nd; seaFrom[j] = c; hp.push(nd, j); }
         }
-        return dist;
-      };
+      }
+      return dist;
+    };
+    // 共用出口（Cartographer roads.ts 177-188）：海路端点接**岸格**，港口到岸格补短陆路；
+    // 跨陆块与同陆块沿海航线都走这一份，避免两套接线口径。
+    const emitSeaRoute = (pa, pb, path) => {
+      const A = nodes[pa], B = nodes[pb];
+      if (!A || !B || !path || !path.length) return;
+      const pathFirst = path[0], pathLast = path[path.length - 1];
+      const nearA = nearestShoreCell(pathFirst, 3);
+      const nearB = nearestShoreCell(pathLast, 3);
+      const shoreA = nearA >= 0 ? nearA : A.cell;
+      const shoreB = nearB >= 0 ? nearB : B.cell;
+      // ⚠️ 港口短陆路属于“陆路”：roadDensity=0 时按参数语义不生成（海路仍从岸格起止）。
+      if (density > 0) for (const [node, shore] of [[A, shoreA], [B, shoreB]]) {
+        if (shore === node.cell) continue;
+        const landPath = aStar(node.cell, shore, 0.4);
+        if (landPath && landPath.length > 1) { emit(landPath, 'trails'); portRoads++; }
+      }
+      const pts = [pointOfCell(shoreA)];
+      for (const c of path) pts.push(pointOfCell(c));
+      pts.push(pointOfCell(shoreB));
+      segs.push({ group: 'searoutes', cells: path.slice(), fixedPts: pts, name: `${A.name}—${B.name} 海路` });
+    };
+    // ── (A) 跨陆块海路（各陆块港口多源 Dijkstra → 陆块 MST）────────────────
+    if (portsByComp.size > 1) {
       for (const [k, srcNodes] of portsByComp) {
         const sources = srcNodes.map((i) => portOf.get(i).sea);
         const dist = seaDistRun(sources);
@@ -468,27 +493,103 @@ export function generateRoads(o = {}) {
       const ufSea = makeUnionFind(Array.from(portsByComp.keys()));
       for (const l of seaLinks) {
         if (!ufSea.union(l.a, l.b)) continue;
-        const pts = [];
-        const A = nodes[l.pa], B = nodes[l.pb];
-        // 2026-12-23（Cartographer roads.ts 177-188）：海路两端接**岸格**，不再从城市坐标直接
-        // 拉一条穿过陆地的直线入海；港口城市到岸格补一小段陆路（minor → trails），三者首尾相接。
-        const pathFirst = l.path[0], pathLast = l.path[l.path.length - 1];
-        const nearA = nearestShoreCell(pathFirst, 3);
-        const nearB = nearestShoreCell(pathLast, 3);
-        const shoreA = nearA >= 0 ? nearA : A.cell;
-        const shoreB = nearB >= 0 ? nearB : B.cell;
-        // ⚠️ 港口短陆路属于“陆路”：roadDensity=0 时按参数语义不生成（海路仍从岸格起止）。
-        if (density > 0) for (const [node, shore] of [[A, shoreA], [B, shoreB]]) {
-          if (shore === node.cell) continue;
-          const landPath = aStar(node.cell, shore, 0.4);
-          if (landPath && landPath.length > 1) { emit(landPath, 'trails'); portRoads++; }
-        }
-        pts.push(pointOfCell(shoreA));
-        for (const c of l.path) pts.push(pointOfCell(c));
-        pts.push(pointOfCell(shoreB));
-        segs.push({ group: 'searoutes', cells: l.path.slice(), fixedPts: pts, name: `${A.name}—${B.name} 海路` });
+        emitSeaRoute(l.pa, l.pb, l.path);
       }
     }
+    // ── (B) 同陆块沿海航线（2026-12-23，补上轮“没有同陆块沿海航线”）───────────
+    // 只在**海路明显更近**时连：每个港口按欧氏距离取最近 2 个同陆块港口当候选 →
+    // 海面 A* 取海路、陆地 A* 取陆路；海路几何长 < 陆路几何长 × 0.9 才入选，
+    // 再按节省长度从大到小用并查集去环。陆路走不通时也连（海路是唯一连接）。
+    // 端点仍由 emitSeaRoute 接岸格 + 港口短陆路。
+    const seaAStar = (start, goal) => {
+      if (start === goal) return [start];
+      if (!Number.isFinite(seaCost[start]) || !Number.isFinite(seaCost[goal])) return null;
+      const st = ++stamp;
+      heap.clear();
+      const gx = px(goal), gy = py(goal);
+      const h = (i) => Math.hypot(px(i) - gx, py(i) - gy) / spacing;
+      gCost[start] = 0; fromCell[start] = -1; seen[start] = st;
+      heap.push(h(start), start);
+      while (heap.pop()) {
+        const f = heap.lastKey, c = heap.lastValue;
+        if (c === goal) {
+          const out = [];
+          let cur = goal, guard = 0;
+          while (cur >= 0 && guard++ < n + 5) {
+            out.push(cur);
+            if (cur === start) break;
+            cur = fromCell[cur];
+          }
+          out.reverse();
+          return out[0] === start ? out : null;
+        }
+        if (f - h(c) > gCost[c] + 1e-9) continue;
+        const nb = cells.neighbors[c];
+        if (!nb) continue;
+        const cx = px(c), cy = py(c);
+        for (let k = 0; k < nb.length; k++) {
+          const j = nb[k];
+          if (!Number.isFinite(seaCost[j])) continue;
+          const dd = Math.hypot(px(j) - cx, py(j) - cy) / spacing;
+          const ng = gCost[c] + dd * 0.5 * (seaCost[c] + seaCost[j]);
+          if (seen[j] !== st || ng < gCost[j]) {
+            seen[j] = st; gCost[j] = ng; fromCell[j] = c;
+            heap.push(ng + h(j), j);
+          }
+        }
+      }
+      return null;
+    };
+    const geomLen = (path) => {
+      let s = 0;
+      for (let t = 1; t < path.length; t++) {
+        s += Math.hypot(px(path[t]) - px(path[t - 1]), py(path[t]) - py(path[t - 1])) / spacing;
+      }
+      return s;
+    };
+    const coastalLinks = [];
+    for (const [, portNodes] of portsByComp) {
+      // 多条聚落最近的港格可能重合 → 按港格去重，取代表聚落
+      const seaToNode = new Map();
+      for (const i of portNodes) {
+        const s = portOf.get(i).sea;
+        if (!seaToNode.has(s)) seaToNode.set(s, i);
+      }
+      const seaCells = Array.from(seaToNode.keys());
+      if (seaCells.length < 2) continue;
+      const pairs = new Map();
+      for (const sa of seaCells) {
+        const na = seaToNode.get(sa);
+        const near = seaCells.filter((s) => s !== sa)
+          .sort((s1, s2) => (Math.hypot(px(seaToNode.get(s1)) - px(na), py(seaToNode.get(s1)) - py(na))
+            - Math.hypot(px(seaToNode.get(s2)) - px(na), py(seaToNode.get(s2)) - py(na))) || (s1 - s2))
+          .slice(0, 2);
+        for (const sb of near) {
+          const key = sa < sb ? (sa + ',' + sb) : (sb + ',' + sa);
+          if (!pairs.has(key)) pairs.set(key, sa < sb ? [sa, sb] : [sb, sa]);
+        }
+      }
+      const cands = [];
+      for (const [sa, sb] of pairs.values()) {
+        const path = seaAStar(sa, sb);
+        if (!path || path.length < 2) continue;
+        const seaLen = geomLen(path);
+        const pa = seaToNode.get(sa), pb = seaToNode.get(sb);
+        const lp = aStar(nodes[pa].cell, nodes[pb].cell, 1);
+        const landLen = lp && lp.length > 1 ? geomLen(lp) : Infinity;
+        if (!Number.isFinite(landLen) || seaLen < landLen * 0.9) {
+          cands.push({ saving: Number.isFinite(landLen) ? (landLen - seaLen) : 1e9, pa, pb, path });
+        }
+      }
+      cands.sort((p, q2) => (q2.saving - p.saving) || (p.pa - q2.pa) || (p.pb - q2.pb));
+      const ufCoast = makeUnionFind(portNodes.slice());
+      for (const c of cands) {
+        if (!ufCoast.union(c.pa, c.pb)) continue;
+        coastalLinks.push(c);
+      }
+    }
+    coastalSeaLinks = coastalLinks.length;
+    for (const l of coastalLinks) emitSeaRoute(l.pa, l.pb, l.path);
   }
 
   // ── 输出：简化 + 平滑；cells 字段供校验/后续派生（渲染不用）─────────────────
@@ -518,6 +619,7 @@ export function generateRoads(o = {}) {
     trails: routes.filter((r) => r.group === 'trails').length,
     searoutes: routes.filter((r) => r.group === 'searoutes').length,
     portRoads,
+    coastalSeaLinks,
     links: chosen.length,
     seaLinks: seaLinks.length,
     settlements: nodes.length,
