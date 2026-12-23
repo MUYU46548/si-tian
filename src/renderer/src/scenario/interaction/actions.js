@@ -11,6 +11,7 @@ import { drawBurgsLayer } from '../../scenario/layers/features';
 import { drawProvincesLayer, drawPolityBordersLayer } from '../../scenario/layers/provinces';
 import { formatDate } from '../../utils/scenarioTimeline';
 import { planRiverErase } from '../../utils/riverErase';
+import { nextEraDraft } from '../../utils/scenarioNextEra';
 
 export function createActionHandlers(api) {
   const { st, ...rest } = api;
@@ -151,6 +152,39 @@ function createNewScenario() {
   const newS = store.getScenario(scenarioId);
   if (newS) selectScenario(newS);
   else render();
+}
+
+/**
+ * 以**当前选中**的剧本为底，一步新建“下一时代”（2026-12-23 用户：“能快速基于上个剧本的节点
+ * 拷贝过来做下一个时间节点吗？”）。复制本体走 store.inheritScenario（唯一复制实现），
+ * 与新建对话框里的“继承上一时代”同一条路：ownership/polities/labels/markers/外交与好感事件
+ * 整份深拷贝；changeEvents 不继承（日期语义在 store 里）。一条撤销可整笔撤回。
+ * 与对话框的“继承上一时代”不同：对话框固定取**目标组最后一条**；这里从**当前选中**的分叉。
+ */
+function createNextEraFromSelected() {
+  if (store.isReadOnly) { statusMsg(store.readOnlyReason || '只读：未打开项目'); return; }
+  const base = selectedScenario.value;
+  if (!base) { statusMsg('先在左栏选一个剧本，再以它新建下一时代'); return; }
+  const key = baseMapKey.value;
+  if (!key || !store.baseMaps?.[key]) { statusMsg('新建剧本失败：还没有选中底图'); return; }
+  // 判重按真实 id（`<底图key>/<名字>`）走 —— 名字相同、底图不同或跨组都不撞车
+  const taken = (n) => !!(store.getScenario && store.getScenario(`${key}/${n}`));
+  const draft = nextEraDraft(base, taken);
+  const scenarioId = `${key}/${draft.name}`;
+  const group = scenarioGroupIdOf(base) || activeGroupId.value || DEFAULT_SCENARIO_GROUP;
+  store.inheritScenario(scenarioId, base.id, {
+    name: draft.name,
+    era: draft.era,
+    description: '',
+    hook: '',
+    group,
+  });
+  activeGroupId.value = group;
+  newScenario.value = scenarioFormBlank();
+  const made = store.getScenario ? store.getScenario(scenarioId) : null;
+  if (made) selectScenario(made);
+  else render();
+  statusMsg(`已以“${base.name}”为底新建“${draft.name}”（省份/势力/标注/标记/外交与好感事件已复制，一条撤销可撤回）；年代终点还没有填，可在“新建 / 管理剧本…”里补`);
 }
 
 function saveEditScenario() {
@@ -440,5 +474,5 @@ function commitRiverErase() {
   return res;
 }
 
-  return { exportPNG, createNewScenario, saveEditScenario, onSetChangeDate, tlFrame, placeSmartBurg, saveBurgEditor, commitOwnerStroke, commitRiverErase };
+  return { exportPNG, createNewScenario, createNextEraFromSelected, saveEditScenario, onSetChangeDate, tlFrame, placeSmartBurg, saveBurgEditor, commitOwnerStroke, commitRiverErase };
 }

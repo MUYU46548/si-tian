@@ -79,6 +79,15 @@
           </div>
         </div>
       </template>
+      <button
+        class="slp-next-era"
+        data-testid="slp-next-era"
+        :disabled="readOnly || !selectedId"
+        :title="readOnly ? '只读：未打开项目，先打开或新建项目' : '把所选剧本的省份归属、势力、标注、标记、外交与好感事件整份复制成下一个时间节点（一条撤销可撤回）；年代终点留给你补'"
+        @click="$emit('nextEra', selectedId)"
+      >
+        <Icon name="copy" :size="13"/> 以所选剧本新建下一时代
+      </button>
       <button class="slp-manage" data-testid="slp-manage" :disabled="readOnly"
               :title="readOnly ? '只读：未打开项目，先打开或新建项目' : '新建 / 编辑 / 删除剧本，以及管理当前剧本的地名与标记'"
               @click="$emit('manage')">
@@ -111,7 +120,7 @@ defineProps({
 const open = defineModel('open', { type: Boolean, default: true });
 const overview = defineModel('overview', { type: Boolean, default: false });
 
-defineEmits(['picker', 'select', 'switchGroup', 'manage', 'msg']);
+defineEmits(['picker', 'select', 'switchGroup', 'manage', 'nextEra', 'msg']);
 </script>
 
 <style scoped>
@@ -238,6 +247,26 @@ defineEmits(['picker', 'select', 'switchGroup', 'manage', 'msg']);
 }
 
 .slp-manage:hover { background: #334155; }
+
+.slp-next-era {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 28px;
+  background: #1e293b;
+  border: 1px solid #475569;
+  color: #cbd5e1;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.slp-next-era:hover:not(:disabled) { background: #334155; border-color: #64748b; color: #e2e8f0; }
+.slp-next-era:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .slp-groupbar {
   display: flex;

@@ -184,3 +184,10 @@
 - **接线**：`AreaMap.vue` header 增形态切换（`area-form-2d` / `area-form-3d`，默认 2D，`areaForm` 只在会话内，不写盘、不碰 zone/route/undo）；3D 形态覆盖 `AreaLandscape3D.vue`（three 动态 import + OrbitControls + 地形网格 + 水面 + 林地 InstancedMesh 分块 LOD，关闭即销毁）。输入只吃司天 `heightmap.{h,biome,grid}`。
 - **验证**：`test_landscape_core.js` 7/7、`test_area_landscape_form.js` 6/6、`test_system3d_scene.js` 28/28（新组件进 three 白名单）、toolbar 4/4、undef 9/9、quote 4/4；`drill_area_landscape_3d.py` 全 PASS：丰竹镇 2D 城市底稿 118 街区/20 道路 → 切 3D → 回 2D 布局签名逐字节不变；风云线（真实陆地）3D 长出 **157 株林地**，林地滑块 0/200 可控，工具栏未被顶栏遮挡；截图 `build/verify-area-landscape-1223/`。
 - **已知差距（不冒充完成）**：① 3D 网格直接读行星 14.4 单位/格高度场且未细分，陆地只占 17.5%，观感仍偏平（见 `landscape-3d-forest.png`）；② 尚未移植 Terrace Lab 的树形几何/灌木/木桥营地/地形笔刷；③ 区域高分辨率地形细化即文档中的“野外自然预设细化”，是达到该类景观观感的前置条件。
+
+### 区域局部细化 + 海陆口径修正（2026-12-23 下午）
+
+- **定位**：司天已有完整行星地形生成链与唯一重采样口 `utils/heightmapResample.js:resampleHeightmap`（双三次 h / 最近邻 biome），**不另造地形生成器**；区域细化 = 行星裁切块 → 局部重采样 + Terrace Lab 式域扭曲/ridged 山脊细节。
+- **实现**：`utils/landscape/refineRegion.js`（factor 1–4，默认 3，细节幅度 3.5 高度点，只在陆地叠加、不破海岸线、不写回行星）；`AreaLandscape3D.vue` 工具栏增“细节”滑杆与来源读数（`N 株林地 · 细节 ×3 · 100×100（来自行星裁切）`）。树最小间距改为世界单位恒定 8.9，细化后不爆量。
+- **🔴 海陆口径修正（真机图暴露）**：司天真实底图里 **h≤20 但 biome=5 的格是低地陆地**，海由 `biome=0`（ocean）判定（与 2D `cropPlanetTerrain` 同源）。初版误用 `h<=SEA_LEVEL` 判海 + 铺满 y=0 海平面，导致与 h=20 陆地共面 z-fighting 成满屏黄蓝条纹，并把大片低地排除出林地。改为 `buildWater` 只给 `biome===0` 的格铺海面片，`floraSites` 去掉 `h<=seaLevel+0.4` 的错误过滤；`computeHydrology` 的 surface/elevation 是原始刻度，铺河湖面时统一减 `region.seaLevel`。
+- **验证**：`test_landscape_refine.js` 5/5、`test_landscape_core.js` 8/8（新增 F2b 低地陆地长树、F2 海格 h=20 不长树）、`test_area_landscape_form.js` 7/7（新增 3b 海陆口径守卫）；`drill_area_landscape_3d.py` 全 PASS：风云线 1×=603 株 / 3×=1643 株 / 4×=1943 株（34×34 → 100×100 → 133×133），同机位 A/B 截图 `build/verify-area-landscape-1223/landscape-3d-detail{1,4}.png` 人眼确认条纹消失、山脊与林地层次可读。

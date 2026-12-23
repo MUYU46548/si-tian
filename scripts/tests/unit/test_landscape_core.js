@@ -104,8 +104,8 @@ async function main() {
   });
 
   check('F2 林地：全海洋 / 全冰川不长树，分块聚合中心正确', () => {
-    const sea = T.sampleHeightmapRegion(makeHeightmap(10, 10, 14.4, () => 12, () => 0), { x: 72, y: 72 }, { cols: 8, rows: 8 });
-    assert(F.generateFloraSites(sea, { seed: 7 }).length === 0, '海洋长树了');
+    const sea = T.sampleHeightmapRegion(makeHeightmap(10, 10, 14.4, () => 20, () => 0), { x: 72, y: 72 }, { cols: 8, rows: 8 });
+    assert(F.generateFloraSites(sea, { seed: 7 }).length === 0, '海洋长树了（h=20 但 biome=0）');
     const ice = T.sampleHeightmapRegion(makeHeightmap(10, 10, 14.4, () => 45, () => 11), { x: 72, y: 72 }, { cols: 8, rows: 8 });
     assert(F.generateFloraSites(ice, { seed: 7 }).length === 0, '冰川长树了');
     const region = T.sampleHeightmapRegion(hm, { x: 144, y: 144 }, { cols: 16, rows: 16 });
@@ -113,6 +113,15 @@ async function main() {
     const chunks = F.chunkSites(sites, 40);
     assert(chunks.length > 0 && chunks.reduce((s, c) => s + c.sites.length, 0) === sites.length, '分块丢站点');
     assert(chunks.every((c) => Number.isFinite(c.cx) && Number.isFinite(c.cz)), '分块中心无效');
+  });
+
+  check('F2b 真实数据口径：h=20 但 biome=5 是低地陆地，应长树', () => {
+    const low = T.sampleHeightmapRegion(
+      makeHeightmap(10, 10, 14.4, () => 20, () => 5), { x: 72, y: 72 }, { cols: 8, rows: 8 },
+    );
+    const sites = F.generateFloraSites(low, { seed: 7 });
+    assert(sites.length > 5, '低地陆地未长树：' + sites.length);
+    assert(sites.every((s) => Math.abs(s.y) < 1e-6), 'h=20 贴海平面的树高度错');
   });
 
   check('H1 水文：热力侵蚀削陡坡、不修改输入数组', () => {

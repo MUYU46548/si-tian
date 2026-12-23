@@ -7,6 +7,11 @@
         <span class="landscape-stat" data-testid="landscape-stat">{{ statText }}</span>
       </div>
       <div class="landscape-controls">
+        <label class="landscape-field" title="地形细节倍率（在行星裁切底子上局部细化，不写回行星）">
+          <span>细节</span>
+          <input type="range" min="1" max="4" step="1" v-model.number="detailFactor"
+                 data-testid="landscape-detail"/>
+        </label>
         <label class="landscape-field" title="林地的茂密程度">
           <span>林地</span>
           <input type="range" min="0" max="200" step="10" v-model.number="forestDensity"
@@ -34,10 +39,11 @@
  * 算法内核自 Terrace Lab (XiaoQiGe7/godot-lowpoly-terrain, MIT, Copyright (c) 2026 BugMaker)
  * 移植为纯 JS，见 src/renderer/src/utils/landscape/ 各文件头署名与出处。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Icon from './Icon.vue';
 import { BIOME_COLORS } from '../utils/biomeColors.js';
 import { sampleHeightmapRegion, buildTerrainGeometry } from '../utils/landscape/terrainGrid.js';
+import { refineRegion } from '../utils/landscape/refineRegion.js';
 import { generateFloraSites, chunkSites, treeDimensions } from '../utils/landscape/floraSites.js';
 import { computeHydrology } from '../utils/landscape/hydrology.js';
 
@@ -49,6 +55,7 @@ defineEmits(['close']);
 
 const host = ref(null);
 const error = ref('');
+const detailFactor = ref(3);
 const forestDensity = ref(100);
 const showWater = ref(true);
 const statText = ref('');
@@ -101,8 +108,13 @@ function buildTerrain() {
   scene.add(terrainGroup);
   if (!props.heightmap) return;
   const center = props.areaNode?.coordinate || null;
-  region = sampleHeightmapRegion(props.heightmap, center, { cols: 34, rows: 34 });
-  if (!region) { error.value = '没有可用的地形高度数据'; return; }
+  const coarse = sampleHeightmapRegion(props.heightmap, center, { cols: 34, rows: 34 });
+  if (!coarse) { error.value = '没有可用的地形高度数据'; return; }
+  // 局部细化：复用司天唯一重采样口 + Terrace Lab 山脊细节，不写回行星
+  const refined = refineRegion(coarse, {
+    factor: detailFactor.value, detail: 3.5, seed: seedOf(props.areaNode),
+  });
+  region = refined.region;
   const hydro = computeHydrology(region, { thermal: 2, runoff: 50 });
   lastHydro = hydro;
   // 用下切后的高度铺地形（河道是真实地形，不是贴上去的蓝线）
@@ -134,38 +146,39 @@ function buildWater(hydro) {
     side: THREE.DoubleSide, depthWrite: false,
   });
   waterGroup.userData.mat = mat;
-  // 1) 海平面：铺满整块区域，低于海平面的地形自然透出
-  const sea = new THREE.Mesh(
-    new THREE.PlaneGeometry(region.cols * span, region.rows * span),
-    mat,
-  );
-  sea.rotation.x = -Math.PI / 2;
-  sea.position.set(x0 + (region.cols - 1) * span / 2, 0, z0 + (region.rows - 1) * span / 2);
-  waterGroup.add(sea);
-  // 2) 抬升河湖/水道：surface 高于下切后地面的格，铺一小片水面（抄 Terrace Lab surface 语义）
-  const surf = hydro && hydro.surface;
-  if (surf) {
-    const positions = [];
-    const indices = [];
-    let v = 0;
-    for (let r = 0; r < region.rows - 1; r++) {
-      for (let c = 0; c < region.cols - 1; c++) {
-        const k = r * region.cols + c;
-        const y = surf[k];
-        if (y <= hydro.elevation[k] + 0.05 || y <= 0.1) continue;
-        const x = x0 + c * span, z = z0 + r * span;
-        positions.push(x, y, z, x + span, y, z, x, y, z + span, x + span, y, z + span);
-        indices.push(v, v + 2, v + 1, v + 1, v + 2, v + 3);
-        v += 4;
+  // 🔴 司天海陆以 biome 编码为准（BIOME_KEYS[0]='ocean'），不是 h<=SEA_LEVEL=20：
+  //    真实底图里 82.5% 的格 h<=20 但 biome=5（低地热带季节林），若铺满 y=0 海平面，
+  //    就会与 h=20 的陆地共面 z-fighting 成满屏黄蓝条纹。2D cropPlanetTerrain 同样只看 biome。
+  const seaPos = [], seaIdx = [], riverPos = [], riverIdx = [];
+  let sv = 0, rv = 0;
+  for (let r = 0; r < region.rows - 1; r++) {
+    for (let c = 0; c < region.cols - 1; c++) {
+      const k = r * region.cols + c;
+      const x = x0 + c * span, z = z0 + r * span;
+      const e3d = hydro.elevation[k] - region.seaLevel;
+      const b = region.biome ? region.biome[k] : -1;
+      if (b === 0) {
+        const y = e3d + 0.3; // 贴在海格地形上方，避免同面闪烁
+        seaPos.push(x, y, z, x + span, y, z, x, y, z + span, x + span, y, z + span);
+        seaIdx.push(sv, sv + 2, sv + 1, sv + 1, sv + 2, sv + 3);
+        sv += 4;
+      } else if (hydro.surface) {
+        // 抬升河湖：surface 高于下切后地面的陆地格（抄 Terrace Lab surface 语义）
+        const y = hydro.surface[k] - region.seaLevel;
+        if (y <= e3d + 0.05 || y <= 0.2) continue;
+        riverPos.push(x, y, z, x + span, y, z, x, y, z + span, x + span, y, z + span);
+        riverIdx.push(rv, rv + 2, rv + 1, rv + 1, rv + 2, rv + 3);
+        rv += 4;
       }
     }
-    if (v) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      g.setIndex(indices);
-      g.computeVertexNormals();
-      waterGroup.add(new THREE.Mesh(g, mat.clone()));
-    }
+  }
+  for (const [pos, idx] of [[seaPos, seaIdx], [riverPos, riverIdx]]) {
+    if (!pos.length) continue;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    waterGroup.add(new THREE.Mesh(g, mat.clone()));
   }
 }
 
@@ -178,7 +191,7 @@ function buildForest() {
   const sites = generateFloraSites(region, {
     seed: seedOf(props.areaNode),
     density: forestDensity.value / 100,
-    minSpacing: region.spacing * 0.62,
+    minSpacing: 8.9, // 世界单位恒定：细化后不因 spacing 变小而让树爆量
     elevationScale: 1,
   });
   const groups = chunkSites(sites, 48);
@@ -228,7 +241,10 @@ function buildForest() {
 
 function updateStat() {
   const n = chunks.reduce((s, c) => s + c.count, 0);
-  statText.value = region ? `${n} 株林地 · 网格 ${region.cols}×${region.rows}` : '无地形数据';
+  // 标来源（暮雨要求能看出数据来自哪）：行星裁切底子 + 独立局部细化，不写回行星
+  statText.value = region
+    ? `${n} 株林地 · 细节 ×${detailFactor.value} · ${region.cols}×${region.rows}（来自行星裁切）`
+    : '无地形数据';
 }
 
 function updateLod() {
@@ -345,6 +361,7 @@ onMounted(init);
 onBeforeUnmount(() => { destroyed = true; disposeAll(); });
 
 watch(forestDensity, () => { if (scene && region) buildForest(); });
+watch(detailFactor, () => { if (scene && props.heightmap) buildTerrain(); });
 watch(showWater, () => { if (scene && region) buildWater(lastHydro); });
 </script>
 

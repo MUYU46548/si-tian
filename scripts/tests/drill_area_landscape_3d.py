@@ -291,6 +291,28 @@ def main():
                    bar.get('ok') and bar.get('top', 0) >= (bar.get('appTop') or 0) - 1, bar)
             sp3f = os.path.join(OUT, 'landscape-3d-forest.png')
             log('截图（3D 真实林地）：%s (%d B)' % (sp3f, shot(cdp, sp3f)))
+            expect('F3 细节来源可见（行星裁切 + 局部细化）',
+                   '细节 ×3' in sf['stat'] and '100×100' in sf['stat'] and '来自行星裁切' in sf['stat'], sf['stat'])
+
+            # 细节 1× / 4× 同机位 A/B
+            def set_detail(v):
+                ev(cdp, """(() => {
+                  const el = document.querySelector('[data-testid="landscape-detail"]');
+                  el.value = '%d'; el.dispatchEvent(new Event('input', { bubbles: true })); return 1;
+                })()""" % v)
+                time.sleep(0.7)
+                return evjson(cdp, state_js())
+
+            s1 = set_detail(1)
+            sp1 = os.path.join(OUT, 'landscape-3d-detail1.png')
+            log('截图（细节 1×）：%s (%d B) stat=%s' % (sp1, shot(cdp, sp1), s1['stat']))
+            s4 = set_detail(4)
+            sp4 = os.path.join(OUT, 'landscape-3d-detail4.png')
+            log('截图（细节 4×）：%s (%d B) stat=%s' % (sp4, shot(cdp, sp4), s4['stat']))
+            expect('F4 细节倍率生效（1×=34×34，4×=133×133）且无报错',
+                   '34×34' in s1['stat'] and '133×133' in s4['stat']
+                   and not s1['err'] and not s4['err'], (s1['stat'], s4['stat']))
+
             cdp.eval("document.querySelector('[data-testid=\"landscape-back\"]').click(); 1")
             time.sleep(0.4)
     finally:

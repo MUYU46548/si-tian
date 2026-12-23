@@ -53,6 +53,14 @@ check('3 3D 是覆盖层且同源 heightmap，切形态不动数据/undo', () =>
   assert(!/store\.|undo\(|redo\(|editMode/.test(fn), '切形态函数碰了数据/undo/编辑态');
 });
 
+check('3b 海陆口径与 2D 同源：biome=0 才是海，不铺满海平面', () => {
+  assert(/if \(b === 0\)/.test(L3D), '3D 水面未以 biome=0 判海');
+  assert(!/new THREE\.PlaneGeometry\(region\.cols \* span/.test(L3D),
+    '铺满整区域的 y=0 海平面会与 h=20 陆地共面成条纹');
+  assert(/refineRegion\(coarse/.test(L3D), '3D 未接区域局部细化');
+  assert(/来自行星裁切/.test(L3D), '3D 未标数据来源');
+});
+
 check('4 3D 组件守 three 动态加载与资源释放纪律', () => {
   assert(!/from\s+['"]three['"]/.test(L3D), '静态 import three');
   assert(/await import\('three'\)/.test(L3D), '缺动态 import three');
@@ -63,7 +71,7 @@ check('4 3D 组件守 three 动态加载与资源释放纪律', () => {
 });
 
 check('5 移植内核带 MIT 署名与上游出处，输入只吃司天形状', () => {
-  for (const f of ['terrainGrid.js', 'floraSites.js', 'hydrology.js']) {
+  for (const f of ['terrainGrid.js', 'floraSites.js', 'hydrology.js', 'refineRegion.js']) {
     const s = read('utils/landscape/' + f);
     assert(s.includes('Copyright (c) 2026 BugMaker'), f + ' 缺 MIT 署名');
     assert(s.includes('vendor/lowpoly-terrain/'), f + ' 缺上游出处');

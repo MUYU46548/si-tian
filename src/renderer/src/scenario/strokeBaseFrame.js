@@ -31,6 +31,23 @@ export function strokeBaseKeyOf(s) {
 }
 
 /**
+ * 静态层键（2026-12-23，问卷 sitian-perf-staticbase S1=A）：不进底图编辑就永远不变的层 ——
+ * 底图（背景/栅格/海岸/等深线/群系）、省界、河流、城镇点。
+ * 与 `strokeBaseKeyOf` 的差别 = **去掉** `scenario` / `eraIndex` / `date` / `diffMode` /
+ * `colorMode` / `selectedPolity`：它们只影响省填色与国界（动态层），不该让底图/省界作废。
+ * 静态层键仍含底图引用、地形、栅格档、图层开关、自动河/平滑河参数、选中城镇（城镇点高亮在层里）。
+ */
+export function strokeStaticKeyOf(s) {
+  return [
+    s.baseMapKey, s.baseMap, s.baseMap && s.baseMap.rivers, s.baseMap && s.baseMap.routes,
+    s.terrain, s.rasterLayer, s.relief ? 1 : 0, s.biomes ? 1 : 0, s.borders ? 1 : 0,
+    s.riverBase ? 1 : 0, s.riverAuto ? 1 : 0, s.burgs ? 1 : 0,
+    s.selectedBurg || '', s.showRoutes ? 1 : 0, s.showPlaceNames ? 1 : 0,
+    s.autoRivers, s.riverSmooth ? 1 : 0, s.riverSmoothRadius, s.riverSmoothPasses,
+  ];
+}
+
+/**
  * 有基帧且键/相机一致 → 贴图；否则按需重建再贴。返回 true = 这一帧的静态层已画好。
  * `o.build(key)` 负责把键一起存进基帧记录。
  *

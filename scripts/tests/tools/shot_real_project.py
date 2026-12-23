@@ -586,6 +586,10 @@ def main():
         # `--pre-eval "<js 表达式>"`：**截图之前**在页内做交互/求值（2026-12-19，面板动作类截图用；
         # 例如打开外交面板点几下再拍整页）。与 `--eval` 不同：那个在拍完之后，只用于取证。
         pre_eval = arg('pre-eval', '')
+        pre_eval_file = arg('pre-eval-file', '')
+        if pre_eval_file and not pre_eval:
+            with open(pre_eval_file, 'r', encoding='utf-8') as f:
+                pre_eval = f.read()
         if pre_eval:
             pe, _ = ask(cdp, pre_eval)
             log('pre-eval 结果：%s' % pe)

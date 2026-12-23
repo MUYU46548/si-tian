@@ -756,7 +756,7 @@
         @picker="$emit('picker')"
         @select="selectScenarioAt"
         @switch-group="switchGroup"
-        @manage="openScenarioManager"
+        @manage="openScenarioManager" @next-era="createNextEraFromSelected"
         @msg="statusMsg"
       />
     </div>
@@ -1017,7 +1017,9 @@ import { rasterProgressiveOpts, setRasterRefineHandler, bakeWidthFor } from '../
 import { reliefRasterForBaseMap, warmReliefForBaseMap, setReliefCacheSink, countryShadeRasterFor } from '../scenario/reliefRasterSlot';
 import { reliefPatchPass } from '../scenario/viewBake';
 import { attachProvinceFillBitmap } from '../scenario/provinceFillBake';   // 规模刀 2：省色块整幅位图
-import { ensureStrokeBaseFrame, strokeBaseKeyOf } from '../scenario/strokeBaseFrame';
+import { ensureStrokeBaseFrame, strokeBaseKeyOf, strokeStaticKeyOf } from '../scenario/strokeBaseFrame';
+import { createStaticBaseCache } from '../scenario/staticBaseCache';
+import { drawAutoRiversLayer } from '../scenario/layers/autoRivers';
 import { createNextFrameRenderer, baseFrameArgsFrom, previewActive, createCameraSettle } from '../scenario/p0Drag';
 import { createStrokeBaseOps } from '../scenario/interaction/strokeBaseOps';
 import { createFirstFrameProgress } from '../scenario/interaction/firstFrameProgress';
@@ -1280,7 +1282,7 @@ import {
 // 2026-10-14：自动河流的**追踪**与**画法**都是纯函数 ——
 // “河是硬的折线、没有主次”这两条反馈的修法分别在平滑与 riverRender，
 // 不在这里现写一套（三处画河共用同一套颜色与线宽口径）。
-import { smoothPolyline, TRACE_SMOOTH_ITERATIONS, TRACE_SOURCE_HEIGHT } from '../utils/riverTrace';
+import { TRACE_SOURCE_HEIGHT } from '../utils/riverTrace';
 // 🔴 2026-10-16（画河保底）：手画河的**抽稀 + 平滑**与行星图共用同一份实现
 //    （`polylineSmooth.js`；riverTrace 只是 re-export）。各写一份就会出现
 //    "同一笔迹在两张贴图上弯度不同"，而这种偏差不会报错。
@@ -1302,12 +1304,12 @@ import { planRiverErase, erasePolylineByStroke } from '../utils/riverErase';
 // 高度·群系·文化·宗教笔刷 —— 它们都由 mousedown 起笔），所以这里一处接线即全量生效。
 import { beginInteraction, endInteraction } from '../utils/interactionGate';
 import {
-  RIVER_STROKE, buildRiverPolyline, strokeRiver, strokeRiverNetwork, riverWidthAt,
+  RIVER_STROKE, strokeRiverNetwork, riverWidthAt,
   // 🔴 2026-10-16 第五修：与“地图自带河流”**逐字对齐**的画法常量/公式 ——
   //    色 `#4b7a96`、线宽 `width*6*max(sqrt(discharge)/14, 0.6)` 夹在 0.7~4 屏幕像素。
   // 🔴 2026-10-17 第六修：`RIVER_DRAW_COLOR` 是**唯一**河色；`drawCurvedRiver` 是
   //    “会弯 + 从头到尾变粗”的唯一实现（手画河 / 预览都走它，不再逐点画圆）。
-  BASEMAP_RIVER_COLOR, RIVER_DRAW_COLOR, RIVER_BANK_COLOR, basemapRiverWidthPx, basemapRiverWidthWorld,
+  RIVER_DRAW_COLOR, RIVER_BANK_COLOR, basemapRiverWidthPx, basemapRiverWidthWorld,
   flowToDischargeEquivalent,
   drawCurvedRiver, fillRiverRibbon, smoothRiverLine, catmullRomPoints, taperWidths, pruneRiverNetwork, riverFlowGateByQuantile,
   planRiverCoveredRuns, collapseReversedRiverPoints,
@@ -3926,7 +3928,7 @@ function endStrokeBase(hard = true) {
 // 构建/贴图实现搬到 `scenario/interaction/strokeBaseOps.js`（2026-12-20，行为逐字不变）。
 const strokeBaseOps = createStrokeBaseOps({
   getCanvas: () => canvas.value, getCtx: () => ctx.value, setCtx: (v) => { ctx.value = v; },
-  renderFrame: () => renderFrame(),
+  renderFrame: () => renderBaseTarget(),
   getCam: () => ({ x: cameraX.value, y: cameraY.value, s: cameraScale.value }),
   getDpr: () => canvasDpr, render: () => render(),
   isArmed: () => strokeBaseArmed, isMotion: () => cameraSettle.motion,
@@ -3939,6 +3941,38 @@ const strokeBaseOps = createStrokeBaseOps({
 });
 function buildStrokeBase(key) { strokeBaseOps.build(key); }
 function blitStrokeBase() { return strokeBaseOps.blit(); }
+// 静态底图缓存（2026-12-23，问卷 sitian-perf-staticbase S1=A）：只缓存不透明底图 10–40 层（位图）；抗锯齿描边仍重放（见 staticBaseCache.js）。
+const staticBase = createStaticBaseCache({
+  getCanvas: () => canvas.value, getDpr: () => canvasDpr,
+  getCam: () => ({ x: cameraX.value, y: cameraY.value, s: cameraScale.value }),
+  getCtx: () => ctx.value, setCtx: (v) => { ctx.value = v; },
+  isBuilding: () => strokeBaseBuilding, setBuilding: (v) => { strokeBaseBuilding = v; },
+  renderSteps: (progressive, job) => renderFrameSteps(progressive, job),
+  getStaticKey: () => strokeStaticKeyOf(baseFrameArgs()),
+  stats: strokeBaseStats,
+});
+let basePaintQuiet = false;   // 基帧补建（非可见帧）期间不记帧日志/分层日志
+function renderBaseTarget() {
+  basePaintQuiet = true;
+  try {
+    if (!staticBase.valid()) staticBase.build();
+    renderFrame();
+  } finally {
+    basePaintQuiet = false;
+    currentProf = null;
+  }
+}
+let staticBaseQueued = false;
+function scheduleStaticBase() {
+  if (staticBaseQueued || staticBase.valid()) return;
+  staticBaseQueued = true;
+  setTimeout(() => {
+    staticBaseQueued = false;
+    if (strokeBaseBuilding || staticBase.valid() || !(baseMap.value?.terrain?.length)) return;
+    basePaintQuiet = true;
+    try { staticBase.build(); } catch (err) { console.error('[ScenarioMap] 静态层缓存构建失败：', err); } finally { basePaintQuiet = false; currentProf = null; }
+  }, 0);
+}
 function firstFrameSig() {
   return [...strokeBaseKeyOf(baseFrameArgs()), cameraX.value, cameraY.value, cameraScale.value,
     canvas.value ? canvas.value.width : 0, canvas.value ? canvas.value.height : 0, canvasDpr, tool.value, viewMode.value,
@@ -3963,7 +3997,7 @@ const firstFrameRunner = createFirstFrameProgress({
   makeIterator: (job) => renderFrameSteps(true, job),
   onCancel: (job) => { if (job.state.saved) { job.state.saved = false; try { ctx.value && ctx.value.restore(); } catch (_) { void 0; } } },
   onActive: (v) => { firstFrameBusy.value = v; if (!v) baseMapResolving.value = false; },
-  onError: (e) => handleRenderError(e), onDone: () => { if (renderErrorCount.value) { renderErrorCount.value = 0; renderError.value = ''; } warmProvinceHitIndex(); }, onAfter: () => render(),
+  onError: (e) => handleRenderError(e), onDone: () => { if (renderErrorCount.value) { renderErrorCount.value = 0; renderError.value = ''; } warmProvinceHitIndex(); scheduleStaticBase(); }, onAfter: () => { render(); scheduleStaticBase(); },
 });
 
 // ── N1 第三阶段：交互处理（2026-10-31）────────────────────────────────────
@@ -4276,7 +4310,7 @@ function* renderFrameSteps(progressive, job) {
   const w = cw();
   const h = ch();
   // 分层计时（排障口，见 `scenario/renderProfile.js`）：默认 null → 只多一次布尔判断
-  const prof = renderProfiler();
+  const prof = basePaintQuiet ? null : renderProfiler();
   currentProf = prof;
   let tSeg = profStart(prof);
   // DPR：**每帧显式设基准变换**，不依赖 resize 时设一次 —— save/restore 失衡或别处
@@ -4291,6 +4325,11 @@ function* renderFrameSteps(progressive, job) {
   if (!strokeBaseBuilding && !progressive) {
     // P0：只有笔画手势建基帧；平移/稳态不建（离屏首贴本机实测 3.9s，见 scenario/p0Drag.js）
     blitted = ensureStrokeBaseFrame({ ...baseFrameArgs(), noBuild: !strokeBaseArmed });
+    // 换剧本/纪元/时间轴：整张基帧作废，但静态底图 S0 仍有效 → 先静默补建新基帧（S0 贴图 + 省填色/国界/描边重放，像素 0 差），本帧直接贴新基帧（blitted=true）。
+    if (!blitted && !strokeBase && !cameraSettle.motion && staticBase.valid()) {
+      ensureStrokeBaseFrame({ ...baseFrameArgs(), buildOnly: true });
+      blitted = ensureStrokeBaseFrame({ ...baseFrameArgs() });
+    }
   }
   profEnd(prof, 'frame.base', tSeg);
   const crispOverlay = blitted && !cameraSettle.motion && !!strokeBase && Math.abs(cameraScale.value - strokeBase.camScale) > 1e-9 && (baseMap.value?.terrain?.length || 0) >= 2000;
@@ -4310,10 +4349,17 @@ function* renderFrameSteps(progressive, job) {
   if (!blitted) {
     // ── N1 刀 1（2026-10-30）：底图 / 栅格 / 海岸浅滩 / 等深线 / 群系 / 省界 六层走注册表 ──
     //    顺序不再是"读代码才知道"，而是每层自己声明的 `order`；每层读什么见 `makeLayerView()`。
-    if (!progressive) {
+    if (!progressive && !staticBase.valid()) {
       scenarioRenderLayers.run(ctx.value, frameView, {}, prof ? prof.hooks : undefined);
+    } else if (!progressive) {
+      staticBase.blit(ctx.value);   // 底图 10–40 用 S0 位图（不透明复制，像素 0 差）
+      for (const layer of scenarioRenderLayers.plan(frameView, {})) {
+        if (layer.order < 50) continue;
+        profRun(prof, layer.id, () => layer.draw(ctx.value, frameView, {}));
+      }
     } else {
       for (const layer of scenarioRenderLayers.plan(frameView, {})) {
+        yield 'before:' + layer.id;
         yield* runLayerSteps(layer, ctx.value, frameView, prof);
         yield 'layer:' + layer.id;
       }
@@ -4330,64 +4376,16 @@ function* renderFrameSteps(progressive, job) {
   if (!strokeBaseBuilding && showRiverBase.value) profRun(prof, 'draw.selectedRiver', () => drawSelectedRiverHighlightLayer(ctx.value, frameView));
   if (progressive) yield 'selectedRiver';
 
-  // v2 自动河（历史口径与踩坑见 docs/agents-archive/map-river-terrain.md）：
+  // v2 自动河（历史口径与踩坑见 docs/agents-archive/map-river-terrain.md；实现搬到 scenario/layers/autoRivers.js）：
   //   河网段优先（树枝状）；按汇流量升序画；代表路径是“命名/分级”对象。
   //   `ctx` 是 ref，函数体里一律 `.value`（守卫 test_vue_ref_unwrap.js）。
   tSeg = profStart(prof);
   if ((!blitted || crispOverlay) && autoRivers.value.length > 0 && showRiverAuto.value) {
-    const spacing = baseMap.value?.heightmap?.grid?.spacing || 14.4;
-    const toPx = (w) => px(w);
-    ctx.value.save();
-    // 河网（树枝状）优先：它才是"河"的观感本体
-    const net = getAutoRiverNetwork();
-    if (net.length) {
-      // 🔴 2026-10-16 第五修：**观感与地图自带河流对齐** —— 同一个色、同一条线宽公式、同样单遍实线。
-      //    实测（真实 desite 底图，zoom=1）：
-      //      · 自带河 `#4b7a96` 单遍，屏幕线宽 p50 **0.70px** / max 2.55px；
-      //      · 上一轮自动河 `#3B82F6` @0.35 宽×2.4 + 亮芯 `#93c5fd` → p50 **0.80px 实心 + 1.92px 光晕**。
-      //    于是自动河像"发光的中蓝带子"、自带河像"贴着地形的细暗线"，一眼两套东西（用户原话：
-      //    “依旧色差，依旧和底图自带河流各画各的”）。
-      //    ⚠️ 宽度必须走**屏幕像素**（`widthPx`）：自带河就是屏幕像素口径、不随缩放变粗；
-      //       若继续走世界单位（`px(w)`），放大后自动河会比自带河粗一倍以上，色对齐了粗细仍不对。
-      //    ⚠️ `flow`（汇流格数）→ `discharge`（自带河口径）必须按本幅图段流量上界归一化，
-      //       否则 `width*6*0.6` 底下全是 0.7px 的下限（与第四修"绝对口径"同一个坑）。
-      const segMax = autoRiverMaxFlow.value;
-      // 🔴 2026-10-18 第十八修（性能）：这一段以前**每帧重算**。实测（真实 desite 底图，
-      //    200 省 / 1710 段 / 755 段过闸门）：`render` 从 **7.3ms → 14.3ms**，翻了一倍，
-      //    其中 `pruneRiverNetwork` **4.2ms**、`riverFlowGate` 0.5ms，另外每帧还在
-      //    重建陆地掩膜（24018 个顶点）+ 逐链裁到海岸线。用户侧的表现就是
-      //    “点过自动河流之后，画什么、拖什么都卡”—— 因为每一帧都要付这笔钱。
-      //    现在整段几何**按数据引用缓存**（`autoRiverPartsFor`）：闸门 / 剪枝 / 成链 /
-      //    抽稀 / 裁岸线全是**与相机无关**的纯几何，只在“河网换了或地形换了”时才重算。
-      const netParts = autoRiverPartsFor(net, rawTerrain(), segMax);
-      if (netParts.length) {
-        strokeRiverNetworkAsPaths(ctx.value, netParts, {
-          toPx,
-          maxFlow: segMax,
-          color: BASEMAP_RIVER_COLOR,
-          minPx: riverMinWidthForNet(),
-          subdiv: RIVER_NET_CURVE_SUBDIV,
-        });
-      }
-    }
-    // 代表路径照旧画（它是"命名/分级"的对象；没有段数据时它就是唯一的东西）
-    if (!net.length) {
-      const drawList = autoRivers.value
-        .map((river, idx) => ({ river, idx, flow: (river && river.flow) || 0 }))
-        .sort((a, b) => (a.flow - b.flow) || (a.idx - b.idx));
-      for (const item of drawList) {
-        const river = item.river;
-        const raw = Array.isArray(river) ? river : (river && river.points);
-        if (!raw || raw.length < 2) continue;
-        const sm = smoothPolyline(raw, TRACE_SMOOTH_ITERATIONS);
-        const poly = buildRiverPolyline(
-          { points: sm, flows: river && river.flows, flow: item.flow, width: river && river.width },
-          { spacing, maxFlow: autoRiverMaxFlow.value });
-        if (!poly) continue;
-        strokeRiver(ctx.value, poly, { toPx });
-      }
-    }
-    ctx.value.restore();
+    drawAutoRiversLayer(ctx.value, {
+      net: getAutoRiverNetwork(), partsFor: autoRiverPartsFor, terrain: rawTerrain(),
+      segMax: autoRiverMaxFlow.value, strokeNet: strokeRiverNetworkAsPaths, minPx: riverMinWidthForNet(),
+      rivers: autoRivers.value, spacing: baseMap.value?.heightmap?.grid?.spacing || 14.4, toPx: (w) => px(w),
+    });
   }
   profEnd(prof, 'draw.autoRivers', tSeg);
   if (progressive) yield 'autoRivers';
@@ -4460,7 +4458,7 @@ function* renderFrameSteps(progressive, job) {
   // 整段读完才落盘这一帧的记录（所有段都在里面；`total` 由帧日志那侧补）
   if (prof) prof.flush([Math.round(cw()), Math.round(ch())], { build: strokeBaseBuilding, blitted });
   currentProf = null;
-  recordFrameProbe(blitted, probeT0);
+  if (!basePaintQuiet) recordFrameProbe(blitted, probeT0);
 
   // 基帧缺失（首帧/换图/数据变更）→ 只补不贴；相机在动时不补。2026-12-18：相机变化不再丢基帧
   //   （见 blitStrokeBase：留着给运动期贴图）；只有数据键变或基帧装不下画布才回到这里补建。
@@ -4788,7 +4786,7 @@ onUnmounted(() => {
   window.removeEventListener('sitian:history-jump', onHistoryJump);
   if (snapMarkerTimer) { clearTimeout(snapMarkerTimer); snapMarkerTimer = null; }
   if (snapFeedbackTimer) { clearTimeout(snapFeedbackTimer); snapFeedbackTimer = null; }
-  endStrokeBase();          // 卸载后残留的"手势期基帧"没有任何用处，留着只是占内存
+  endStrokeBase(); staticBase.dispose();   // 卸载后残留的"手势期基帧"没有任何用处，留着只是占内存
   // 手势闸门同理：卸载时手还按着（切视图/关项目）就不能把闸门留在"进行中"，
   // 否则自动保存会被顺延到 5s 上限才强制写一次（见 interactionGate.js 的口径 ②）
   if (canvasGateArmed) { endInteraction('scenario-canvas'); canvasGateArmed = false; }
@@ -5400,7 +5398,7 @@ const { freeTraceRing, commitOutlineTrace, commitFreeTrace, finishPolySplit, han
   viewMode,
 });
 
-const { exportPNG, createNewScenario, saveEditScenario, onSetChangeDate, tlFrame, placeSmartBurg, saveBurgEditor, commitOwnerStroke, commitRiverErase } = createActionHandlers({
+const { exportPNG, createNewScenario, createNextEraFromSelected, saveEditScenario, onSetChangeDate, tlFrame, placeSmartBurg, saveBurgEditor, commitOwnerStroke, commitRiverErase } = createActionHandlers({
   st: pointerState,
   BURG_SIZES,
   RIVER_ERASE_RADIUS_PX,

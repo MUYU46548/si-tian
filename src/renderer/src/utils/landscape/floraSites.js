@@ -123,7 +123,9 @@ export function generateFloraSites(region, opts = {}) {
         Math.abs(num(h[idx + 1], seaLevel) - h0),
         Math.abs(num(h[idx + cols], seaLevel) - h0),
       );
-      if (h0 <= seaLevel + 0.4 || slope > maxSlope) continue;
+      // 司天海陆以 biome 编码为准（biome=0 才是 ocean，h=20 仍可能是陆地）——
+      // 与 2D cropPlanetTerrain 同源；不能拿 h<=SEA_LEVEL 当水面，否则大片低地不长树
+      if (key === 'ocean' || key === 'glacier' || h0 < 0 || slope > maxSlope) continue;
 
       for (let j = 0; j < perCell; j++) {
         if (hash01(seed, r, c, j * 7 + 1) > density / perCell) continue;
