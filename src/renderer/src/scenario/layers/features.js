@@ -197,9 +197,12 @@ function* buildRiverCurveSteps(view, rivers, list, terrainRef, widthMax) {
       // 2026-12-14（用户：「湖里有河流穿过是什么鬼……哪怕是里海也不该有河流从中间穿过」）：
       // 旧口径**只裁两端、中段一律保留**（注释写“那是湖”）。但这份数据里没有湖对象
       // （300 省全是 land；landFeatures 洪泛只剩 4 个 ≤15 格的边角洼），画面上那片水就是海。
-      // 现在中段也切：连续水段 ≥ max(3, 1.5×河宽) 世界单位才切 —— 贴着岸擦一下不算。
+      // 现在中段也切：连续水段 ≥ max(1, 1.5×河宽) 世界单位才切 —— 贴着岸擦一下不算。
+      // 2026-12-23：下限 3→1。旧示例世界迁移后仍有 3 条河中段过水 2.66~2.97 世界单位
+      //   卡在 3 的门槛下，渲染后 river_gen_269（2.84）/ river_gen_957（1.1）仍画在海上
+      //   （用户：“之前有几条河出界涂到海上”）。1 仍大于河口的 0.6 咬海量与亚单位擦岸。
       if (!res.dropped) {
-        const minRun = Math.max(3, halfW * 3);
+        const minRun = Math.max(1, halfW * 3);
         const pullBack = Math.max(MOUTH_PULLBACK, halfW);
         const parts = splitPolylineAtWater(curve, coastMask.lookup, { minRun, pullBack });
         if (parts.length > 1) {

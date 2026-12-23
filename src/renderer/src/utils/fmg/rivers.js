@@ -154,9 +154,11 @@ export function toStoredRivers(network, opts = {}) {
     // 🔴 2026-12-15 第二步（用户：「即便是湖也应该留湖本身的水段，而不是又来两套几何」）：
     //    **中段过水**也在落库前切开 —— 之前只有渲染层（`features.js`）切，数据里还是一整条，
     //    导出/搜索的消费者看到的河仍横穿水面。口径与渲染层同一份 `splitPolylineAtWater`；
-    //    这里用固定 `minRun = 3` 世界单位（生成侧的 `width` 是 FMG 相对量纲，拿不到显示宽度），
+    //    这里用固定 `minRun = 1` 世界单位（生成侧的 `width` 是 FMG 相对量纲，拿不到显示宽度），
     //    切点按 `round` 量化，避免落库出现一长串小数。
-    const minRun = Number.isFinite(opts.midWaterMinRun) ? Math.max(0, Number(opts.midWaterMinRun)) : 3;
+    // 2026-12-23：默认 3→1（与 features.js 渲染层同口径）。旧示例世界有 3 条河中段过水
+    //    2.66~2.97 世界单位，3 的门槛切不掉；1 仍大于河口 0.6 咬海量，不会把河口切掉。
+    const minRun = Number.isFinite(opts.midWaterMinRun) ? Math.max(0, Number(opts.midWaterMinRun)) : 1;
     // 回缩与河口同一口径（`MOUTH_PULLBACK`）：切点落在岸线外侧一点点，描边的圆头才不悬在水上
     const pullBack = Number.isFinite(opts.midWaterPullBack) ? Math.max(0, Number(opts.midWaterPullBack)) : MOUTH_PULLBACK;
     const split = [];

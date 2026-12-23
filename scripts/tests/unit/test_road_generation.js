@@ -159,7 +159,7 @@ const read = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
     return `noRoad 0 · noSea 0 · d1 ${c1} · d2 ${c2}`;
   });
 
-  check('r6 海路形状：首尾在陆（聚落），中间 cells 是海，点数 ≥ 2', () => {
+  check('r6 海路形状：首尾是岸格（陆地），中间 cells 是海，点数 ≥ 2', () => {
     const seas = routes.filter((r) => r.group === 'searoutes');
     if (!seas.length) return '本小图无跨陆块海路（skip，平台大图由 probe 覆盖）';
     for (const r of seas) {
@@ -169,6 +169,50 @@ const read = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
       for (const c of r.cells) assert(terrain.land[c] !== 1, '海路中间格不是海');
     }
     return `searoutes ${seas.length} 条，端点/海格形状合法`;
+  });
+
+  check('r8 港口短陆路：海路两端接岸格 + 城市到岸格有陆路（Cartographer roads.ts 177-188）', () => {
+    const seas = routes.filter((r) => r.group === 'searoutes');
+    if (!seas.length) return '本小图无跨陆块海路（skip）';
+    const covered = new Set();
+    for (const r of routes) if (r.group !== 'searoutes') for (const c of r.cells) covered.add(c);
+    const burgCells = new Set(settle.burgs.map((b) => b.cell));
+    const nearestCell = (p) => {
+      let best = -1, bd = Infinity;
+      for (let i = 0; i < cells.count; i++) {
+        const dx = cells.points[i * 2] - p.x, dy = cells.points[i * 2 + 1] - p.y;
+        const d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = i; }
+      }
+      return best;
+    };
+    const coastOf = (seaCell) => {
+      // 海格 ≤3 步内最近的陆格（与 roads.js#nearestShoreCell 同口径）
+      const seen = new Set([seaCell]);
+      let frontier = [seaCell];
+      for (let depth = 0; depth <= 3; depth++) {
+        for (const c of frontier) if (c !== seaCell && terrain.land[c] === 1 && terrain.lake[c] !== 1) return c;
+        const next = [];
+        for (const c of frontier) for (const j of cells.neighbors[c]) if (!seen.has(j)) { seen.add(j); next.push(j); }
+        frontier = next;
+      }
+      return -1;
+    };
+    for (const r of seas) {
+      for (const p of [r.points[0], r.points[r.points.length - 1]]) {
+        const c = nearestCell(p);
+        assert(terrain.land[c] === 1 && terrain.lake[c] !== 1,
+          `海路端点不在陆地岸格：${r.name} (${p.x},${p.y}) cell=${c}`);
+      }
+      for (const seaEnd of [r.cells[0], r.cells[r.cells.length - 1]]) {
+        const shore = coastOf(seaEnd);
+        assert(shore >= 0, `海路 ${r.name} 的端点海格 ${seaEnd} ≤3 步内没有岸格`);
+        assert(covered.has(shore) || burgCells.has(shore),
+          `海路 ${r.name} 的岸格 ${shore} 没有港口短陆路/干道接回城市`);
+      }
+    }
+    assert(res.stats.portRoads > 0, `没有生成港口短陆路（portRoads=${res.stats.portRoads}）`);
+    return `searoutes ${seas.length} 条端点全在岸格；portRoads ${res.stats.portRoads}`;
   });
 
   check('r7 接线闸门：store import + 调 generateRoads + 写 baseMap.routes；genDefaults 2 参数', () => {

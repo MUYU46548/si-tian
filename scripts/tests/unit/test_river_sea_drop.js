@@ -96,6 +96,21 @@ async function main() {
     return '1 段';
   });
 
+  check('⑧ 默认阈值=1（2026-12-23）：2.9 中段过水要切，0.6 河口咬海保留', () => {
+    // 2.9 宽水段 + 细点距：默认 minRun（=1）→ 切；旧的 3 门槛会漏掉（旧示例 3 条河正卡在这）
+    const band = (x) => !(x >= 40 && x <= 42.5);
+    const fine = river('fine1', [[39.5, 10], [40.2, 10], [41, 10], [41.8, 10], [42.4, 10], [43, 10], [50, 10]]);
+    const out = R.toStoredRivers({ rivers: [fine] }, { isLand: band });
+    assert(out.length === 2, `2.9 水段默认阈值应切成 2 段，实际 ${out.length}`);
+    // 0.6 河口咬海：默认阈值不能切掉（阈值若 ≤0.6 会切）
+    const coast = (x) => x <= 40;
+    const mouth = river('mouth1', [[30, 10], [39, 10], [40, 10], [40.6, 10]]);
+    const out2 = R.toStoredRivers({ rivers: [mouth] }, { isLand: coast });
+    assert(out2.length === 1, `0.6 河口不该被切成多段，实际 ${out2.length}`);
+    assert(out2[0].points.some((p) => !coast(p.x)), '0.6 河口咬海被切没了');
+    return `2.9 → ${out.length} 段；0.6 河口保留 ${out2[0].points.length} 点`;
+  });
+
   const failed = results.filter((r) => !r.ok);
   for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.name}${r.detail ? '  —— ' + r.detail : ''}`);
   console.log(`\n=== 落库河不得整条在海里 ${results.length - failed.length}/${results.length} 通过 ===`);

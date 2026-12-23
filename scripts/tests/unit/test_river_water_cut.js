@@ -83,6 +83,8 @@ async function main() {
     const src = read(FEATURES);
     assert(/splitPolylineAtWater\s*\(/.test(src), 'features.js 没有调用 splitPolylineAtWater');
     assert(/coastCut/.test(src), 'features.js 没有记录切段诊断（__RIVER_DRAW__.coastCut）');
+    assert(/const minRun = Math\.max\(1, halfW \* 3\)/.test(src),
+      'features.js 中段切水默认下限不是 1（2026-12-23：旧示例 2.66~2.97 过水段卡在 3）');
     return '调用 + coastCut 诊断都在';
   });
 

@@ -29,7 +29,7 @@ import {
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
-const MID_WATER_MIN_RUN = 3;     // 与 utils/fmg/rivers.js 的默认一致
+const MID_WATER_MIN_RUN = 1;     // 与 utils/fmg/rivers.js / features.js 的默认一致（2026-12-23：3→1）
 const Q = 2;                     // 小数位（与 toStoredRivers 的 round=2 一致）
 
 function arg(name, def) {
@@ -81,8 +81,13 @@ function migrateMap(bm, log) {
   const pts = Array.isArray(g.points) ? g.points : [];
   const shore = Number.isFinite(Number(hm.shoreline)) ? Number(hm.shoreline) : 20;
   const seaH = shore - 8;          // 与 generator 海格同高（shoreline - 8）
+  // 湖格（heightmap.lakes[].cells）本来就不归省（2026-12-15 生成器口径），不是“有陆无主”：
+  // 跳过它们，避免把湖改成海（测试地图-20261222.sitian 实测 10 湖 740 格）。
+  const lakeCells = new Set();
+  for (const lk of (hm.lakes || [])) for (const ci of (lk.cells || [])) lakeCells.add(ci);
   for (let i = 0; i < hm.h.length && i < pts.length; i++) {
     if (Number(hm.h[i]) < shore) continue;
+    if (lakeCells.has(i)) continue;
     const p = pts[i];
     const x = Array.isArray(p) ? Number(p[0]) : Number(p && p.x);
     const y = Array.isArray(p) ? Number(p[1]) : Number(p && p.y);
@@ -182,8 +187,11 @@ function main() {
     const g2 = bm2.heightmap && bm2.heightmap.grid;
     const pts2 = (g2 && g2.points) || [];
     const shore2 = Number(bm2.heightmap && bm2.heightmap.shoreline) || 20;
+    const lakeCells2 = new Set();
+    for (const lk of ((bm2.heightmap && bm2.heightmap.lakes) || [])) for (const ci of (lk.cells || [])) lakeCells2.add(ci);
     for (let i = 0; i < (bm2.heightmap ? bm2.heightmap.h.length : 0) && i < pts2.length; i++) {
       if (Number(bm2.heightmap.h[i]) < shore2) continue;
+      if (lakeCells2.has(i)) continue;
       const p = pts2[i];
       const x = Array.isArray(p) ? Number(p[0]) : Number(p.x);
       const y = Array.isArray(p) ? Number(p[1]) : Number(p.y);

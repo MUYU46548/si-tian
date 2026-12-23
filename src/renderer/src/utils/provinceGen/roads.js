@@ -111,7 +111,7 @@ export function generateRoads(o = {}) {
   const terrain = o.terrain;
   const biome = o.biome;
   const burgs = Array.isArray(o.burgs) ? o.burgs : null;
-  const empty = (reason) => ({ routes: [], stats: { total: 0, roads: 0, trails: 0, searoutes: 0, reason } });
+  const empty = (reason) => ({ routes: [], stats: { total: 0, roads: 0, trails: 0, searoutes: 0, portRoads: 0, reason } });
   if (!cells || !terrain || !biome || !burgs || !(cells.count > 0) || biome.length < cells.count) return empty('missing-input');
   const density = Math.max(0, num(o.density, 1));
   const seaLanes = num(o.seaLanes, 1) > 0;
@@ -119,6 +119,11 @@ export function generateRoads(o = {}) {
   const n = cells.count;
   const spacing = Number(cells.spacing) > 0 ? Number(cells.spacing) : 8.165;
   const px = (i) => cells.points[i * 2], py = (i) => cells.points[i * 2 + 1];
+  // 输出的点坐标：有质心用质心（与陆路 cells 同口径），否则格心
+  const pointOfCell = (c) => ({
+    x: round2(Number.isFinite(cells.centroid && cells.centroid[c * 2]) ? cells.centroid[c * 2] : px(c)),
+    y: round2(Number.isFinite(cells.centroid && cells.centroid[c * 2 + 1]) ? cells.centroid[c * 2 + 1] : py(c)),
+  });
 
   // ── 可通行格（陆、非湖）连通分量 ─────────────────────────────────────────
   const comp = new Int32Array(n).fill(-1);
@@ -183,6 +188,33 @@ export function generateRoads(o = {}) {
   let stamp = 0;
   const heap = new MinHeap(Math.max(1024, Math.min(n, 1 << 16)));
   const roadCell = new Uint8Array(n);
+  // 从海里某个端点格出发，≤maxSteps 步内找最近的陆格（非湖）→ 港口上岸点
+  // （Cartographer roads.ts 177-185：`nearest(g.land, CW, CH, s, 3)`）
+  const shoreQueue = new Int32Array(n);
+  const shoreSeen = new Uint32Array(n);
+  let shoreStamp = 0;
+  const nearestShoreCell = (start, maxSteps = 3) => {
+    if (!Number.isInteger(start) || start < 0 || start >= n) return -1;
+    const st = ++shoreStamp;
+    let qh = 0, qt = 0, depthEnd = 0;
+    shoreQueue[qt++] = start; shoreSeen[start] = st;
+    for (let depth = 0; depth <= maxSteps; depth++) {
+      depthEnd = qt;
+      while (qh < depthEnd) {
+        const c = shoreQueue[qh++];
+        if (c !== start && terrain.land[c] === 1 && terrain.lake[c] !== 1) return c;
+        const nb = cells.neighbors[c];
+        if (!nb) continue;
+        for (let k = 0; k < nb.length; k++) {
+          const j = nb[k];
+          if (shoreSeen[j] === st) continue;
+          shoreSeen[j] = st; shoreQueue[qt++] = j;
+        }
+      }
+      if (qh >= qt) break;
+    }
+    return -1;
+  };
   const aStar = (start, goal, roadMul) => {
     if (start === goal) return [start];
     if (!Number.isFinite(cost[start]) || !Number.isFinite(cost[goal])) return null;
@@ -328,6 +360,7 @@ export function generateRoads(o = {}) {
 
   // ── 陆块间海路（港口多源 Dijkstra + 陆块 MST）────────────────────────────
   const seaLinks = [];
+  let portRoads = 0;
   if (seaLanes && byComp.size > 1) {
     const seaLand = (i) => terrain.land[i] !== 1;   // 海格（湖格 land=1，不算）
     const seaCost = new Float64Array(n).fill(Infinity);
@@ -437,9 +470,22 @@ export function generateRoads(o = {}) {
         if (!ufSea.union(l.a, l.b)) continue;
         const pts = [];
         const A = nodes[l.pa], B = nodes[l.pb];
-        pts.push({ x: A.x, y: A.y });
-        for (const c of l.path) pts.push({ x: px(c), y: py(c) });
-        pts.push({ x: B.x, y: B.y });
+        // 2026-12-23（Cartographer roads.ts 177-188）：海路两端接**岸格**，不再从城市坐标直接
+        // 拉一条穿过陆地的直线入海；港口城市到岸格补一小段陆路（minor → trails），三者首尾相接。
+        const pathFirst = l.path[0], pathLast = l.path[l.path.length - 1];
+        const nearA = nearestShoreCell(pathFirst, 3);
+        const nearB = nearestShoreCell(pathLast, 3);
+        const shoreA = nearA >= 0 ? nearA : A.cell;
+        const shoreB = nearB >= 0 ? nearB : B.cell;
+        // ⚠️ 港口短陆路属于“陆路”：roadDensity=0 时按参数语义不生成（海路仍从岸格起止）。
+        if (density > 0) for (const [node, shore] of [[A, shoreA], [B, shoreB]]) {
+          if (shore === node.cell) continue;
+          const landPath = aStar(node.cell, shore, 0.4);
+          if (landPath && landPath.length > 1) { emit(landPath, 'trails'); portRoads++; }
+        }
+        pts.push(pointOfCell(shoreA));
+        for (const c of l.path) pts.push(pointOfCell(c));
+        pts.push(pointOfCell(shoreB));
         segs.push({ group: 'searoutes', cells: l.path.slice(), fixedPts: pts, name: `${A.name}—${B.name} 海路` });
       }
     }
@@ -447,10 +493,6 @@ export function generateRoads(o = {}) {
 
   // ── 输出：简化 + 平滑；cells 字段供校验/后续派生（渲染不用）─────────────────
   const routes = [];
-  const pointOfCell = (c) => ({
-    x: round2(Number.isFinite(cells.centroid && cells.centroid[c * 2]) ? cells.centroid[c * 2] : px(c)),
-    y: round2(Number.isFinite(cells.centroid && cells.centroid[c * 2 + 1]) ? cells.centroid[c * 2 + 1] : py(c)),
-  });
   for (const s of segs) {
     let pts;
     if (s.fixedPts) {
@@ -475,6 +517,7 @@ export function generateRoads(o = {}) {
     roads: routes.filter((r) => r.group === 'roads').length,
     trails: routes.filter((r) => r.group === 'trails').length,
     searoutes: routes.filter((r) => r.group === 'searoutes').length,
+    portRoads,
     links: chosen.length,
     seaLinks: seaLinks.length,
     settlements: nodes.length,
