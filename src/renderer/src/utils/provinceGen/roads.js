@@ -113,7 +113,7 @@ export function generateRoads(o = {}) {
   const terrain = o.terrain;
   const biome = o.biome;
   const burgs = Array.isArray(o.burgs) ? o.burgs : null;
-  const empty = (reason) => ({ routes: [], stats: { total: 0, roads: 0, trails: 0, searoutes: 0, portRoads: 0, coastalSeaLinks: 0, reason } });
+  const empty = (reason) => ({ routes: [], stats: { total: 0, roads: 0, trails: 0, searoutes: 0, portRoads: 0, coastalSeaLinks: 0, bridges: 0, ferries: 0, reason } });
   if (!cells || !terrain || !biome || !burgs || !(cells.count > 0) || biome.length < cells.count) return empty('missing-input');
   const density = Math.max(0, num(o.density, 1));
   const seaLanes = num(o.seaLanes, 1) > 0;
@@ -456,7 +456,10 @@ export function generateRoads(o = {}) {
       const pts = [pointOfCell(shoreA)];
       for (const c of path) pts.push(pointOfCell(c));
       pts.push(pointOfCell(shoreB));
-      segs.push({ group: 'searoutes', cells: path.slice(), fixedPts: pts, name: `${A.name}—${B.name} 海路` });
+      segs.push({
+        group: 'searoutes', cells: path.slice(), fixedPts: pts, name: `${A.name}—${B.name} 海路`,
+        ferryCells: [shoreA, shoreB],
+      });
     };
     // ── (A) 跨陆块海路（各陆块港口多源 Dijkstra → 陆块 MST）────────────────
     if (portsByComp.size > 1) {
@@ -593,6 +596,22 @@ export function generateRoads(o = {}) {
   }
 
   // ── 输出：简化 + 平滑；cells 字段供校验/后续派生（渲染不用）─────────────────
+  // 桥：道路 cells 里连续过河格（terrain.river=1）取中点坐标；渡口：海路两端岸格
+  const bridgesOfCells = (list) => {
+    const outB = [];
+    if (!terrain.river || !list || !list.length) return outB;
+    let i = 0;
+    while (i < list.length) {
+      if (terrain.river[list[i]] !== 1) { i++; continue; }
+      let j = i;
+      while (j + 1 < list.length && terrain.river[list[j + 1]] === 1) j++;
+      const mid = list[(i + j) >> 1];
+      const p = pointOfCell(mid);
+      outB.push({ cell: mid, x: p.x, y: p.y });
+      i = j + 1;
+    }
+    return outB;
+  };
   const routes = [];
   for (const s of segs) {
     let pts;
@@ -605,13 +624,28 @@ export function generateRoads(o = {}) {
       pts = smooth(pts, 2);
     }
     if (!pts || pts.length < 2) continue;
-    routes.push({
+    const route = {
       id: routes.length + 1,
       group: s.group,
       name: s.name || `${s.group === 'trails' ? '小路' : '道路'} ${routes.length + 1}`,
       points: pts.map((p) => ({ x: round2(p.x), y: round2(p.y) })),
       cells: s.cells,
-    });
+    };
+    if (s.group === 'searoutes') {
+      const ferries = [];
+      const seenF = new Set();
+      for (const c of (s.ferryCells || [])) {
+        if (seenF.has(c)) continue;
+        seenF.add(c);
+        const p = pointOfCell(c);
+        ferries.push({ cell: c, x: p.x, y: p.y });
+      }
+      if (ferries.length) route.ferries = ferries;
+    } else {
+      const bridges = bridgesOfCells(s.cells);
+      if (bridges.length) route.bridges = bridges;
+    }
+    routes.push(route);
   }
   const stats = {
     total: routes.length,
@@ -620,6 +654,8 @@ export function generateRoads(o = {}) {
     searoutes: routes.filter((r) => r.group === 'searoutes').length,
     portRoads,
     coastalSeaLinks,
+    bridges: routes.reduce((n, r) => n + (r.bridges ? r.bridges.length : 0), 0),
+    ferries: routes.reduce((n, r) => n + (r.ferries ? r.ferries.length : 0), 0),
     links: chosen.length,
     seaLinks: seaLinks.length,
     settlements: nodes.length,

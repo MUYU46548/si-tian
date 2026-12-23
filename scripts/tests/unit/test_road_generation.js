@@ -259,6 +259,34 @@ const read = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
     return `searoutes ${seas.length}（同陆块沿海 ${same} / 跨陆块 ${seas.length - same}）`;
   });
 
+  check('r10 桥/渡口标记：桥在过河格、渡口在海路两端岸格、渲染层真的画了', () => {
+    assert(res.stats.bridges > 0, `小图没有桥标记（bridges=${res.stats.bridges}）`);
+    const seas = routes.filter((r) => r.group === 'searoutes');
+    assert(res.stats.ferries === seas.length * 2,
+      `渡口数 ${res.stats.ferries} ≠ 海路数×2 ${seas.length * 2}`);
+    for (const r of routes) {
+      if (r.group === 'searoutes') {
+        assert(Array.isArray(r.ferries) && r.ferries.length === 2, `海路 ${r.name} 缺 2 个渡口`);
+        for (const f of r.ferries) {
+          assert(terrain.land[f.cell] === 1 && terrain.lake[f.cell] !== 1, `渡口 ${f.cell} 不在岸格`);
+          assert(Number.isFinite(f.x) && Number.isFinite(f.y), '渡口坐标非法');
+        }
+      } else {
+        if (r.bridges) {
+          assert(r.bridges.length > 0, '空 bridges 数组不该落盘');
+          for (const b of r.bridges) {
+            assert(terrain.river[b.cell] === 1, `桥 ${b.cell} 不在河格`);
+            assert(Number.isFinite(b.x) && Number.isFinite(b.y), '桥坐标非法');
+          }
+        }
+      }
+    }
+    const feat = read(path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'layers', 'features.js'));
+    assert(/r\.bridges/.test(feat) && /r\.ferries/.test(feat) && /tangentAt\(/.test(feat),
+      'features.js drawRoutesLayer 没画桥/渡口标记');
+    return `bridges ${res.stats.bridges} / ferries ${res.stats.ferries}（海路 ${seas.length}）`;
+  });
+
   check('r7 接线闸门：store import + 调 generateRoads + 写 baseMap.routes；genDefaults 2 参数', () => {
     const store = read(path.join(ROOT, 'src', 'renderer', 'src', 'store', 'geodataModules', 'scenarioEditing.js'));
     const defaults = read(path.join(GEN, 'genDefaults.js'));
