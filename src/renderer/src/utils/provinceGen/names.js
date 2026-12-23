@@ -80,7 +80,7 @@ function pool(kind) {
 /**
  * 生成 `count` 个**互不重复**的地名。
  *
- * @param {{count:number, seed?:number, kind?:'province'|'polity'|'sea'}} o
+ * @param {{count:number, seed?:number, kind?:'province'|'polity'|'sea', exclude?:string[]}} o
  * @returns {string[]}
  */
 export function generateNames(o = {}) {
@@ -88,7 +88,8 @@ export function generateNames(o = {}) {
   const kind = o.kind === 'polity' || o.kind === 'sea' ? o.kind : 'province';
   const { A, B, M } = pool(kind);
   const rng = makeRng((Number(o.seed) || 7) + (kind === 'polity' ? 101 : (kind === 'sea' ? 211 : 0)));
-  const used = new Set();
+  // 2026-12-23：聚落名要与省/势力/海域名并存 → 允许传 exclude（已占用的名字不算重名）
+  const used = new Set(Array.isArray(o.exclude) ? o.exclude.filter((x) => typeof x === 'string') : []);
   const out = [];
   // guard：碰撞多时别死循环（上限 = 目标数 × 40；正常规模远达不到）
   const guardMax = Math.max(64, count * 40);

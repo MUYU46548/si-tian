@@ -88,6 +88,10 @@ export const CELLS_GEN_DEFAULTS = Object.freeze({
   upliftErosionK: 0.02,       // 侵蚀系数 K（f = K·A^m / d；越大切得越快、山越低）
   upliftErosionDiffusion: 0.08, // 坡面扩散系数（越大山脊越圆、谷越平）
 
+  // ── 聚落（2026-12-23；Cartographer makeLabels 城市评分 + 最小间距结构）─────
+  settlementDensity: 1,       // 城镇密度：城镇目标数 = 陆地格数 / 300 × density；0 = 不生成聚落
+  settlementSpacing: 5,       // 城镇最小间距（× 格距）；越大越稀
+
   // ── 省形 ───────────────────────────────────────────────────────────────
   borderNoise: 0.16,          // 省界噪声 = spacing × 该值
   borderSmooth: 2,            // 边界平滑层数
@@ -176,6 +180,9 @@ export const GEN_PARAM_META = [
   { key: 'upliftErosionRate', group: '抬升侵蚀耦合', label: '抬升速率', min: 0, max: 0.4, step: 0.01, hint: '每轮抬升量（高度点）；越大山越高、谷越深' },
   { key: 'upliftErosionK', group: '抬升侵蚀耦合', label: '侵蚀系数 K', min: 0.001, max: 0.2, step: 0.001, hint: '越大切得越快、山越低' },
   { key: 'upliftErosionDiffusion', group: '抬升侵蚀耦合', label: '坡面扩散', min: 0, max: 0.4, step: 0.01, hint: '越大山脊越圆、谷越平' },
+  // 聚落
+  { key: 'settlementDensity', group: '聚落', label: '聚落密度', min: 0, max: 5, step: 0.1, hint: '城镇数 ≈ 陆地格数 / 300 × 密度；0 = 不生成聚落（首都也不生成）' },
+  { key: 'settlementSpacing', group: '聚落', label: '聚落最小间距', min: 1, max: 30, step: 0.5, hint: '× 格距；越大城镇越稀' },
   // 省形
   { key: 'borderNoise', group: '省形', label: '省界噪声', min: 0, max: 1, step: 0.02, hint: '= 格距 × 该值' },
   { key: 'borderSmooth', group: '省形', label: '边界平滑层数', min: 0, max: 6, step: 1 },

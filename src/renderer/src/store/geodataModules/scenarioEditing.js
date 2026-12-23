@@ -15,6 +15,7 @@ import { growSeaZones, buildSeaZoneGeometry } from '../../utils/provinceGen/seaZ
 import { provinceAdjacency, growPolities } from '../../utils/provinceGen/polities';
 import { buildScenarioPayload } from '../../utils/provinceGen/scenario';
 import { generateNames } from '../../utils/provinceGen/names';
+import { generateSettlements } from '../../utils/provinceGen/settlements';
 import { createFmgRandom } from '../../utils/fmg/rng';
 // 浮雕底图（2026-12-03，"底图画完就直接存"）：生成/保存世界时顺手把**那张图**烘出来存进项目，
 // 开图直接贴 → 不再是每次打开都花 0.9s 现算。取色与渲染层同一份（`heightmapRaster` + `RELIEF_BAKE_OPTS`），
@@ -5558,6 +5559,27 @@ export function createScenarioEditingModule(ctx) {
     } catch (e) {
       riversAfter = [];
     }
+    // ── 聚落（2026-12-23；Cartographer makeLabels「宜居度评分 + 最小间距」结构）─────────
+    // 先给每个有可居陆地的势力落一座首都，再按 settlementDensity 补城镇；
+    // 写进 baseMap.burgs —— 与 .map 导入的城镇同一消费链（画布、标注、导出都已接）。
+    let settlementBurgs = [];
+    let settlementStats = null;
+    try {
+      const sm = generateSettlements({
+        cells, terrain, provinces, polities,
+        temp: payload.heightmap.temp, prec: payload.heightmap.prec, biome: payload.heightmap.biome,
+        latitudeSpanDeg: payload.heightmap.climateSpec ? payload.heightmap.climateSpec.latitudeSpanDeg : undefined,
+        seed,
+        density: genParam(opts, 'settlementDensity'),
+        spacingMul: genParam(opts, 'settlementSpacing'),
+        excludeNames: [...provinceNames, ...polityNames, ...seaNames],
+      });
+      settlementBurgs = sm.burgs;
+      settlementStats = sm.stats;
+    } catch (e) {
+      settlementBurgs = [];
+      settlementStats = { error: String((e && e.message) || e) };
+    }
     const now = new Date().toISOString();
     const beforeBm = bm;
     const beforeSc = sc;
@@ -5577,10 +5599,10 @@ export function createScenarioEditingModule(ctx) {
       // 旧地形注记同理：山系/海域/平原名还指着旧地形的坐标
       terrainLabels: [],
       // 🔴 旧海岸环（landFeatures）是"高精度海岸"的唯一来源，新地图上叠着旧海岸 =
-      //    「一张图套了好几种渲染」。城镇坐标同理，一并清掉。
+      //    「一张图套了好几种渲染」。城镇坐标同理，按新地形重算（不再留旧世界的坐标）。
       //    新海岸环来自同一批 cell 边（与省界同源），不再用高度图等值线。
       landFeatures: payload.landFeatures,
-      burgs: [],
+      burgs: settlementBurgs,
       updatedAt: now,
     };
     const afterSc = { ...sc, polities: payload.polities, ownership: payload.ownership, updatedAt: now };
@@ -5605,7 +5627,7 @@ export function createScenarioEditingModule(ctx) {
       ok: true,
       baseMapKey,
       scenarioId,
-      stats: payload.meta,
+      stats: { ...payload.meta, settlements: settlementStats },
       message: `已生成 ${payload.meta.provinces - ((payload.meta.seaZones && payload.meta.seaZones.total) || 0)} 省`
         + `${payload.meta.seaZones && payload.meta.seaZones.total ? ` + ${payload.meta.seaZones.total} 海区（近海 ${payload.meta.seaZones.coastal} / 内海 ${payload.meta.seaZones.inland} / 远海 ${payload.meta.seaZones.open}）` : ''}`
         + ` / ${payload.meta.polities} 势力（一条 Ctrl+Z 可撤回）`,

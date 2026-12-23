@@ -118,6 +118,7 @@ THIS SOFTWARE.
 | `drawRoofRidges` / `drawCurbs` / 行道树 | `src/render/settlementMap.ts`（roofLines / pal.curb / treeLayers）、`generate.ts avenueTrees` | 语义移植 |
 | `src/renderer/src/utils/provinceGen/plates.js`（2026-12-23） | `src/gen/terrain.ts` 板块段（buildTerrain：扭曲 Voronoi 板块 / 汇聚造山 / 离散裂谷 / 洋中脊 / 陆洋板块偏置 / 最佳候选采样 + Fisher–Yates） | 语义移植（TS→JS；适配司天 cells 0..100 标尺；噪声改用本仓 `provinceGen/noise.js` 的值噪声 fBm） |
 | `src/renderer/src/utils/provinceGen/coupledErosion.js`（2026-12-23） | `src/gen/erosion.ts#streamPowerErosion`（填洼 → 最陡下降受水点 → 拓扑序汇水面积 → 隐式解 dh/dt = U − K·A^m·S → 坡面扩散） | 语义移植（TS→JS；在司天 cells 的 Voronoi 邻居图上自写，不是规则栅格；面积/距离按 `REF_SPACING` 归一化并适配 0..100 高度标尺） |
+| `src/renderer/src/utils/provinceGen/settlements.js`（2026-12-23） | `src/gen/world.ts#makeLabels` 城市段（宜居度评分 + 最小间距贪心选点：温度/降水/海拔/纬度/河流/海港/湖岸/坡度） | 语义移植（TS→JS；适配司天 cells 与既有省/势力：每势力先落首都再补城镇；纯 JS 自写） |
 
 ```
 Copyright (c) 2026 Jianqi Pan
