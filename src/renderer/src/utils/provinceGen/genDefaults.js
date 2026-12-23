@@ -92,6 +92,10 @@ export const CELLS_GEN_DEFAULTS = Object.freeze({
   settlementDensity: 1,       // 城镇密度：城镇目标数 = 陆地格数 / 300 × density；0 = 不生成聚落
   settlementSpacing: 5,       // 城镇最小间距（× 格距）；越大越稀
 
+  // ── 道路 / 航线（2026-12-23；Cartographer roads.ts 结构：A* + 最近城 MST + 捷径 + 海路）──
+  roadDensity: 1,             // 陆路密度：0 = 不生成陆路；候选最近城数 = round(4 × density)
+  seaLanes: 1,                // 1 = 生成跨陆块海路；0 = 关
+
   // ── 省形 ───────────────────────────────────────────────────────────────
   borderNoise: 0.16,          // 省界噪声 = spacing × 该值
   borderSmooth: 2,            // 边界平滑层数
@@ -183,6 +187,9 @@ export const GEN_PARAM_META = [
   // 聚落
   { key: 'settlementDensity', group: '聚落', label: '聚落密度', min: 0, max: 5, step: 0.1, hint: '城镇数 ≈ 陆地格数 / 300 × 密度；0 = 不生成聚落（首都也不生成）' },
   { key: 'settlementSpacing', group: '聚落', label: '聚落最小间距', min: 1, max: 30, step: 0.5, hint: '× 格距；越大城镇越稀' },
+  // 道路航线
+  { key: 'roadDensity', group: '道路航线', label: '道路密度', min: 0, max: 5, step: 0.1, hint: '候选最近城数 = round(4×密度)；0 = 不生成陆路（A* 最小生成树 + 捷径）' },
+  { key: 'seaLanes', group: '道路航线', label: '海路', options: [{ v: 1, t: '生成' }, { v: 0, t: '不生成' }], hint: '跨陆块港口航线（港口多源 Dijkstra + 陆块 MST）' },
   // 省形
   { key: 'borderNoise', group: '省形', label: '省界噪声', min: 0, max: 1, step: 0.02, hint: '= 格距 × 该值' },
   { key: 'borderSmooth', group: '省形', label: '边界平滑层数', min: 0, max: 6, step: 1 },

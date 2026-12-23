@@ -16,6 +16,7 @@ import { provinceAdjacency, growPolities } from '../../utils/provinceGen/politie
 import { buildScenarioPayload } from '../../utils/provinceGen/scenario';
 import { generateNames } from '../../utils/provinceGen/names';
 import { generateSettlements } from '../../utils/provinceGen/settlements';
+import { generateRoads } from '../../utils/provinceGen/roads';
 import { createFmgRandom } from '../../utils/fmg/rng';
 // 浮雕底图（2026-12-03，"底图画完就直接存"）：生成/保存世界时顺手把**那张图**烘出来存进项目，
 // 开图直接贴 → 不再是每次打开都花 0.9s 现算。取色与渲染层同一份（`heightmapRaster` + `RELIEF_BAKE_OPTS`），
@@ -5580,6 +5581,22 @@ export function createScenarioEditingModule(ctx) {
       settlementBurgs = [];
       settlementStats = { error: String((e && e.message) || e) };
     }
+    // ── 道路 / 航线（2026-12-23；Cartographer roads.ts 结构：A* + 最近城 MST + 捷径 + 海路）──
+    // 写进 baseMap.routes —— 与 .map 导入/画布 drawRoutesLayer / 导出同一消费链。
+    let settlementRoutes = [];
+    let roadStats = null;
+    try {
+      const rd = generateRoads({
+        cells, terrain, biome: payload.heightmap.biome, burgs: settlementBurgs,
+        density: genParam(opts, 'roadDensity'),
+        seaLanes: genParam(opts, 'seaLanes'),
+      });
+      settlementRoutes = rd.routes;
+      roadStats = rd.stats;
+    } catch (e) {
+      settlementRoutes = [];
+      roadStats = { error: String((e && e.message) || e) };
+    }
     const now = new Date().toISOString();
     const beforeBm = bm;
     const beforeSc = sc;
@@ -5603,6 +5620,7 @@ export function createScenarioEditingModule(ctx) {
       //    新海岸环来自同一批 cell 边（与省界同源），不再用高度图等值线。
       landFeatures: payload.landFeatures,
       burgs: settlementBurgs,
+      routes: settlementRoutes,
       updatedAt: now,
     };
     const afterSc = { ...sc, polities: payload.polities, ownership: payload.ownership, updatedAt: now };
@@ -5627,7 +5645,7 @@ export function createScenarioEditingModule(ctx) {
       ok: true,
       baseMapKey,
       scenarioId,
-      stats: { ...payload.meta, settlements: settlementStats },
+      stats: { ...payload.meta, settlements: settlementStats, roads: roadStats },
       message: `已生成 ${payload.meta.provinces - ((payload.meta.seaZones && payload.meta.seaZones.total) || 0)} 省`
         + `${payload.meta.seaZones && payload.meta.seaZones.total ? ` + ${payload.meta.seaZones.total} 海区（近海 ${payload.meta.seaZones.coastal} / 内海 ${payload.meta.seaZones.inland} / 远海 ${payload.meta.seaZones.open}）` : ''}`
         + ` / ${payload.meta.polities} 势力（一条 Ctrl+Z 可撤回）`,

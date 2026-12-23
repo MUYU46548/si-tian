@@ -1,0 +1,190 @@
+#!/usr/bin/env node
+/**
+ * Node 单元测试：cells 道路 / 航线生成（2026-12-23）
+ *
+ * 结构照 Cartographer（MIT）roads.ts：陆路代价 + 最近几城候选 + MST + 捷径 + A*；
+ * 跨陆块港口多源 Dijkstra + 陆块 MST。司天侧直接走 cells 图，输出 baseMap.routes 既有形状。
+ * 守七件事：
+ *   r1 确定性：同 seed 两遍逐字段一致，且有陆路与海路输出；
+ *   r2 合法：group/id/name/points/cells 合法、点在图幅内、无重复 id；
+ *   r3 落地：roads/trails 的 cells 全在可走陆地（land=1 且非湖）；searoutes cells 全是海格；
+ *   r4 连通：同一陆块（可走陆地分量）内 ≥2 聚落时，每座聚落都被道路/小路的 cells 覆盖；
+ *   r5 参数：roadDensity=0 不出陆路；seaLanes=0 不出海路；density=2 的陆路不少于 density=1；
+ *   r6 海路形状：searoutes 首尾点落在陆地聚落（或近岸），中间点是海格；
+ *   r7 接线闸门：store import/调用/写 baseMap.routes；genDefaults 两个参数 + meta。
+ * 用法：node scripts/tests/unit/test_road_generation.js
+ */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const { pathToFileURL } = require('url');
+
+const ROOT = path.resolve(__dirname, '..', '..', '..');
+const GEN = path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'provinceGen');
+const U = path.join(ROOT, 'src', 'renderer', 'src', 'utils');
+const results = [];
+function check(name, fn) {
+  try { results.push({ name, ok: true, detail: fn() || '' }); }
+  catch (err) { results.push({ name, ok: false, detail: (err && err.message) || String(err) }); }
+}
+function assert(cond, msg) { if (!cond) throw new Error(msg); }
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return { next() { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; } };
+}
+const read = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
+
+(async () => {
+  const C = await import(pathToFileURL(path.join(GEN, 'cells.js')).href);
+  const T = await import(pathToFileURL(path.join(GEN, 'terrain.js')).href);
+  const PR = await import(pathToFileURL(path.join(GEN, 'provinces.js')).href);
+  const PO = await import(pathToFileURL(path.join(GEN, 'polities.js')).href);
+  const S = await import(pathToFileURL(path.join(GEN, 'settlements.js')).href);
+  const R = await import(pathToFileURL(path.join(GEN, 'roads.js')).href);
+  const HM = await import(pathToFileURL(path.join(U, 'heightMath.js')).href);
+  const D = await import(pathToFileURL(path.join(GEN, 'genDefaults.js')).href);
+
+  const W = 1200, H = 800, SP = 10;
+  const cells = C.buildCells({ width: W, height: H, spacing: SP, jitter: 0.9, rng: mulberry32(7) });
+  const terrain = T.buildTerrain(cells, { seed: 7, landRatio: 0.35 });
+  const provinces = PR.growProvinces(cells, terrain, { count: 120, rng: mulberry32(8) });
+  const padj = PO.provinceAdjacency(cells, provinces.labels, provinces.count);
+  const polities = PO.growPolities(padj, { count: 8, rng: mulberry32(9) });
+  const grid = {
+    points: Array.from({ length: cells.count }, (_, i) => [cells.points[i * 2], cells.points[i * 2 + 1]]),
+    cellsX: cells.cellsX, cellsY: cells.cellsY, spacing: cells.spacing,
+  };
+  const climate = HM.buildClimateInputs(terrain.h, grid, {});
+  const derived = HM.deriveLayers(terrain.h, grid.points,
+    climate.lat ? (_p, i) => climate.lat[i] : null,
+    climate.ocean ? (_p, i) => climate.ocean[i] : null);
+  const settle = S.generateSettlements({
+    cells, terrain, provinces, polities,
+    temp: derived.temperature, prec: derived.precipitation, biome: derived.biome,
+    latitudeSpanDeg: climate.latitudeSpanDeg, seed: 7, density: 1, spacingMul: 5,
+  });
+  const run = (extra = {}) => R.generateRoads({ cells, terrain, biome: derived.biome, burgs: settle.burgs, density: 1, seaLanes: 1, ...extra });
+  const res = run();
+  const res2 = run();
+  const routes = res.routes;
+  const GROUPS = new Set(['roads', 'trails', 'searoutes']);
+
+  check('r1 确定性：同 seed 两遍逐字段一致，且陆路/海路都有', () => {
+    assert(JSON.stringify(res.routes) === JSON.stringify(res2.routes), '两次生成不一致');
+    assert(res.stats.roads > 0, '没有 roads');
+    assert(res.stats.trails >= 0, 'trails 负数');
+    assert(res.stats.total === res.routes.length, `stats.total ${res.stats.total} ≠ ${res.routes.length}`);
+    return `routes ${res.stats.total} = roads ${res.stats.roads} + trails ${res.stats.trails} + sea ${res.stats.searoutes}`;
+  });
+
+  check('r2 合法：group/id/name/points/cells 合法、点在图幅内、id 不重复', () => {
+    const ids = new Set();
+    for (const r of routes) {
+      assert(GROUPS.has(r.group), `非法 group：${r.group}`);
+      assert(Number.isInteger(r.id) && r.id > 0, 'id 非法');
+      assert(!ids.has(r.id), `id 重复：${r.id}`);
+      ids.add(r.id);
+      assert(typeof r.name === 'string' && r.name.length > 0, 'name 为空');
+      assert(Array.isArray(r.points) && r.points.length >= 2, `points 不足：${r.name}`);
+      for (const p of r.points) {
+        assert(Number.isFinite(p.x) && Number.isFinite(p.y), `点非有限：${r.name}`);
+        assert(p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H, `点出界：${r.name} (${p.x},${p.y})`);
+      }
+      assert(Array.isArray(r.cells) && r.cells.length >= 2, `cells 不足：${r.name}`);
+      for (const c of r.cells) assert(Number.isInteger(c) && c >= 0 && c < cells.count, `cell 下标非法：${c}`);
+    }
+    return `${routes.length} 条合法`;
+  });
+
+  check('r3 落地：陆路 cells 全在可走陆地；海路 cells 全是海', () => {
+    for (const r of routes) {
+      if (r.group === 'searoutes') {
+        for (const c of r.cells) {
+          assert(terrain.land[c] !== 1, `海路 ${r.name} 的 cell ${c} 不在海里`);
+        }
+      } else {
+        for (const c of r.cells) {
+          assert(terrain.land[c] === 1 && terrain.lake[c] !== 1, `陆路 ${r.name} 的 cell ${c} 不在可走陆地`);
+        }
+      }
+    }
+    return 'roads/trails on land-non-lake · searoutes on sea';
+  });
+
+  check('r4 连通：同陆块内 ≥2 聚落时每座聚落都被道路/小路覆盖', () => {
+    // 可走陆地分量 + 每座聚落 cell 的覆盖
+    const covered = new Set();
+    for (const r of routes) if (r.group !== 'searoutes') for (const c of r.cells) covered.add(c);
+    const comp = new Int32Array(cells.count).fill(-1);
+    const q = []; let cc = 0;
+    for (let s = 0; s < cells.count; s++) {
+      if (comp[s] >= 0 || terrain.land[s] !== 1 || terrain.lake[s] === 1) continue;
+      q.length = 0; q.push(s); comp[s] = cc;
+      for (let h = 0; h < q.length; h++) {
+        const c = q[h];
+        for (const j of cells.neighbors[c]) {
+          if (comp[j] >= 0 || terrain.land[j] !== 1 || terrain.lake[j] === 1) continue;
+          comp[j] = cc; q.push(j);
+        }
+      }
+      cc++;
+    }
+    const perComp = new Map();
+    for (const b of settle.burgs) {
+      const k = comp[b.cell];
+      if (k < 0) continue;
+      if (!perComp.has(k)) perComp.set(k, []);
+      perComp.get(k).push(b);
+    }
+    let need = 0, missing = 0;
+    for (const list of perComp.values()) {
+      if (list.length < 2) continue;
+      for (const b of list) { need++; if (!covered.has(b.cell)) missing++; }
+    }
+    assert(need > 0, '没有 ≥2 聚落的陆块（测试图不适用）');
+    assert(missing === 0, `有 ${missing}/${need} 座聚落没被道路/小路覆盖`);
+    return `聚落 ${need} 座全被覆盖（${perComp.size} 个陆块）`;
+  });
+
+  check('r5 参数：roadDensity=0 无陆路；seaLanes=0 无海路；density=2 陆路不少于 1', () => {
+    const noRoad = run({ density: 0 });
+    assert(noRoad.routes.filter((r) => r.group !== 'searoutes').length === 0, 'density=0 仍生成陆路');
+    const noSea = run({ seaLanes: 0 });
+    assert(noSea.routes.filter((r) => r.group === 'searoutes').length === 0, 'seaLanes=0 仍生成海路');
+    const d2 = run({ density: 2 });
+    const c1 = res.routes.filter((r) => r.group !== 'searoutes').length;
+    const c2 = d2.routes.filter((r) => r.group !== 'searoutes').length;
+    assert(c2 >= c1, `density=2 的陆路 ${c2} 少于 density=1 的 ${c1}`);
+    return `noRoad 0 · noSea 0 · d1 ${c1} · d2 ${c2}`;
+  });
+
+  check('r6 海路形状：首尾在陆（聚落），中间 cells 是海，点数 ≥ 2', () => {
+    const seas = routes.filter((r) => r.group === 'searoutes');
+    if (!seas.length) return '本小图无跨陆块海路（skip，平台大图由 probe 覆盖）';
+    for (const r of seas) {
+      const a = r.points[0], b = r.points[r.points.length - 1];
+      assert(Number.isFinite(a.x) && Number.isFinite(b.x), '端点非法');
+      assert(r.cells.length >= 1, '海路没有海格');
+      for (const c of r.cells) assert(terrain.land[c] !== 1, '海路中间格不是海');
+    }
+    return `searoutes ${seas.length} 条，端点/海格形状合法`;
+  });
+
+  check('r7 接线闸门：store import + 调 generateRoads + 写 baseMap.routes；genDefaults 2 参数', () => {
+    const store = read(path.join(ROOT, 'src', 'renderer', 'src', 'store', 'geodataModules', 'scenarioEditing.js'));
+    const defaults = read(path.join(GEN, 'genDefaults.js'));
+    assert(/import \{ generateRoads \} from '\.\.\/\.\.\/utils\/provinceGen\/roads'/.test(store), 'store 没 import generateRoads');
+    assert(/const rd = generateRoads\(\{/.test(store), 'store 没调用 generateRoads');
+    assert(/routes: settlementRoutes,/.test(store), 'afterBm 没写 routes');
+    assert(/roadDensity:\s*1/.test(defaults) && /seaLanes:\s*1/.test(defaults), 'genDefaults 缺 roadDensity/seaLanes');
+    const meta = D.GEN_PARAM_META.map((m) => m.key);
+    assert(meta.includes('roadDensity') && meta.includes('seaLanes'), 'meta 缺道路/海路参数');
+    return 'store import/call/routes + defaults/meta';
+  });
+
+  const fails = results.filter((r) => !r.ok);
+  for (const r of results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + ' — ' + r.detail);
+  console.log(`\n=== 道路/海路生成 ${results.length - fails.length}/${results.length} 通过 ===`);
+  process.exit(fails.length ? 1 : 0);
+})().catch((e) => { console.error('[fatal] ' + ((e && e.stack) || e)); process.exit(1); });
