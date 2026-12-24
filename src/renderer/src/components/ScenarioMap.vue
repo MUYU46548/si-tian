@@ -548,7 +548,7 @@
       @update:year="onTimelineSetYear"
       @select-scenario="onTimelineSelectScenario"
       @open-lineage="showLineagePanel = true"
-      @save-slice-point="onSaveSlicePoint"
+      @save-slice-point="onSaveSlicePoint" @edit-slice-point="onEditSlicePoint"
     />
 
     <!-- 省份多选批量条（2026-10-02）：选中 ≥1 个省时出现，把“一次一批”接上 batchSetOwnership -->
@@ -4894,7 +4894,7 @@ watch(baseMap, () => {
   render();
 });
 // ── N1.5：时间轴 / 播放 / 切片点（函数体逐字搬出，ref 与 watch 仍在上面）──
-const { onPanelReject, onSaveSlicePoint, onTimelineSelectScenario, scenarioMeta, selectScenarioAt, onTimelineSetYear, onDiplomacySetDate, daysInMonthOf, resetTimelineToStart, applyInitialScenario } = createTimelineActions({
+const { onPanelReject, onSaveSlicePoint, onEditSlicePoint, onTimelineSelectScenario, scenarioMeta, selectScenarioAt, onTimelineSetYear, onDiplomacySetDate, daysInMonthOf, resetTimelineToStart, applyInitialScenario } = createTimelineActions({
   askText,
   render,
   selectedPolity,

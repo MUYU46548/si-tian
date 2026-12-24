@@ -11,6 +11,7 @@
 //   注册顺序是行为的一部分（见 SFC 里 onMounted 的注释），搬进来就会改顺序。
 
 import { formatDate } from '../../utils/scenarioTimeline';
+import { parseDateText } from '../../utils/scenarioDates';
 import { scenarioGroupIdOf, scenarioMetaText } from '../../utils/scenarioGroups';
 
 export function createTimelineActions(ctx) {
@@ -50,6 +51,63 @@ async function onSaveSlicePoint() {
   if (!r || r.success === false) { statusMsg(`切片点未保存：${r?.reason || '未知原因'}`); return; }
   statusMsg(`已存切片点“${label || formatDate(d)}”（${formatDate(d)}）—— 切片导出会默认带上它（可 Ctrl+Z 撤回）`);
   render();
+}
+
+/**
+ * 时间轴书签菜单的写口（2026-12-24）：改名 / 改日期 / 删除。
+ * 全部走 store 既有四个写口（一条 undo）；UI 不直接碰 slicePoints。
+ * @param {{id:string, action:'rename'|'date'|'delete'}} payload
+ */
+async function onEditSlicePoint(payload = {}) {
+  const key = String(payload.id || '');
+  const action = String(payload.action || '');
+  if (!key || !action) return;
+  const p = (store.slicePoints || []).find((x) => x && String(x.id) === key);
+  if (!p) { statusMsg('这个切片点已经不在了'); return; }
+  if (store.isReadOnly) {
+    statusMsg(`只读：${store.readOnlyReason || '未打开项目'} —— 切片点未改动`);
+    return;
+  }
+  if (action === 'rename') {
+    const label = await askText({
+      title: '切片点名称（留空则显示日期）',
+      defaultValue: p.label || formatDate(p),
+    });
+    if (label === null) return;
+    const r = store.renameSlicePoint(key, label || '');
+    if (!r || r.success === false) { statusMsg(`切片点没改名：${r?.reason || '未知原因'}`); return; }
+    statusMsg(`已把切片点改名为“${label || formatDate(p)}”（Ctrl+Z 可撤回）`);
+    render();
+    return;
+  }
+  if (action === 'date') {
+    const text = await askText({
+      title: '切片点日期（例：1350 / 1350-06 / 1350-06-01）',
+      defaultValue: formatDate(p),
+    });
+    if (text === null) return;
+    const d = parseDateText(text);
+    if (!d) {
+      statusMsg(`日期没改成：看不懂“${text}”（例：1350 / 1350-06 / 1350-06-01）`);
+      return;
+    }
+    const r = store.updateSlicePoint(key, d);
+    if (!r || r.success === false) { statusMsg(`切片点日期没改成：${r?.reason || '未知原因'}`); return; }
+    const cur = tlDate.value;
+    const old = { y: p.y, m: p.m ?? null, d: p.d ?? null };
+    if (cur && cur.y === old.y && (cur.m ?? null) === old.m && (cur.d ?? null) === old.d) {
+      tlDate.value = { y: d.y, m: d.m, d: d.d };
+    }
+    statusMsg(`已把切片点“${p.label || '（未命名）'}”改到 ${formatDate(d)}（Ctrl+Z 可撤回）`);
+    render();
+    return;
+  }
+  if (action === 'delete') {
+    const r = store.removeSlicePoint(key);
+    if (!r || r.success === false) { statusMsg(`切片点没删掉：${r?.reason || '未知原因'}`); return; }
+    statusMsg(`已删除切片点“${p.label || formatDate(p)}”（Ctrl+Z 可撤回）`);
+    render();
+  }
 }
 
 /** 时间轴切剧本时同步选中态（编辑目标跟着走） */
@@ -170,6 +228,7 @@ function resetTimelineToStart() {
   return {
     onPanelReject,
     onSaveSlicePoint,
+    onEditSlicePoint,
     onTimelineSelectScenario,
     scenarioMeta,
     selectScenarioAt,

@@ -15,7 +15,10 @@
              :class="{ 'is-on': sp.onCursor }"
              :style="{ left: sp.pct + '%' }"
              :title="`切片点：${sp.label}（${sp.text}）`"
-             :data-testid="`tl-bookmark-${sp.id}`"></div>
+             :data-testid="`tl-bookmark-${sp.id}`"
+             @pointerdown.stop
+             @click.stop="openBookmarkMenu($event, sp)"
+             @contextmenu.prevent.stop="openBookmarkMenu($event, sp)"></div>
 
         <div
           v-for="b in blocks"
@@ -35,6 +38,17 @@
         </div>
       </div>
       <div class="tl-playhead" :style="{ left: playheadPct + '%' }" data-testid="tl-playhead"></div>
+    </div>
+
+    <!-- 书签菜单：改名 / 改日期 / 删除（2026-12-24；三个写口都在 store，一条 undo） -->
+    <div v-if="bookmarkMenu" class="tl-bookmark-backdrop" @click="closeBookmarkMenu"></div>
+    <div v-if="bookmarkMenu" class="tl-bookmark-menu"
+         :style="{ left: bookmarkMenu.x + 'px', top: bookmarkMenu.y + 'px' }"
+         data-testid="tl-bookmark-menu">
+      <div class="tl-bookmark-menu-title">{{ bookmarkMenu.title }}</div>
+      <button data-testid="tl-bookmark-rename" @click="bookmarkAction('rename')">改名</button>
+      <button data-testid="tl-bookmark-date" @click="bookmarkAction('date')">改日期</button>
+      <button data-testid="tl-bookmark-delete" @click="bookmarkAction('delete')">删除</button>
     </div>
 
     <!-- 控制条 -->
@@ -100,11 +114,12 @@ const props = defineProps({
 
 const emit = defineEmits([
   'update:year', 'update:era', 'update:axisMode', 'update:diffMode', 'update:playing',
-  'select-scenario', 'open-lineage', 'save-slice-point',
+  'select-scenario', 'open-lineage', 'save-slice-point', 'edit-slice-point',
 ]);
 
 const railWrap = ref(null);
 const rail = ref(null);
+const bookmarkMenu = ref(null);
 /** 极窄块的标签收起标记（两个 track：先量后判，避免来回抖动） */
 const tinyFlags = ref({});
 
@@ -261,6 +276,28 @@ function onBlockClick(b) {
   emit('select-scenario', props.timeline.scenarios[b.era]);
 }
 
+/** 书签菜单：点/右键书签打开；坐标按视口夹住，避免菜单跑出窗口 */
+function openBookmarkMenu(e, sp) {
+  if (!sp || !sp.id) return;
+  const x = Number(e && e.clientX) || 0;
+  const y = Number(e && e.clientY) || 0;
+  bookmarkMenu.value = {
+    id: sp.id,
+    title: `${sp.label}（${sp.text}）`,
+    x: Math.max(8, Math.min(x, window.innerWidth - 190)),
+    y: Math.max(8, Math.min(y, window.innerHeight - 150)),
+  };
+}
+function closeBookmarkMenu() {
+  bookmarkMenu.value = null;
+}
+function bookmarkAction(action) {
+  const m = bookmarkMenu.value;
+  if (!m) return;
+  closeBookmarkMenu();
+  emit('edit-slice-point', { id: m.id, action });
+}
+
 function stepEra(delta) {
   if (props.playing) emit('update:playing', false);
   const n = props.timeline.years.length;
@@ -280,6 +317,11 @@ function isTypingTarget(t) {
 }
 
 function onKeydown(e) {
+  if (e.key === 'Escape' && bookmarkMenu.value) {
+    e.preventDefault(); e.stopPropagation();
+    closeBookmarkMenu();
+    return;
+  }
   if (!KEYS.has(e.key)) return;
   if (isTypingTarget(e.target)) return;
   const n = props.timeline.years.length;
@@ -457,6 +499,58 @@ defineExpose({ fitLabels, eraIndexOfYear });
   z-index: 3;
 }
 .tl-bookmark.is-on { background: #fde68a; box-shadow: 0 0 5px rgba(251, 191, 36, 0.9); }
+.tl-bookmark::after {
+  content: "";
+  position: absolute;
+  inset: -11px;
+}
+
+.tl-bookmark-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: transparent;
+}
+.tl-bookmark-menu {
+  position: fixed;
+  z-index: 41;
+  min-width: 170px;
+  padding: 4px;
+  background: #1e293b;
+  border: 1px solid #475569;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.tl-bookmark-menu-title {
+  padding: 6px 8px 5px;
+  font-size: 11px;
+  color: #94a3b8;
+  border-bottom: 1px solid #334155;
+  margin-bottom: 3px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tl-bookmark-menu button {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  padding: 6px 10px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  color: #e2e8f0;
+  font-size: 12px;
+  cursor: pointer;
+}
+.tl-bookmark-menu button:hover {
+  background: #334155;
+}
+.tl-bookmark-menu button[data-testid="tl-bookmark-delete"] {
+  color: #fca5a5;
+}
 
 .tl-playhead {
   position: absolute;
