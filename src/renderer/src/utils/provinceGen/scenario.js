@@ -21,6 +21,7 @@ import { buildClimateInputs, deriveLayers } from '../heightMath';
 import { detectBasinLakes, classifyLakesByClimate } from '../lakes';
 import { deriveCultureLayers } from '../cultureDerive';
 import { buildPopThemes } from './popThemes.js';
+import { computeProvinceAttributes } from './provinceAttributes.js';
 
 /** 环面积绝对值（海区环排序用：外环最大，其余是岛屿/飞地洞） */
 function ringAbsArea(ring) {
@@ -244,6 +245,21 @@ export function buildScenarioPayload(o) {
     prov.religionId = pc.religionId;
     prov.religion = pc.religion;
     prov.religionColor = pc.religionColor;
+  }
+  // ── 省口径汇总（2026-12-24，问卷 S1=A / S2=A）──────────────────────────────
+  // 省是玩法/统计的唯一单位；这里按 provinces.labels 把逐格自然地理汇总到省对象，
+  // 并留下 provinceOf 供「重算派生图层」按同一份映射重算。不新建几何。
+  const provAttrs = computeProvinceAttributes({
+    labels: provinces.labels,
+    heightmap,
+    land: terrain.land,
+    lake: terrain.lake,
+    burgs: o.burgs || [],
+  });
+  heightmap.provinceOf = plain(provAttrs.provinceOf);
+  for (const prov of outTerrain) {
+    const a = provAttrs.attributes[prov.id];
+    if (a) Object.assign(prov, a);
   }
 
   let landCells = 0;

@@ -53,6 +53,13 @@
       <label>文化：</label>
       <input :value="province.culture || ''" @change="$emit('culture', $event)" placeholder="文化名称" />
     </div>
+    <!-- 省口径（2026-12-24，问卷 S1=A/S2=A）：省是人口/文化/宗教/自然地理汇总的玩法单位。
+         只读；旧项目缺字段时整块不显示，不拿 0 冒充。 -->
+    <div class="props-stats" v-if="hasProvinceStats" data-testid="province-stats">
+      人口 {{ fmtInt(province.population) }} · 宗教 {{ province.religion || '—' }}<br />
+      土壤 {{ soilName(province.soilType) }}（肥力 {{ fmtNum(province.soilFertility) }}） ·
+      农业 {{ fmtNum(province.agri) }} · 宜居 {{ fmtNum(province.habitability) }} · 承载 {{ fmtNum(province.popCapacity) }}
+    </div>
     <div class="props-row">
       <label>海岸：</label>
       <input type="checkbox" :checked="!!province.coast" @change="$emit('coast', $event)" />
@@ -86,10 +93,11 @@
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import VaultLoreSection from '../../components/VaultLoreSection.vue';
+import { SOIL_TYPES } from '../../utils/popThemeDefs';
 
-defineProps({
+const props = defineProps({
   province: { type: Object, default: null },
   open: { type: Boolean, default: false },
   /** 剧本视图才有“归属随日期变化”的两行 */
@@ -108,6 +116,19 @@ defineProps({
 
 // 与父组件同一个 ref（`.number` 修饰）：活动环下标仍归父组件（顶点编辑要用）
 const ringIdx = defineModel('ringIdx', { type: Number, default: 0 });
+
+const hasProvinceStats = computed(() => {
+  const p = props.province;
+  if (!p) return false;
+  return p.population !== undefined || p.agri !== undefined || p.soilType !== undefined || p.habitability !== undefined;
+});
+const fmtInt = (v) => (Number.isFinite(Number(v)) ? Math.round(Number(v)).toLocaleString('en-US') : '—');
+const fmtNum = (v) => (Number.isFinite(Number(v)) ? String(Math.round(Number(v) * 10) / 10) : '—');
+const soilName = (key) => {
+  if (!key) return '—';
+  const t = SOIL_TYPES.find((x) => x.key === key);
+  return t ? t.name : String(key);
+};
 
 defineEmits(['close', 'name', 'biome', 'culture', 'coast', 'kind', 'clearOwner', 'assignOwner']);
 

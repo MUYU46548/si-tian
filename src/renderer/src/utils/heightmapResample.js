@@ -296,11 +296,15 @@ export function resampleHeightmap(hm, factor, opts = {}) {
     // biome 是 Uint8 编码；历史数据里也可能有其它分类通道 → 统一按“取最近格的值”处理。
     // 2026-12-24：流域编号可能超过 255（不能硬塞 Uint8 截断），按源最大值选容器。
     let maxV = 0;
+    let hasNeg = false;
     for (let k = 0; k < src.length; k++) {
       const v = src[k] | 0;
+      if (v < 0) hasNeg = true;
       if (v > maxV) maxV = v;
     }
-    const dst = maxV > 65535 ? new Uint32Array(n) : (maxV > 255 ? new Uint16Array(n) : new Uint8Array(n));
+    // 2026-12-24：`provinceOf` 用 -1 表示海格；有负数时必须用有符号容器，
+    // 否则 -1 会被 Uint16 变成 65535（海格被误认成省 65535）。
+    const dst = hasNeg ? new Int32Array(n) : (maxV > 65535 ? new Uint32Array(n) : (maxV > 255 ? new Uint16Array(n) : new Uint8Array(n)));
     for (let r = 0; r < nr; r++) {
       const j = Math.round(r / f);
       const rowA = j * cols;

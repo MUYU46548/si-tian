@@ -18,6 +18,7 @@ import { generateNames } from '../../utils/provinceGen/names';
 import { generateSettlements } from '../../utils/provinceGen/settlements';
 import { generateRoads } from '../../utils/provinceGen/roads';
 import { buildPopThemes } from '../../utils/provinceGen/popThemes';
+import { computeProvinceAttributes } from '../../utils/provinceGen/provinceAttributes';
 import { createFmgRandom } from '../../utils/fmg/rng';
 // 浮雕底图（2026-12-03，"底图画完就直接存"）：生成/保存世界时顺手把**那张图**烘出来存进项目，
 // 开图直接贴 → 不再是每次打开都花 0.9s 现算。取色与渲染层同一份（`heightmapRaster` + `RELIEF_BAKE_OPTS`），
@@ -5340,12 +5341,30 @@ export function createScenarioEditingModule(ctx) {
       agri: plainPop(pop.agri), habitability: plainPop(pop.habitability),
       popCapacity: plainPop(pop.popCapacity),
     };
+    // 省口径汇总：有 provinceOf 才重算（老项目没有就保持原样，不伪造省字段）。
+    const bmNow = baseMaps.value[baseMapKey];
+    const terrainBefore = bmNow && Array.isArray(bmNow.terrain) ? bmNow.terrain : null;
+    const burgsNow = bmNow && Array.isArray(bmNow.burgs) ? bmNow.burgs : [];
+    let terrainAfter = null;
+    if (terrainBefore && Array.isArray(hm.provinceOf) && hm.provinceOf.length) {
+      const nextHm = {
+        ...hm, temp: derived.temperature, prec: derived.precipitation, biome: derived.biome, ...popFields,
+      };
+      const attrs = computeProvinceAttributes({ labels: hm.provinceOf, heightmap: nextHm, burgs: burgsNow });
+      terrainAfter = terrainBefore.map((p) => {
+        const a = p && attrs.attributes[p.id];
+        return a ? { ...p, ...a } : p;
+      });
+    }
 
     execute({
       type: 'derive-layers',
       label: '重算派生图层',
       undo: () => {
         commitHeightmap(baseMapKey, { ...hm, temp: oldTemp, prec: oldPrec, biome: oldBiome, ...oldPop }, { touch: false });
+        if (terrainBefore) {
+          baseMaps.value = { ...baseMaps.value, [baseMapKey]: { ...baseMaps.value[baseMapKey], terrain: terrainBefore } };
+        }
       },
       redo: () => {
         commitHeightmap(baseMapKey, {
@@ -5353,6 +5372,9 @@ export function createScenarioEditingModule(ctx) {
           ...popFields,
           climateSpec: { ...(hm.climateSpec || {}), latitudeSpanDeg: climate.latitudeSpanDeg },
         });
+        if (terrainAfter) {
+          baseMaps.value = { ...baseMaps.value, [baseMapKey]: { ...baseMaps.value[baseMapKey], terrain: terrainAfter } };
+        }
       },
     });
     saveScenarios();
@@ -5611,6 +5633,21 @@ export function createScenarioEditingModule(ctx) {
     } catch (e) {
       settlementBurgs = [];
       settlementStats = { error: String((e && e.message) || e) };
+    }
+    // 省口径（2026-12-24）：聚落生成后把 burg 人口并进省人口；农村承载在 buildScenarioPayload 已算。
+    // 省字段是玩法唯一落点，但只贴到陆省对象；海区原样不动。
+    if (payload.heightmap && Array.isArray(payload.heightmap.provinceOf)) {
+      const provAttrs = computeProvinceAttributes({
+        labels: provinces.labels,
+        heightmap: payload.heightmap,
+        land: terrain.land,
+        lake: terrain.lake,
+        burgs: settlementBurgs,
+      });
+      for (const prov of payload.terrain) {
+        const a = provAttrs.attributes[prov.id];
+        if (a) Object.assign(prov, a);
+      }
     }
     // ── 道路 / 航线（2026-12-23；Cartographer roads.ts 结构：A* + 最近城 MST + 捷径 + 海路）──
     // 写进 baseMap.routes —— 与 .map 导入/画布 drawRoutesLayer / 导出同一消费链。
