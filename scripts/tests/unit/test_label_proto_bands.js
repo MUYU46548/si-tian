@@ -30,7 +30,7 @@ function eq(a, b, l) { if (a !== b) throw new Error(`${l}: 期望 ${JSON.stringi
 async function main() {
   const mod = await import(pathToFileURL(SRC).href);
   const {
-    PROTO_BAND_EDGES, PROTO_MAX_SCALE, PROTO_VIEW_MARGIN,
+    PROTO_BAND_EDGES, PROTO_MAX_SCALE, PROTO_VIEW_MARGIN, PROTO_VIEW_MARGIN_MIN,
     protoBandEdges, protoBandForScale, protoWindowFor,
   } = mod;
   const S_MIN = 0.8712; // 本机 300 省验收项目：40 / 45.9156
@@ -141,6 +141,27 @@ async function main() {
       assert(w.minY <= y - vh2 + 1e-6 && w.maxY >= y + vh2 - 1e-6, `窗口未盖住可见高度 i=${i}`);
     }
     return `窗口=${a.w.toFixed(1)}×${a.h.toFixed(1)}（4× 视口面积），40 个中心/档位全覆盖`;
+  });
+
+  check('b8 收紧窗口（margin 0.25）：1.5× 视口面积，仍始终盖住可见矩形', () => {
+    const W = 1704, H = 616, S = 5;
+    const cx = 694.92, cy = 423.18;
+    const a = protoWindowFor(W, H, cx, cy, S, 0.25);
+    assert(a, '窗口不能为空');
+    assert(PROTO_VIEW_MARGIN_MIN === 0.25, `最小外扩应为 0.25，实际 ${PROTO_VIEW_MARGIN_MIN}`);
+    assert(Math.abs(a.w - 1.5 * (W / S)) < 1e-6, `窗口宽应为视口世界宽的 1.5 倍，实际 ${a.w}`);
+    assert(Math.abs(a.h - 1.5 * (H / S)) < 1e-6, `窗口高应为视口世界高的 1.5 倍，实际 ${a.h}`);
+    const scales = [5, 6.5, 8.5, 11, 20];
+    for (let i = 0; i < 50; i++) {
+      const s = scales[i % scales.length];
+      const x = i * 137.3 - 900, y = i * 83.1 - 500;
+      const w = protoWindowFor(W, H, x, y, s, 0.25);
+      assert(w, `窗口为空 i=${i}`);
+      const vw2 = W / s / 2, vh2 = H / s / 2;
+      assert(w.minX <= x - vw2 + 1e-6 && w.maxX >= x + vw2 - 1e-6, `窗口未盖住可见宽度 i=${i}`);
+      assert(w.minY <= y - vh2 + 1e-6 && w.maxY >= y + vh2 - 1e-6, `窗口未盖住可见高度 i=${i}`);
+    }
+    return `窗口=${a.w.toFixed(1)}×${a.h.toFixed(1)}（2.25× 视口面积），50 个中心/高档全覆盖`;
   });
 
   let bad = 0;

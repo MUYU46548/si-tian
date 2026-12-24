@@ -598,7 +598,11 @@ export function createLabelLayers() {
       cx = (view.w / 2 - (Number(view.cameraX) || 0)) / s;
       cy = (view.h / 2 - (Number(view.cameraY) || 0)) / s;
     }
-    return protoWindowFor(view.w, view.h, cx, cy, band.canonical);
+    // 2026-12-24（1218 续作）：5.0 及以上的省名档窗口收紧到 0.25 外扩。
+    // 8000 省 5.0 的窗口 plan 原本 4× 视口面积（1743 条、build ~788ms / bake ~549ms）；
+    // 0.25 后是 2.25× 视口面积，仍按 1/4 网格对齐且始终盖住可见矩形（单测 b8 守）。
+    const margin = band.canonical >= 5 ? 0.25 : undefined;
+    return protoWindowFor(view.w, view.h, cx, cy, band.canonical, margin);
   }
   const protoTerrainIndexCache = new WeakMap();
   function protoTerrainIndex(terrain) {

@@ -24,6 +24,8 @@ export const PROTO_MAX_SCALE = 50;
  * 按窗口尺寸的 1/4 对齐网格，平移未跨格时 key 不变、继续复用同一份 plan。
  */
 export const PROTO_VIEW_MARGIN = 0.5;
+/** 允许调用方收紧到的最小外扩：0.25 时窗口仍能盖住可见矩形（step=rw/4，rw=1.5×视口）。 */
+export const PROTO_VIEW_MARGIN_MIN = 0.25;
 
 /**
  * 视口窗口（世界坐标）：以当前视口世界中心为中心，覆盖 visible * (1 + 2*margin)。
@@ -40,14 +42,16 @@ export function protoWindowFor(screenW, screenH, centerX, centerY, canonicalScal
   const cx = Number(centerX);
   const cy = Number(centerY);
   if (!(w0 > 0) || !(h0 > 0) || !(S > 0) || !Number.isFinite(cx) || !Number.isFinite(cy)) return null;
-  const m = Math.max(PROTO_VIEW_MARGIN, Number.isFinite(Number(margin)) ? Number(margin) : PROTO_VIEW_MARGIN);
+  const m = Math.max(PROTO_VIEW_MARGIN_MIN, Number.isFinite(Number(margin)) ? Number(margin) : PROTO_VIEW_MARGIN);
   const vw = w0 / S;
   const vh = h0 / S;
   const rw = vw * (1 + 2 * m);
   const rh = vh * (1 + 2 * m);
-  // margin ≥ 0.5 时 step = rw/4 ≤ m*vw，保证任意中心下窗口都盖住可见世界矩形。
-  const stepX = rw / 4;
-  const stepY = rh / 4;
+  // 网格步长必须 ≤ m*vw（窗口相对中心最多偏一个 step），否则收紧 margin 后
+  // 会出现“窗口没盖住可见矩形”的洞。m=0.5 时 k=4（旧口径），m=0.25 时 k=6。
+  const k = Math.max(4, Math.ceil(2 + 1 / m));
+  const stepX = rw / k;
+  const stepY = rh / k;
   const minX = Math.floor((cx - rw / 2) / stepX) * stepX;
   const minY = Math.floor((cy - rh / 2) / stepY) * stepY;
   const maxX = minX + rw;
