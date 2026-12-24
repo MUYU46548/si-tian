@@ -30,7 +30,8 @@
                 title="在司天内部读这篇笔记（双链也在应用内跳，不拉起 Obsidian）">
           <span class="btn-icon"><Icon name="book" :size="14"/></span> 在资料阅读器中打开
         </button>
-        <button class="action-btn locate-btn" @click="focusOnMap" :disabled="!canFocusOnMap" title="镜头定位到该节点在地图上的位置">
+        <button class="action-btn locate-btn" @click="focusOnMap" :disabled="!canFocusOnMap"
+                :title="boundBurgInfo ? '镜头定位到该节点绑定的聚落' : '镜头定位到该节点在地图上的位置'">
           <span class="btn-icon"><Icon name="target" :size="14"/></span> 在地图上定位
         </button>
         <button v-if="!isDraftNode" class="action-btn" @click="revealInExplorer">
@@ -355,6 +356,11 @@
             <Icon name="castle" :size="13"/> 聚落编辑（规模 / 人口 / 文化）
           </button>
         </div>
+        <div class="prop-field" v-if="isSettlementNode" data-testid="settlement-burg-binding">
+          <label>场景聚落</label>
+          <span v-if="boundBurgInfo" class="binding-value">{{ boundBurgInfo.burg.name || boundBurgInfo.burg.id }}</span>
+          <span v-else class="binding-empty">未绑定（在历史剧本的聚落面板里绑定）</span>
+        </div>
         <!-- 叙事状态（2026-09-24）：用户决策“毁灭只是叙事状态，不是数据删除”——
              状态只影响**怎么显示**（画布/列表淡化），坐标 / 地图 / 剧本数据一律完整保留。
              清空数据才是真的毁掉历史地图，所以这里绝不联动任何删除。 -->
@@ -508,6 +514,7 @@ import { renameEntityInProject } from '../store/canvasBridge';
 import { guardWrite } from '../store/writeGate';
 import { openObsidianUri } from '../utils/vault';
 import { nodeIdFromNoteResult } from '../utils/normalizeId';
+import { findBurgForNode } from '../utils/burgBinding';
 import {
   POP_MIN, POP_MAX, CULTURE_NONE_ID, CULTURE_COLORS,
   popToSlider, sliderToPop, tierOf, tierLabelOf, formatPop,
@@ -671,6 +678,10 @@ const burgEditorOpen = ref(false);
 const popDraft = ref(null);   // 拖动滑块期间的本地预览值（松手才落 undo 栈）
 
 const isSettlementNode = computed(() => isSettlementLayer(node.value?.layer));
+// 聚落 ↔ 场景节点（2026-12-24）：节点侧只读反查；绑定字段只在 burg.nodeId 一处。
+const boundBurgInfo = computed(() => (
+  isSettlementNode.value ? findBurgForNode(store.baseMaps, node.value?.id) : null
+));
 
 /** 聚落所属行星 id：沿 parentId 向上找 layer === 'planet' 的祖先 */
 const settlementPlanetId = computed(() => {
@@ -1071,12 +1082,19 @@ async function promoteDraft() {
 // 在地图上定位：节点有坐标且当前视图能展示时才可用
 const canFocusOnMap = computed(() => {
   const n = node.value;
+  if (isSettlementNode.value && boundBurgInfo.value) return true;
   if (!n || n.coordinate?.x === null || n.coordinate?.x === undefined) return false;
   return ['world', 'star_domain', 'galaxy', 'planet', 'location', 'city', 'town', 'village', 'facility'].includes(n.layer);
 });
 
 function focusOnMap() {
   if (!node.value) return;
+  if (isSettlementNode.value && boundBurgInfo.value) {
+    window.dispatchEvent(new CustomEvent('sitian:focus-burg', {
+      detail: { nodeId: node.value.id, baseMapKey: boundBurgInfo.value.baseMapKey },
+    }));
+    return;
+  }
   window.dispatchEvent(new CustomEvent('sitian:focus-node', { detail: node.value }));
 }
 
@@ -1295,6 +1313,14 @@ function updateCoordinate(axis, value) {
 .burg-editor-btn:hover {
   background: var(--btn-bg-hover);
   border-color: var(--accent, #58a6ff);
+}
+.binding-value {
+  font-size: 12px;
+  color: var(--text-primary);
+}
+.binding-empty {
+  font-size: 12px;
+  color: var(--text-tertiary);
 }
 
 /* Burg Editor 弹窗 */

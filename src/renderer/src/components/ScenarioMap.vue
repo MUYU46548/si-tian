@@ -976,7 +976,11 @@
 
     <!-- 聚落编辑器面板（2026-11-06 拆成组件：BurgEditorPanel.vue，含自己的 scoped 样式） -->
     <BurgEditorPanel :open="burgEditorOpen" :burg="editingBurg" :sizes="BURG_SIZES"
-                     @save="saveBurgEditor" @close="closeBurgEditor" />
+                     :bound-node="boundNodeForEditingBurg" :candidate-nodes="burgNodeCandidates"
+                     :read-only="store.isReadOnly"
+                     @save="saveBurgEditor" @close="closeBurgEditor"
+                     @bind-node="bindEditingBurgNode" @unbind-node="unbindEditingBurgNode"
+                     @create-node="createNodeForEditingBurg" @open-node="openBoundNode" />
 
     <!-- 从留底恢复（0.2.9，2026-10-13）：留底目录里的原始 .map 清单 + 逐份恢复。
          只读入口：读清单/读原文都不改世界观数据；“用这份恢复”走的是与“导入 .map”**同一条**链。
@@ -1023,6 +1027,7 @@ import { drawAutoRiversLayer } from '../scenario/layers/autoRivers';
 import { createNextFrameRenderer, baseFrameArgsFrom, previewActive, createCameraSettle } from '../scenario/p0Drag';
 import { createStrokeBaseOps } from '../scenario/interaction/strokeBaseOps';
 import { createFirstFrameProgress } from '../scenario/interaction/firstFrameProgress';
+import { createBurgBindingActions } from '../scenario/interaction/burgBinding';
 import { runLayerSteps, provinceBorderSteps, riverBaseSteps, riverPathSteps, ringPinsSteps } from '../scenario/layerPrep';
 import { drawSeaDetailLayer, drawPoliticalCoastLayer } from '../scenario/layers/coast';
 import { drawProvincesLayer, drawPolityBordersLayer, preparePolityBordersSteps, drawPolityBordersPrepared, drawProvinceSelectionLayer } from '../scenario/layers/provinces';
@@ -2198,20 +2203,6 @@ const newScenario = ref({
 
 const baseMap = computed(() => store.baseMaps?.[baseMapKey.value]);
 
-// 城镇数据：优先取 .map 导入的 burgs，兼容旧数据（早期导入只把首都写进剧本 markers）
-const burgs = computed(() => {
-  const list = baseMap.value?.burgs;
-  if (Array.isArray(list) && list.length) return list;
-  return (selectedScenario.value?.markers || []).map((m, i) => ({
-    id: `marker_${i}`,
-    name: m.name || '',
-    x: m.x,
-    y: m.y,
-    capital: 1,
-    population: 0,
-  }));
-});
-
 const scenarios = computed(() => {
   return store.getScenariosByOwner?.(baseMapKey.value) || [];
 });
@@ -2640,6 +2631,16 @@ function statusMsg(text) {
   provinceHint.value = text;   // 省份网格操作提示（状态栏，与其它工具的 draw-hint 并列）
   lastStatusAt = Date.now();
 }
+
+// 聚落 ↔ 场景节点绑定（2026-12-24）：面板/事件逻辑已拆到 scenario/interaction/burgBinding.js
+// （ScenarioMap 有 5,762 行棘轮，新逻辑不再堆回这里）。
+const {
+  burgs, boundNodeForEditingBurg, burgNodeCandidates,
+  bindEditingBurgNode, unbindEditingBurgNode, createNodeForEditingBurg, openBoundNode,
+} = createBurgBindingActions({
+  store, baseMapKey, baseMap, selectedScenario, editingBurg, selectedBurg,
+  statusMsg, render, cameraX, cameraY, cameraScale, cw, ch, settleCamera,
+});
 
 // ── 底图懒建（Phase 3 收尾）─────────────────────────────────────────────
 // 项目里一张底图都没有时，**在第一次真正落笔前**建一张空底图，避免“点了没反应”。

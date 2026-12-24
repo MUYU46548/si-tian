@@ -34,6 +34,28 @@
         <label>首都：</label>
         <input type="checkbox" v-model="burg.capital" :true-value="1" :false-value="0" />
       </div>
+      <div class="burg-editor-row">
+        <label>场景节点：</label>
+        <span v-if="boundNode" class="burg-node-name" :title="boundNode.name">{{ boundNode.name }}</span>
+        <span v-else class="burg-node-empty">未绑定</span>
+      </div>
+      <div v-if="boundNode" class="burg-editor-actions burg-node-actions">
+        <button data-testid="burg-node-open" @click="$emit('open-node')">查看节点</button>
+        <button data-testid="burg-node-unbind" :disabled="readOnly" @click="$emit('unbind-node')">解绑</button>
+      </div>
+      <template v-else>
+        <div class="burg-editor-row">
+          <label>绑定到：</label>
+          <select v-model="pickedNodeId" :disabled="readOnly || !candidateNodes.length" data-testid="burg-node-select">
+            <option value="">{{ candidateNodes.length ? '选择场景节点…' : '没有可绑定的聚落节点' }}</option>
+            <option v-for="n in candidateNodes" :key="n.id" :value="n.id">{{ n.name }}</option>
+          </select>
+        </div>
+        <div class="burg-editor-actions burg-node-actions">
+          <button data-testid="burg-node-bind" :disabled="readOnly || !pickedNodeId" @click="bindPicked">绑定</button>
+          <button data-testid="burg-node-create" :disabled="readOnly" @click="$emit('create-node')">新建节点</button>
+        </div>
+      </template>
       <div class="burg-editor-actions">
         <button class="burg-save-btn" @click="$emit('save')">保存</button>
         <button @click="$emit('close')">取消</button>
@@ -43,12 +65,24 @@
 </template>
 
 <script setup>
-defineProps({
+import { ref, watch } from 'vue';
+
+const props = defineProps({
   open: { type: Boolean, default: false },
   burg: { type: Object, default: null },
   sizes: { type: Array, default: () => [] },
+  boundNode: { type: Object, default: null },
+  candidateNodes: { type: Array, default: () => [] },
+  readOnly: { type: Boolean, default: false },
 });
-defineEmits(['save', 'close']);
+const emit = defineEmits(['save', 'close', 'bind-node', 'unbind-node', 'create-node', 'open-node']);
+
+const pickedNodeId = ref('');
+watch(() => props.burg && props.burg.id, () => { pickedNodeId.value = ''; });
+
+function bindPicked() {
+  if (pickedNodeId.value) emit('bind-node', pickedNodeId.value);
+}
 </script>
 
 <style scoped>
@@ -119,6 +153,24 @@ defineEmits(['save', 'close']);
 
 .burg-editor-row.checkbox-row label {
   min-width: auto;
+}
+
+.burg-node-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: #e2e8f0;
+}
+
+.burg-node-empty {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.burg-node-actions {
+  margin-top: 0;
 }
 
 .burg-editor-actions {

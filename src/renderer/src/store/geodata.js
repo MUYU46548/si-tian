@@ -40,6 +40,8 @@ import { PLACE_TYPES } from '../utils/placeTypes';
 // 手势闸门（第十九修·一）：人在拖的时候自动保存顺延 —— 那一下 519ms 的主线程占住
 // 正是"松手后/拖动中卡一顿"的来源。口径与上限见该文件头注释。
 import { createSaveDeferrer, SAVE_DEFER_RETRY_MS } from '../utils/interactionGate';
+// 聚落 ↔ 场景节点绑定（2026-12-24）：底图 burg.nodeId 是唯一绑定字段；这里只借纯函数造草稿节点。
+import { nodeDraftForBurg, nodeIdForBurg } from '../utils/burgBinding';
 
 const AUTO_SAVE_DELAY = 800;
 
@@ -959,26 +961,158 @@ export const useGeodataStore = defineStore('geodata', () => {
 
   // ===== 节点 CRUD（使用通用 UndoStore） =====
 
-  function addNode(node) {
-    const newNode = { 
-      ...node, 
+  /**
+   * 节点新增命令的唯一构造点：addNode 自己 execute；聚落新建节点要跟 burg.nodeId 合成一条 undo，
+   * 也复用这份命令（不写第二套 nodes.value.push 逻辑）。
+   */
+  function nodeAddCommand(node) {
+    const newNode = {
+      ...node,
       tags: Array.isArray(node.tags) ? [...node.tags] : [],
       uuid: node.uuid || generateUUID(),
     };
+    return {
+      newNode,
+      command: {
+        type: 'add-node',
+        label: '添加节点',
+        category: 'property',
+        undo: () => {
+          nodes.value = nodes.value.filter(n => n.id !== newNode.id);
+        },
+        redo: () => {
+          nodes.value.push(newNode);
+        },
+      },
+    };
+  }
+
+  function addNode(node) {
+    const { newNode, command } = nodeAddCommand(node);
     // execute() 的 redo 完成首次写入（避免双写）
+    execute(command);
+    scheduleAutoSave();
+    return newNode;
+  }
+
+  /**
+   * 聚落 ↔ 场景节点绑定（2026-12-24）。
+   * 写 `baseMap.burgs[].nodeId`（唯一绑定字段）；nodeId 为空 = 解绑。一条 undo。
+   */
+  function bindBaseMapBurgToNode(baseMapKey, burgId, nodeId) {
+    const gate = guardWrite('绑定聚落节点');
+    if (!gate.ok) return { ok: false, rejected: 'readonly', message: gate.message || '只读态不允许绑定聚落节点' };
+    const bm = scenarioEditingModule.baseMaps.value[baseMapKey];
+    if (!bm) return { ok: false, rejected: 'no-basemap', message: `底图不存在：${baseMapKey}` };
+    const burgs = Array.isArray(bm.burgs) ? bm.burgs : [];
+    const burg = burgs.find(b => b && String(b.id) === String(burgId));
+    if (!burg) return { ok: false, rejected: 'not-found', message: `这个聚落不在这张底图上（id=${burgId}）` };
+    const nextNodeId = nodeId === undefined || nodeId === null ? '' : String(nodeId);
+    if (nextNodeId) {
+      const node = nodes.value.find(n => n && String(n.id) === nextNodeId);
+      if (!node) return { ok: false, rejected: 'node-not-found', message: `节点不存在：${nextNodeId}` };
+      if (!['city', 'town', 'village'].includes(node.layer)) {
+        return { ok: false, rejected: 'not-settlement', message: `“${node.name || nextNodeId}”不是聚落节点（city/town/village）` };
+      }
+      const conflict = burgs.find(b => b && b !== burg && String(b.nodeId || '') === nextNodeId);
+      if (conflict) {
+        return { ok: false, rejected: 'node-taken', message: `节点“${node.name || nextNodeId}”已绑定到聚落“${conflict.name || conflict.id}”` };
+      }
+    }
+    const oldNodeId = burg.nodeId;
+    if (String(oldNodeId === undefined || oldNodeId === null ? '' : oldNodeId) === nextNodeId) {
+      return { ok: true, changed: false, burg };
+    }
+    const before = bm;
+    const patchBurg = (cur, value) => ({
+      ...cur,
+      burgs: (cur.burgs || []).map(b => (b && String(b.id) === String(burgId) ? { ...b, nodeId: value } : b)),
+      updatedAt: new Date().toISOString(),
+    });
     execute({
-      type: 'add-node',
-      label: '添加节点',
+      type: 'bind-burg-node',
+      label: nextNodeId ? `绑定聚落节点：${burg.name || burg.id}` : `解除聚落节点绑定：${burg.name || burg.id}`,
       category: 'property',
       undo: () => {
-        nodes.value = nodes.value.filter(n => n.id !== newNode.id);
+        const cur = scenarioEditingModule.baseMaps.value[baseMapKey] || before;
+        scenarioEditingModule.baseMaps.value = {
+          ...scenarioEditingModule.baseMaps.value,
+          [baseMapKey]: patchBurg(cur, oldNodeId),
+        };
       },
       redo: () => {
-        nodes.value.push(newNode);
+        const cur = scenarioEditingModule.baseMaps.value[baseMapKey] || before;
+        scenarioEditingModule.baseMaps.value = {
+          ...scenarioEditingModule.baseMaps.value,
+          [baseMapKey]: patchBurg(cur, nextNodeId || undefined),
+        };
+      },
+    });
+    scheduleAutoSaveScenarios();
+    return { ok: true, changed: true, burg: { ...burg, nodeId: nextNodeId || undefined } };
+  }
+
+  /**
+   * 从底图聚落新建一个草稿实体节点并绑定（同一条 undo：加节点 + 写 burg.nodeId）。
+   * 节点层级按 burg.size / population 落 city/town/village；父节点默认取底图绑定的行星。
+   */
+  function createNodeForBurg(baseMapKey, burgId, opts = {}) {
+    const gate = guardWrite('从聚落新建节点');
+    if (!gate.ok) return { ok: false, rejected: 'readonly', message: gate.message || '只读态不允许新建节点' };
+    const bm = scenarioEditingModule.baseMaps.value[baseMapKey];
+    if (!bm) return { ok: false, rejected: 'no-basemap', message: `底图不存在：${baseMapKey}` };
+    const burgs = Array.isArray(bm.burgs) ? bm.burgs : [];
+    const burg = burgs.find(b => b && String(b.id) === String(burgId));
+    if (!burg) return { ok: false, rejected: 'not-found', message: `这个聚落不在这张底图上（id=${burgId}）` };
+    // 悬空 nodeId 不算已绑定（节点被删了）：允许重新建/重绑，不把旧 id 当有效关系。
+    if (burg.nodeId && nodes.value.some(n => n && String(n.id) === String(burg.nodeId))) {
+      return { ok: false, rejected: 'already-bound', message: '这个聚落已经绑定了节点' };
+    }
+    const nodeId = nodeIdForBurg(baseMapKey, burgId, nodes.value);
+    const draft = nodeDraftForBurg(burg, {
+      id: nodeId,
+      parentId: opts.parentId || bm.planetId || null,
+    });
+    const { newNode, command } = nodeAddCommand(draft);
+    const before = bm;
+    const bindBurg = (cur) => ({
+      ...cur,
+      burgs: (cur.burgs || []).map(b => (b && String(b.id) === String(burgId) ? { ...b, nodeId } : b)),
+      updatedAt: new Date().toISOString(),
+    });
+    const unbindBurg = (cur) => ({
+      ...cur,
+      burgs: (cur.burgs || []).map(b => {
+        if (!b || String(b.id) !== String(burgId)) return b;
+        const next = { ...b };
+        delete next.nodeId;
+        return next;
+      }),
+    });
+    execute({
+      type: 'burg-create-node',
+      label: `从聚落新建节点：${burg.name || burg.id}`,
+      category: 'property',
+      undo: () => {
+        command.undo();
+        const cur = scenarioEditingModule.baseMaps.value[baseMapKey] || before;
+        scenarioEditingModule.baseMaps.value = {
+          ...scenarioEditingModule.baseMaps.value,
+          [baseMapKey]: unbindBurg(cur),
+        };
+      },
+      redo: () => {
+        command.redo();
+        const cur = scenarioEditingModule.baseMaps.value[baseMapKey] || before;
+        scenarioEditingModule.baseMaps.value = {
+          ...scenarioEditingModule.baseMaps.value,
+          [baseMapKey]: bindBurg(cur),
+        };
       },
     });
     scheduleAutoSave();
-    return newNode;
+    scheduleAutoSaveScenarios();
+    return { ok: true, node: newNode };
   }
 
   function removeNode(nodeId) {
@@ -2363,6 +2497,8 @@ export const useGeodataStore = defineStore('geodata', () => {
     FACTION_COLORS, getFactionColor,
       updateNodePosition, updateAllCoordinates,
       addNode, removeNode, updateNode, changeNodeId, reparentNode, reparentNodes,
+      // 聚落 ↔ 场景节点绑定（2026-12-24）：一条 undo；写口登记在 writeGate#MEMORY_WRITE_CALLSITES
+      bindBaseMapBurgToNode, createNodeForBurg,
   generateSampleGalaxy,
       addHyperlane, removeHyperlane, updateHyperlane, getHyperlaneById,
       setDomainBorderPoints,

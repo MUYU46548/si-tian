@@ -268,6 +268,11 @@ export const MEMORY_WRITE_CALLSITES = [
   { id: 14, file: 'src/renderer/src/store/geodata.js',
     fns: ['addPlanetClass', 'removePlanetClass'],
     what: '行星自定义类别新增/删除（planetClasses 随项目走；首行 guardWrite）' },
+  // ── 聚落 ↔ 场景节点绑定（2026-12-24）────────────────────────────────────
+  // 底图 burg.nodeId 与实体节点绑定；两个写口都先 guardWrite 再 execute（一条 undo）。
+  { id: 15, file: 'src/renderer/src/store/geodata.js',
+    fns: ['bindBaseMapBurgToNode', 'createNodeForBurg'],
+    what: '聚落 ↔ 场景节点绑定：底图 burg.nodeId 写入 / 从聚落新建草稿节点（一条 undo + 首行 guardWrite）' },
 ];
 
 // ── 拒绝回音（供 App.vue 提示用户“为什么点了没反应 / 改哪儿去了”）─────────
