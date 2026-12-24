@@ -34,7 +34,7 @@ export const SEA_LEVEL = 20;
  * @param {number} [o.relief=1] 陆地起伏强度（1 = 100 标尺拉满）
  * @param {number} [o.riverFlux=20] 河源阈值（归一化汇流量）
  * @returns {{h:Float32Array, filled:Float32Array, land:Uint8Array, slope:Float32Array,
- *   flux:Float64Array, fluxUnits:Float32Array, lake:Uint8Array, river:Uint8Array,
+ *   flux:Float64Array, fluxUnits:Float32Array, flowTo:Int32Array, lake:Uint8Array, river:Uint8Array,
  *   seaLevel:number, stats:object}}
  */
 export function buildTerrain(cells, o = {}) {
@@ -354,6 +354,9 @@ export function buildTerrain(cells, o = {}) {
   // ── 7. 汇流：按 filled 降序累加（上游先处理）──────────────────────────
   const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => filled[b] - filled[a]);
   const flux = new Float64Array(n);
+  // 2026-12-24：最陡下降流向单独留一份（Pop/专题的流域归属直接用它，
+  // 不再从汇流结果反推，也不在 popThemes.js 里重写第二套流向判据）。
+  const flowTo = new Int32Array(n).fill(-1);
   for (let i = 0; i < n; i++) flux[i] = cells.area[i] > 0 ? cells.area[i] : 1;
   for (let k = 0; k < order.length; k++) {
     const c = order[k];
@@ -366,7 +369,7 @@ export function buildTerrain(cells, o = {}) {
       const drop = filled[c] - filled[j];
       if (drop > bestDrop) { bestDrop = drop; best = j; }
     }
-    if (best >= 0) flux[best] += flux[c];
+    if (best >= 0) { flowTo[c] = best; flux[best] += flux[c]; }
   }
   const areas = Array.from(cells.area).filter((a) => a > 0).sort((a, b) => a - b);
   const medianArea = areas.length ? areas[(areas.length / 2) | 0] : 1;
@@ -401,6 +404,7 @@ export function buildTerrain(cells, o = {}) {
     slope,
     flux,
     fluxUnits,
+    flowTo,
     lake,
     river,
     seaLevel: SEA_LEVEL,

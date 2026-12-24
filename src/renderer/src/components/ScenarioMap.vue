@@ -1236,7 +1236,7 @@ import {
 // 政治档要不要叠地形浮雕栅格的**唯一判据**（2026-12-07 平涂化：默认关，见 `scenario/reliefMode.js`）
 import { reliefEnabled, countryShadeEnabled, countryShadeGainsNow } from '../scenario/reliefMode';
 // 图层清单 / 人类可读名 / 分组（2026-12-09，用户：“EU4 有几十套图层……随时可以切换”）
-import { layerShortName, isTerrainLayer, layersByGroup, isChannelLayer, channelPaletteFor, paletteCacheKey, isFilledBaseLayer, isAnyRasterLayer, isRasterBaseLayer } from '../scenario/layerMode';
+import { layerShortName, isTerrainLayer, layersByGroup, layerPaletteFor, paletteCacheKey, isFilledBaseLayer, isAnyRasterLayer, isRasterBaseLayer, isPopThemeLayer } from '../scenario/layerMode';
 // 模式条上“地图图层”下拉的分组清单（顺序与名字只在 layerMode.js 里改）
 const layerGroups = layersByGroup();
 // 浮在画布上的 UI 面板矩形（标签排版要绕开，见 `scenario/uiOccluders.js`）
@@ -2402,7 +2402,7 @@ const scenarioExport = useScenarioExport({  store,
     labels: showLabels.value, borders: showBorders.value, polityLabels: showPolityLabels.value, provinceNames: showProvinceNames.value,
     placeNames: showPlaceNames.value, terrainNames: showTerrainNames.value, rivers: showRiverBase.value,
     routes: showRoutes.value, burgs: showBurgs.value,
-    terrainBg: rasterLayer.value === 'height' || rasterLayer.value === 'temp' || rasterLayer.value === 'prec',
+    terrainBg: rasterLayer.value === 'height' || rasterLayer.value === 'temp' || rasterLayer.value === 'prec' || isPopThemeLayer(rasterLayer.value),
   }),
   exportTerrain: exportTerrainSnapshot,
   // 政治模式导出也要浅滩带（§3.1 欠账）：只给海岸线几何，**不生成栅格**
@@ -3524,7 +3524,7 @@ function buildCellRaster(kind) {
     // 对照图：`build/pixel-baseline/terrain-off.png`（纯色块，糊且脏）vs `terrain-on.png`。
     contour: (kind === 'height' || kind === 'relief'),
     // 文化 / 宗教（2026-12-09）：按通道下标上色，必须给调色板（不给就是整片“未分类”灰，还不报错）
-    palette: channelPaletteFor(hm, kind),
+    palette: layerPaletteFor(hm, kind),
     progressive: rasterProgressiveOpts(24),   // 先粗后精，不冻界面
   });
 }
@@ -3536,7 +3536,7 @@ function getRaster(kind) {  // 🔴 键里必须含**高度图对象引用**（2
   // ⚠️ 缓存键必须含**阴影开关与强度**：否则"勾了阴影画布不变"（缓存命中）——
   //    这正是本项目反复踩的"开关改了没反应"，且不会报错。
   // ⚠️ 通道档的键还要含调色板指纹（改一条文化的颜色不换 hm 对象 → 否则贴的还是旧色）
-  const palKey = paletteCacheKey(channelPaletteFor(hm, kind));
+  const palKey = paletteCacheKey(layerPaletteFor(hm, kind));
   const key = baseMapKey.value + '|' + kind + '|sh' + (terrainShade.value ? terrainShadeStrength.value : 0)
     + '|bw' + bakeWidthFor(hm, cameraScale.value) + palKey;
   const hit = rasterCache.get(key);
@@ -3617,7 +3617,7 @@ watch(
  */
 function exportTerrainSnapshot() {
   const kind = rasterLayer.value;
-  if (kind !== 'height' && kind !== 'temp' && kind !== 'prec') return null;  const r = getRaster(kind);
+  if (kind !== 'height' && kind !== 'temp' && kind !== 'prec' && !isPopThemeLayer(kind)) return null;  const r = getRaster(kind);
   const raster = r
     ? { dataUrl: r.canvas.toDataURL('image/png'), minX: r.minX, minY: r.minY, w: r.w, h: r.h }
     : null;

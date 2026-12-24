@@ -48,8 +48,8 @@ async function main() {
   const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'sitian-layer-mode-'));
   fs.mkdirSync(path.join(tmp, 'scenario'), { recursive: true });
   fs.mkdirSync(path.join(tmp, 'utils'), { recursive: true });
-  // heightmapRaster 的依赖：heightmapChannels / seaDepth / landmassRelief
-  for (const f of ['heightmapChannels.js', 'seaDepth.js', 'landmassRelief.js']) {
+  // heightmapRaster 的依赖：heightmapChannels / seaDepth / landmassRelief / popThemeDefs
+  for (const f of ['heightmapChannels.js', 'seaDepth.js', 'landmassRelief.js', 'popThemeDefs.js']) {
     fs.copyFileSync(path.join(SRC, 'utils', f), path.join(tmp, 'utils', f));
   }
   // heightmapRaster 里的 import 带 `./` 前缀且**省略了 .js**（Vite 能解析、Node 不能）——
@@ -68,9 +68,9 @@ async function main() {
   // ══════════════════════════════════════════════════════════════════════
   // a. 图层清单
   // ══════════════════════════════════════════════════════════════════════
-  check('a1 清单：id 集合与 ScenarioMap 的默认值/传值对得上（9 档，含 none 与人文两档）', () => {
+  check('a1 清单：id 集合与 ScenarioMap 的默认值/传值对得上（13 档，含 none、人文两档与 Pop/专题四档）', () => {
     const ids = L.LAYER_IDS.slice().sort();
-    assert(ids.join(',') === ['culture', 'height', 'landsea', 'none', 'prec', 'religion', 'satellite', 'temp', 'terrain'].join(','),
+    assert(ids.join(',') === ['agri', 'basin', 'culture', 'habitability', 'height', 'landsea', 'none', 'prec', 'religion', 'satellite', 'soil', 'temp', 'terrain'].join(','),
       '图层 id 集合变了：' + ids.join(','));
     const sm = readText(path.join(SRC, 'components', 'ScenarioMap.vue'));
     assert(/const rasterLayer = ref\('landsea'\)/.test(sm), 'ScenarioMap 的默认图层不再是 landsea');
@@ -129,7 +129,7 @@ async function main() {
   check('a6 通道档（文化/宗教）接线：取色必须带调色板、省色不填、图例跟着图层走', () => {
     const sm = readText(path.join(SRC, 'components', 'ScenarioMap.vue'));
     // ① 调色板：不给 palette，`cellColor` 会把每个格画成“未分类”灰，而且不报错
-    assert(/palette:\s*channelPaletteFor\(hm, kind\)/.test(sm), 'buildCellRaster 没有给通道档传 palette');
+    assert(/palette:\s*layerPaletteFor\(hm, kind\)/.test(sm), 'buildCellRaster 没有给分类档传 palette');
     // ② 省色不填 + 国界不画：否则分布图被国色盖住
     assert(/fills:\s*!isFilledBaseMode\(\)/.test(sm), '省填色没有按 isFilledBaseMode 分流');
     // 2026-12-14：条件顺序不作判据（`showBorders.value && !isFilledBaseMode()` 与反过来等价；

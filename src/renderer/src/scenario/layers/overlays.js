@@ -199,10 +199,14 @@ export function createOverlayLayers() {
    */
   function drawRangeLegend(c, view) {
     const kind = view.rasterLayer;
-    if (kind !== 'temp' && kind !== 'prec') return;
     let info = null;
     try { info = layerLegendInfo(kind, view.baseMap && view.baseMap.heightmap); } catch (_) { info = null; }
-    if (!info || !info.stops || !info.stops.length) return;
+    if (!info) return;
+    if (Array.isArray(info.swatches) && info.swatches.length) {
+      drawSwatchLegend(c, view, info);
+      return;
+    }
+    if (!info.stops || !info.stops.length) return;
     const barW = 148;
     const barH = 10;
     const pad = 8;
@@ -242,6 +246,38 @@ export function createOverlayLayers() {
       const tx = Math.max(bx + 2, Math.min(bx + boxW - w - 2, x - w / 2));
       c.fillStyle = '#cbd5e1';
       c.fillText(String(tick.label), tx, y0 + barH + 13);
+    }
+    c.restore();
+  }
+
+  /** 分类图例（土壤 / 流域）：色块 + 名称；与连续色带共用 `layerLegendInfo` 出口 */
+  function drawSwatchLegend(c, view, info) {
+    const rowH = 15;
+    const shown = info.swatches.slice(0, 10);
+    c.font = '11px "PingFang SC", sans-serif';
+    let maxW = 60;
+    for (const r of shown) maxW = Math.max(maxW, c.measureText(String(r.label || '')).width);
+    const boxW = Math.min(320, Math.max(130, maxW + 34));
+    const boxH = 24 + shown.length * rowH + 8;
+    const bx = view.w - boxW - 12;
+    const by = view.h - boxH - 12;
+    c.save();
+    c.fillStyle = 'rgba(15,26,46,0.86)';
+    c.strokeStyle = 'rgba(148,163,184,0.5)';
+    c.lineWidth = 1;
+    c.beginPath();
+    if (typeof c.roundRect === 'function') c.roundRect(bx, by, boxW, boxH, 6);
+    else c.rect(bx, by, boxW, boxH);
+    c.fill();
+    c.stroke();
+    c.fillStyle = '#cbd5e1';
+    c.fillText(info.title || '', bx + 8, by + 16);
+    for (let i = 0; i < shown.length; i++) {
+      const y = by + 22 + i * rowH;
+      c.fillStyle = shown[i].color || '#888';
+      c.fillRect(bx + 8, y + 2, 10, 10);
+      c.fillStyle = '#cbd5e1';
+      c.fillText(String(shown[i].label || ''), bx + 24, y + 11);
     }
     c.restore();
   }

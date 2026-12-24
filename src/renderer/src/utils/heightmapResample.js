@@ -31,7 +31,9 @@ export const MAX_RESAMPLE_FACTOR = 8;
 export const MAX_RESAMPLE_CELLS = 400000;
 
 /** 连续量通道（双线性插值）；其余（`biome` 等分类量）走最近邻 */
-const CONTINUOUS_CHANNELS = ['h', 'temp', 'prec'];
+// 2026-12-24：Pop/专题的肥力/农业/宜居/承载也是连续量（0..100），走插值；
+// 土壤与流域是分类编码，继续走最近邻（见下方分类量循环）。
+const CONTINUOUS_CHANNELS = ['h', 'temp', 'prec', 'soilFertility', 'agri', 'habitability', 'popCapacity'];
 
 /** 会被丢弃的运行期键（按旧网格建立，搬过去只会指向错误的格子） */
 const RUNTIME_KEYS = ['_spatialIndex', '_nearestCache', '_rasterCache'];
@@ -291,8 +293,14 @@ export function resampleHeightmap(hm, factor, opts = {}) {
     if (key === 'grid' || key === 'h') continue;
     const src = hm[key];
     if (!src || typeof src.length !== 'number' || src.length !== cols * rows) continue;
-    // biome 是 Uint8 编码；历史数据里也可能有其它分类通道 → 统一按"取最近格的值"处理
-    const dst = new Uint8Array(n);
+    // biome 是 Uint8 编码；历史数据里也可能有其它分类通道 → 统一按“取最近格的值”处理。
+    // 2026-12-24：流域编号可能超过 255（不能硬塞 Uint8 截断），按源最大值选容器。
+    let maxV = 0;
+    for (let k = 0; k < src.length; k++) {
+      const v = src[k] | 0;
+      if (v > maxV) maxV = v;
+    }
+    const dst = maxV > 65535 ? new Uint32Array(n) : (maxV > 255 ? new Uint16Array(n) : new Uint8Array(n));
     for (let r = 0; r < nr; r++) {
       const j = Math.round(r / f);
       const rowA = j * cols;

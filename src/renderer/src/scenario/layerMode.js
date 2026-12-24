@@ -20,7 +20,8 @@
 // 唯一的例外是 `buildChannelPalette`（纯函数，取自 `utils/heightmapRaster.js`）——
 // 通道图层的调色板只有那一份实现，这里只是“该取哪张列表”的路由。
 
-import { buildChannelPalette } from '../utils/heightmapRaster';
+import { buildChannelPalette, soilPalette, basinPalette } from '../utils/heightmapRaster';
+import { POP_THEME_IDS } from '../utils/popThemeDefs';
 
 /**
  * 图层清单（顺序 = 下拉框里的顺序，也是“分组”的先后）。
@@ -81,6 +82,38 @@ export const LAYER_MODES = Object.freeze([
     short: '降水',
     group: '专题',
     title: '降水 —— 专题图：越干越黄、越湿越绿。省份只描边不填色',
+    needsHeight: true,
+  },
+  {
+    id: 'soil',
+    name: '土壤',
+    short: '土壤',
+    group: '专题',
+    title: '土壤 —— 专题图：按土壤类型上色（冲积土 / 黑土最肥，荒漠土 / 冰川最瘦）',
+    needsHeight: true,
+  },
+  {
+    id: 'basin',
+    name: '流域',
+    short: '流域',
+    group: '专题',
+    title: '流域 —— 专题图：同色区域汇入同一入海河口、内陆湖或内流洼地；图例列主要流域面积与出口',
+    needsHeight: true,
+  },
+  {
+    id: 'agri',
+    name: '农业潜力',
+    short: '农业',
+    group: '专题',
+    title: '农业潜力 —— 专题图：综合土壤肥力、积温、降水与地形坡度；越绿越适合耕作',
+    needsHeight: true,
+  },
+  {
+    id: 'habitability',
+    name: '宜居度',
+    short: '宜居',
+    group: '专题',
+    title: '宜居度 —— 专题图：兼顾气候、水源、地形与土壤的长期定居舒适度',
     needsHeight: true,
   },
   {
@@ -181,6 +214,11 @@ export function isChannelLayer(id) {
   return k === 'culture' || k === 'religion';
 }
 
+/** Pop/专题四档（土壤 / 流域 / 农业潜力 / 宜居度）：不填省色、要画栅格，但不是地形底图 */
+export function isPopThemeLayer(id) {
+  return POP_THEME_IDS.indexOf(String(id || '')) >= 0;
+}
+
 /** 通道图层对应的元数据键（`hm.cultures` / `hm.religions`） */
 export function channelListKeyOf(id) {
   return String(id || '') === 'religion' ? 'religions' : 'cultures';
@@ -193,6 +231,20 @@ export function channelListKeyOf(id) {
 export function channelPaletteFor(hm, id) {
   if (!isChannelLayer(id)) return null;
   return buildChannelPalette(hm && hm[channelListKeyOf(id)]);
+}
+
+/**
+ * 分类专题的调色板：文化/宗教（通道元数据）与土壤/流域（固定/按数量生成）。
+ * 连续专题（气温/降水/农业/宜居）不走这里，返回 null。
+ */
+export function layerPaletteFor(hm, id) {
+  const k = String(id || '');
+  if (k === 'soil') return soilPalette();
+  if (k === 'basin') {
+    const count = hm && (Number(hm.basinCount) || (Array.isArray(hm.basinInfo) ? hm.basinInfo.length : 0));
+    return basinPalette(count || 0);
+  }
+  return channelPaletteFor(hm, id);
 }
 
 /**
@@ -221,7 +273,7 @@ export function isRasterBaseLayer(id) {
 
 /** “整幅底色由栅格决定”的图层（栅格底图 + 通道图）—— 省色不填、国界不画的统一判据 */
 export function isFilledBaseLayer(id) {
-  return isRasterBaseLayer(id) || isChannelLayer(id);
+  return isRasterBaseLayer(id) || isChannelLayer(id) || isPopThemeLayer(id);
 }
 
 /** 这一档要不要画栅格底（政治档的平海纸也算） */

@@ -20,6 +20,7 @@
 import { buildClimateInputs, deriveLayers } from '../heightMath';
 import { detectBasinLakes, classifyLakesByClimate } from '../lakes';
 import { deriveCultureLayers } from '../cultureDerive';
+import { buildPopThemes } from './popThemes.js';
 
 /** 环面积绝对值（海区环排序用：外环最大，其余是岛屿/飞地洞） */
 function ringAbsArea(ring) {
@@ -168,6 +169,18 @@ export function buildScenarioPayload(o) {
   const lakeClimate = classifyLakesByClimate(rawLakes, derived.precipitation, {
     temp: derived.temperature,
   });
+  // ── Pop/专题（2026-12-24）：土壤 / 流域 / 农业潜力 / 宜居度 + 人口承载 ──────────
+  // 与气候、湖同一笔产出（手册 A5–A8）；数据层落盘到 heightmap，渲染层按同一份数组取色。
+  // 生成路径有 terrain/cells（坡度、河流、湖、flowTo 最完整），重算路径只给 heightmap。
+  const pop = buildPopThemes({
+    cells, terrain,
+    temp: derived.temperature,
+    prec: derived.precipitation,
+    biome: derived.biome,
+    lakes: lakeClimate.lakes,
+    latitudeSpanDeg: climate.latitudeSpanDeg,
+    seed: Number.isFinite(o.seed) ? o.seed : 7,
+  });
   // ── 文化 / 宗教：**同一笔产出**（2026-12-09，用户：“没数据说明生成器没做”）──────────
   // 旧口径里这两层连“生成”这一步都没有：`utils/cultureDerive.js#deriveCultureLayers` 早就写好了
   // （纯函数、确定性、同一 seed 同结果），但**没有任何地方调用它** ——
@@ -204,6 +217,17 @@ export function buildScenarioPayload(o) {
     religion: plain(culture.religionGrid),
     cultures: culture.cultures,
     religions: culture.religions,
+    // Pop/专题：土壤类型 / 肥力 / 流域编号与摘要 / 农业潜力 / 宜居度 / 人口承载
+    soil: plain(pop.soil),
+    soilFertility: plain(pop.soilFertility),
+    // 河流掩膜随高度图落盘：重算派生时冲积土/农业/宜居仍能读到同一条河（不然重算一次河全“消失”）
+    river: plain(terrain.river),
+    basin: plain(pop.basin),
+    basinCount: pop.basinCount,
+    basinInfo: pop.basinInfo,
+    agri: plain(pop.agri),
+    habitability: plain(pop.habitability),
+    popCapacity: plain(pop.popCapacity),
     // 纬度跨度随这份高度图落盘：之后“重算派生图层”按同一个跨度算，
     // 否则“生成时 ±60°、重算时 ±90°”会让用户以为地形自己变了（静默不一致）。
     climateSpec: { latitudeSpanDeg: climate.latitudeSpanDeg },
@@ -251,6 +275,7 @@ export function buildScenarioPayload(o) {
       width: cells.width,
       height: cells.height,
       spacing: cells.spacing,
+      popThemes: pop.stats,
     },
   };
 }

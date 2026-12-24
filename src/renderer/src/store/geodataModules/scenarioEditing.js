@@ -17,6 +17,7 @@ import { buildScenarioPayload } from '../../utils/provinceGen/scenario';
 import { generateNames } from '../../utils/provinceGen/names';
 import { generateSettlements } from '../../utils/provinceGen/settlements';
 import { generateRoads } from '../../utils/provinceGen/roads';
+import { buildPopThemes } from '../../utils/provinceGen/popThemes';
 import { createFmgRandom } from '../../utils/fmg/rng';
 // 浮雕底图（2026-12-03，"底图画完就直接存"）：生成/保存世界时顺手把**那张图**烘出来存进项目，
 // 开图直接贴 → 不再是每次打开都花 0.9s 现算。取色与渲染层同一份（`heightmapRaster` + `RELIEF_BAKE_OPTS`），
@@ -5302,6 +5303,12 @@ export function createScenarioEditingModule(ctx) {
     const oldTemp = hm.temp ? new Float32Array(hm.temp) : null;
     const oldPrec = hm.prec ? new Float32Array(hm.prec) : null;
     const oldBiome = hm.biome ? new Uint8Array(hm.biome) : null;
+    // Pop/专题：旧值一并进 undo（老项目可能没有这些字段 → 撤销后仍保持“没有”）
+    const oldPop = {
+      soil: hm.soil, soilFertility: hm.soilFertility,
+      basin: hm.basin, basinCount: hm.basinCount, basinInfo: hm.basinInfo,
+      agri: hm.agri, habitability: hm.habitability, popCapacity: hm.popCapacity,
+    };
     // ── P0-3（2026-10-25）：这里以前是 `deriveLayers(hm.h, pts, null, null)` ─────────
     // 后果：这次“重算派生图层”把纬度当 0、离岸距离当 100 → 温度只剩赤道基准 + 海拔惩罚，
     // 群系几乎只由高度决定（同一纬度上寒带针叶林与热带雨林并存）。现在补真实输入：
@@ -5318,15 +5325,38 @@ export function createScenarioEditingModule(ctx) {
       climate.lat ? (_pt, i) => climate.lat[i] : null,
       climate.ocean ? (_pt, i) => climate.ocean[i] : null,
     );
+    // Pop/专题（2026-12-24）：气候变了，土壤/农业/宜居/流域一起重算 —— 否则“重算派生图层”
+    // 只换温度降水、专题图仍是旧值，用户会看到两张互相打架的图。
+    const pop = buildPopThemes({
+      h: hm.h, grid: hm.grid,
+      temp: derived.temperature, prec: derived.precipitation, biome: derived.biome,
+      lakes: hm.lakes, river: hm.river,
+      latitudeSpanDeg: climate.latitudeSpanDeg,
+    });
+    const plainPop = (v) => (ArrayBuffer.isView(v) ? Array.from(v) : v);
+    const popFields = {
+      soil: plainPop(pop.soil), soilFertility: plainPop(pop.soilFertility),
+      basin: plainPop(pop.basin), basinCount: pop.basinCount, basinInfo: pop.basinInfo,
+      agri: plainPop(pop.agri), habitability: plainPop(pop.habitability),
+      popCapacity: plainPop(pop.popCapacity),
+    };
 
     execute({
       type: 'derive-layers',
       label: '重算派生图层',
-      undo: () => { commitHeightmap(baseMapKey, { ...hm, temp: oldTemp, prec: oldPrec, biome: oldBiome }, { touch: false }); },
-      redo: () => { commitHeightmap(baseMapKey, { ...hm, temp: derived.temperature, prec: derived.precipitation, biome: derived.biome, climateSpec: { ...(hm.climateSpec || {}), latitudeSpanDeg: climate.latitudeSpanDeg } }); },
+      undo: () => {
+        commitHeightmap(baseMapKey, { ...hm, temp: oldTemp, prec: oldPrec, biome: oldBiome, ...oldPop }, { touch: false });
+      },
+      redo: () => {
+        commitHeightmap(baseMapKey, {
+          ...hm, temp: derived.temperature, prec: derived.precipitation, biome: derived.biome,
+          ...popFields,
+          climateSpec: { ...(hm.climateSpec || {}), latitudeSpanDeg: climate.latitudeSpanDeg },
+        });
+      },
     });
     saveScenarios();
-    return { ...derived, climate: { latitudeSpanDeg: climate.latitudeSpanDeg, maxOceanCells: climate.maxOceanCells }, reason: climate.reason };
+    return { ...derived, popThemes: pop.stats, climate: { latitudeSpanDeg: climate.latitudeSpanDeg, maxOceanCells: climate.maxOceanCells }, reason: climate.reason };
   }
 
   /**
@@ -5525,6 +5555,7 @@ export function createScenarioEditingModule(ctx) {
     });
     const payload = buildScenarioPayload({
       cells, terrain, provinces, polities, rings,
+      seed,
       coastRings,
       sea,
       seaRings: seaGeo.rings,
