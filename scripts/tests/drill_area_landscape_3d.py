@@ -313,6 +313,69 @@ def main():
                    '34×34' in s1['stat'] and '133×133' in s4['stat']
                    and not s1['err'] and not s4['err'], (s1['stat'], s4['stat']))
 
+            # ── G：地形笔刷（拖一笔抬升 → 撤销 → 重做）──
+            cdp.eval("document.querySelector('[data-testid=\"landscape-brush\"]').click(); 1")
+            time.sleep(0.4)
+            gb = evjson(cdp, """(() => {
+              const q = (id) => document.querySelector('[data-testid="' + id + '"]');
+              const bar = q('landscape-brush-bar');
+              const c = q('landscape-canvas');
+              const r = c ? c.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+              return JSON.stringify({
+                bar: !!bar,
+                tools: ['raise', 'lower', 'smooth', 'flatten'].every((t) => !!q('brush-tool-' + t)),
+                undoDisabled: q('brush-undo') ? q('brush-undo').disabled : null,
+                redoDisabled: q('brush-redo') ? q('brush-redo').disabled : null,
+                cx: Math.round(r.left + r.width / 2), cy: Math.round(r.top + r.height / 2),
+              });
+            })()""")
+            log('G1 笔刷条：%s' % gb)
+            expect('G1 打开地形笔刷：工具条 + 4 工具齐 + 撤销/重做初始灰禁',
+                   gb.get('bar') and gb.get('tools') and gb.get('undoDisabled') is True
+                   and gb.get('redoDisabled') is True, gb)
+
+            x, y = gb['cx'], gb['cy']
+            cdp.send('Input.dispatchMouseEvent', {'type': 'mousePressed', 'x': x, 'y': y,
+                                                  'button': 'left', 'buttons': 1, 'clickCount': 1})
+            time.sleep(0.08)
+            for d in range(1, 10):
+                cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': x + d * 2, 'y': y + d,
+                                                      'button': 'left', 'buttons': 1})
+                time.sleep(0.06)
+            cdp.send('Input.dispatchMouseEvent', {'type': 'mouseReleased', 'x': x + 18, 'y': y + 9,
+                                                  'button': 'left', 'buttons': 0, 'clickCount': 1})
+            time.sleep(1.0)
+            gb2 = evjson(cdp, """(() => {
+              const q = (id) => document.querySelector('[data-testid="' + id + '"]');
+              return JSON.stringify({
+                undoDisabled: q('brush-undo').disabled,
+                redoDisabled: q('brush-redo').disabled,
+                err: (document.querySelector('[data-testid="landscape-error"]') || {}).textContent || '',
+              });
+            })()""")
+            log('G2 拖一笔后：%s' % gb2)
+            expect('G2 左键拖一笔抬升后撤销可点、无报错',
+                   gb2.get('undoDisabled') is False and not gb2.get('err'), gb2)
+            spg = os.path.join(OUT, 'landscape-brush-after.png')
+            log('截图（笔刷抬升后）：%s (%d B)' % (spg, shot(cdp, spg)))
+
+            cdp.eval("document.querySelector('[data-testid=\"brush-undo\"]').click(); 1")
+            time.sleep(0.8)
+            gb3 = evjson(cdp, """(() => {
+              const q = (id) => document.querySelector('[data-testid="' + id + '"]');
+              return JSON.stringify({ undoDisabled: q('brush-undo').disabled, redoDisabled: q('brush-redo').disabled });
+            })()""")
+            expect('G3 撤销后回到无可撤销、重做可点', gb3.get('undoDisabled') is True and gb3.get('redoDisabled') is False, gb3)
+            cdp.eval("document.querySelector('[data-testid=\"brush-redo\"]').click(); 1")
+            time.sleep(0.8)
+            gb4 = evjson(cdp, """(() => {
+              const q = (id) => document.querySelector('[data-testid="' + id + '"]');
+              return JSON.stringify({ undoDisabled: q('brush-undo').disabled, redoDisabled: q('brush-redo').disabled });
+            })()""")
+            expect('G4 重做后撤销又可点、重做灰禁', gb4.get('undoDisabled') is False and gb4.get('redoDisabled') is True, gb4)
+
+            cdp.eval("document.querySelector('[data-testid=\"landscape-brush\"]').click(); 1")
+            time.sleep(0.2)
             cdp.eval("document.querySelector('[data-testid=\"landscape-back\"]').click(); 1")
             time.sleep(0.4)
     finally:

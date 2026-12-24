@@ -10,6 +10,12 @@
  * 输出：{ positions, normals, colors, tris }（米级尺寸，调用方按站点 scale 缩放）
  */
 
+import { buildTreeGeometry } from './treeForms.js';
+
+// LandscapePlants.gd 的 4 种花草（fern/blossoms/dry_grass/agave）在 treeForms.js 的 buildExtra 里，
+// 这里按同一套群系组合表统一调度（外部仍只调 buildGroundCoverGeometry）
+const EXTRA_PLANTS = new Set(['fern', 'blossoms', 'dry_grass', 'agave']);
+
 const UP = { x: 0, y: 1, z: 0 };
 const X = { x: 1, y: 0, z: 0 };
 const V = (x = 0, y = 0, z = 0) => ({ x, y, z });
@@ -61,6 +67,9 @@ const KIND_BY_NAME = Object.freeze(Object.fromEntries(Object.entries(PLANT).map(
  * @returns {{positions:Float32Array, normals:Float32Array, colors:Float32Array, tris:number}}
  */
 export function buildGroundCoverGeometry(kind) {
+  if (typeof kind === 'string' && EXTRA_PLANTS.has(kind)) {
+    return buildTreeGeometry(kind, { seed: 3427, lod: 0 });
+  }
   const id = typeof kind === 'string' ? KIND_BY_NAME[kind.toLowerCase()] : kind;
   const k = Number.isFinite(id) ? Math.floor(id) : PLANT.GRASS;
   const rng = makeRng(3427 + k);
@@ -148,17 +157,17 @@ export function buildGroundCoverGeometry(kind) {
 
 /** 群系 → 地被组合（与 BIOME_TREES 同源思路；空数组 = 不长地被） */
 export const BIOME_GROUNDCOVER = Object.freeze({
-  ocean: [], glacier: [], hot_desert: ['litter'], cold_desert: ['litter'], tundra: ['grass'],
+  ocean: [], glacier: [], hot_desert: ['litter', 'agave'], cold_desert: ['litter', 'dry_grass'], tundra: ['grass', 'dry_grass'],
   beach: ['grass', 'litter'],
-  grassland: ['grass', 'grass', 'tall', 'gold', 'white'],
-  savanna: ['grass', 'tall', 'gold'],
-  temperate_deciduous: ['grass', 'tall', 'gold', 'white', 'fungi', 'litter'],
-  temperate_rainforest: ['grass', 'tall', 'fungi', 'bush', 'litter'],
-  tropical_seasonal: ['grass', 'tall', 'bush', 'white'],
-  tropical_rainforest: ['tall', 'bush', 'pads', 'fungi'],
-  taiga: ['grass', 'bush', 'fungi'],
-  wetland: ['reeds', 'tall', 'pads', 'grass'],
-  mediterranean: ['grass', 'gold', 'white', 'litter'],
-  alpine: ['grass', 'fungi'],
-  land: ['grass', 'tall', 'gold'],
+  grassland: ['grass', 'grass', 'tall', 'gold', 'white', 'dry_grass'],
+  savanna: ['grass', 'tall', 'gold', 'dry_grass'],
+  temperate_deciduous: ['grass', 'tall', 'gold', 'white', 'fungi', 'litter', 'fern'],
+  temperate_rainforest: ['grass', 'tall', 'fungi', 'bush', 'litter', 'fern'],
+  tropical_seasonal: ['grass', 'tall', 'bush', 'white', 'blossoms'],
+  tropical_rainforest: ['tall', 'bush', 'pads', 'fungi', 'fern', 'blossoms'],
+  taiga: ['grass', 'bush', 'fungi', 'fern'],
+  wetland: ['reeds', 'tall', 'pads', 'grass', 'fern'],
+  mediterranean: ['grass', 'gold', 'white', 'litter', 'blossoms'],
+  alpine: ['grass', 'fungi', 'dry_grass'],
+  land: ['grass', 'tall', 'gold', 'dry_grass', 'fern'],
 });

@@ -379,6 +379,7 @@ function finish(b) {
 // （extra 物种按上游的 Kind 参数走 _palm / _cactus / _broadleaf(kind)）
 const EXTRA_KINDS = Object.freeze({
   palm: 'palm', cactus: 'cactus', acacia: 'acacia', cherry: 'cherry', jungle: 'jungle',
+  agave: 'agave', fern: 'fern', blossoms: 'blossoms', dry_grass: 'dry_grass',
 });
 
 function buildExtra(species, opts) {
@@ -417,6 +418,19 @@ function buildExtra(species, opts) {
     }
   }
 
+  // _blade / _shoot：LandscapePlants.gd 的叶刃与嫩芽（蕨/龙舌兰/枯草共用）
+  function blade(base, ridge, tip, wing, tint) {
+    const edge = sub(ridge, mul(U, lenV(wing) * 0.36));
+    b.tri(base, ridge, add(edge, wing), tint);
+    b.tri(ridge, tip, add(edge, wing), lighten(tint, 0.08));
+    b.tri(ridge, base, sub(edge, wing), darken(tint, 0.14));
+    b.tri(tip, ridge, sub(edge, wing), tint);
+  }
+  function shoot(base, elbow, tip, side, tint) {
+    b.quad(sub(base, side), sub(elbow, mul(side, 0.6)), add(elbow, mul(side, 0.6)), add(base, side), tint);
+    b.tri(sub(elbow, mul(side, 0.6)), tip, add(elbow, mul(side, 0.6)), lighten(tint, 0.13));
+  }
+
   function canopy(p, width, depth, tint) {
     if (!far) { const st = rng.state(); clump(p, V(width, depth, width), tint); rng.set(st); return; }
     const top = add(p, mul(U, depth));
@@ -452,6 +466,91 @@ function buildExtra(species, opts) {
       }
       last = ring;
     }
+  }
+
+  if (species === 'agave') {
+    const phase = rand(0, Math.PI * 2);
+    const count = far ? 7 : 12;
+    for (let i = 0; i < count; i++) {
+      const ray = rotU(X, phase + i * 2.4);
+      const tier = i / (count - 1);
+      const reach = mul(ray, (0.59 - 0.49 * tier) * rand(0.86, 1.1));
+      const rise = mul(U, 0.23 + 0.62 * tier);
+      const ridge = add(add(mul(reach, 0.46), mul(rise, 0.35)), mul(U, 0.065));
+      const blue = mixColor(hexColor('#28736a'), hexColor('#a9ce79'), tier);
+      blade(V(0, 0, 0), ridge, add(reach, rise), mul(cross(ray, U), 0.105 - 0.046 * tier), blue);
+    }
+    return finish(b);
+  }
+
+  if (species === 'fern') {
+    const phase = rand(0, Math.PI * 2);
+    const count = far ? 4 : 5;
+    const pairs = far ? 2 : 3;
+    for (let i = 0; i < count; i++) {
+      const ray = rotU(X, phase + (Math.PI * 2 * i) / count);
+      const side = cross(ray, U);
+      const elbow = add(mul(ray, 0.26), mul(U, rand(0.28, 0.51)));
+      const tip = sub(add(elbow, mul(ray, rand(0.26, 0.4))), mul(U, 0.12));
+      const green = darken(hexColor('#68a544'), rand(0, 0.22));
+      shoot(V(0, 0, 0), elbow, tip, mul(side, 0.024), green);
+      for (let j = 0; j < pairs; j++) {
+        const t = j / pairs;
+        const a = lerpV(elbow, tip, t);
+        const bq = lerpV(elbow, tip, t + 0.9 / pairs);
+        const edge = add(add(bq, mul(ray, 0.045)), mul(U, 0.03));
+        const wing = mul(side, 0.145 - 0.09 * t);
+        b.tri(a, bq, add(edge, wing), green);
+        b.tri(bq, a, sub(edge, wing), lighten(green, 0.12));
+      }
+    }
+    return finish(b);
+  }
+
+  if (species === 'blossoms') {
+    const phase = rand(0, Math.PI * 2);
+    const count = far ? 3 : 4;
+    for (let i = 0; i < count; i++) {
+      const ray = rotU(X, phase + (Math.PI * 2 * i) / count);
+      const side = cross(ray, U);
+      const base = mul(ray, 0.048);
+      const bud = add(mul(ray, rand(0.11, 0.2)), mul(U, rand(0.31, 0.55)));
+      const stem = hexColor('#528642');
+      b.quad(sub(base, mul(side, 0.012)), sub(bud, mul(side, 0.008)), add(bud, mul(side, 0.008)), add(base, mul(side, 0.012)), stem);
+      b.tri(base, lerpV(base, bud, 0.45), add(mul(ray, 0.25), mul(U, 0.18)), stem);
+      b.tri(base, add(mul(side, 0.19), mul(U, 0.22)), lerpV(base, bud, 0.41), lighten(stem, 0.19));
+      const pink = lighten(hexColor('#ed578e'), rand(0, 0.35));
+      for (let j = 0; j < 5; j++) {
+        const petal = rotU(ray, (-Math.PI * 2 * j) / 5);
+        const rim = add(add(bud, mul(petal, 0.077)), mul(U, 0.034));
+        const half = mul(cross(petal, U), 0.046);
+        b.tri(bud, sub(rim, half), add(rim, half), lighten(pink, 0.06 * (j % 2)));
+      }
+      const heart = add(bud, mul(U, 0.015));
+      b.tri(sub(sub(heart, mul(X, 0.026)), mul(Z, 0.014)), sub(add(heart, mul(X, 0.026)), mul(Z, 0.014)),
+        add(heart, mul(Z, 0.028)), hexColor('#ffcf51'));
+    }
+    return finish(b);
+  }
+
+  if (species === 'dry_grass') {
+    const phase = rand(0, Math.PI * 2);
+    const n = far ? 8 : 14;
+    for (let i = 0; i < n; i++) {
+      const ray = rotU(X, phase + i * 2.4);
+      const side = cross(ray, U);
+      const straw = mixColor(hexColor('#b7803d'), hexColor('#f2d687'), rand(0, 1));
+      const base = mul(ray, rand(0.01, 0.09));
+      const h = i < 4 ? rand(0.59, 0.79) : rand(0.24, 0.53);
+      const elbow = add(add(base, mul(ray, 0.06)), mul(U, h * 0.61));
+      const tip = add(add(base, mul(ray, rand(0.13, 0.32))), mul(U, h));
+      shoot(base, elbow, tip, mul(side, rand(0.014, 0.03)), straw);
+      if (i < 4 && !far) {
+        const grain = mul(normV(sub(tip, elbow)), 0.072);
+        b.quad(sub(tip, grain), sub(tip, mul(side, 0.025)), add(tip, grain), add(tip, mul(side, 0.025)), hexColor('#e6b960'));
+      }
+    }
+    return finish(b);
   }
 
   if (species === 'cactus') {

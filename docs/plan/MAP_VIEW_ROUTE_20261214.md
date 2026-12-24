@@ -202,5 +202,12 @@
 ### 地被植物移植（2026-12-24 续）
 
 - **移植**：`utils/landscape/groundCover.js`（MIT 署名 + 上游出处）逐函数翻 `GroundCover.gd` 9 种地被（bush 4 / grass 5 / tall 6 / gold 7 / white 8 / fungi 9 / litter 10 / reeds 11 / pads 12，保留原始数值 ID 参与种子）+ `BIOME_GROUNDCOVER` 群系组合表（覆盖全部 BIOME_KEYS）。
-- **接线**：`AreaLandscape3D.vue` 新增 `buildGroundCover()`——陆地非水面格按群系撒 0/1 簇（概率随林地滑块缩放），每 48 单位 chunk 按种实例化，**只在近景显示**（`DETAIL_RANGE` 调到 620 覆盖默认视角，远退 LOD2）；`groundGeoCache`/`groundGroup` 在 `disposeAll` 统一释放；stat 增「N 簇地被」。
+- **接线**：`AreaLandscape3D.vue` 新增 `buildGroundCover()`——陆地非水面格按群系撒 0/1 簇（概率随林地滑块缩放），每 48 单位 chunk 按种实例化，**只在近景显示**（`DETAIL_RANGE` 调到 620 覆盖默认视角，远退 LOD2）；`groundGeoCache`/`groundGroup` 在 `disposeAll` 统一释放；stat 增 “N 簇地被”。
 - **验证**：`test_landscape_groundcover.js` 5/5（9 种自洽/名字与数值 ID 等价/确定性/尺度量级/群系表全覆盖/MIT 署名）；`drill_area_landscape_3d.py` 全 PASS：风云线 3× = 1460 株 + 3745 簇地被、4× = 1713 株 + 6657 簇；截图 `landscape-3d-detail4.png` 人眼确认近景 LOD1 树形与地被层。
+
+### 花草 4 种 + 地形笔刷（2026-12-24 再续，照 Terrace Lab 搬全）
+
+- **花草**：`treeForms.js` 的 `buildExtra` 补 `LandscapePlants.gd` 的 fern / blossoms / dry_grass / agave（含 `_blade`/`_shoot`），`EXTRA_KINDS` 扩到 9 个；`groundCover.js` 把这 4 个名字按群系组合表统一调度（湿地 fern、草原 dry_grass、热带 blossoms、荒漠 agave），对外仍是 `buildGroundCoverGeometry(kind)` 一个入口。
+- **地形笔刷**：`utils/landscape/terrainBrush.js`（MIT 署名 + 上游出处）逐函数翻 `LandscapeMapEditor.gd`：`beginStroke/paintStroke/endStroke`（抬升/降低/平滑（3×3 邻域快照）/压平到落笔点高度；`1-smoothstep` 权重、`Math.fround` 存储精度比较、clamp）、`pushHistory/undo/redo`（上限 64、截断 redo 分支）。只改会话内 `region.h`（= 下切后的工作高度），不写回行星、不写盘；`buildTerrain` 里 `region = { ...region, h: hydro.elevation }` 并把笔刷历史重置。
+- **接线**：`AreaLandscape3D.vue` 增“地形笔刷”开关 + 子工具条（4 工具、半径 12–80、强度 4–40、撤销/重做、提示“左键涂抹 · 右键旋转 · 中键缩放”）；canvas 上 pointer 事件 + `THREE.Raycaster` 拾取地形 → 改高度 → 只重建地形几何；松手 `endStroke → pushHistory → rebuildAfterBrush`（水/树/地被跟随新地形）；笔刷开启时 OrbitControls 左键置空（右键旋转）。
+- **验证**：`test_landscape_brush.js` 6/6、`test_landscape_groundcover.js` 5/5（13 种）、`test_landscape_trees.js` 6/6（19 物种）；`drill_area_landscape_3d.py` 全 PASS（新 G1–G4：开笔刷工具条齐、左键拖一笔后撤销可点、undo/redo 状态正确），截图 `build/verify-area-landscape-1223/landscape-brush-after.png`。

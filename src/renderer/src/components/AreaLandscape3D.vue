@@ -20,9 +20,26 @@
         <button class="landscape-btn" :class="{ active: showWater }"
                 data-testid="landscape-water" @click="showWater = !showWater"
                 title="显示或隐藏水系"><Icon name="droplet" :size="13"/> 水系</button>
+        <button class="landscape-btn" :class="{ active: brushOn }"
+                data-testid="landscape-brush" @click="toggleBrush"
+                title="抬起或压低地形：左键涂抹，右键旋转，中键缩放"><Icon name="pencil" :size="13"/> 地形笔刷</button>
         <button class="landscape-btn" data-testid="landscape-back" @click="$emit('close')"
                 title="回到 2D 城市图，已画的内容原样保留"><Icon name="map" :size="13"/> 返回 2D</button>
       </div>
+    </div>
+    <div v-if="brushOn" class="landscape-brush-bar" data-testid="landscape-brush-bar">
+      <button v-for="t in BRUSH_TOOL_LIST" :key="t.id" class="landscape-btn"
+              :class="{ active: brushTool === t.id }" :data-testid="'brush-tool-' + t.id"
+              @click="brushTool = t.id">{{ t.label }}</button>
+      <label class="landscape-field"><span>半径</span>
+        <input type="range" min="12" max="80" step="4" v-model.number="brushRadius" data-testid="brush-radius"/>
+      </label>
+      <label class="landscape-field"><span>强度</span>
+        <input type="range" min="4" max="40" step="2" v-model.number="brushStrength" data-testid="brush-strength"/>
+      </label>
+      <button class="landscape-btn" :disabled="!brushUndoable" data-testid="brush-undo" @click="undoBrush">↶ 撤销</button>
+      <button class="landscape-btn" :disabled="!brushRedoable" data-testid="brush-redo" @click="redoBrush">↷ 重做</button>
+      <span class="landscape-hint" data-testid="brush-hint">左键涂抹 · 右键旋转 · 中键缩放</span>
     </div>
     <div ref="host" class="landscape-host" data-testid="landscape-canvas-host"></div>
     <div v-if="error" class="landscape-error" data-testid="landscape-error">{{ error }}</div>
@@ -48,6 +65,11 @@ import { generateFloraSites, chunkSites } from '../utils/landscape/floraSites.js
 import { buildTreeGeometry, resolveTreeKind } from '../utils/landscape/treeForms.js';
 import { buildGroundCoverGeometry, BIOME_GROUNDCOVER } from '../utils/landscape/groundCover.js';
 import { computeHydrology } from '../utils/landscape/hydrology.js';
+import {
+  beginStroke, paintStroke, endStroke, pushHistory,
+  undo as brushUndo, redo as brushRedo, canUndo as brushCanUndo, canRedo as brushCanRedo,
+  resetHistory,
+} from '../utils/landscape/terrainBrush.js';
 import { biomeKeyFromIndex } from '../utils/heightMath.js';
 
 const props = defineProps({
@@ -62,6 +84,29 @@ const detailFactor = ref(3);
 const forestDensity = ref(100);
 const showWater = ref(true);
 const statText = ref('');
+
+// ===== 地形笔刷（2026-12-24，移植 Terrace Lab LandscapeMapEditor）=====
+// 只改当前 3D 会话内的区域高度（不写回行星、不写盘）；历史 64 步同上游
+const BRUSH_TOOL_LIST = [
+  { id: 'raise', label: '抬升' },
+  { id: 'lower', label: '降低' },
+  { id: 'smooth', label: '平滑' },
+  { id: 'flatten', label: '压平' },
+];
+const brushOn = ref(false);
+const brushTool = ref('raise');
+const brushRadius = ref(28);
+const brushStrength = ref(16);
+const brushUndoable = ref(false);
+const brushRedoable = ref(false);
+const brushHist = resetHistory({ entries: [], cursor: 0 });
+let brushStroke = null;
+let brushPainting = false;
+let brushLastTs = 0;
+let canvasEl = null;
+let terrainMesh = null;
+let raycaster = null;
+let ndcVec = null;
 
 let THREE = null;
 let renderer = null;
@@ -123,8 +168,12 @@ function buildTerrain() {
   region = refined.region;
   const hydro = computeHydrology(region, { thermal: 2, runoff: 50 });
   lastHydro = hydro;
+  // 工作高度 = 下切后的地形：region.h 指向同一数组，笔刷直接改它（绝不回写行星）
+  region = { ...region, h: hydro.elevation };
+  resetHistory(brushHist);
+  refreshBrushButtons();
   // 用下切后的高度铺地形（河道是真实地形，不是贴上去的蓝线）
-  const geoData = buildTerrainGeometry({ ...region, h: hydro.elevation }, { elevationScale: VERTICAL_SCALE, shade: true });
+  const geoData = buildTerrainGeometry(region, { elevationScale: VERTICAL_SCALE, shade: true });
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(geoData.positions, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(geoData.colors, 3));
@@ -132,6 +181,7 @@ function buildTerrain() {
   geo.setIndex(new THREE.BufferAttribute(geoData.indices, 1));
   const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
   mesh.name = 'landscape-terrain';
+  terrainMesh = mesh;
   terrainGroup.add(mesh);
   buildWater(hydro);
   buildForest();
@@ -356,6 +406,117 @@ function buildGroundCover() {
   updateStat();
 }
 
+// ===== 地形笔刷交互 =====
+function refreshBrushButtons() {
+  brushUndoable.value = brushCanUndo(brushHist);
+  brushRedoable.value = brushCanRedo(brushHist);
+}
+
+function toggleBrush() {
+  brushOn.value = !brushOn.value;
+  if (!brushOn.value && brushPainting) finishBrushStrokeSafe();
+  if (controls && THREE && THREE.MOUSE) {
+    controls.mouseButtons.LEFT = brushOn.value ? null : THREE.MOUSE.ROTATE;
+  }
+}
+
+function raycastTerrain(ev) {
+  if (!terrainMesh || !camera || !raycaster || !canvasEl) return null;
+  const rect = canvasEl.getBoundingClientRect();
+  ndcVec.set(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1);
+  raycaster.setFromCamera(ndcVec, camera);
+  const hits = raycaster.intersectObject(terrainMesh, false);
+  return hits.length ? hits[0] : null;
+}
+
+function onBrushDown(ev) {
+  if (!brushOn.value || ev.button !== 0 || !region) return;
+  const hit = raycastTerrain(ev);
+  if (!hit) return;
+  ev.preventDefault();
+  brushPainting = true;
+  brushLastTs = performance.now();
+  brushStroke = beginStroke(region, hit.point.x, hit.point.z);
+  if (canvasEl.setPointerCapture) {
+    try { canvasEl.setPointerCapture(ev.pointerId); } catch (_) { /* ignore */ }
+  }
+  paintAt(hit, 0.016);
+}
+
+function paintAt(hit, delta) {
+  if (!brushPainting || !brushStroke || !region) return;
+  const changed = paintStroke(region.h, region, brushStroke, {
+    wx: hit.point.x, wz: hit.point.z, tool: brushTool.value,
+    radius: brushRadius.value, strength: brushStrength.value, delta,
+  });
+  if (changed) updateTerrainMeshOnly();
+}
+
+function onBrushMove(ev) {
+  if (!brushPainting) return;
+  const now = performance.now();
+  const delta = Math.min(0.05, Math.max(0.001, (now - brushLastTs) / 1000));
+  brushLastTs = now;
+  const hit = raycastTerrain(ev);
+  if (hit) paintAt(hit, delta);
+}
+
+function finishBrushStrokeSafe() {
+  if (!brushPainting || !region) { brushPainting = false; return; }
+  brushPainting = false;
+  const patch = endStroke(region.h, brushStroke);
+  brushStroke = null;
+  if (!patch) return;
+  pushHistory(brushHist, patch);
+  refreshBrushButtons();
+  rebuildAfterBrush();
+}
+
+function onBrushUp(ev) {
+  if (!brushPainting) return;
+  finishBrushStrokeSafe();
+  if (canvasEl && canvasEl.releasePointerCapture) {
+    try { canvasEl.releasePointerCapture(ev.pointerId); } catch (_) { /* ignore */ }
+  }
+}
+
+function updateTerrainMeshOnly() {
+  if (!region || !terrainMesh || !THREE) return;
+  const geoData = buildTerrainGeometry(region, { elevationScale: VERTICAL_SCALE, shade: true });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(geoData.positions, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(geoData.colors, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(geoData.normals, 3));
+  g.setIndex(new THREE.BufferAttribute(geoData.indices, 1));
+  terrainMesh.geometry.dispose();
+  terrainMesh.geometry = g;
+}
+
+function rebuildAfterBrush() {
+  // 笔画结束：水/树/地被跟随新地形重建（同上游「笔画结束重刷植被与渡口」）
+  if (!region) return;
+  buildWater(lastHydro);
+  buildForest();
+  buildGroundCover();
+  updateStat();
+}
+
+function undoBrush() {
+  if (!region || !brushCanUndo(brushHist)) return;
+  brushUndo(brushHist, region.h);
+  refreshBrushButtons();
+  updateTerrainMeshOnly();
+  rebuildAfterBrush();
+}
+
+function redoBrush() {
+  if (!region || !brushCanRedo(brushHist)) return;
+  brushRedo(brushHist, region.h);
+  refreshBrushButtons();
+  updateTerrainMeshOnly();
+  rebuildAfterBrush();
+}
+
 function updateStat() {
   const n = chunks.reduce((s, c) => s + c.count, 0);
   // 标来源（暮雨要求能看出数据来自哪）：行星裁切底子 + 独立局部细化，不写回行星
@@ -420,6 +581,18 @@ function startLoop() {
 function disposeAll() {
   if (raf) { cancelAnimationFrame(raf); raf = 0; }
   if (resizeObs) { resizeObs.disconnect(); resizeObs = null; }
+  if (canvasEl) {
+    canvasEl.removeEventListener('pointerdown', onBrushDown);
+    canvasEl.removeEventListener('pointermove', onBrushMove);
+    canvasEl.removeEventListener('pointerup', onBrushUp);
+    canvasEl.removeEventListener('pointercancel', onBrushUp);
+    canvasEl = null;
+  }
+  terrainMesh = null;
+  raycaster = null;
+  ndcVec = null;
+  brushPainting = false;
+  brushStroke = null;
   if (controls) { controls.dispose(); controls = null; }
   for (const g of [terrainGroup, forestGroup, groundGroup, waterGroup]) disposeObject(g);
   for (const g of treeGeoCache.values()) g.dispose();
@@ -448,6 +621,13 @@ async function init() {
     canvas.className = 'landscape-canvas';
     canvas.setAttribute('data-testid', 'landscape-canvas');
     host.value.appendChild(canvas);
+    canvasEl = canvas;
+    raycaster = new THREE.Raycaster();
+    ndcVec = new THREE.Vector2();
+    canvas.addEventListener('pointerdown', onBrushDown);
+    canvas.addEventListener('pointermove', onBrushMove);
+    canvas.addEventListener('pointerup', onBrushUp);
+    canvas.addEventListener('pointercancel', onBrushUp);
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     if ('outputEncoding' in renderer) renderer.outputEncoding = THREE.sRGBEncoding;
@@ -538,6 +718,18 @@ watch(showWater, () => { if (scene && region) buildWater(lastHydro); });
 }
 .landscape-btn:hover { background: #eaf2f5; }
 .landscape-btn.active { background: #e2f0e8; border-color: #8bbda0; color: #20513a; }
+.landscape-btn:disabled { opacity: 0.45; cursor: default; }
+.landscape-brush-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 6px 14px;
+  background: #f4f8fa;
+  border-bottom: 1px solid #d5dfe6;
+}
+.landscape-hint { font-size: 12px; color: #5c6b76; }
 .landscape-host { flex: 1; min-height: 0; position: relative; }
 .landscape-canvas { display: block; width: 100%; height: 100%; }
 .landscape-error {

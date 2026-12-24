@@ -20,7 +20,8 @@ function check(name, fn) {
 }
 function assert(c, m) { if (!c) throw new Error(m); }
 
-const NAMES = ['bush', 'grass', 'tall', 'gold', 'white', 'fungi', 'litter', 'reeds', 'pads'];
+const NAMES = ['bush', 'grass', 'tall', 'gold', 'white', 'fungi', 'litter', 'reeds', 'pads',
+  'fern', 'blossoms', 'dry_grass', 'agave'];
 
 async function main() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sitian-ground-'));
@@ -29,17 +30,21 @@ async function main() {
   fs.copyFileSync(path.join(SRC, 'heightMath.js'), path.join(tmp, 'heightMath.js'));
   fs.mkdirSync(path.join(tmp, 'landscape'), { recursive: true });
   fs.copyFileSync(path.join(SRC, 'landscape', 'groundCover.js'), path.join(tmp, 'landscape', 'groundCover.js'));
+  fs.copyFileSync(path.join(SRC, 'landscape', 'treeForms.js'), path.join(tmp, 'landscape', 'treeForms.js'));
   const G = await import(pathToFileURL(path.join(tmp, 'landscape', 'groundCover.js')).href + '?t=' + Date.now());
   const { BIOME_KEYS } = await import(pathToFileURL(path.join(tmp, 'heightMath.js')).href);
 
-  check('C1 9 种地被（名/数值）都能生成自洽几何且数值有限', () => {
+  check('C1 13 种地被/花草都能生成自洽几何且数值有限', () => {
     for (const n of NAMES) {
       const g = G.buildGroundCoverGeometry(n);
       assert(g.tris > 0, n + ' 三角形为 0');
       assert(g.positions.length === g.tris * 9 && g.normals.length === g.tris * 9 && g.colors.length === g.tris * 9, n + ' 数组长度不符');
       assert(g.positions.every(Number.isFinite) && g.normals.every(Number.isFinite), n + ' 出现非有限数');
-      const byId = G.buildGroundCoverGeometry(G.PLANT[n.toUpperCase()]);
-      assert(byId.tris === g.tris, n + ' 名字与数值 ID 结果不一致');
+      const id = G.PLANT[n.toUpperCase()];
+      if (id != null) {
+        const byId = G.buildGroundCoverGeometry(id);
+        assert(byId.tris === g.tris, n + ' 名字与数值 ID 结果不一致');
+      }
     }
   });
 

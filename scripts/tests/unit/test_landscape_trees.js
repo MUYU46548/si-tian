@@ -23,7 +23,7 @@ function check(name, fn) {
 function assert(c, m) { if (!c) throw new Error(m); }
 
 const KINDS = ['oak', 'broadleaf', 'pine', 'birch', 'willow', 'maple', 'gold', 'dead', 'elder', 'young',
-  'palm', 'cactus', 'acacia', 'cherry', 'jungle'];
+  'palm', 'cactus', 'acacia', 'cherry', 'jungle', 'fern', 'blossoms', 'dry_grass', 'agave'];
 
 function bbox(g) {
   let minY = Infinity, maxY = -Infinity, maxR = 0;
