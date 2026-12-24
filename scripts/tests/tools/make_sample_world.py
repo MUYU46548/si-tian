@@ -203,6 +203,8 @@ def main():
                 S.st.createScenario(scId, {
                   ownerKey: S.KEY, name: '示例时代一', order: 1,
                   era: { roman: 'I', label: '初', startYear: '100', endYear: '300' },
+                  hook: '十四个势力分据河谷与草原，旧秩序尚未被打破。',
+                  description: '示例世界的第一段历史。用于演示历史剧本的切片、时间轴与势力归属；数据为程序生成，不代表真实历史。',
                 });
                 const r = S.st.generateCellsProvinces(S.KEY, {
                   provinces: %d, polities: 14, seed: %d, force: true, scenarioId: scId,
@@ -272,6 +274,8 @@ def main():
             S0.st.createScenario(S0.KEY + '/示例时代二', {
               ownerKey: S0.KEY, name: '示例时代二', order: 2,
               era: { roman: 'II', label: '变', startYear: '300', endYear: '500' },
+              hook: '边地易主、盟约重排，新的强权开始吞并邻邦。',
+              description: '示例世界的第二段历史。与上一时代同一张底图，用于演示跨时代归属变化与时间轴播放；数据为程序生成。',
               polities, ownership: own2,
             });
             return JSON.stringify({ ok: true, provinces: Object.keys(own2).length,
@@ -313,12 +317,16 @@ def main():
           S.st.createScenario(S.KEY + '/示例时代一', {
             ownerKey: S.KEY, name: '示例时代一', order: 1,
             era: { roman: 'I', label: '初', startYear: '100', endYear: '300' },
+            hook: '十四个势力分据河谷与草原，旧秩序尚未被打破。',
+            description: '示例世界的第一段历史。用于演示历史剧本的切片、时间轴与势力归属；数据为程序生成，不代表真实历史。',
             polities, ownership: own1,
             labels: [{ text: '示例海', x: 320, y: 210 }],
           });
           S.st.createScenario(S.KEY + '/示例时代二', {
             ownerKey: S.KEY, name: '示例时代二', order: 2,
             era: { roman: 'II', label: '变', startYear: '300', endYear: '500' },
+            hook: '边地易主、盟约重排，新的强权开始吞并邻邦。',
+            description: '示例世界的第二段历史。与上一时代同一张底图，用于演示跨时代归属变化与时间轴播放；数据为程序生成。',
             polities, ownership: own2,
           });
           return JSON.stringify({ ok: true, provinces: provs.length,
