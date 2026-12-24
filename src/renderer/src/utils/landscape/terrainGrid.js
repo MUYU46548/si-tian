@@ -86,7 +86,7 @@ export function sampleHeightmapRegion(heightmap, center, opts = {}) {
  * region → 三角网格（positions / colors / normals / indices），纯函数、不碰 three。
  * 3D 坐标映射：司天 (x, y, h) → three (x, (h - seaLevel) * elevationScale, y)。
  * @param {object} region sampleHeightmapRegion 的结果
- * @param {{elevationScale?:number, shadeBySlope?:boolean}} [opts]
+ * @param {{elevationScale?:number, shade?:boolean}} [opts] shade=true 时按坡向乘明暗
  */
 export function buildTerrainGeometry(region, opts = {}) {
   if (!region || !region.h) return null;
@@ -142,6 +142,21 @@ export function buildTerrainGeometry(region, opts = {}) {
       normals[i * 3] = nx / len;
       normals[i * 3 + 1] = ny / len;
       normals[i * 3 + 2] = nz / len;
+    }
+  }
+
+  // 坡向明暗（opts.shade）：抄 2D 晕渲的光向（左上，-0.66/-0.75）把法线点乘结果乘进顶点色，
+  // 让山脊与谷地从同一片群系底色里立出来（默认关，纯函数单测按原色断言）
+  if (opts.shade) {
+    const L = { x: -0.48, y: 0.72, z: -0.5 };
+    const ll = Math.hypot(L.x, L.y, L.z) || 1;
+    L.x /= ll; L.y /= ll; L.z /= ll;
+    for (let i = 0; i < n; i++) {
+      const ndl = normals[i * 3] * L.x + normals[i * 3 + 1] * L.y + normals[i * 3 + 2] * L.z;
+      const s = Math.max(0.62, Math.min(1.22, 0.82 + 0.42 * ndl));
+      colors[i * 3] = Math.min(1, colors[i * 3] * s);
+      colors[i * 3 + 1] = Math.min(1, colors[i * 3 + 1] * s);
+      colors[i * 3 + 2] = Math.min(1, colors[i * 3 + 2] * s);
     }
   }
 

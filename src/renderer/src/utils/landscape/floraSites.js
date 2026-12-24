@@ -71,6 +71,16 @@ function hash01(seed, a, b, c) {
   return (x >>> 0) / 4294967296;
 }
 
+/** 低频 value noise（林斑掩膜；抄 Terrace Lab cluster/patch_size 的成片思路） */
+function patchNoise2(seed, x, z) {
+  const ix = Math.floor(x), iz = Math.floor(z);
+  const fx = x - ix, fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz);
+  const a = hash01(seed + 91, ix, iz, 0), b = hash01(seed + 91, ix + 1, iz, 0);
+  const c = hash01(seed + 91, ix, iz + 1, 0), d = hash01(seed + 91, ix + 1, iz + 1, 0);
+  return (a * (1 - ux) + b * ux) * (1 - uz) + (c * (1 - ux) + d * ux) * uz;
+}
+
 /**
  * 生成林地站点。
  * @param {object} region sampleHeightmapRegion 的结果
@@ -87,6 +97,7 @@ export function generateFloraSites(region, opts = {}) {
   const elevationScale = Math.max(0.05, num(opts.elevationScale, 1));
   const maxSlope = Math.max(0.1, num(opts.maxSlope, 2.4));
   const perCell = Math.max(1, Math.min(4, Math.floor(num(opts.perCell, 2))));
+  const patchSize = Math.max(spacing * 2, num(opts.patchSize, 34)); // 林斑尺度（世界单位）
 
   const sites = [];
   // 空间哈希（抄 Terrace Lab 48m 分块思想）：只查周围 3×3 桶，O(n)
@@ -127,8 +138,12 @@ export function generateFloraSites(region, opts = {}) {
       // 与 2D cropPlanetTerrain 同源；不能拿 h<=SEA_LEVEL 当水面，否则大片低地不长树
       if (key === 'ocean' || key === 'glacier' || h0 < 0 || slope > maxSlope) continue;
 
+      // 林斑掩膜（抄 Terrace Lab cluster/patch_size）：低频噪声调制局部密度 → 成片森林与林间空地
+      const patch = patchNoise2(seed, (originX + (c + 0.5) * spacing) / patchSize, (originY + (r + 0.5) * spacing) / patchSize);
+      const localDensity = Math.min(1.6, density * (0.35 + 1.15 * patch));
+
       for (let j = 0; j < perCell; j++) {
-        if (hash01(seed, r, c, j * 7 + 1) > density / perCell) continue;
+        if (hash01(seed, r, c, j * 7 + 1) > localDensity / perCell) continue;
         const jitterX = hash01(seed, r, c, j * 7 + 2);
         const jitterZ = hash01(seed, r, c, j * 7 + 3);
         const x = originX + (c + jitterX) * spacing;

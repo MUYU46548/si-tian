@@ -44,7 +44,8 @@ import Icon from './Icon.vue';
 import { BIOME_COLORS } from '../utils/biomeColors.js';
 import { sampleHeightmapRegion, buildTerrainGeometry } from '../utils/landscape/terrainGrid.js';
 import { refineRegion } from '../utils/landscape/refineRegion.js';
-import { generateFloraSites, chunkSites, treeDimensions } from '../utils/landscape/floraSites.js';
+import { generateFloraSites, chunkSites } from '../utils/landscape/floraSites.js';
+import { buildTreeGeometry, resolveTreeKind } from '../utils/landscape/treeForms.js';
 import { computeHydrology } from '../utils/landscape/hydrology.js';
 
 const props = defineProps({
@@ -78,6 +79,8 @@ let chunks = [];
 let lastEye = { x: Infinity, y: Infinity, z: Infinity };
 const DETAIL_RANGE = 260;
 const SHADOW_MARGIN = 6;
+// 垂直夸张：真实底图区域高差只有 10 单位左右（480 单位宽），1:1 看不出山脊，按地形图惯例放大
+const VERTICAL_SCALE = 1.8;
 
 function colorOf(hex) {
   return new THREE.Color(hex);
@@ -118,7 +121,7 @@ function buildTerrain() {
   const hydro = computeHydrology(region, { thermal: 2, runoff: 50 });
   lastHydro = hydro;
   // 用下切后的高度铺地形（河道是真实地形，不是贴上去的蓝线）
-  const geoData = buildTerrainGeometry({ ...region, h: hydro.elevation }, { elevationScale: 1 });
+  const geoData = buildTerrainGeometry({ ...region, h: hydro.elevation }, { elevationScale: VERTICAL_SCALE, shade: true });
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(geoData.positions, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(geoData.colors, 3));
@@ -155,7 +158,7 @@ function buildWater(hydro) {
     for (let c = 0; c < region.cols - 1; c++) {
       const k = r * region.cols + c;
       const x = x0 + c * span, z = z0 + r * span;
-      const e3d = hydro.elevation[k] - region.seaLevel;
+      const e3d = (hydro.elevation[k] - region.seaLevel) * VERTICAL_SCALE;
       const b = region.biome ? region.biome[k] : -1;
       if (b === 0) {
         const y = e3d + 0.3; // 贴在海格地形上方，避免同面闪烁
@@ -164,7 +167,7 @@ function buildWater(hydro) {
         sv += 4;
       } else if (hydro.surface) {
         // 抬升河湖：surface 高于下切后地面的陆地格（抄 Terrace Lab surface 语义）
-        const y = hydro.surface[k] - region.seaLevel;
+        const y = (hydro.surface[k] - region.seaLevel) * VERTICAL_SCALE;
         if (y <= e3d + 0.05 || y <= 0.2) continue;
         riverPos.push(x, y, z, x + span, y, z, x, y, z + span, x + span, y, z + span);
         riverIdx.push(rv, rv + 2, rv + 1, rv + 1, rv + 2, rv + 3);
@@ -192,51 +195,76 @@ function buildForest() {
     seed: seedOf(props.areaNode),
     density: forestDensity.value / 100,
     minSpacing: 8.9, // 世界单位恒定：细化后不因 spacing 变小而让树爆量
-    elevationScale: 1,
+    elevationScale: VERTICAL_SCALE,
   });
-  const groups = chunkSites(sites, 48);
-  const trunkGeo = new THREE.CylinderGeometry(0.16, 0.26, 1, 5);
-  const crownGeo = new THREE.ConeGeometry(1, 1, 6);
-  const farGeo = new THREE.ConeGeometry(1, 1, 4);
-  const trunkMat = new THREE.MeshLambertMaterial({ color: '#664336' });
+  // 河湖水面格不长树（hydrology 的 surface 高于下切后地面 = 水域）
+  const hydro = lastHydro;
+  const drySites = hydro && hydro.surface ? sites.filter((s) => {
+    const c = Math.max(0, Math.min(region.cols - 1, Math.round((s.x - region.originX) / region.spacing)));
+    const r = Math.max(0, Math.min(region.rows - 1, Math.round((s.z - region.originY) / region.spacing)));
+    const k = r * region.cols + c;
+    return !(hydro.surface[k] > hydro.elevation[k] + 0.05 && hydro.surface[k] > region.seaLevel + 0.2);
+  }) : sites;
+  const groups = chunkSites(drySites, 48);
+  // 树种几何（移植 Terrace Lab TreeForms/Plants）：按物种分组实例化，
+  // 详细 LOD0 / 远景 LOD2（同一份几何缓存跨 chunk 复用，关闭组件时统一释放）
+  const dummy = new THREE.Object3D();
   for (const ch of groups) {
-    const n = ch.sites.length;
+    const byKind = new Map();
+    for (const s of ch.sites) {
+      const k = resolveTreeKind(s.species);
+      if (!byKind.has(k)) byKind.set(k, []);
+      byKind.get(k).push(s);
+    }
     const detail = new THREE.Group();
     const far = new THREE.Group();
-    const trunk = new THREE.InstancedMesh(trunkGeo, trunkMat, n);
-    const crown = new THREE.InstancedMesh(crownGeo, new THREE.MeshLambertMaterial({ color: '#ffffff' }), n);
-    const low = new THREE.InstancedMesh(farGeo, new THREE.MeshLambertMaterial({ color: '#ffffff' }), n);
-    const dummy = new THREE.Object3D();
-    ch.sites.forEach((s, i) => {
-      const d = treeDimensions(s.species, s.scale, region.spacing);
-      const trunkH = d.height * 0.42;
-      dummy.position.set(s.x, s.y + trunkH / 2, s.z);
-      dummy.scale.set(d.reach * 0.14, trunkH, d.reach * 0.14);
-      dummy.rotation.set(0, 0, 0);
-      dummy.updateMatrix();
-      trunk.setMatrixAt(i, dummy.matrix);
-      dummy.position.set(s.x, s.y + trunkH + d.height * 0.34, s.z);
-      dummy.scale.set(d.reach * 0.62, d.height * 0.72, d.reach * 0.62);
-      dummy.updateMatrix();
-      crown.setMatrixAt(i, dummy.matrix);
-      low.setMatrixAt(i, dummy.matrix);
-      const col = colorOf(s.tint);
-      crown.setColorAt(i, col);
-      low.setColorAt(i, col);
-    });
-    trunk.instanceMatrix.needsUpdate = true;
-    crown.instanceMatrix.needsUpdate = true;
-    low.instanceMatrix.needsUpdate = true;
-    if (crown.instanceColor) crown.instanceColor.needsUpdate = true;
-    if (low.instanceColor) low.instanceColor.needsUpdate = true;
-    detail.add(trunk, crown);
-    far.add(low);
+    for (const [kind, list] of byKind) {
+      // 近景用 LOD1（团块树冠+枝干，~1k 三角/株，比 LOD0 省 8 倍）；远景 LOD2（~150 三角）
+      const detailMesh = new THREE.InstancedMesh(treeGeometry(kind, 1), treeMaterial(), list.length);
+      const farMesh = new THREE.InstancedMesh(treeGeometry(kind, 2), treeMaterial(), list.length);
+      list.forEach((s, i) => {
+        const sc = s.scale;
+        dummy.position.set(s.x, s.y, s.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(sc, sc, sc);
+        dummy.updateMatrix();
+        detailMesh.setMatrixAt(i, dummy.matrix);
+        farMesh.setMatrixAt(i, dummy.matrix);
+      });
+      detailMesh.instanceMatrix.needsUpdate = true;
+      farMesh.instanceMatrix.needsUpdate = true;
+      detail.add(detailMesh);
+      far.add(farMesh);
+    }
     forestGroup.add(detail, far);
-    chunks.push({ cx: ch.cx, cz: ch.cz, detail, far, detailed: true, count: n });
+    chunks.push({ cx: ch.cx, cz: ch.cz, detail, far, detailed: true, count: ch.sites.length });
   }
-  // 共享几何由多个 chunk 复用，统一在 forestGroup 上不重复 dispose 由 Three 内部处理
   lastEye = { x: Infinity, y: Infinity, z: Infinity };
   updateStat();
+}
+
+// 树形几何缓存：key = kind|lod
+const treeGeoCache = new Map();
+function treeGeometry(kind, lod) {
+  const key = kind + '|' + lod;
+  if (!treeGeoCache.has(key)) {
+    const data = buildTreeGeometry(kind, { seed: seedOf(props.areaNode) ^ 0x51ed, lod });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(data.colors, 3));
+    treeGeoCache.set(key, g);
+  }
+  return treeGeoCache.get(key);
+}
+let treeMat = null;
+function treeMaterial() {
+  if (!treeMat) {
+    treeMat = new THREE.MeshLambertMaterial({
+      vertexColors: true, side: THREE.DoubleSide, flatShading: true,
+    });
+  }
+  return treeMat;
 }
 
 function updateStat() {
@@ -296,6 +324,9 @@ function disposeAll() {
   if (resizeObs) { resizeObs.disconnect(); resizeObs = null; }
   if (controls) { controls.dispose(); controls = null; }
   for (const g of [terrainGroup, forestGroup, waterGroup]) disposeObject(g);
+  for (const g of treeGeoCache.values()) g.dispose();
+  treeGeoCache.clear();
+  if (treeMat) { treeMat.dispose(); treeMat = null; }
   terrainGroup = forestGroup = waterGroup = null;
   chunks = [];
   if (renderer) {

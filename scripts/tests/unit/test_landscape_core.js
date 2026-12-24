@@ -86,6 +86,24 @@ async function main() {
     assert(T.biomeAtRegion(region, x, z) === 8, '群系读回错');
   });
 
+  check('G4 坡向明暗：shade=true 时山脊两侧一明一暗、颜色不越界', () => {
+    // 山脊：h 沿 c 先升后降 → 左坡朝 +x、右坡朝 -x，光从左上来 ⇒ 一侧亮一侧暗
+    const ridge = makeHeightmap(12, 10, 14.4, (c) => 20 + 4 * Math.min(c, 11 - c));
+    const region = T.sampleHeightmapRegion(ridge, { x: 72, y: 72 }, { cols: 12, rows: 10 });
+    const plain = T.buildTerrainGeometry(region, { elevationScale: 1 });
+    const shaded = T.buildTerrainGeometry(region, { elevationScale: 1, shade: true });
+    assert(shaded.colors.every((v) => v >= 0 && v <= 1), '明暗后颜色越界');
+    const lum = (g, c) => {
+      let s = 0;
+      for (let r = 0; r < 10; r++) { const i = (r * 12 + c) * 3; s += g.colors[i] + g.colors[i + 1] + g.colors[i + 2]; }
+      return s / 10;
+    };
+    const left = lum(shaded, 1), right = lum(shaded, 10);
+    const plainL = lum(plain, 1), plainR = lum(plain, 10);
+    assert(Math.abs(plainL - plainR) < 1e-6, '未 shade 时两侧应同色');
+    assert(Math.abs(left - right) > 0.05, '坡向明暗未生效：左右差 ' + Math.abs(left - right));
+  });
+
   check('F1 林地：只长在陆地、确定性可复现、满足最小间距', () => {
     const region = T.sampleHeightmapRegion(hm, { x: 144, y: 144 }, { cols: 16, rows: 16 });
     const a = F.generateFloraSites(region, { seed: 1743, minSpacing: region.spacing * 0.62 });

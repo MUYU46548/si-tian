@@ -191,3 +191,10 @@
 - **实现**：`utils/landscape/refineRegion.js`（factor 1–4，默认 3，细节幅度 3.5 高度点，只在陆地叠加、不破海岸线、不写回行星）；`AreaLandscape3D.vue` 工具栏增“细节”滑杆与来源读数（`N 株林地 · 细节 ×3 · 100×100（来自行星裁切）`）。树最小间距改为世界单位恒定 8.9，细化后不爆量。
 - **🔴 海陆口径修正（真机图暴露）**：司天真实底图里 **h≤20 但 biome=5 的格是低地陆地**，海由 `biome=0`（ocean）判定（与 2D `cropPlanetTerrain` 同源）。初版误用 `h<=SEA_LEVEL` 判海 + 铺满 y=0 海平面，导致与 h=20 陆地共面 z-fighting 成满屏黄蓝条纹，并把大片低地排除出林地。改为 `buildWater` 只给 `biome===0` 的格铺海面片，`floraSites` 去掉 `h<=seaLevel+0.4` 的错误过滤；`computeHydrology` 的 surface/elevation 是原始刻度，铺河湖面时统一减 `region.seaLevel`。
 - **验证**：`test_landscape_refine.js` 5/5、`test_landscape_core.js` 8/8（新增 F2b 低地陆地长树、F2 海格 h=20 不长树）、`test_area_landscape_form.js` 7/7（新增 3b 海陆口径守卫）；`drill_area_landscape_3d.py` 全 PASS：风云线 1×=603 株 / 3×=1643 株 / 4×=1943 株（34×34 → 100×100 → 133×133），同机位 A/B 截图 `build/verify-area-landscape-1223/landscape-3d-detail{1,4}.png` 人眼确认条纹消失、山脊与林地层次可读。
+
+### 树形几何移植（2026-12-24）
+
+- **问题**：3D 林地还是 `CylinderGeometry + ConeGeometry` 的单一锥体，与 Terrace Lab 的树种层次差得远。
+- **移植**：`utils/landscape/treeForms.js`（MIT 署名 + 上游出处）逐函数翻 `TreeForms.gd` 10 树种（oak/broadleaf/pine/birch/willow/maple/gold/dead/elder/young，LOD 0/1/2，oak 8303/1030/149 tris）+ `LandscapePlants.gd` 5 种（palm/cactus/acacia/cherry/jungle）+ `MeshBatch.gd` 的 tri/quad/tube/clump；确定性 mulberry32 + state 快照（对齐 Godot `rng.state`）。
+- **接线**：`AreaLandscape3D.vue` 的 `buildForest` 按 `resolveTreeKind` 分物种 → 每 chunk 每物种 2 个 `InstancedMesh`（近景 LOD1 / 远景 LOD2），几何缓存跨 chunk 复用、`disposeAll` 统一释放；河湖水面格过滤（hydrology `surface>elevation` 的格不长树）；`VERTICAL_SCALE = 1.8` 垂直夸张（真实区域高差仅 ~10 单位 / 480 宽）+ 水面同步缩放；`buildTerrainGeometry` 加 `opts.shade` 坡向明暗（光向抄 2D `drawRelief` 左上）；`floraSites` 加林斑掩膜 `patchNoise2`（抄 cluster/patch_size）→ 成片林与林间空地。
+- **验证**：`test_landscape_trees.js` 6/6（15 物种自洽/确定性/LOD 递减/尺度形态/别名/MIT 署名）、`test_landscape_core.js` 9/9（新增 G4 坡向明暗）、`refine` 5/5、`form` 7/7、`system3d` 28/28、undef 9/9、quote 4/4；`drill_area_landscape_3d.py` 全 PASS：风云线 3× 1460 株 / 4× 1713 株，截图 `build/verify-area-landscape-1223/landscape-3d-forest.png` 人眼确认树冠层次、成片林、山脊明暗、水边无树。
