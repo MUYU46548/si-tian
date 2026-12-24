@@ -198,3 +198,9 @@
 - **移植**：`utils/landscape/treeForms.js`（MIT 署名 + 上游出处）逐函数翻 `TreeForms.gd` 10 树种（oak/broadleaf/pine/birch/willow/maple/gold/dead/elder/young，LOD 0/1/2，oak 8303/1030/149 tris）+ `LandscapePlants.gd` 5 种（palm/cactus/acacia/cherry/jungle）+ `MeshBatch.gd` 的 tri/quad/tube/clump；确定性 mulberry32 + state 快照（对齐 Godot `rng.state`）。
 - **接线**：`AreaLandscape3D.vue` 的 `buildForest` 按 `resolveTreeKind` 分物种 → 每 chunk 每物种 2 个 `InstancedMesh`（近景 LOD1 / 远景 LOD2），几何缓存跨 chunk 复用、`disposeAll` 统一释放；河湖水面格过滤（hydrology `surface>elevation` 的格不长树）；`VERTICAL_SCALE = 1.8` 垂直夸张（真实区域高差仅 ~10 单位 / 480 宽）+ 水面同步缩放；`buildTerrainGeometry` 加 `opts.shade` 坡向明暗（光向抄 2D `drawRelief` 左上）；`floraSites` 加林斑掩膜 `patchNoise2`（抄 cluster/patch_size）→ 成片林与林间空地。
 - **验证**：`test_landscape_trees.js` 6/6（15 物种自洽/确定性/LOD 递减/尺度形态/别名/MIT 署名）、`test_landscape_core.js` 9/9（新增 G4 坡向明暗）、`refine` 5/5、`form` 7/7、`system3d` 28/28、undef 9/9、quote 4/4；`drill_area_landscape_3d.py` 全 PASS：风云线 3× 1460 株 / 4× 1713 株，截图 `build/verify-area-landscape-1223/landscape-3d-forest.png` 人眼确认树冠层次、成片林、山脊明暗、水边无树。
+
+### 地被植物移植（2026-12-24 续）
+
+- **移植**：`utils/landscape/groundCover.js`（MIT 署名 + 上游出处）逐函数翻 `GroundCover.gd` 9 种地被（bush 4 / grass 5 / tall 6 / gold 7 / white 8 / fungi 9 / litter 10 / reeds 11 / pads 12，保留原始数值 ID 参与种子）+ `BIOME_GROUNDCOVER` 群系组合表（覆盖全部 BIOME_KEYS）。
+- **接线**：`AreaLandscape3D.vue` 新增 `buildGroundCover()`——陆地非水面格按群系撒 0/1 簇（概率随林地滑块缩放），每 48 单位 chunk 按种实例化，**只在近景显示**（`DETAIL_RANGE` 调到 620 覆盖默认视角，远退 LOD2）；`groundGeoCache`/`groundGroup` 在 `disposeAll` 统一释放；stat 增「N 簇地被」。
+- **验证**：`test_landscape_groundcover.js` 5/5（9 种自洽/名字与数值 ID 等价/确定性/尺度量级/群系表全覆盖/MIT 署名）；`drill_area_landscape_3d.py` 全 PASS：风云线 3× = 1460 株 + 3745 簇地被、4× = 1713 株 + 6657 簇；截图 `landscape-3d-detail4.png` 人眼确认近景 LOD1 树形与地被层。

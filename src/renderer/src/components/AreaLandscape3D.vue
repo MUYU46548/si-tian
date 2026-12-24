@@ -42,11 +42,13 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Icon from './Icon.vue';
 import { BIOME_COLORS } from '../utils/biomeColors.js';
-import { sampleHeightmapRegion, buildTerrainGeometry } from '../utils/landscape/terrainGrid.js';
+import { sampleHeightmapRegion, buildTerrainGeometry, heightAtRegion } from '../utils/landscape/terrainGrid.js';
 import { refineRegion } from '../utils/landscape/refineRegion.js';
 import { generateFloraSites, chunkSites } from '../utils/landscape/floraSites.js';
 import { buildTreeGeometry, resolveTreeKind } from '../utils/landscape/treeForms.js';
+import { buildGroundCoverGeometry, BIOME_GROUNDCOVER } from '../utils/landscape/groundCover.js';
 import { computeHydrology } from '../utils/landscape/hydrology.js';
+import { biomeKeyFromIndex } from '../utils/heightMath.js';
 
 const props = defineProps({
   areaNode: { type: Object, default: null },
@@ -74,10 +76,11 @@ let region = null;
 let lastHydro = null;
 let terrainGroup = null;
 let forestGroup = null;
+let groundGroup = null;
 let waterGroup = null;
 let chunks = [];
 let lastEye = { x: Infinity, y: Infinity, z: Infinity };
-const DETAIL_RANGE = 260;
+const DETAIL_RANGE = 620; // 覆盖默认视角（约 500 单位），远处才退 LOD2
 const SHADOW_MARGIN = 6;
 // 垂直夸张：真实底图区域高差只有 10 单位左右（480 单位宽），1:1 看不出山脊，按地形图惯例放大
 const VERTICAL_SCALE = 1.8;
@@ -132,6 +135,7 @@ function buildTerrain() {
   terrainGroup.add(mesh);
   buildWater(hydro);
   buildForest();
+  buildGroundCover();
   updateStat();
 }
 
@@ -267,11 +271,96 @@ function treeMaterial() {
   return treeMat;
 }
 
+// ── 地被层（移植 GroundCover.gd 9 种）：按群系组合撒在陆地格，只随林地滑块缩放 ──
+const groundGeoCache = new Map();
+let groundChunks = [];
+let groundCount = 0;
+function groundGeometry(kind) {
+  if (!groundGeoCache.has(kind)) {
+    const data = buildGroundCoverGeometry(kind);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(data.colors, 3));
+    groundGeoCache.set(kind, g);
+  }
+  return groundGeoCache.get(kind);
+}
+function hashCell(a, b, s) {
+  let x = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(s | 0, 1442695041)) | 0;
+  x = Math.imul(x ^ (x >>> 13), 1274126177);
+  x ^= x >>> 16;
+  return (x >>> 0) / 4294967296;
+}
+
+function buildGroundCover() {
+  disposeObject(groundGroup);
+  groundGroup = new THREE.Group();
+  scene.add(groundGroup);
+  groundChunks = [];
+  groundCount = 0;
+  if (!region || forestDensity.value <= 0) return;
+  const hydro = lastHydro;
+  const hRegion = hydro ? { ...region, h: hydro.elevation } : region;
+  const chance = 0.42 * (forestDensity.value / 100);
+  const buckets = new Map();
+  for (let r = 0; r < region.rows - 1; r++) {
+    for (let c = 0; c < region.cols - 1; c++) {
+      const k = r * region.cols + c;
+      const b = region.biome ? region.biome[k] : -1;
+      if (b === 0 || b < 0) continue;
+      const pool = BIOME_GROUNDCOVER[biomeKeyFromIndex(b)];
+      if (!pool || !pool.length) continue;
+      if (hydro && hydro.surface && hydro.surface[k] > hydro.elevation[k] + 0.05
+        && hydro.surface[k] > region.seaLevel + 0.2) continue;
+      if (hashCell(r, c, 7) > chance) continue;
+      const kind = pool[Math.floor(hashCell(r, c, 11) * pool.length) % pool.length];
+      const x = region.originX + (c + hashCell(r, c, 13)) * region.spacing;
+      const z = region.originY + (r + hashCell(r, c, 17)) * region.spacing;
+      const y = (heightAtRegion(hRegion, x, z) - region.seaLevel) * VERTICAL_SCALE;
+      const ck = Math.floor(x / 48) + ',' + Math.floor(z / 48);
+      if (!buckets.has(ck)) buckets.set(ck, []);
+      buckets.get(ck).push({
+        x, y, z, kind,
+        scale: 2.2 + 1.4 * hashCell(r, c, 19),
+        rot: hashCell(r, c, 23) * Math.PI * 2,
+      });
+    }
+  }
+  const dummy = new THREE.Object3D();
+  for (const [ck, list] of buckets) {
+    groundCount += list.length;
+    const byKind = new Map();
+    for (const s of list) {
+      if (!byKind.has(s.kind)) byKind.set(s.kind, []);
+      byKind.get(s.kind).push(s);
+    }
+    const g = new THREE.Group();
+    for (const [kind, items] of byKind) {
+      const mesh = new THREE.InstancedMesh(groundGeometry(kind), treeMaterial(), items.length);
+      items.forEach((s, i) => {
+        dummy.position.set(s.x, s.y, s.z);
+        dummy.rotation.set(0, s.rot, 0);
+        dummy.scale.set(s.scale, s.scale, s.scale);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      g.add(mesh);
+    }
+    g.visible = false;
+    groundGroup.add(g);
+    const [bx, bz] = ck.split(',').map(Number);
+    groundChunks.push({ key: ck, cx: (bx + 0.5) * 48, cz: (bz + 0.5) * 48, group: g, visible: false });
+  }
+  updateStat();
+}
+
 function updateStat() {
   const n = chunks.reduce((s, c) => s + c.count, 0);
   // 标来源（暮雨要求能看出数据来自哪）：行星裁切底子 + 独立局部细化，不写回行星
   statText.value = region
-    ? `${n} 株林地 · 细节 ×${detailFactor.value} · ${region.cols}×${region.rows}（来自行星裁切）`
+    ? `${n} 株林地 · ${groundCount} 簇地被 · 细节 ×${detailFactor.value} · ${region.cols}×${region.rows}（来自行星裁切）`
     : '无地形数据';
 }
 
@@ -288,6 +377,15 @@ function updateLod() {
       ch.detailed = wantDetail;
       ch.detail.visible = wantDetail;
       ch.far.visible = !wantDetail;
+    }
+  }
+  // 地被只在近景显示（远景看不见草，省掉大量实例）
+  for (const g of groundChunks) {
+    const d = Math.hypot(e.x - g.cx, e.y, e.z - g.cz);
+    const want = d < DETAIL_RANGE + (g.visible ? SHADOW_MARGIN : -SHADOW_MARGIN);
+    if (want !== g.visible) {
+      g.visible = want;
+      g.group.visible = want;
     }
   }
 }
@@ -323,11 +421,14 @@ function disposeAll() {
   if (raf) { cancelAnimationFrame(raf); raf = 0; }
   if (resizeObs) { resizeObs.disconnect(); resizeObs = null; }
   if (controls) { controls.dispose(); controls = null; }
-  for (const g of [terrainGroup, forestGroup, waterGroup]) disposeObject(g);
+  for (const g of [terrainGroup, forestGroup, groundGroup, waterGroup]) disposeObject(g);
   for (const g of treeGeoCache.values()) g.dispose();
   treeGeoCache.clear();
+  for (const g of groundGeoCache.values()) g.dispose();
+  groundGeoCache.clear();
+  groundChunks = [];
   if (treeMat) { treeMat.dispose(); treeMat = null; }
-  terrainGroup = forestGroup = waterGroup = null;
+  terrainGroup = forestGroup = waterGroup = groundGroup = null;
   chunks = [];
   if (renderer) {
     renderer.dispose();
@@ -391,7 +492,7 @@ async function init() {
 onMounted(init);
 onBeforeUnmount(() => { destroyed = true; disposeAll(); });
 
-watch(forestDensity, () => { if (scene && region) buildForest(); });
+watch(forestDensity, () => { if (scene && region) { buildForest(); buildGroundCover(); } });
 watch(detailFactor, () => { if (scene && props.heightmap) buildTerrain(); });
 watch(showWater, () => { if (scene && region) buildWater(lastHydro); });
 </script>
