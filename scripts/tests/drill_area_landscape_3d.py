@@ -376,6 +376,22 @@ def main():
 
             cdp.eval("document.querySelector('[data-testid=\"landscape-brush\"]').click(); 1")
             time.sleep(0.2)
+            # 异常退出恢复弹窗（周期备份竞态）会挡住后续交互，丢弃即可
+            cdp.eval("(() => { const b = document.querySelector('.recovery-overlay .btn-discard'); if (b) b.click(); return 1; })()")
+            # ── H：木桥与营地近景留证（滚轮缩放到河道）
+            x, y = gb['cx'], gb['cy']
+            for _ in range(5):
+                cdp.send('Input.dispatchMouseEvent', {'type': 'mouseWheel', 'x': x, 'y': y,
+                                                      'deltaX': 0, 'deltaY': -120, 'button': 'none', 'buttons': 0})
+                time.sleep(0.08)
+            time.sleep(1.0)
+            sh = evjson(cdp, """(() => JSON.stringify({
+              stat: (document.querySelector('[data-testid="landscape-stat"]')||{}).textContent||'',
+              err: (document.querySelector('[data-testid="landscape-error"]')||{}).textContent||'',
+            }))()""")
+            sph = os.path.join(OUT, 'landscape-crossing-close.png')
+            log('截图（木桥营地近景）：%s (%d B) stat=%s' % (sph, shot(cdp, sph), sh['stat']))
+            expect('H 木桥与营地生成且近景无报错', '木桥+营地' in sh['stat'] and not sh['err'], sh)
             cdp.eval("document.querySelector('[data-testid=\"landscape-back\"]').click(); 1")
             time.sleep(0.4)
     finally:

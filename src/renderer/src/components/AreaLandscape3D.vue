@@ -64,6 +64,8 @@ import { refineRegion } from '../utils/landscape/refineRegion.js';
 import { generateFloraSites, chunkSites } from '../utils/landscape/floraSites.js';
 import { buildTreeGeometry, resolveTreeKind } from '../utils/landscape/treeForms.js';
 import { buildGroundCoverGeometry, BIOME_GROUNDCOVER } from '../utils/landscape/groundCover.js';
+import { buildFootbridgeGeometry, buildCampGeometry, buildPlatformGeometry, bridgeDeck } from '../utils/landscape/structures.js';
+import { findCrossing, crossingClearance } from '../utils/landscape/crossing.js';
 import { computeHydrology } from '../utils/landscape/hydrology.js';
 import {
   beginStroke, paintStroke, endStroke, pushHistory,
@@ -119,9 +121,18 @@ let destroyed = false;
 let paused = false;
 let region = null;
 let lastHydro = null;
+let lastCrossing = null;
+function crossingSite() {
+  if (lastCrossing) return lastCrossing;
+  if (!region || !lastHydro) return null;
+  lastCrossing = findCrossing(region, lastHydro, { verticalScale: VERTICAL_SCALE });
+  return lastCrossing;
+}
 let terrainGroup = null;
 let forestGroup = null;
 let groundGroup = null;
+let crossingGroup = null;
+let crossingCount = 0;
 let waterGroup = null;
 let chunks = [];
 let lastEye = { x: Infinity, y: Infinity, z: Infinity };
@@ -168,6 +179,7 @@ function buildTerrain() {
   region = refined.region;
   const hydro = computeHydrology(region, { thermal: 2, runoff: 50 });
   lastHydro = hydro;
+  lastCrossing = null;
   // 工作高度 = 下切后的地形：region.h 指向同一数组，笔刷直接改它（绝不回写行星）
   region = { ...region, h: hydro.elevation };
   resetHistory(brushHist);
@@ -186,6 +198,7 @@ function buildTerrain() {
   buildWater(hydro);
   buildForest();
   buildGroundCover();
+  buildCrossing();
   updateStat();
 }
 
@@ -251,14 +264,20 @@ function buildForest() {
     minSpacing: 8.9, // 世界单位恒定：细化后不因 spacing 变小而让树爆量
     elevationScale: VERTICAL_SCALE,
   });
-  // 河湖水面格不长树（hydrology 的 surface 高于下切后地面 = 水域）
+  // 河湖水面格不长树；桥面/引道/营地平台按上游 clearance 清空（同 LandscapeCrossing.clearance）
   const hydro = lastHydro;
-  const drySites = hydro && hydro.surface ? sites.filter((s) => {
-    const c = Math.max(0, Math.min(region.cols - 1, Math.round((s.x - region.originX) / region.spacing)));
-    const r = Math.max(0, Math.min(region.rows - 1, Math.round((s.z - region.originY) / region.spacing)));
-    const k = r * region.cols + c;
-    return !(hydro.surface[k] > hydro.elevation[k] + 0.05 && hydro.surface[k] > region.seaLevel + 0.2);
-  }) : sites;
+  const cr = crossingSite();
+  const drySites = sites.filter((s) => {
+    // 上游 RandomLandscapeFlora：乔木净空 <2.5（留树冠余量）
+    if (cr && crossingClearance(cr, s.x, s.z) < 2.5) return false;
+    if (hydro && hydro.surface) {
+      const c = Math.max(0, Math.min(region.cols - 1, Math.round((s.x - region.originX) / region.spacing)));
+      const r = Math.max(0, Math.min(region.rows - 1, Math.round((s.z - region.originY) / region.spacing)));
+      const k = r * region.cols + c;
+      if (hydro.surface[k] > hydro.elevation[k] + 0.05 && hydro.surface[k] > region.seaLevel + 0.2) return false;
+    }
+    return true;
+  });
   const groups = chunkSites(drySites, 48);
   // 树种几何（移植 Terrace Lab TreeForms/Plants）：按物种分组实例化，
   // 详细 LOD0 / 远景 LOD2（同一份几何缓存跨 chunk 复用，关闭组件时统一释放）
@@ -351,6 +370,7 @@ function buildGroundCover() {
   groundCount = 0;
   if (!region || forestDensity.value <= 0) return;
   const hydro = lastHydro;
+  const cr = crossingSite();
   const hRegion = hydro ? { ...region, h: hydro.elevation } : region;
   const chance = 0.42 * (forestDensity.value / 100);
   const buckets = new Map();
@@ -367,6 +387,7 @@ function buildGroundCover() {
       const kind = pool[Math.floor(hashCell(r, c, 11) * pool.length) % pool.length];
       const x = region.originX + (c + hashCell(r, c, 13)) * region.spacing;
       const z = region.originY + (r + hashCell(r, c, 17)) * region.spacing;
+      if (cr && crossingClearance(cr, x, z) < 0.65) continue;
       const y = (heightAtRegion(hRegion, x, z) - region.seaLevel) * VERTICAL_SCALE;
       const ck = Math.floor(x / 48) + ',' + Math.floor(z / 48);
       if (!buckets.has(ck)) buckets.set(ck, []);
@@ -493,11 +514,13 @@ function updateTerrainMeshOnly() {
 }
 
 function rebuildAfterBrush() {
-  // 笔画结束：水/树/地被跟随新地形重建（同上游「笔画结束重刷植被与渡口」）
+  // 笔画结束：水/树/地被/桥与营地跟随新地形重建（同上游「笔画结束重刷植被与渡口」）
   if (!region) return;
+  lastCrossing = null;
   buildWater(lastHydro);
   buildForest();
   buildGroundCover();
+  buildCrossing();
   updateStat();
 }
 
@@ -517,11 +540,52 @@ function redoBrush() {
   rebuildAfterBrush();
 }
 
+// ── 木桥与营地（移植 LandscapeCrossing.gd；搜索规则搬到司天 heightmap + hydrology）──
+const structureGeoCache = new Map();
+function structureGeometry(key, make) {
+  if (!structureGeoCache.has(key)) {
+    const data = make();
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(data.colors, 3));
+    structureGeoCache.set(key, g);
+  }
+  return structureGeoCache.get(key);
+}
+
+function buildCrossing() {
+  disposeObject(crossingGroup);
+  crossingGroup = new THREE.Group();
+  scene.add(crossingGroup);
+  crossingCount = 0;
+  if (!region || !lastHydro) { updateStat(); return; }
+  const cr = crossingSite();
+  if (!cr) { updateStat(); return; }
+  // 桥：局部 x 沿两岸连线；span/9.5 只缩放 x（同上游 Basis(span/9.5, UP, BACK)）
+  const bridge = new THREE.Mesh(structureGeometry('bridge', () => buildFootbridgeGeometry()), treeMaterial());
+  bridge.scale.set(cr.span / 9.5, 1, 1);
+  bridge.position.set((cr.ax + cr.bx) / 2, (cr.ay + cr.by) / 2 - (bridgeDeck(4.75) - 0.03), (cr.az + cr.bz) / 2);
+  crossingGroup.add(bridge);
+  // 两个营地：木平台 + 帐篷/火堆（同上游 camp()）
+  for (const [index, camp] of [cr.campA, cr.campB].entries()) {
+    const deck = new THREE.Mesh(structureGeometry('platform', () => buildPlatformGeometry()), treeMaterial());
+    deck.position.set(camp.x, camp.y, camp.z);
+    crossingGroup.add(deck);
+    const props = new THREE.Mesh(structureGeometry('camp', () => buildCampGeometry()), treeMaterial());
+    props.position.set(camp.x, camp.y, camp.z);
+    props.rotation.y = index === 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+    crossingGroup.add(props);
+  }
+  crossingCount = 1;
+  updateStat();
+}
+
 function updateStat() {
   const n = chunks.reduce((s, c) => s + c.count, 0);
   // 标来源（暮雨要求能看出数据来自哪）：行星裁切底子 + 独立局部细化，不写回行星
   statText.value = region
-    ? `${n} 株林地 · ${groundCount} 簇地被 · 细节 ×${detailFactor.value} · ${region.cols}×${region.rows}（来自行星裁切）`
+    ? `${n} 株林地 · ${groundCount} 簇地被${crossingCount ? ' · 木桥+营地' : ''} · 细节 ×${detailFactor.value} · ${region.cols}×${region.rows}（来自行星裁切）`
     : '无地形数据';
 }
 
@@ -589,19 +653,23 @@ function disposeAll() {
     canvasEl = null;
   }
   terrainMesh = null;
+  lastCrossing = null;
   raycaster = null;
   ndcVec = null;
   brushPainting = false;
   brushStroke = null;
   if (controls) { controls.dispose(); controls = null; }
-  for (const g of [terrainGroup, forestGroup, groundGroup, waterGroup]) disposeObject(g);
+  for (const g of [terrainGroup, forestGroup, groundGroup, crossingGroup, waterGroup]) disposeObject(g);
   for (const g of treeGeoCache.values()) g.dispose();
   treeGeoCache.clear();
   for (const g of groundGeoCache.values()) g.dispose();
   groundGeoCache.clear();
+  for (const g of structureGeoCache.values()) g.dispose();
+  structureGeoCache.clear();
   groundChunks = [];
+  crossingCount = 0;
   if (treeMat) { treeMat.dispose(); treeMat = null; }
-  terrainGroup = forestGroup = waterGroup = groundGroup = null;
+  terrainGroup = forestGroup = waterGroup = groundGroup = crossingGroup = null;
   chunks = [];
   if (renderer) {
     renderer.dispose();
@@ -705,10 +773,15 @@ watch(showWater, () => { if (scene && region) buildWater(lastHydro); });
   font-size: 14px;
   font-weight: 600;
   color: #1f2933;
+  min-width: 0;
+  white-space: nowrap;
 }
-.landscape-stat { font-size: 12px; font-weight: 400; color: #5c6b76; }
-.landscape-controls { display: flex; align-items: center; gap: 10px; }
-.landscape-field { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #3b4a54; }
+.landscape-stat {
+  font-size: 12px; font-weight: 400; color: #5c6b76;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 340px;
+}
+.landscape-controls { display: flex; align-items: center; gap: 10px; flex: none; }
+.landscape-field { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #3b4a54; white-space: nowrap; }
 .landscape-field input { width: 96px; accent-color: #3b7d5a; }
 .landscape-btn {
   display: inline-flex; align-items: center; gap: 5px;

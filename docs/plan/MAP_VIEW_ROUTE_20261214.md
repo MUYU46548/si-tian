@@ -211,3 +211,11 @@
 - **地形笔刷**：`utils/landscape/terrainBrush.js`（MIT 署名 + 上游出处）逐函数翻 `LandscapeMapEditor.gd`：`beginStroke/paintStroke/endStroke`（抬升/降低/平滑（3×3 邻域快照）/压平到落笔点高度；`1-smoothstep` 权重、`Math.fround` 存储精度比较、clamp）、`pushHistory/undo/redo`（上限 64、截断 redo 分支）。只改会话内 `region.h`（= 下切后的工作高度），不写回行星、不写盘；`buildTerrain` 里 `region = { ...region, h: hydro.elevation }` 并把笔刷历史重置。
 - **接线**：`AreaLandscape3D.vue` 增“地形笔刷”开关 + 子工具条（4 工具、半径 12–80、强度 4–40、撤销/重做、提示“左键涂抹 · 右键旋转 · 中键缩放”）；canvas 上 pointer 事件 + `THREE.Raycaster` 拾取地形 → 改高度 → 只重建地形几何；松手 `endStroke → pushHistory → rebuildAfterBrush`（水/树/地被跟随新地形）；笔刷开启时 OrbitControls 左键置空（右键旋转）。
 - **验证**：`test_landscape_brush.js` 6/6、`test_landscape_groundcover.js` 5/5（13 种）、`test_landscape_trees.js` 6/6（19 物种）；`drill_area_landscape_3d.py` 全 PASS（新 G1–G4：开笔刷工具条齐、左键拖一笔后撤销可点、undo/redo 状态正确），截图 `build/verify-area-landscape-1223/landscape-brush-after.png`。
+
+### 木桥与营地（2026-12-24 收尾，Terrace Lab 最后一块）
+
+- **移植**：`utils/landscape/structures.js`（MIT 署名 + 上游出处）逐函数翻 `Footbridge.gd`（33 块桥板 + 铁钉 + 两侧栏杆柱/横梁/扶手 + 两盏灯笼，`bridgeDeck(x)=1.24-0.021x²`）+ `Camp.gd`（帐篷 `_tent` + 火堆 `_hearth`）+ `LandscapeCrossing.camp` 平台（18 板 + 9 柱）与 `MeshBatch.gd` 的 `plank`/`beam`。
+- **选址适配**：`utils/landscape/crossing.js` 把 `LandscapeCrossing.gd` 的判据搬到司天 heightmap + hydrology：跨度 6–26 世界单位、两岸高差 ≤0.8、桥下净空（只查河内格）、营地坡度与 7×7 平台高差、选最低分。**真河格 = `flow ≥ threshold` 且地面低于水面**（`surface` 会被上游延伸抬到岸边，单看 `surface>elevation` 会把岸格误判成水，营地永远选不出）。
+- **接线**：`AreaLandscape3D.vue` `buildCrossing()`——`span/9.5` 只缩 x、桥中心下移 `deck(4.75)-0.03`；营地 = 平台 + 帐篷/火堆（`rotation.y = ±π/2`）；笔刷松手后随新地形重建；stat 标“木桥+营地”；`.landscape-title`/`.landscape-stat` 加 nowrap/ellipsis 防工具栏被长读数挤换行。
+- **植被清空**：补 `crossingClearance()`（抄 `LandscapeCrossing.clearance`：引道半宽 1.25、营地平台半宽 3.1），按上游 `RandomLandscapeFlora` 的阈值过滤（乔木 <2.5 留树冠余量、地被 <0.65），桥面/引道/营地不再被树穿过；`crossingSite()` 缓存选址，笔刷松手与重建时失效。
+- **验证**：`test_landscape_crossing.js` 6/6（桥长 9.5m/确定性、营地+平台、合成河道找到跨河点且营地在外侧、全陆地返回 null、净空 C4、MIT 署名）；`drill_area_landscape_3d.py` 全 PASS：风云线 3×/4× 都生成 "木桥 1 座 + 营地 2 处"、近景留证 `landscape-crossing-close.png`（H 项）人眼确认桥与营地无树穿过，丰竹镇 2D 城市底稿 118/20 不变。
