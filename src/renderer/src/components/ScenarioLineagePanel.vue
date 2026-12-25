@@ -16,6 +16,8 @@
                 @click="tab = 'lineage'">谱系纠正</button>
         <button :class="{ active: tab === 'years' }" data-testid="slp-tab-years"
                 @click="tab = 'years'">易主年份</button>
+        <button :class="{ active: tab === 'chronicle' }" data-testid="slp-tab-chronicle"
+                @click="tab = 'chronicle'">账本年表</button>
       </div>
 
       <!-- Tab 1：谱系纠正 -->
@@ -68,7 +70,7 @@
       </div>
 
       <!-- Tab 2：易主日期（月日精度） -->
-      <div v-else class="slp-body">
+      <div v-else-if="tab === 'years'" class="slp-body">
         <p class="slp-note">
           未显式指定时，易主日期按“本剧本内均匀铺开”推算（<b>合成值</b>，不是史料）。
           日期可精确到<b>月日</b>：月/日留空 = 只到年（语义 = 该年 1 月 1 日）。
@@ -155,6 +157,41 @@
         </template>
       </div>
 
+      <!-- Tab 3（2026-12-25）：账本年表（只读；易主 + 外交/战争事件按日期排） -->
+      <div v-else-if="tab === 'chronicle'" class="slp-body" data-testid="slp-chronicle-body">
+        <p class="slp-note">
+          本剧本的账本年表：按日期列出<b>易主</b>（旧主 → 新主 + 原因/叙述）与<b>外交/战争事件</b>（起止日期）。
+          只读视图，数据来自既有账本事件流与 `timelineEvents`。
+        </p>
+        <div class="slp-bulk">
+          <span class="slp-bulklabel">时代：</span>
+          <select class="slp-select" v-model.number="chronEra" data-testid="slp-chron-era">
+            <option v-for="k in eraList" :key="'c' + k" :value="k">
+              {{ timeline.scenarios[k].name }}（{{ timeline.years[k].start }} ~ {{ timeline.years[k].end }}）
+            </option>
+          </select>
+          <span class="slp-spacer"></span>
+          <span class="slp-stat" data-testid="slp-chron-count">
+            {{ chronicle.rows.length }} 条（易主 {{ chronicle.counts.ownership }} / 事件 {{ chronicle.counts.diplomacy }}）
+          </span>
+        </div>
+        <div v-if="!chronicle.rows.length" class="slp-empty" data-testid="slp-chron-empty">这个时代没有账本记录。</div>
+        <table v-else class="slp-table" data-testid="slp-chron-table">
+          <thead>
+            <tr><th>日期</th><th>类别</th><th>事由</th><th>详情</th><th>原因 / 叙述</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="(r, i) in chronicle.rows" :key="'chron' + i" :data-testid="`slp-chron-row-${i}`">
+              <td>{{ r.dateText }}</td>
+              <td>{{ r.kind === 'owner' ? '易主' : '事件' }}</td>
+              <td>{{ r.title }}</td>
+              <td>{{ r.detail }}</td>
+              <td>{{ r.note || '—' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
       <div class="slp-foot">
         <span class="slp-hint">改动立即写入 .sitian/scenarios.json（可 Ctrl+Z 撤销）</span>
         <span class="slp-spacer"></span>
@@ -167,12 +204,13 @@
 <script setup>
 // P2 势力/谱系管理面板：可视化纠正 successorOf / lineage / 显式易主**日期**（月日精度）
 // 纯展示 + 事件：所有写入通过 emit 交给父级调 store（保持 store 调用点集中）
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import Icon from './Icon.vue';
 import { groupMap } from '../utils/scenarioTimeline';
 // 易主日期合法性判定 / 体检的**唯一实现**（与导出链、与用例共用一份；组件里不许再写一套区间比较）
 import { validateChangeDateInRange, changeDateStats } from '../utils/scenarioSlices';
 import { formatDate } from '../utils/scenarioDates';
+import { buildChronicle } from '../utils/scenarioChronicle';
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -190,6 +228,10 @@ const emit = defineEmits([
 ]);
 
 const tab = ref('lineage');
+/** 年表 tab 当前选择的时代（默认跟随当前剧本；可切到其他时代看） */
+const chronEra = ref(0);
+watch(() => props.currentEra, (k) => { chronEra.value = Number(k) || 0; }, { immediate: true });
+const chronicle = computed(() => buildChronicle(props.timeline, chronEra.value, props.provinceNames || {}));
 // 批量输入：年必填、月/日可空（留空 = 只到年）
 const bulkY = ref('');
 const bulkM = ref('');
