@@ -1601,7 +1601,7 @@ defineExpose({
   pointer-events: none;
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.95);
 }
-.sys3d-nameplate-name { font-size: 18px; font-weight: 600; letter-spacing: 0.14em; color: #e6edf9; }
+.sys3d-nameplate-name { font-size: 18px; font-weight: 600; letter-spacing: 0.06em; color: #e6edf9; }
 .sys3d-nameplate-sector {
   margin-top: 3px; font-size: 12px; font-style: italic;
   letter-spacing: 0.22em; color: #8b98b3;

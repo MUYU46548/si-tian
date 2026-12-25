@@ -72,6 +72,25 @@ check('s5 航道走共享 hyperlaneColor + hyperlaneStroke（与星域视图同�
   return 'ok';
 });
 
+check('s6 舰队三角按 kind 分色：色值唯一来源 FLEET_KINDS.color（fleet=绿 / army=琥珀）', () => {
+  assert(/import \{ FLEET_KINDS \} from '\.\.\/store\/geodataModules\/spaceEditing'/.test(src), 'SystemView 没引 FLEET_KINDS');
+  assert(!/ctx\.fillStyle = 'rgba\(120, 230, 150, 0\.92\)'/.test(src), '三角还写死绿色（没按 kind 分色）');
+  assert(/ctx\.fillStyle = kind\.color/.test(src), '三角没用 kind.color 上色');
+  assert(/rec\.army > rec\.fleet \? 'army' : 'fleet'/.test(src), '两种都有时没按数量多的那种上色（并列→fleet）');
+  const se = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'store', 'geodataModules', 'spaceEditing.js'), 'utf8');
+  const colors = [...se.matchAll(/key: '(fleet|army)',[^}]*color: '([^']+)'/g)].map(m => m[2]);
+  assert(colors.length === 2 && colors[0] !== colors[1], `FLEET_KINDS 两类颜色应不同，实测 ${JSON.stringify(colors)}`);
+  return colors.join(' / ');
+});
+
+check('s7 userMoved 旧坐标走共享 legacyOrbitPoint 只读换算（与单系 2D 同口径）', () => {
+  assert(/legacyOrbitPoint/.test(src), 'SystemView 没接 legacyOrbitPoint');
+  assert(/plSaved \? legacyOrbitPoint\(planet\.coordinate\.x - sysX, planet\.coordinate\.y - sysY\) : null/.test(src), 'SystemView 没按相对恒星偏移判旧坐标');
+  assert(/x: leg \? sysX \+ leg\.x : sysX \+ Math\.cos\(angle\) \* orbitRadius/.test(src), 'x 没走换算结果');
+  assert(/y: leg \? sysY \+ leg\.y : sysY \+ Math\.sin\(angle\) \* orbitRadius \* ORBIT_PERSPECTIVE/.test(src), 'y 没走换算结果');
+  return 'ok';
+});
+
 const failed = results.filter(r => !r.ok);
 for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.name}${r.detail ? '  —— ' + r.detail : ''}`);
 console.log(`\n=== 域内恒星系视图观感 ${results.length - failed.length}/${results.length} 通过 ===`);

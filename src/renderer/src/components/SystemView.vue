@@ -61,8 +61,9 @@ import { useLayersStore } from '../store/layers';
 import { fadedAlpha } from '../utils/entityStatus';
 import { useCanvasRenderer } from '../composables/useCanvasRenderer';
 import { useContextMenu } from '../composables/useContextMenu';
-import { planetOrbitLayout, ORBIT_PERSPECTIVE, getPlanetColor, getPlanetRadius, sortPlanetsByOrbit } from '../composables/systemOrbit';
+import { planetOrbitLayout, ORBIT_PERSPECTIVE, legacyOrbitPoint, getPlanetColor, getPlanetRadius, sortPlanetsByOrbit } from '../composables/systemOrbit';
 import { hyperlaneColor, hyperlaneStroke } from '../utils/galaxyLayout';
+import { FLEET_KINDS } from '../store/geodataModules/spaceEditing';
 import { drawDeepSpaceBackground as drawSpaceBg } from '../composables/spaceBackground';
 import EagleEye from './EagleEye.vue';
 import ContextMenu from './ContextMenu.vue';
@@ -276,10 +277,12 @@ function applyLayout() {
       const { angle, orbitRadius } = planetOrbitLayout(pIdx);
       // 行星同样保留手动坐标
       const plSaved = planet.userMoved && planet.coordinate?.x !== null && planet.coordinate?.x !== undefined;
+      // 2026-12-25 尾巴：`userMoved` 旧坐标（椭圆透视前按正圆存的）→ 只读换算回椭圆（systemOrbit.legacyOrbitPoint 唯一实现）
+      const leg = plSaved ? legacyOrbitPoint(planet.coordinate.x - sysX, planet.coordinate.y - sysY) : null;
       return {
         ...planet,
-        x: plSaved ? planet.coordinate.x : sysX + Math.cos(angle) * orbitRadius,
-        y: plSaved ? planet.coordinate.y : sysY + Math.sin(angle) * orbitRadius * ORBIT_PERSPECTIVE,
+        x: leg ? sysX + leg.x : sysX + Math.cos(angle) * orbitRadius,
+        y: leg ? sysY + leg.y : sysY + Math.sin(angle) * orbitRadius * ORBIT_PERSPECTIVE,
         orbitRadius,
         angle
       };
@@ -569,25 +572,32 @@ function drawSystemPlanets(ctx, system) {
 // ===== 舰队小三角 + 数字（2026-12-25 吸收群星 `星系视图1` ③）=====
 // 域内恒星系视图只看“这个系里有没有部队、有几张卡”—— 按 `store.fleetCards` 的 systemId 汇总，
 // 画在恒星右上角（屏幕恒定大小：三角 + 右下角数字）。卡片本身的名称/详情仍在单系视图（SystemDetailView）。
+// 2026-12-25 尾巴：**三角按 kind 分色**（太空舰队 / 行星军，颜色唯一来源 `FLEET_KINDS.color`）——
+// 两种都有时按数量多的那种上色（并列 → 太空舰队）；数字仍是该系卡片总数。
 function drawSystemFleets(ctx) {
   const cards = store.fleetCards || [];
   if (!cards.length) return;
   const countBySystem = new Map();
   for (const c of cards) {
     if (!c || !c.systemId) continue;
-    countBySystem.set(c.systemId, (countBySystem.get(c.systemId) || 0) + 1);
+    let rec = countBySystem.get(c.systemId);
+    if (!rec) { rec = { total: 0, fleet: 0, army: 0 }; countBySystem.set(c.systemId, rec); }
+    rec.total += 1;
+    if (c.kind === 'army') rec.army += 1; else rec.fleet += 1;
   }
   if (!countBySystem.size) return;
   const scale = renderer.getViewTransform().scale || 1;
   const px = 1 / Math.max(0.2, scale);
   for (const system of systemLayouts) {
-    const n = countBySystem.get(system.id) || 0;
-    if (!n) continue;
+    const rec = countBySystem.get(system.id);
+    if (!rec) continue;
+    const n = rec.total;
+    const kind = FLEET_KINDS.find(k => k.key === (rec.army > rec.fleet ? 'army' : 'fleet')) || FLEET_KINDS[0];
     const x = system.x + 18 * px;
     const y = system.y - 18 * px;
     const r = 7 * px;
     ctx.save();
-    ctx.fillStyle = 'rgba(120, 230, 150, 0.92)';
+    ctx.fillStyle = kind.color;
     ctx.strokeStyle = 'rgba(8, 16, 12, 0.85)';
     ctx.lineWidth = 1.5 * px;
     ctx.beginPath();

@@ -27,6 +27,31 @@ export const ORBIT_RING_STEP = 35;
 // 轨道环、行星落点、拖拽吸附、行星名切向全吃这一个值（画在哪就命中在哪；不许两边各写一份）。
 export const ORBIT_PERSPECTIVE = 0.42;
 
+// 拖拽轨道吸附：标准轨道槽 = 40 + 35×n（与 planetOrbitLayout 的 orbitRadius 同族）。
+export const ORBIT_SNAP_THRESHOLD = 12;
+export function snapOrbitRadius(r) {
+  const n = Math.round((r - ORBIT_RING_START) / ORBIT_RING_STEP);
+  return Math.max(ORBIT_RING_START, ORBIT_RING_START + Math.max(0, n) * ORBIT_RING_STEP);
+}
+
+/**
+ * `userMoved` 旧坐标识别（2026-12-25 尾巴）：椭圆透视**之前**拖出来的坐标按**正圆**存
+ * （dx = cos·r, dy = sin·r）；直接当椭圆坐标画会掉在轨道圈外、半径也被放大。
+ * 只读换算、不写盘：正圆半径比椭圆反解半径更贴标准轨道槽（且贴槽）→ 认它按圆算，
+ * y 乘透视系数 → 落回同角度的椭圆。返回 { legacy, x, y, radius }（x 不变）。
+ * **唯一实现**：单系 2D（SystemDetailView）与域内 2D（SystemView）共用。
+ */
+export function legacyOrbitPoint(dx, dy, perspective = ORBIT_PERSPECTIVE) {
+  const flatR = Math.hypot(dx, dy);
+  const perspR = Math.hypot(dx, dy / perspective);
+  const flatOff = Math.abs(flatR - snapOrbitRadius(flatR));
+  const perspOff = Math.abs(perspR - snapOrbitRadius(perspR));
+  if (flatOff < perspOff && flatOff < ORBIT_SNAP_THRESHOLD) {
+    return { legacy: true, x: dx, y: dy * perspective, radius: flatR };
+  }
+  return { legacy: false, x: dx, y: dy, radius: perspR };
+}
+
 // 行星配色/半径（与原 SystemView 本地常量一致，抽取共享避免两视图漂移）
 const PLANET_COLORS = { planet: '#5cb85c', city: '#f0ad4e', town: '#d9853b', location: '#888888' };
 const PLANET_RADII = { planet: 7, city: 5, town: 4, location: 3 };

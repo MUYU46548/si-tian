@@ -15,6 +15,8 @@
 // ⚠️ 回归契约（test_117）：导出时每个节点必须有 **半径 ≥ 5 的 arc 画在布局位置** 上 ——
 //    所以主星体半径在导出模式按 `uiScale` 放大，且圆心必须精确等于节点坐标。
 
+import { STAR_COLORS } from '../composables/systemOrbit.js';
+
 /** 确定性哈希 → [0,1)（FNV-1a，与原型一致） */
 function hash01(str, salt) {
   let h = (2166136261 ^ salt) >>> 0;
@@ -43,6 +45,28 @@ export function starTintOf(id) {
     if (h < acc) return c.tint;
   }
   return STAR_CLASSES[0].tint;
+}
+
+/**
+ * 2026-12-25（Starsector 远行星号 参考）：**星系颜色 ← 恒星种类**。
+ * 显式设过光谱型（`starType`，见 NodeDetailPanel 的光谱类型下拉）的星系 → 用 STAR_COLORS 的中心色
+ * （与单系 2D/3D 的恒星同一张表）；没设过 → 仍按 id 哈希色温（老图一颗都不变）。
+ */
+export function starTintForStar(star) {
+  const sc = star && star.starType ? STAR_COLORS[star.starType] : null;
+  return sc ? sc.center : starTintOf(star && star.id);
+}
+
+/**
+ * 星系 → 主恒星光谱型 的查找表（子节点 layer==='star' 且显式有 starType）。
+ * 画布（GalaxyMap）与导出（App.vue）共用这一份（同一实现只许一份）。
+ */
+export function starTypeBySystemMap(nodes) {
+  const m = new Map();
+  for (const n of nodes || []) {
+    if (n && n.layer === 'star' && n.parentId && n.starType) m.set(n.parentId, n.starType);
+  }
+  return m;
 }
 
 /** 屏幕半径（px）：2026-11-02 整体收小一档（用户：示例图里"恒星太亮太大"）。
@@ -91,7 +115,7 @@ export function paintStar(ctx, star, o) {
   const major = !!star.major || (star.degree || 0) >= 4 || star.matched;
   const rPx = starScreenRadius(lod, { major, exportMode, uiScale: o.uiScale || 1 });
   const r = rPx / scale;            // 屏幕恒定 → 世界半径
-  const tint = starTintOf(star.id);
+  const tint = starTintForStar(star);
   const owner = star.factionColor || null;
   const showHalo = exportMode || lod >= STAR_HALO_MIN_LOD;
 

@@ -49,6 +49,9 @@ function fakeCtx() {
 async function main() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sitian-galaxy-lod-'));
   fs.mkdirSync(path.join(tmp, 'galaxy'), { recursive: true });
+  // 2026-12-25：starArt 现在引 `../composables/systemOrbit`（恒星光谱型色表唯一来源）→ 一并拷进临时目录
+  fs.mkdirSync(path.join(tmp, 'composables'), { recursive: true });
+  fs.copyFileSync(path.join(SRC, 'composables', 'systemOrbit.js'), path.join(tmp, 'composables', 'systemOrbit.js'));
   for (const f of ['domainPaint.js', 'starArt.js', 'labels.js']) {
     fs.copyFileSync(path.join(SRC, 'galaxy', f), path.join(tmp, 'galaxy', f));
   }
@@ -131,6 +134,27 @@ async function main() {
     assert(gm.includes("includes('capital')") && gm.includes("includes('station')"), 'GalaxyMap 缺据点标签判据');
     assert(gm.includes('store.planets'), 'GalaxyMap 没按行星（子节点）判已殖民');
     assert(app.includes('developed: planetParents.has(g.id)'), 'App.vue 导出没传 developed（导出会一边白一边灰）');
+    return 'ok';
+  });
+
+  check('e1 Starsector 吸收：星系颜色 ← 主恒星光谱型（显式 starType 走 STAR_COLORS，没设过保留 id 哈希）', () => {
+    assert(typeof S.starTintForStar === 'function', '缺 starTintForStar');
+    assert(typeof S.starTypeBySystemMap === 'function', '缺 starTypeBySystemMap');
+    const m = S.starTypeBySystemMap([
+      { id: 'star1', layer: 'star', parentId: 'g1', starType: 'M' },
+      { id: 'star2', layer: 'star', parentId: 'g2' },
+      { id: 'p1', layer: 'planet', parentId: 'g3', starType: 'K' },
+    ]);
+    assert(m.get('g1') === 'M', 'star 子节点的 starType 没映到星系');
+    assert(!m.has('g2') && !m.has('g3'), '没设 starType 的 / 非 star 节点不该进表');
+    assert(S.starTintForStar({ id: 'g1', starType: 'M' }) === '#ff6666', 'M 型星色不是 STAR_COLORS.M.center');
+    assert(S.starTintForStar({ id: 'g1' }) === S.starTintOf('g1'), '没设 starType 应回落 id 哈希色温');
+    const gm = fs.readFileSync(path.join(SRC, 'components', 'GalaxyMap.vue'), 'utf8');
+    const app = fs.readFileSync(path.join(SRC, 'App.vue'), 'utf8');
+    assert(gm.includes('starTypeBySystemMap(store.nodes)') && gm.includes("starType: starTypeBySystem.get(galaxy.id) || ''"),
+      'GalaxyMap 没把星系的 starType 传给 paintStar');
+    assert(app.includes('starTypeBySystemMap(store.nodes)') && app.includes("starType: starTypeBySystem.get(g.id) || ''"),
+      'App.vue 导出没传 starType（画布/导出会不同色）');
     return 'ok';
   });
 

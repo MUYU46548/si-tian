@@ -479,7 +479,7 @@ import {
 //    “导出的图和屏幕上的不是一回事”（§bug 导出与画布不同源）那条老病。
 import { paintGalaxySky, skySeedFor } from './galaxy/sky';
 import { paintDomainBorders } from './galaxy/domainPaint';
-import { paintStar, paintDomainMarker } from './galaxy/starArt';
+import { paintStar, paintDomainMarker, starTypeBySystemMap } from './galaxy/starArt';
 import { collectStarLabels, cullStarLabels, paintStarLabels } from './galaxy/labels';
 import { withAlpha } from './utils/colorUtil';
 // 打开知识库本体（用户需求：一键可达的“打开 Obsidian 知识库”入口）
@@ -1214,6 +1214,8 @@ async function handleExportFullPNG() {
   }
   // 2026-12-25 星名灰度分级：与画布同口径（有行星 / capital·station 标签 = 已殖民）
   const planetParents = new Set((store.planets || []).map(p => p.parentId).filter(Boolean));
+  // 2026-12-25（Starsector）：星色 ← 主恒星光谱型（与画布同口径，`starTypeBySystemMap` 唯一实现）
+  const starTypeBySystem = starTypeBySystemMap(store.nodes);
   const starEntries = [];
   for (const g of galaxyNodes) {
     const p = posOf(g);
@@ -1229,6 +1231,7 @@ async function handleExportFullPNG() {
       current: false,
       developed: planetParents.has(g.id)
         || (g.tags || []).includes('capital') || (g.tags || []).includes('station'),
+      starType: starTypeBySystem.get(g.id) || '',
       fade: 1,
     };
     paintStar(ctx, star, { scale: 1, lod: 1, exportMode: true, uiScale });

@@ -60,6 +60,8 @@ check('t3 星系名移到底部横幅（nameplate），顶部 HUD 不再印星�
   assert(/\.sys3d-nameplate\s*\{[\s\S]{0,160}?left: 50%;[\s\S]{0,80}?bottom:/.test(raw3d), 'nameplate 不在地部居中（left:50% + bottom）');
   assert(/\.sys3d-nameplate-sector\s*\{[\s\S]{0,160}?font-style: italic;[\s\S]{0,80}?letter-spacing: 0\.22em;/.test(raw3d), '星区名不是斜体 + 宽字距');
   assert(/\.sys3d-nameplate-sector\s*\{[\s\S]{0,200}?color: #8b98b3;/.test(raw3d), '星区名不是低饱和灰蓝');
+  // 2026-12-25 尾巴：星名字距略宽 → 收回 0.06em（星区名的宽字距保留）
+  assert(/\.sys3d-nameplate-name\s*\{[\s\S]{0,80}?letter-spacing: 0\.06em;/.test(raw3d), '星名字距没收（应 0.06em）');
   return 'ok';
 });
 

@@ -164,7 +164,7 @@ import {
 import { paintGalaxySky, GALAXY_SKY_RECT, skySeedFor } from '../galaxy/sky';
 import { paintDomainBorders } from '../galaxy/domainPaint';
 import { distanceToLoop } from '../galaxy/territory';
-import { paintStar } from '../galaxy/starArt';
+import { paintStar, starTypeBySystemMap } from '../galaxy/starArt';
 import { collectStarLabels, cullStarLabels, paintStarLabels, labelLodFor } from '../galaxy/labels';
 import { useCanvasRenderer } from '../composables/useCanvasRenderer';
 import { useContextMenu } from '../composables/useContextMenu';
@@ -910,6 +910,8 @@ function drawGalaxyNodes(ctx, lod) {
   const planetParents = new Set((store.planets || []).map(p => p.parentId).filter(Boolean));
   const isDeveloped = (g) => planetParents.has(g.id)
     || (g.tags || []).includes('capital') || (g.tags || []).includes('station');
+  // 2026-12-25（Starsector 远行星号）：星色 ← 主恒星光谱型（只认显式设过 starType 的恒星子节点）
+  const starTypeBySystem = starTypeBySystemMap(store.nodes);
 
   nodes.forEach(galaxy => {
     const isSource = editMode.value && dragSourceNode && dragSourceNode.id === galaxy.id;
@@ -928,6 +930,7 @@ function drawGalaxyNodes(ctx, lod) {
       matched,
       current: isCurrent,
       developed: isDeveloped(galaxy),
+      starType: starTypeBySystem.get(galaxy.id) || '',
       hovered: hoveredId === galaxy.id,
       selected: selectedNodeIds.value.has(galaxy.id),
       fade,

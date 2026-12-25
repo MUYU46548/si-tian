@@ -83,13 +83,23 @@ check('d5 行星名切向按椭圆导数（参数角 atan2(y/P, x) + 导数 atan
   return 'ok';
 });
 
+check('d7 userMoved 旧坐标（椭圆透视前按正圆存的）接共享 legacyOrbitPoint + 只读换算回椭圆（不写盘）', () => {
+  assert(/legacyOrbitPoint/.test(src), 'SystemDetailView 没接 legacyOrbitPoint（共享实现）');
+  assert(/const probe = saved && !dragging \? legacyOrbitPoint\(px, py\) : null;/.test(src), '缺 probe（拖拽中不能走 legacy 判据）');
+  assert(/const ry = probe \? probe\.y : py;/.test(src), '旧坐标没把 y 压回透视（仍掉在椭圆外）');
+  assert(/probe \? probe\.radius : Math\.hypot\(px, ry \/ ORBIT_PERSPECTIVE\)/.test(src), 'orbitRadius 没吃换算后的 radius');
+  assert(!/function snapOrbitRadius/.test(src), 'SystemDetailView 还留着自己的 snapOrbitRadius（第二份实现）');
+  return 'ok';
+});
+
+let mod = null;
 (async () => {
   // d6 数值自洽：公式位 + ORBIT_PERSPECTIVE 落在椭圆上（(x/r)^2 + (y/(r·P))^2 = 1）
   try {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sitian-detail-look-'));
     fs.copyFileSync(ORBIT, path.join(tmp, 'systemOrbit.js'));
     fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
-    const mod = await import(pathToFileURL(path.join(tmp, 'systemOrbit.js')).href + '?t=' + Date.now());
+    mod = await import(pathToFileURL(path.join(tmp, 'systemOrbit.js')).href + '?t=' + Date.now());
     const P = mod.ORBIT_PERSPECTIVE;
     assert(P > 0.2 && P < 0.7, `ORBIT_PERSPECTIVE 合理区间 0.2~0.7，实际 ${P}`);
     let worst = 0;
@@ -103,6 +113,25 @@ check('d5 行星名切向按椭圆导数（参数角 atan2(y/P, x) + 导数 atan
     results.push({ name: 'd6 数值自洽：12 个公式位落点全在椭圆上', ok: true, detail: `P=${P} maxErr=${worst.toExponential(1)}` });
   } catch (err) {
     results.push({ name: 'd6 数值自洽：12 个公式位落点全在椭圆上', ok: false, detail: (err && err.message) || String(err) });
+  }
+
+  // d8 数值自洽：共享 legacyOrbitPoint 把旧圆坐标换算回椭圆（新椭圆坐标 / 轴上坐标不动）
+  try {
+    assert(mod && typeof mod.legacyOrbitPoint === 'function', 'systemOrbit.js 缺 legacyOrbitPoint（共享实现）');
+    const P = mod.ORBIT_PERSPECTIVE;
+    const a = mod.legacyOrbitPoint(0, 110);            // 旧圆：半径 110 正下方（标准槽）
+    assert(a.legacy === true, '旧圆坐标 (0,110) 应判 legacy');
+    assert(Math.abs(a.y - 110 * P) < 1e-9 && Math.abs(a.radius - 110) < 1e-9,
+      `旧圆坐标应换算成 y=${110 * P}、r=110，实测 ${JSON.stringify(a)}`);
+    const b = mod.legacyOrbitPoint(0, 110 * P);         // 新椭圆坐标：不动
+    assert(b.legacy === false && b.y === 110 * P, '新椭圆坐标不该被动');
+    const c = mod.legacyOrbitPoint(110, 0);             // 轴上：两种口径一致
+    assert(c.legacy === false && c.y === 0, '轴上坐标不该判 legacy');
+    const d = mod.legacyOrbitPoint(75 * Math.SQRT1_2, 75 * Math.SQRT1_2); // 旧圆 45°：半径 75 槽
+    assert(d.legacy === true && Math.abs(d.radius - 75) < 1e-6, '旧圆 45° 坐标应判 legacy（r≈75）');
+    results.push({ name: 'd8 数值自洽：legacyOrbitPoint 旧圆坐标 → 椭圆', ok: true, detail: `(0,110) → y=${a.y.toFixed(2)} r=${a.radius}` });
+  } catch (err) {
+    results.push({ name: 'd8 数值自洽：legacyOrbitPoint 旧圆坐标 → 椭圆', ok: false, detail: (err && err.message) || String(err) });
   }
 
   const failed = results.filter(r => !r.ok);

@@ -125,7 +125,7 @@ import { useLayersStore } from '../store/layers';
 import { fadedAlpha } from '../utils/entityStatus';
 import { useCanvasRenderer } from '../composables/useCanvasRenderer';
 import { useContextMenu } from '../composables/useContextMenu';
-import { planetOrbitLayout, ORBIT_RING_START, ORBIT_RING_STEP, ORBIT_PERSPECTIVE, getPlanetColor, getPlanetRadius, getStarRadius, getStarColor, sortPlanetsByOrbit } from '../composables/systemOrbit';
+import { planetOrbitLayout, ORBIT_RING_START, ORBIT_RING_STEP, ORBIT_PERSPECTIVE, ORBIT_SNAP_THRESHOLD, snapOrbitRadius, legacyOrbitPoint, getPlanetColor, getPlanetRadius, getStarRadius, getStarColor, sortPlanetsByOrbit } from '../composables/systemOrbit';
 import { drawDeepSpaceBackground } from '../composables/spaceBackground';
 import { drawCanvasIcon } from '../utils/canvasIcon';
 import { SPACE_MARKER_TYPES, FLEET_KINDS } from '../store/geodataModules/spaceEditing';
@@ -320,12 +320,18 @@ const planetLayouts = computed(() => {
     // 公式位 y 乘 ORBIT_PERSPECTIVE（与 SystemView 同一常量）；拖拽/手动坐标原样画（用户意图）。
     const px = dragging ? dragPlanet.value.x : saved ? planet.coordinate.x - sysCoord.x : Math.cos(angle) * orbitRadius;
     const py = dragging ? dragPlanet.value.y : saved ? planet.coordinate.y - sysCoord.y : Math.sin(angle) * orbitRadius * ORBIT_PERSPECTIVE;
+    // 2026-12-25 ③ 尾巴：`userMoved` **旧坐标**是椭圆透视之前按正圆存的 → 只读换算回椭圆（不写盘）。
+    // 判据在 `systemOrbit.legacyOrbitPoint`（唯一实现，SystemView 同一份）；拖拽中不走它（拖拽坐标本就是椭圆口径）。
+    const probe = saved && !dragging ? legacyOrbitPoint(px, py) : null;
+    const ry = probe ? probe.y : py;
     return {
       ...planet,
       x: px,
-      y: py,
+      y: ry,
       // 椭圆下“第几圈”= 把 y 还原回未压扁时的半径（拖拽吸附 / occupied 判据 / 箭头环共用）
-      orbitRadius: saved || dragging ? Math.hypot(px, py / ORBIT_PERSPECTIVE) : orbitRadius,
+      orbitRadius: saved || dragging
+        ? (probe ? probe.radius : Math.hypot(px, ry / ORBIT_PERSPECTIVE))
+        : orbitRadius,
       angle,
       isMoon: false,
     };
@@ -952,12 +958,8 @@ function hitTest(wx, wy) {
 }
 
 // ===== 绘制 =====
-// C2: 拖拽轨道 — 轨道半径吸附（拖拽行星时吸附到最近的标准轨道槽）
-const ORBIT_SNAP_THRESHOLD = 12;
-function snapOrbitRadius(r) {
-  const n = Math.round((r - ORBIT_RING_START) / ORBIT_RING_STEP);
-  return Math.max(ORBIT_RING_START, ORBIT_RING_START + Math.max(0, n) * ORBIT_RING_STEP);
-}
+// C2: 拖拽轨道 — 轨道半径吸附（`snapOrbitRadius` / `ORBIT_SNAP_THRESHOLD` 已搬到 systemOrbit.js 共享，
+// 2026-12-25：`legacyOrbitPoint` 旧坐标判据也走同一份）
 
 /**
  * 拖拽落点 → 吸附后的系内坐标（**唯一实现**）。
