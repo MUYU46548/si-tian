@@ -62,6 +62,7 @@ import { fadedAlpha } from '../utils/entityStatus';
 import { useCanvasRenderer } from '../composables/useCanvasRenderer';
 import { useContextMenu } from '../composables/useContextMenu';
 import { planetOrbitLayout, getPlanetColor, getPlanetRadius, sortPlanetsByOrbit } from '../composables/systemOrbit';
+import { hyperlaneColor, hyperlaneStroke } from '../utils/galaxyLayout';
 import { drawDeepSpaceBackground as drawSpaceBg } from '../composables/spaceBackground';
 import EagleEye from './EagleEye.vue';
 import ContextMenu from './ContextMenu.vue';
@@ -80,6 +81,9 @@ const emit = defineEmits(['back', 'select-node', 'dirty']);
 
 const canvas = ref(null);
 let systemLayouts = [];
+// 2026-12-25 ②：轨道改**椭圆透视**（群星 `星系视图1`：同心椭圆，不是正圆）——
+// 屏幕 y 方向压扁 0.42；轨道环与行星位置吃同一个常量（画在哪就命中在哪）。
+const ORBIT_PERSPECTIVE = 0.42;
 let hoveredNode = null;
 const editMode = ref(false);
 // 浏览模式交互：'pan' 拖手（默认，防误触）| 'move' 移动工具（拖拽节点调整坐标）
@@ -190,7 +194,7 @@ function createPlanet() {
     sourcePath: '',
     coordinate: {
       x: Math.round(parent.x + Math.cos(angle) * orbitRadius),
-      y: Math.round(parent.y + Math.sin(angle) * orbitRadius),
+      y: Math.round(parent.y + Math.sin(angle) * orbitRadius * ORBIT_PERSPECTIVE),
     },
     userMoved: true,
   };
@@ -276,7 +280,7 @@ function applyLayout() {
       return {
         ...planet,
         x: plSaved ? planet.coordinate.x : sysX + Math.cos(angle) * orbitRadius,
-        y: plSaved ? planet.coordinate.y : sysY + Math.sin(angle) * orbitRadius,
+        y: plSaved ? planet.coordinate.y : sysY + Math.sin(angle) * orbitRadius * ORBIT_PERSPECTIVE,
         orbitRadius,
         angle
       };
@@ -343,6 +347,7 @@ function onRender(ctx) {
   if (layers.isVisible('system', 'nodes')) {
     systemLayouts.forEach(system => drawSystemStar(ctx, system));
     systemLayouts.forEach(system => drawSystemPlanets(ctx, system));
+    drawSystemFleets(ctx);
   }
   if (layers.isVisible('system', 'editHelpers')) {
     drawDragPreview(ctx);
@@ -350,40 +355,56 @@ function onRender(ctx) {
 }
 
 function drawSystemOrbits(ctx, system) {
-  ctx.strokeStyle = 'rgba(110, 170, 230, 0.22)';
-  ctx.lineWidth = 1;
-  ctx.setLineDash([3, 4]);
+  // 2026-12-25 ②：**椭圆透视**（同心椭圆，不是正圆）+ **近景更淡**（群星：近景轨道几乎看不见，靠行星本身读）
+  // + 细虚线 / 细实线相间（`星系视图1` ①）。
+  const scale = renderer.getViewTransform().scale || 1;
+  const alpha = Math.max(0.05, Math.min(0.24, 0.24 - (scale - 0.6) * 0.16));
+  ctx.strokeStyle = `rgba(110, 170, 230, ${alpha})`;
+  ctx.lineWidth = 1 / Math.max(0.2, scale);
   const maxOrbit = system.planets.reduce((max, p) => Math.max(max, p.orbitRadius || 40), 40);
+  let ring = 0;
   for (let r = 40; r <= maxOrbit + 30; r += 35) {
+    ctx.setLineDash(ring % 2 === 0 ? [3, 4] : []);
     ctx.beginPath();
-    ctx.arc(system.x, system.y, r, 0, Math.PI * 2);
+    ctx.ellipse(system.x, system.y, r, r * ORBIT_PERSPECTIVE, 0, 0, Math.PI * 2);
     ctx.stroke();
+    ring += 1;
   }
   ctx.setLineDash([]);
 }
 
 function drawHyperlanes(ctx) {
   const layoutMap = new Map(systemLayouts.map(s => [s.id, s]));
+  const scale = renderer.getViewTransform().scale || 1;
+  const px = 1 / Math.max(0.2, scale);
   for (const h of visibleSystemHyperlanes.value) {
     const s1 = layoutMap.get(h.fromId);
     const s2 = layoutMap.get(h.toId);
     if (!s1 || !s2) continue;
-    // 跨星域紫虚线（超空间航道）、同星域蓝虚线，与 GalaxyMap 语义一致
-    const isCross = h.type === 'cross_domain' || s1.parentId !== s2.parentId;
-    if (isCross) {
-      ctx.strokeStyle = 'rgba(170, 120, 240, 0.6)';
-      ctx.setLineDash([6, 6]);
-    } else {
-      ctx.strokeStyle = 'rgba(100, 180, 230, 0.65)';
-      ctx.setLineDash([3, 5]);
-    }
-    ctx.lineWidth = 1.5;
+    // 2026-12-25：颜色/线型走共享 `hyperlaneColor` + `hyperlaneStroke`（与星域视图同一份口径：
+    // 普通航道青色实线、跨域虚线、跳跃紫虚线、贸易路线细虚线 —— 旧实现这里自己写蓝/紫两色）。
+    const color = hyperlaneColor(h, { isDark: true, hovered: false });
+    const stroke = hyperlaneStroke(h, { hovered: false });
+    ctx.strokeStyle = color;
+    ctx.lineWidth = stroke.width * px;
+    ctx.setLineDash(stroke.dash ? stroke.dash.map(d => d * px) : []);
     ctx.beginPath();
     ctx.moveTo(s1.x, s1.y);
     ctx.lineTo(s2.x, s2.y);
     ctx.stroke();
+    ctx.setLineDash([]);
+    // 端点小圆点（与 GalaxyMap 同一语义：2.2 屏幕像素、同色）
+    const dotR = 2.2 * px;
+    ctx.save();
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = color;
+    for (const p of [s1, s2]) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, dotR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
-  ctx.setLineDash([]);
 }
 
 function drawDragPreview(ctx) {
@@ -509,10 +530,25 @@ function drawSystemPlanets(ctx, system) {
     } else {
       ctx.fillStyle = getPlanetColor(planet.layer);
     }
+    const planetR = matched ? getPlanetRadius(planet.layer) + 2 : getPlanetRadius(planet.layer);
     ctx.beginPath();
-    ctx.arc(planet.x, planet.y, matched ? getPlanetRadius(planet.layer) + 2 : getPlanetRadius(planet.layer), 0, Math.PI * 2);
+    ctx.arc(planet.x, planet.y, planetR, 0, Math.PI * 2);
     ctx.fill();
     ctx.shadowBlur = 0;
+    // 2026-12-25：行星是**小圆盘（有明暗）**，不是纯色点 —— 左上高光 + 右下暗边（`星系视图1` ②）
+    if (!matched && !isHovered) {
+      const g = ctx.createRadialGradient(
+        planet.x - planetR * 0.35, planet.y - planetR * 0.35, planetR * 0.05,
+        planet.x, planet.y, planetR * 1.15,
+      );
+      g.addColorStop(0, 'rgba(255,255,255,0.55)');
+      g.addColorStop(0.45, 'rgba(255,255,255,0)');
+      g.addColorStop(1, 'rgba(0,0,0,0.45)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(planet.x, planet.y, planetR, 0, Math.PI * 2);
+      ctx.fill();
+    }
     
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
     ctx.lineWidth = 1;
@@ -529,6 +565,51 @@ function drawSystemPlanets(ctx, system) {
 
     if (fade < 1) ctx.restore();   // 与上面的 save 配对（叙事状态淡化）
   });
+}
+
+// ===== 舰队小三角 + 数字（2026-12-25 吸收群星 `星系视图1` ③）=====
+// 域内恒星系视图只看“这个系里有没有部队、有几张卡”—— 按 `store.fleetCards` 的 systemId 汇总，
+// 画在恒星右上角（屏幕恒定大小：三角 + 右下角数字）。卡片本身的名称/详情仍在单系视图（SystemDetailView）。
+function drawSystemFleets(ctx) {
+  const cards = store.fleetCards || [];
+  if (!cards.length) return;
+  const countBySystem = new Map();
+  for (const c of cards) {
+    if (!c || !c.systemId) continue;
+    countBySystem.set(c.systemId, (countBySystem.get(c.systemId) || 0) + 1);
+  }
+  if (!countBySystem.size) return;
+  const scale = renderer.getViewTransform().scale || 1;
+  const px = 1 / Math.max(0.2, scale);
+  for (const system of systemLayouts) {
+    const n = countBySystem.get(system.id) || 0;
+    if (!n) continue;
+    const x = system.x + 18 * px;
+    const y = system.y - 18 * px;
+    const r = 7 * px;
+    ctx.save();
+    ctx.fillStyle = 'rgba(120, 230, 150, 0.92)';
+    ctx.strokeStyle = 'rgba(8, 16, 12, 0.85)';
+    ctx.lineWidth = 1.5 * px;
+    ctx.beginPath();
+    ctx.moveTo(x, y - r);
+    ctx.lineTo(x + r * 0.92, y + r * 0.72);
+    ctx.lineTo(x - r * 0.92, y + r * 0.72);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    const fs = 11 * px;
+    ctx.font = `600 ${fs}px "Segoe UI", system-ui, "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(4, 7, 14, 0.85)';
+    ctx.lineWidth = 3 * px;
+    ctx.strokeText(String(n), x + r * 1.3, y + r * 0.25);
+    ctx.fillStyle = '#e8f5ea';
+    ctx.fillText(String(n), x + r * 1.3, y + r * 0.25);
+    ctx.restore();
+  }
 }
 
 // ===== Canvas Renderer =====
@@ -734,6 +815,11 @@ watch(() => [props.systems, props.planets, props.locations], () => {
 
 // ===== 监听搜索状态变化 =====
 watch(() => [store.searchResults, store.searchMatchIndex], () => {
+  renderer.requestRender();
+}, { deep: true });
+
+// 舰队卡片变化 → 重绘（2026-12-25：域内视图的舰队小三角 + 数字按 fleetCards 汇总）
+watch(() => store.fleetCards, () => {
   renderer.requestRender();
 }, { deep: true });
 
