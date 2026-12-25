@@ -3194,6 +3194,36 @@ export function createLabelLayers() {
    * 鍦板舰娉ㄨ锛堝北绯绘部鑴婄嚎 / 娴峰煙鐤忔帓 / 骞冲師钀界偣锛夈€?
    * 璺緞涓嶅闀?澶櫋鏃?*閫€鍖栦负姘村钩瀛?* 鈥斺€?瀹佸彲妯潃锛屼篃鍒鍚嶅瓧鍑┖娑堝け銆?
    */
+  // 2026-12-25 (user: sea name "碧霞洋" partly ran onto land): pick the longest water-only stretch
+  // of the label's axis path, so sea names stay over sea (land mask from the same coastline source).
+  function seaWaterRun(view, pts) {
+    const mask = typeof view.getLandMask === 'function' ? view.getLandMask() : null;
+    if (!mask || typeof mask.lookup !== 'function' || !Array.isArray(pts) || pts.length < 2) return null;
+    const step = Math.max(2, view.px(4));
+    let best = null, bestLen = -1, run = [];
+    const flush = () => {
+      if (run.length >= 2) {
+        let L = 0;
+        for (let i = 1; i < run.length; i++) L += Math.hypot(run[i].x - run[i - 1].x, run[i].y - run[i - 1].y);
+        if (L > bestLen) { bestLen = L; best = run.slice(); }
+      }
+      run = [];
+    };
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const n = Math.max(1, Math.ceil(len / step));
+      for (let s = (i === 1 ? 0 : 1); s <= n; s++) {
+        const t = s / n;
+        const q = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+        if (!mask.lookup(q.x, q.y)) run.push(q);
+        else flush();
+      }
+    }
+    flush();
+    return best;
+  }
+
   function drawTerrain(c, view) {
     if (!view.showTerrainNames) return;
     // 妗ｄ綅闂搁棬锛氭渶绮楃殑 far 妗ｄ笉鐢诲湴褰㈡敞璁帮紙涓庡煄闀?娌冲悕鍚屼竴鏉♀€滅缉灏忓彧鍓╁娍鍔涘悕鈥濈殑绾緥锛?
@@ -3247,7 +3277,9 @@ export function createLabelLayers() {
       }
       if (maxX < -40 || minX > W + 40 || maxY < -40 || minY > H + 40) continue;
 
-      const scr = pts.map(toScreen);
+      const seaRun = kind === 'sea' ? seaWaterRun(view, pts) : null;
+      const pathPts = seaRun || pts;
+      const scr = pathPts.map(toScreen);
       const layout = layoutTextAlongPath(name, scr, {
         fontSize: st.fontSize,
         letterSpacing: kind === 'sea' ? 3 : 2,
@@ -3264,7 +3296,7 @@ export function createLabelLayers() {
         }));
         drawTextAlongPath(c, placedWorld, st, { screenScale: scale });
       } else {
-        const mid = pts[Math.floor(pts.length / 2)] || pts[0];
+        const mid = pathPts[Math.floor(pathPts.length / 2)] || pts[0];
         drawStyledLabel(c, name, mid.x, mid.y, st, {
           align: 'center', baseline: 'middle', screenScale: scale,
         });

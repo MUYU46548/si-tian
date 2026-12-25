@@ -272,6 +272,8 @@ function makeHm() {
     assert(/caps\.terrainNames \|\| caps\.seaNames/.test(labels), '占位框条件没放宽到 seaNames');
     assert(/terrainReserveBoxes\(view, scaleStyle\(terrainLabelTextStyle\(\), fontScale\), toScreen, caps\)/.test(labels),
       '占位框没按 caps 过滤（隐藏的陆地形名仍占位）');
+    assert(/function seaWaterRun\(view, pts\)/.test(labels) && /kind === 'sea' \? seaWaterRun\(view, pts\) : null/.test(labels),
+      '海名没走“只排连续水域”的裁剪（会压到陆地上）');
     const zoom = fs.readFileSync(path2('utils/labelZoom.js'), 'utf8').replace(/\r\n/g, '\n');
     assert(/mid: Object\.freeze\(\{ burgs: 0, rivers: -1, terrainNames: false, seaNames: true \}\)/.test(zoom),
       'labelZoom mid 档不是“只留海名”');
