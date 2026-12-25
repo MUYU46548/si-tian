@@ -228,6 +228,16 @@
 - **路廊裁屋顶（12-25 续；原型 `buildRoadCorridor` + `clipRoofOfRoads` 迁入 `cityParcels.js`）**：`buildRoofCorridor`（路段 + 半宽 `(宽+1)/2` + 24m 网格；lane 只裁不剔，main 级可整栋剔）+ `clipRoofOfRoads`（`clipHalf` 反复裁，退到路半宽+0.5）；`cityDocRender` 按 `doc.layers.roads` 引用 WeakMap 缓存路廊（2ms），2135 屋顶裁剪 46ms。**产品修一处**：原型判定 `clipped.length !== out.length` 对矩形裁一侧（仍 4 点）恒不生效 → 改比坐标；读数 before 185 → **after 0**，保留 2082/2135（97.5%，丢 53）；`preview.png` 已重拍，主街成连续净空走廊。单测 `test_city_parcels` **11/11**。
 - **未做（不冒充）**：宗地**不进 AreaMap 容器**（zones 会灌进 ~2~3 千个可编辑对象；进容器方式待拍板：底稿底图层 / building 子节点）；原型 estate（大院街区跳过宗地）与 `clipRoofOfRoads`（路廊裁屋顶）未迁；城郭 / 地标 / 郊野 / 标注 / 水系 / 形态档仍未迁。
 
+### 城市底稿静态层 + 浏览/编辑分流（2026-12-25，方寸问卷 1225-sitian-city-port 批复后）
+
+- **问卷结果**：S1=A（底稿底图层，静态图不占容器）；S3=B（裁切行星底图的水当河，后续接）；S2=修订（「4 个地标不够，要几百个 + 自定义 + 批量导入导出」）→ 另立追问卷 `1225-sitian-city-port-s2`（T1 几百个是什么 / T2 CSV/JSON 导入导出），答前不按 4 地标做。
+- **性能口径（暮雨指出：浏览/编辑没分开、底图要常态锁死、不许一秒重算几千次）**：
+  - **底稿位图**：`cityDocRender.js` 增 `drawCityBaseLayer(ctx, doc)`（文档米制坐标画 街区底 #d9c39a α0.18+虚线描边 / 宗地屋顶（路廊裁后）/ 道路 #b78a52 宽 3，**无背景**）+ `bakeCityBaseLayer(doc, {pxPerM:2})`（离屏 canvas，`setTransform(cw/fw,0,0,-ch/fh,cw/2,ch/2)`，frame 600 → 1200×1200）。
+  - **AreaMap**：`applyCityBase` 成功即 `bakeCityBase(area.id, doc, anchor)` 烘一次，**cityDoc 数组不再保留**（2200 宗地/560KB 出栈，只剩一张图）；浏览模式 `drawCityBaked` **每帧一次 `drawImage`**，`drawZones`/`drawRoutes` 跳过 `citydoc-` 对象（`cityBakedThisFrame && isCityDocLayer`）；**路线顶点圆点改成只在编辑模式画**（浏览态每帧省几千次 arc）。
+  - **编辑模式**：`drawCityBaked` 直接 return false → 改画可编辑 zones/routes（含手柄/顶点圆点），位图不画。
+  - **失效**：`watch([currentIndex, historyLength])` + `watch(editMode)` 置 `cityBaseCheck`（不逐帧算）；`validateCityBase` 比对 `cityBaseFp`（citydoc zones/routes 点坐标哈希）→ 改了/撤了即丢位图，回退矢量；生成特定州对象被 undo 删光时 `drawCityBaked` 直接不画（与容器一致）。编辑过的底稿需再生成才重烘位图。
+- **验证**：`test_city_base_layer.js` 3/3（街区 127 / 屋顶 2082（裁后）/ 道路 20，fill=2209、stroke=2229、无 fillRect；bake 1200×1200 + setTransform y 翻转；AreaMap 接线守卫）；相关 10 项单测全绿（city_parcels 11/11 / doc_render 4/4 / doc 10/10 / to_area 10/10 / variant 15/15 / panel 7/7 / terrain_draw 4/4 / undef 9/9 / edit_wiring 9/9 / area_hit 11/11）。真机 `drill_area_city_base.py` **PASS**（默认 118 街区 / 20 道路；undo 0 / redo 118；换种子 124/23；半径 500 → 334/36；同参数签名一致；截图 `build/verify-area-citybase-1223/citybase-a-default.png` 人眼确认浏览态为底稿位图：矩形街区 + 屋顶颗粒 + 道路，无顶点圆点）。
+
 ### 木桥与营地（2026-12-24 收尾，Terrace Lab 最后一块）
 
 - **移植**：`utils/landscape/structures.js`（MIT 署名 + 上游出处）逐函数翻 `Footbridge.gd`（33 块桥板 + 铁钉 + 两侧栏杆柱/横梁/扶手 + 两盏灯笼，`bridgeDeck(x)=1.24-0.021x²`）+ `Camp.gd`（帐篷 `_tent` + 火堆 `_hearth`）+ `LandscapeCrossing.camp` 平台（18 板 + 9 柱）与 `MeshBatch.gd` 的 `plank`/`beam`。

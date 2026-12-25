@@ -335,6 +335,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 70 | `scripts/tests/unit/test_cells_density.js` | （待补） |
 | 156 | `scripts/tests/unit/test_cells_erosion.js` | （待补） |
 | 98 | `scripts/tests/unit/test_city_anchor_proof.js` | （待补） |
+| 149 | `scripts/tests/unit/test_city_base_layer.js` | （待补） |
 | 198 | `scripts/tests/unit/test_city_doc.js` | （待补） |
 | 105 | `scripts/tests/unit/test_city_doc_render.js` | （待补） |
 | 132 | `scripts/tests/unit/test_city_doc_to_area.js` | （待补） |
@@ -568,7 +569,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 3056 | `src/renderer/src/App.vue` | 全局布局 + 七层视图路由 + 面包屑 + 20 个低频面板异步挂载 + 只读徽标（决策 1 终态：世界视图也能看到“只读 · 未打开项目”并可点达项目面板） |
 | 802 | `src/renderer/src/components/AboutPanel.vue` | 关于面板 + 检查更新 + 卸载入口 |
 | 813 | `src/renderer/src/components/AreaLandscape3D.vue` | （待补） |
-| 3566 | `src/renderer/src/components/AreaMap.vue` | 区域地图（行星下钻）：区域多边形/道路/标记/文本/建筑内部入口 |
+| 3640 | `src/renderer/src/components/AreaMap.vue` | 区域地图（行星下钻）：区域多边形/道路/标记/文本/建筑内部入口 |
 | 271 | `src/renderer/src/components/BatchImportPanel.vue` | 批量导入面板 |
 | 173 | `src/renderer/src/components/BookmarkPanel.vue` | 书签面板 |
 | 29 | `src/renderer/src/components/BrandMark.vue` | 品牌标志（土星环系剪影 SVG，几何与 build/icon.svg 同源，fill 走 currentColor 跟随父级） |
@@ -687,7 +688,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 38 | `src/renderer/src/composables/useZoomControls.js` | 缩放百分比联动 |
 | 118 | `src/renderer/src/dev-standalone.js` | DEV-only 浏览器兜底：无 Electron preload 时从 `/dev-data/*.json` 只读装载，写操作一律返回失败（绝不制造“已保存”假象）；生产构建被摇掉 |
 | 258 | `src/renderer/src/galaxy/domain3dScene.js` | （待补） |
-| 183 | `src/renderer/src/galaxy/domainPaint.js` | （待补） |
+| 218 | `src/renderer/src/galaxy/domainPaint.js` | （待补） |
 | 772 | `src/renderer/src/galaxy/generator.js` | （待补） |
 | 112 | `src/renderer/src/galaxy/labels.js` | （待补） |
 | 277 | `src/renderer/src/galaxy/sky.js` | （待补） |
@@ -838,7 +839,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 322 | `src/renderer/src/utils/canvasIcon.js` | Canvas 端矢量图标（Path2D 复刻 Icon.vue 几何 + 旧 emoji 数据回退） |
 | 33 | `src/renderer/src/utils/cellsDensity.js` | （待补） |
 | 293 | `src/renderer/src/utils/cityDoc.js` | （待补） |
-| 172 | `src/renderer/src/utils/cityDocRender.js` | （待补） |
+| 281 | `src/renderer/src/utils/cityDocRender.js` | （待补） |
 | 122 | `src/renderer/src/utils/cityDocToArea.js` | （待补） |
 | 371 | `src/renderer/src/utils/cityParcels.js` | （待补） |
 | 690 | `src/renderer/src/utils/cityPlan.js` | （待补） |

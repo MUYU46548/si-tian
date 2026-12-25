@@ -449,6 +449,8 @@ import { getPreset, getPresetForLayer, drawStyledLabel } from '../utils/labelSty
 import { cropPlanetTerrain } from '../utils/planetTerrainCrop.js';
 // 城市底稿预设（12-22）：cityPlan 生成 → cityDocToArea 转区域容器（citydoc- 前缀，手画保留）。
 import { generateCityDoc } from '../utils/cityDoc.js';
+import { bakeCityBaseLayer } from '../utils/cityDocRender.js';
+import { currentIndex, historyLength } from '../store/undo.js';
 import { cityDocToArea, isCityDocLayer } from '../utils/cityDocToArea.js';
 // 区域对象命中/几何（2026-12-23）：道路线段距离、顶点命中、文本包围盒（纯函数，单测 test_area_hit.js）。
 // 交互约定照 Azgaar FMG / OFMP 的做法自写，不复制外部代码（见 docs/plan/AREA_EDITOR_RESEARCH_20261223.md）。
@@ -740,6 +742,69 @@ const cityBasePrevCount = computed(() => {
   return id ? (store.areaZones[id] || []).filter((z) => isCityDocLayer(z)).length : 0;
 });
 
+// ===== 城市底稿静态层（2026-12-25 S1=A：底稿底图层，画完锁死）=====
+// 生成时把「街区底 + 宗地屋顶 + 道路」烘成一张离屏位图（bakeCityBaseLayer，一次）；
+// 浏览模式每帧只 drawImage 一次（不逐帧画 118 街区 / 20 道路 / 2200 屋顶，也不保留 cityDoc 数组）；
+// 编辑模式不画它、改画可编辑的 zones/routes（改完指纹不符 → 位图作废回退矢量，下次生成再烘）。
+const CITY_BASE_PX_PER_M = 2;
+const cityBaseLayers = new Map(); // areaId → { canvas, frame:{w,h}, anchor:{x,y}, fp }
+let cityBaseCheck = false;        // 需核对指纹（退编辑 / undo·redo 改变历史时置位；不逐帧算）
+let cityBakedThisFrame = false;   // 本帧是否画了烘好的底稿层（浏览模式且位图有效）
+
+function cityBaseFp(areaId) {
+  const zs = (store.areaZones[areaId] || []).filter((z) => isCityDocLayer(z));
+  const rs = (store.areaRoutes[areaId] || []).filter((r) => isCityDocLayer(r));
+  let n = zs.length * 7 + rs.length * 13, h = 0;
+  const add = (p) => { h = (Math.imul(h, 31) + Math.round(p.x * 100) + Math.imul(Math.round(p.y * 100), 3)) | 0; n++; };
+  for (const z of zs) for (const p of (z.points || [])) add(p);
+  for (const r of rs) for (const p of (r.points || [])) add(p);
+  return n + ':' + h;
+}
+
+function bakeCityBase(areaId, doc, anchor) {
+  try {
+    const baked = bakeCityBaseLayer(doc, { pxPerM: CITY_BASE_PX_PER_M });
+    if (!baked || !baked.canvas) { cityBaseLayers.delete(areaId); return false; }
+    cityBaseLayers.set(areaId, { canvas: baked.canvas, frame: baked.frame, anchor: { x: anchor.x, y: anchor.y }, fp: cityBaseFp(areaId) });
+    return true;
+  } catch (_) {
+    cityBaseLayers.delete(areaId);
+    return false;
+  }
+}
+
+/** 底稿对象被改/被撤：指纹不符 → 作废位图（回退矢量），下次生成再烘 */
+function validateCityBase() {
+  const area = props.areaNode;
+  if (!area) return;
+  const entry = cityBaseLayers.get(area.id);
+  if (!entry) return;
+  if (cityBaseFp(area.id) !== entry.fp) cityBaseLayers.delete(area.id);
+}
+
+watch([currentIndex, historyLength], () => { cityBaseCheck = true; });
+watch(editMode, () => { cityBaseCheck = true; });
+
+/** 浏览模式画底稿静态层（一次 drawImage）；返回 true = 本帧底稿对象已由位图呈现，矢量循环跳过它们 */
+function drawCityBaked(ctx, vp) {
+  if (editMode.value) return false;
+  const area = props.areaNode;
+  if (!area) return false;
+  const entry = cityBaseLayers.get(area.id);
+  if (!entry) return false;
+  const coord = area.coordinate;
+  const ax = coord && Number.isFinite(coord.x) ? coord.x : 0;
+  const ay = coord && Number.isFinite(coord.y) ? coord.y : 0;
+  if (entry.anchor.x !== ax || entry.anchor.y !== ay) return false;
+  // 底稿对象被撤销/删光（undo 生成）→ 位图不显示（与容器一致）
+  if (!(store.areaZones[area.id] || []).some((z) => isCityDocLayer(z))) return false;
+  const x = ax - entry.frame.w / 2;
+  const y = ay - entry.frame.h / 2;
+  if (vp && (x + entry.frame.w < vp.minX || x > vp.maxX || y + entry.frame.h < vp.minY || y > vp.maxY)) return true;
+  ctx.drawImage(entry.canvas, x, y, entry.frame.w, entry.frame.h);
+  return true;
+}
+
 function openCityBasePanel() {
   const area = props.areaNode;
   if (!area) return;
@@ -791,6 +856,8 @@ function applyCityBase() {
     const out = cityDocToArea(doc, { anchor });
     const ok = store.replaceAreaCityBase(area.id, out);
     if (!ok) { setSettlementMsg('生成城市底稿失败（未写入）', true); return; }
+    // 底稿静态层：生成完就烘一次位图锁死（浏览模式只用这张图，不再留 cityDoc 数组）
+    bakeCityBase(area.id, doc, anchor);
     cityBaseParamStore[cityBaseAreaId.value || String(area.id || '')] = { extent, roadSep, seed };
     cityBaseOpen.value = false;
     setSettlementMsg(`已生成城市底稿：${out.zones.length} 街区 / ${out.routes.length} 道路 / ${out.markers.length} 标记`);
@@ -887,6 +954,10 @@ const renderer = useCanvasRenderer(canvas, {
 
     // 行星地形底稿（最底层：参考图之下、zone 之上；只画视口内单元）
     drawTerrainBase(ctx, vp);
+
+    // 城市底稿静态层（S1=A）：浏览模式一次 drawImage；编辑模式不画（改画可编辑对象）
+    if (cityBaseCheck) { cityBaseCheck = false; validateCityBase(); }
+    cityBakedThisFrame = drawCityBaked(ctx, vp);
 
     // 建筑占地的帧缓存：一帧内的绘制与命中复用同一份结果
     _fpCache.clear();
@@ -1587,6 +1658,7 @@ function drawZones(ctx, vp) {
   const fast = renderer.isFastMode();
   zones.forEach(zone => {
     if (!zone.points || zone.points.length < 3) return;
+    if (cityBakedThisFrame && isCityDocLayer(zone)) return; // 浏览模式：底稿街区已在位图里
     if (!bboxInViewport(pointsBBox(zone.points), vp)) return; // 批次C2：视口外整块跳过
     const color = zone.color || '#FF6B6B';
     const isSelected = selectedZone.value?.id === zone.id;
@@ -1645,6 +1717,7 @@ function drawRoutes(ctx, vp) {
   const scale = Math.max(0.01, renderer.viewTransform.scale || 0.01);
   routes.forEach(route => {
     if (!route.points || route.points.length < 2) return;
+    if (cityBakedThisFrame && isCityDocLayer(route)) return; // 浏览模式：底稿道路已在位图里
     if (!bboxInViewport(pointsBBox(route.points), vp, 40)) return;
     const color = route.color || '#F39C12';
     const isSelected = selectedRoute.value?.id === route.id;
@@ -1681,7 +1754,8 @@ function drawRoutes(ctx, vp) {
     ctx.setLineDash([]);
 
     // 顶点圆合并为单次 fill（批次C2）：此前每顶点独立 beginPath+arc+fill
-    if (!fast) {
+    // 2026-12-25：顶点圆点 = 编辑手柄，浏览模式不画（每帧省几千次 arc；浏览底稿走烘好的位图）
+    if (!fast && editMode.value) {
       ctx.fillStyle = color;
       ctx.beginPath();
       route.points.forEach(p => {
