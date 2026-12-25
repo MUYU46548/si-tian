@@ -330,7 +330,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 171 | `scripts/tests/unit/test_burg_binding.js` | （待补） |
 | 79 | `scripts/tests/unit/test_burg_tool_click.js` | （待补） |
 | 91 | `scripts/tests/unit/test_canvas_click_base_tools.js` | （待补） |
-| 321 | `scripts/tests/unit/test_cell_scenario.js` | （待补） |
+| 338 | `scripts/tests/unit/test_cell_scenario.js` | （待补） |
 | 279 | `scripts/tests/unit/test_cells.js` | （待补） |
 | 70 | `scripts/tests/unit/test_cells_density.js` | （待补） |
 | 156 | `scripts/tests/unit/test_cells_erosion.js` | （待补） |
@@ -338,7 +338,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 198 | `scripts/tests/unit/test_city_doc.js` | （待补） |
 | 105 | `scripts/tests/unit/test_city_doc_render.js` | （待补） |
 | 132 | `scripts/tests/unit/test_city_doc_to_area.js` | （待补） |
-| 242 | `scripts/tests/unit/test_city_parcels.js` | （待补） |
+| 295 | `scripts/tests/unit/test_city_parcels.js` | （待补） |
 | 251 | `scripts/tests/unit/test_city_plan.js` | （待补） |
 | 179 | `scripts/tests/unit/test_city_variant_set.js` | （待补） |
 | 246 | `scripts/tests/unit/test_climate_biomes.js` | （待补） |
@@ -523,7 +523,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 256 | `scripts/tests/unit/test_terrain_drainage.js` | （待补） |
 | 284 | `scripts/tests/unit/test_terrain_erosion.js` | （待补） |
 | 199 | `scripts/tests/unit/test_terrain_height_distribution.js` | （待补） |
-| 254 | `scripts/tests/unit/test_terrain_labels.js` | （待补） |
+| 272 | `scripts/tests/unit/test_terrain_labels.js` | （待补） |
 | 510 | `scripts/tests/unit/test_terrain_params.js` | （待补） |
 | 200 | `scripts/tests/unit/test_terrain_representation.js` | Node 单测：地形表示判定 13 条（空/损坏高度图、覆盖物开合、编辑与笔刷强制显示、**无高度图 → 多边形照旧不透明**＝兼容底线、与 `heightmapAccess.hasGrid` 的口径蕴含关系） |
 | 464 | `scripts/tests/unit/test_terrain_structure.js` | （待补） |
@@ -816,7 +816,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 142 | `src/renderer/src/store/geodataModules/loreBinding.js` | （待补） |
 | 1111 | `src/renderer/src/store/geodataModules/mapDataEditing.js` | mapData：地形/标记/路线/文本/快照编辑（最大模块） |
 | 2790 | `src/renderer/src/store/geodataModules/provinceEditing.js` | 省份“归属标签网格”store 模块（Phase 3）：笔刷/套索一笔一条 undo、删除省份重编号安全（整表快照）、每个写操作先过 guardWrite（只读态零副作用） |
-| 5889 | `src/renderer/src/store/geodataModules/scenarioEditing.js` | 剧本数据模块：baseMaps（省份/参考图）与 scenarios（polities/ownership/labels/markers）CRUD + 继承拷贝，全部经 execute 走 undo |
+| 5916 | `src/renderer/src/store/geodataModules/scenarioEditing.js` | 剧本数据模块：baseMaps（省份/参考图）与 scenarios（polities/ownership/labels/markers）CRUD + 继承拷贝，全部经 execute 走 undo |
 | 186 | `src/renderer/src/store/geodataModules/search.js` | matchNode 搜索匹配 |
 | 159 | `src/renderer/src/store/geodataModules/spaceEditing.js` | spaceMarkers/fleetCards/hyperlanes 编辑 |
 | 185 | `src/renderer/src/store/layers.js` | 图层可见性栈 |
@@ -838,9 +838,9 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 322 | `src/renderer/src/utils/canvasIcon.js` | Canvas 端矢量图标（Path2D 复刻 Icon.vue 几何 + 旧 emoji 数据回退） |
 | 33 | `src/renderer/src/utils/cellsDensity.js` | （待补） |
 | 293 | `src/renderer/src/utils/cityDoc.js` | （待补） |
-| 156 | `src/renderer/src/utils/cityDocRender.js` | （待补） |
+| 172 | `src/renderer/src/utils/cityDocRender.js` | （待补） |
 | 122 | `src/renderer/src/utils/cityDocToArea.js` | （待补） |
-| 261 | `src/renderer/src/utils/cityParcels.js` | （待补） |
+| 371 | `src/renderer/src/utils/cityParcels.js` | （待补） |
 | 690 | `src/renderer/src/utils/cityPlan.js` | （待补） |
 | 175 | `src/renderer/src/utils/cityVariantSet.js` | （待补） |
 | 44 | `src/renderer/src/utils/clipboard.js` | 复制/粘贴/克隆 |

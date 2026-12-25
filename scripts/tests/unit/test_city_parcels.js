@@ -231,6 +231,59 @@ async function main() {
     assert(P.lotRoofRect([[0, 0], [1.2, 0], [1.2, 1.2], [0, 1.2]], 0.8) === null, '过窄宗地应返回 null');
   });
 
+  check('路廊裁屋顶：主街穿过屋顶 → 裁掉越界半边；细巷只裁不剔；整栋裁没返回 null', () => {
+    const widths = { main: 2.6, lane: 1.1 };
+    const corMain = P.buildRoofCorridor([{ id: 'r0', grade: 'main', pts: [[0, 0], [100, 0]] }], widths);
+    // 屋顶 y -1..6：路中线 y=0 穿过（两侧各 2 顶点）→ 保留质心侧（上方），下缘退到路半宽外
+    const cut = P.clipRoofOfRoads([[40, -1], [50, -1], [50, 6], [40, 6]], corMain);
+    assert(cut && cut.length >= 3, '应保留主体');
+    for (const q of cut) assert(q[1] >= 1.8 - 1e-6, `裁剪后顶点应退到路半宽外，实际 y=${q[1]}`);
+    // 屋顶完全压在路面上 → 两半都被裁（或过小）→ 整栋不画
+    const corWide = P.buildRoofCorridor([{ id: 'r1', grade: 'main', pts: [[0, 0], [100, 0]] }], { main: 16 });
+    const gone = P.clipRoofOfRoads([[40, -2], [50, -2], [50, 2], [40, 2]], corWide);
+    assert(gone === null || gone.length < 3 || Math.abs(gone.reduce((t, q) => t + q[0], 0)) < 0, '整栋被路吃干应返回 null');
+    // 细巷穿过：只裁不剔（removable=false）
+    const corLane = P.buildRoofCorridor([{ id: 'r2', grade: 'lane', pts: [[0, 0], [100, 0]] }], widths);
+    const laneCut = P.clipRoofOfRoads([[40, -1], [50, -1], [50, 6], [40, 6]], corLane);
+    assert(laneCut && laneCut.length >= 3, '细巷不应把整栋剔掉');
+  });
+
+  check('真实文档 + 路廊：屋顶跨主街 185 → 裁剪后 0，保留 ≥88%', () => {
+    const widths = { arterial: 4.2, main: 2.6, lane: 1.1, outer: 1.2, highway: 3.2 };
+    const cor = P.buildRoofCorridor(doc.layers.roads, widths);
+    const crosses = (roof) => {
+      for (const sg of cor.segs) {
+        if (!sg.removable) continue;
+        const vx = sg.b[0] - sg.a[0], vy = sg.b[1] - sg.a[1], L = Math.hypot(vx, vy) || 1;
+        const nx = -vy / L, ny = vx / L;
+        let pos = 0, neg = 0, hit = 0;
+        for (const q of roof) {
+          const side = (q[0] - sg.a[0]) * nx + (q[1] - sg.a[1]) * ny;
+          if (side > 0) pos++; else if (side < 0) neg++;
+          const t = Math.max(0, Math.min(1, ((q[0] - sg.a[0]) * vx + (q[1] - sg.a[1]) * vy) / (L * L)));
+          if (Math.hypot(q[0] - sg.a[0] - t * vx, q[1] - sg.a[1] - t * vy) < sg.half + 2) hit++;
+        }
+        if (pos >= 2 && neg >= 2 && hit) return true;
+      }
+      return false;
+    };
+    let total = 0, before = 0, after = 0, kept = 0;
+    for (const p of doc.layers.parcels) {
+      const raw = P.lotRoofRect(p.poly, 0.8);
+      if (!raw) continue;
+      total++;
+      if (crosses(raw)) before++;
+      const c = P.clipRoofOfRoads(raw, cor);
+      if (!c) continue;
+      kept++;
+      if (crosses(c)) after++;
+    }
+    assert(before > 0, '样例文档本应有跨路屋顶（没跨=测不到）');
+    assert(after === 0, `裁剪后不应再有跨主街屋顶，实际 ${after}`);
+    assert(kept >= total * 0.88, `保留率应 ≥88%，实际 ${(kept / total * 100).toFixed(1)}%`);
+    return `before=${before} after=${after} kept=${kept}/${total}`;
+  });
+
   const pass = results.filter((r) => r.ok).length;
   const fail = results.length - pass;
   for (const r of results) console.log(`${r.ok ? '  ok  ' : '  FAIL'} ${r.name}${r.detail ? '  — ' + r.detail : ''}`);

@@ -11,7 +11,7 @@
  *   drawCityDoc(ctx, doc, view);
  */
 
-import { lotRoofRect } from './cityParcels.js';
+import { lotRoofRect, buildRoofCorridor, clipRoofOfRoads } from './cityParcels.js';
 
 /** 屋顶色调哈希（确定性，仅用于选色档；不参与几何） */
 function toneAt(x, y) {
@@ -19,6 +19,19 @@ function toneAt(x, y) {
   h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
   h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/** 路廊缓存：按 doc.layers.roads 数组引用复用（重生成/编辑换数组即失效） */
+const corridorCache = new WeakMap();
+function corridorOf(doc) {
+  const roads = doc && doc.layers && doc.layers.roads;
+  if (!Array.isArray(roads) || !roads.length) return null;
+  let c = corridorCache.get(roads);
+  if (!c) {
+    c = buildRoofCorridor(roads, CITY_DOC_PALETTE.roadWidth);
+    corridorCache.set(roads, c);
+  }
+  return c;
 }
 
 /** 底稿配色（与原型观感一致的低饱和底图语言） */
@@ -105,12 +118,15 @@ export function drawCityDoc(ctx, doc, view, opts = {}) {
   }
 
   // 3b. 宗地屋顶（图纸上只在能看清时画：极小缩放整片屋顶糊成灰块，跳过）
+  //     屋顶先按路廊裁（原型 clipRoofOfRoads 同式）：路穿过屋顶就裁掉越界半边，裁不干净的整栋不画
   const parcels = Array.isArray(L.parcels) ? L.parcels : [];
   if (parcels.length && opts.widths !== false && view.k >= 0.12) {
+    const corridor = corridorOf(doc);
     ctx.lineWidth = 0.6;
     ctx.strokeStyle = P.roofEdge;
     for (const p of parcels) {
-      const roof = lotRoofRect(p && p.poly, 0.8);
+      const roof0 = lotRoofRect(p && p.poly, 0.8);
+      const roof = roof0 ? clipRoofOfRoads(roof0, corridor) : null;
       if (!roof || !pathPoly(ctx, view, roof, true)) continue;
       let cx = 0, cy = 0;
       for (const q of p.poly) { cx += q[0] / p.poly.length; cy += q[1] / p.poly.length; }

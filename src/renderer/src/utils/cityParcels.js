@@ -15,7 +15,8 @@
  *      → `ring = 距中心 / (extent * 0.95)`，dens 公式不变。
  *   3. 原型 `formNow().lotW` / `CUL.court` 是形态档倍率；产品暂无形态档 → 取默认档（正交里坊）基线 1 / 0.42。
  *
- * 未迁（留给后续切片，不冒充）：大院型街区（estate，原型会跳过宗地）、路廊裁屋顶（clipRoofOfRoads）。
+ * 未迁（留给后续切片，不冒充）：大院型街区（estate，原型会跳过宗地）。
+ * 2026-12-25 补：路廊裁屋顶（原型 `buildRoadCorridor` + `clipRoofOfRoads`）—— 屋顶放下去前先裁掉越出路廊的部分。
  */
 
 import { seedHashOf, clipHalf, polyArea } from './cityPlan.js';
@@ -258,4 +259,113 @@ export function lotRoofRect(lot, gap = 0.8) {
   if (su - 2 * gu < 1.2 || sv - 2 * gv < 1.2) return null;
   const P = (du, dv) => [du * ux + dv * nx, du * uy + dv * ny];
   return [P(u0 + gu, v0 + gv), P(u1 - gu, v0 + gv), P(u1 - gu, v1 - gv), P(u0 + gu, v1 - gv)];
+}
+
+// ── 路廊裁屋顶（原型 buildRoadCorridor + clipRoofOfRoads；P10 治本）────────
+// 原型做法：房子放下去之前把越出路廊的部分裁掉（clipHalf），裁没了就不画 —— 房子与路同源、不跨路。
+// 口径同原型：corridor 半宽 = (路面宽 + 1) / 2（贴路缘）；removeOnCross = 主级路（canCutRemove）真穿过就整栋不画，
+// 细巷只裁不剔（1px 细线穿过房子视觉上就是贴巷，不值得整栋删）。
+
+/** 从 cityDoc.roads 建路廊空间索引（CELL=24m 网格）。widths: {grade: 路面宽}；可裁路径：grade !== 'lane' */
+export function buildRoofCorridor(roads, widths, cell = 24) {
+  const segs = [];
+  for (const r of Array.isArray(roads) ? roads : []) {
+    if (!r || !Array.isArray(r.pts) || r.pts.length < 2) continue;
+    const w = widths && Number.isFinite(widths[r.grade]) ? widths[r.grade] : 2.2;
+    const half = (w + 1) / 2;
+    const removable = r.grade !== 'lane';
+    for (let i = 0; i + 1 < r.pts.length; i++) {
+      const a = r.pts[i], b = r.pts[i + 1];
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 2) continue;
+      segs.push({ a, b, half, removable });
+    }
+  }
+  const grid = new Map();
+  segs.forEach((sg, idx) => {
+    const x0 = Math.floor((Math.min(sg.a[0], sg.b[0]) - sg.half - 2) / cell);
+    const x1 = Math.floor((Math.max(sg.a[0], sg.b[0]) + sg.half + 2) / cell);
+    const y0 = Math.floor((Math.min(sg.a[1], sg.b[1]) - sg.half - 2) / cell);
+    const y1 = Math.floor((Math.max(sg.a[1], sg.b[1]) + sg.half + 2) / cell);
+    for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) {
+      const k = gx * 100003 + gy;
+      let arr = grid.get(k);
+      if (!arr) grid.set(k, arr = []);
+      arr.push(idx);
+    }
+  });
+  return { segs, grid, cell };
+}
+
+function nearSegs(corridor, poly) {
+  const set = new Set();
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const p of poly) {
+    x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]);
+    x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]);
+  }
+  const C = corridor.cell;
+  for (let gx = Math.floor(x0 / C); gx <= Math.floor(x1 / C); gx++) {
+    for (let gy = Math.floor(y0 / C); gy <= Math.floor(y1 / C); gy++) {
+      for (const i of corridor.grid.get(gx * 100003 + gy) || []) set.add(i);
+    }
+  }
+  return set;
+}
+
+/**
+ * 抄 clearOf：多路一遍遍裁屋顶，直到不碰路廊；返回 null = 整栋被路吃掉，不画。
+ * @param {Array<[number,number]>} roof
+ * @param {{segs:Array, grid:Map, cell:number}} corridor buildRoofCorridor 的结果
+ */
+export function clipRoofOfRoads(roof, corridor) {
+  if (!corridor || !roof || roof.length < 3) return roof;
+  let out = roof;
+  for (let pass = 0; pass < 8 && out && out.length >= 3; pass++) {
+    let changed = false;
+    for (const i of nearSegs(corridor, out)) {
+      const sg = corridor.segs[i];
+      const vx = sg.b[0] - sg.a[0], vy = sg.b[1] - sg.a[1], L = Math.hypot(vx, vy) || 1;
+      const nx = -vy / L, ny = vx / L;
+      // 这段路是否真穿过当前屋顶（两侧都有顶点）；单角贴路是正常临街，不裁
+      let pos = 0, neg = 0, nearHit = 0;
+      for (const q of out) {
+        const side = (q[0] - sg.a[0]) * nx + (q[1] - sg.a[1]) * ny;
+        if (side > 0) pos++; else if (side < 0) neg++;
+        const t = Math.max(0, Math.min(1, ((q[0] - sg.a[0]) * vx + (q[1] - sg.a[1]) * vy) / (L * L)));
+        if (Math.hypot(q[0] - sg.a[0] - t * vx, q[1] - sg.a[1] - t * vy) < sg.half + 2) nearHit++;
+      }
+      if (pos >= 1 && neg >= 1 && pos + neg >= 4 && nearHit) {
+        // 裁掉越界那半，保留质心侧主体；边界点放在路半宽外，保留侧整体退让出路廊
+        let cx = 0, cy = 0;
+        for (const q of out) { cx += q[0] / out.length; cy += q[1] / out.length; }
+        const cs = (cx - sg.a[0]) * nx + (cy - sg.a[1]) * ny;
+        const keepN = cs >= 0 ? [-nx, -ny] : [nx, ny];
+        const keepO = cs >= 0
+          ? [sg.a[0] + nx * (sg.half + 0.5), sg.a[1] + ny * (sg.half + 0.5)]
+          : [sg.a[0] - nx * (sg.half + 0.5), sg.a[1] - ny * (sg.half + 0.5)];
+        const clipped = clipHalf(out, keepO, keepN);
+        // 产品修（原型只比顶点数）：矩形被裁掉一侧后仍是 4 点，长度不变但坐标变了 → 必须比坐标
+        if (clipped.length >= 3 && !(clipped.length === out.length
+          && clipped.every((q, k) => Math.abs(q[0] - out[k][0]) < 1e-9 && Math.abs(q[1] - out[k][1]) < 1e-9))) { out = clipped; changed = true; }
+      }
+    }
+    if (!changed) break;
+  }
+  // 裁后仍被主级路穿过 → 整栋不画；细巷（lane）只裁不剔
+  for (const i of nearSegs(corridor, out)) {
+    const sg = corridor.segs[i];
+    if (!sg.removable) continue;
+    const vx = sg.b[0] - sg.a[0], vy = sg.b[1] - sg.a[1], L = Math.hypot(vx, vy) || 1;
+    const nx = -vy / L, ny = vx / L;
+    let pos = 0, neg = 0, hit = 0;
+    for (const q of out) {
+      const side = (q[0] - sg.a[0]) * nx + (q[1] - sg.a[1]) * ny;
+      if (side > 0) pos++; else if (side < 0) neg++;
+      const t = Math.max(0, Math.min(1, ((q[0] - sg.a[0]) * vx + (q[1] - sg.a[1]) * vy) / (L * L)));
+      if (Math.hypot(q[0] - sg.a[0] - t * vx, q[1] - sg.a[1] - t * vy) < sg.half + 2) hit++;
+    }
+    if (pos >= 2 && neg >= 2 && hit) return null;
+  }
+  if (!out || out.length < 3 || polyArea(out) < 8) return null;
+  return out;
 }
