@@ -158,6 +158,7 @@ export function validateEvent(ev) {
     if (p.fromPolityId === undefined) errors.push('province.owner.changed 缺 fromPolityId（无主写 null）');
     if (p.toPolityId === undefined) errors.push('province.owner.changed 缺 toPolityId（无主写 null）');
     if (p.fromPolityId !== null && typeof p.fromPolityId !== 'string') errors.push('fromPolityId 必须是字符串或 null');
+    if (p.note !== undefined && typeof p.note !== 'string') errors.push('note 必须是字符串（原因/叙述，可缺省）');
     if (p.toPolityId !== null && typeof p.toPolityId !== 'string') errors.push('toPolityId 必须是字符串或 null');
   }
   if (ev.type === 'epoch.baseline' && ev.day !== 0) errors.push('epoch.baseline 的 day 必须是 0（基线不可撤、不可挪）');

@@ -146,9 +146,12 @@ export function buildHistoryEras(o = {}) {
     const eraPolitySet = new Set();
     for (let i = 0; i < pols.length; i++) if (alive[i] && sizes[i] > 0) eraPolitySet.add(i);
     const changeMap = new Map(); // p → [{y,m,d,owner}]
-    const addChange = (p, d, ownerIdx) => {
+    const addChange = (p, d, ownerIdx, note) => {
       if (!changeMap.has(p)) changeMap.set(p, []);
-      changeMap.get(p).push({ y: d.y, m: d.m, d: d.d, owner: idOf(ownerIdx) });
+      changeMap.get(p).push({
+        y: d.y, m: d.m, d: d.d, owner: idOf(ownerIdx),
+        ...(note ? { note: String(note) } : {}),
+      });
     };
     const timeline = [];
     let warCount = 0;
@@ -253,17 +256,17 @@ export function buildHistoryEras(o = {}) {
           })()
           : takeRandom(border.filter((p) => provIds[p]), cedeWant, rng);
         if (!cedeProvinces.length) continue;
+        const warTitle = `${nameOf(winner)} × ${nameOf(loser)}：战争`;
         for (const p of cedeProvinces) {
           owner[p] = winner;
           sizes[loser] -= 1;
           sizes[winner] += 1;
-          addChange(p, toDate, winner);
+          addChange(p, toDate, winner, warTitle);
         }
         cededCount += cedeProvinces.length;
         warCount += 1;
         warPairs.add(`${Math.min(winner, loser)}|${Math.max(winner, loser)}`);
-        pushEvent('war', [idOf(winner), idOf(loser)], fromDate, toDate,
-          `${nameOf(winner)} × ${nameOf(loser)}：战争`);
+        pushEvent('war', [idOf(winner), idOf(loser)], fromDate, toDate, warTitle);
         if (sizes[loser] <= 0) {
           alive[loser] = false;
           annexedCount += 1;
@@ -310,11 +313,12 @@ export function buildHistoryEras(o = {}) {
       let ry = Math.max(meta.start + Math.floor(Math.max(1, meta.end - meta.start) * 0.9), lastWarEndYear);
       ry = clampInt(ry, meta.start, meta.end);
       const rd = dateOf(ry, ry === lastWarEndYear ? 12 : 1 + randIndex(rng, 12));
+      const revoltNote = `${name} 自立（脱离 ${nameOf(donor)}）`;
       for (const p of picked) {
         owner[p] = idx;
         sizes[donor] -= 1;
         sizes[idx] += 1;
-        addChange(p, rd, idx);
+        addChange(p, rd, idx, revoltNote);
       }
       newCount += 1;
     }

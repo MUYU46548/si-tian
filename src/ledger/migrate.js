@@ -113,6 +113,7 @@ export function toV2Projection(ledger) {
     //   · `scenarioSlices.changeDateStats` 也靠这个标记区分"显式 / 合成"，
     //     缺标记会把用户录的日期统计成"自动推算"（导出对话框的体检会误报）。
     if (p.synthesized) rec.synthesized = true; else rec.explicit = true;
+    if (typeof p.note === 'string' && p.note.trim()) rec.note = p.note.trim();
     const list = changeEvents[p.provinceId] || (changeEvents[p.provinceId] = []);
     const at2 = list.findIndex((e) => sameV2Day(e, rec));
     if (at2 >= 0) list[at2] = rec; else list.push(rec);
@@ -146,7 +147,7 @@ export function planMigration(dict, opts = {}) {
 }
 
 /** 生成"某省某天归谁"的一条事件（写口用；groupId 由调用方给 = 这一笔的身份） */
-export function makeOwnerChanged({ worldId = 'default', epochId = '', date = null, day = null, provinceId, fromPolityId = null, toPolityId = null, groupId = '', provenance = PROVENANCE.UI, calendar = null, existingIds = null, id = '' } = {}) {
+export function makeOwnerChanged({ worldId = 'default', epochId = '', date = null, day = null, provinceId, fromPolityId = null, toPolityId = null, groupId = '', provenance = PROVENANCE.UI, calendar = null, existingIds = null, id = '', note = '' } = {}) {
   const d = Number.isFinite(day) ? Math.trunc(day) : dayOfDate(date, calendar);
   // `payload.at` = 写口当时给的**月日原形**（`m/d` 缺省就留 null）。为什么要留：
   // `day` 只到"年内第几天"，反投影回 v2 时把 `{y:1050,m:null,d:null}` 还原成
@@ -162,7 +163,7 @@ export function makeOwnerChanged({ worldId = 'default', epochId = '', date = nul
     type: EVENT_OWNER_CHANGED,
     groupId,
     provenance,
-    payload: { provinceId, fromPolityId, toPolityId, ...(at ? { at } : {}) },
+    payload: { provinceId, fromPolityId, toPolityId, ...(at ? { at } : {}), ...(note ? { note: String(note) } : {}) },
   }, { calendar, existingIds: existingIds || [] });
 }
 
@@ -392,6 +393,7 @@ export function replaceProvinceEvents(ledger, provinceId, list, opts = {}) {
       provenance: opts.provenance || PROVENANCE.UI,
       calendar: cal,
       existingIds: ids,
+      note: (item && typeof item.note === 'string') ? item.note : '',
     });
     ids.add(ev.id);
     out.push(ev);

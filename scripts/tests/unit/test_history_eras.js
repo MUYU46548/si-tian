@@ -128,6 +128,7 @@ async function main() {
         assert(ev.y >= era.start && ev.y <= era.end, `changeEvent 年份越界：${ev.y} ∉ [${era.start},${era.end}]`);
         assert(ids.has(ev.owner), `changeEvent owner 不在本代 polities：${ev.owner}`);
         assert(libraryHasOrdinal(D, ev), `changeEvent 日期不合法：${JSON.stringify(ev)}`);
+        assert(typeof ev.note === 'string' && ev.note.length > 0, `era${k} changeEvent 缺原因/叙述 note`);
       }
       // 每场 war 的 to 日 ⇒ 至少一个省的 changeEvents 在该日换给胜方
       for (const w of wars) {

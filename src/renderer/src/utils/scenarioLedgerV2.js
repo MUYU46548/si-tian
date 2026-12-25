@@ -53,6 +53,7 @@ export function planLedgerV2(scenarios) {
     for (const pid of Object.keys(era.byPid)) {
       eventsV2[pid] = era.byPid[pid].map((ev) => ({
         y: ev.y, m: ev.m, d: ev.d, owner: ev.owner,
+        ...(ev.note ? { note: ev.note } : {}),
         ...(ev.synthesized ? { synthesized: true } : { explicit: true }),
       }));
     }

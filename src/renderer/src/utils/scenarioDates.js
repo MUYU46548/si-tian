@@ -186,7 +186,10 @@ export function normalizeEventList(list) {
     const owner = (raw && typeof raw === 'object' && raw.owner !== undefined && raw.owner !== null)
       ? String(raw.owner)
       : null;
-    const ev = { y: date.y, m: date.m, d: date.d, owner };
+    // 2026-12-25：易主事件的“原因/叙述”（可选；生成器战争割地/新势力自立会写）
+    const note = (raw && typeof raw === 'object' && typeof raw.note === 'string')
+      ? raw.note.trim() : '';
+    const ev = { y: date.y, m: date.m, d: date.d, owner, ...(note ? { note } : {}) };
     const k = dateKey(ev);
     if (seen.has(k)) {
       // 同日期重复 → 保留**后出现**的那条（后写覆盖先写，与对象键语义一致）
@@ -287,7 +290,8 @@ function sameEventMap(a, b) {
     if (!Array.isArray(la) || !Array.isArray(lb) || la.length !== lb.length) return false;
     for (let j = 0; j < la.length; j++) {
       const x = la[j]; const y = lb[j];
-      if (x.y !== y.y || x.m !== y.m || x.d !== y.d || x.owner !== y.owner) return false;
+      if (x.y !== y.y || x.m !== y.m || x.d !== y.d || x.owner !== y.owner
+        || (x.note || '') !== (y.note || '')) return false;
     }
   }
   return true;

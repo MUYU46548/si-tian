@@ -109,7 +109,7 @@
           </div>
           <table class="slp-table">
             <thead>
-              <tr><th>省份</th><th>旧主</th><th>新主</th><th>易主日期（年-月-日）</th><th></th></tr>
+              <tr><th>省份</th><th>旧主</th><th>新主</th><th>易主日期（年-月-日）</th><th>原因 / 叙述</th><th></th></tr>
             </thead>
             <tbody>
               <tr v-for="r in yearRows" :key="r.pid" :class="{ 'is-explicit': r.explicit }">
@@ -142,6 +142,7 @@
                         :data-testid="`slp-cymulti-${r.pid}`">×{{ r.eventCount }}</span>
                   <span class="slp-eff" :data-testid="`slp-cyeff-${r.pid}`">{{ formatDate(r) }}</span>
                 </td>
+                <td><span :data-testid="`slp-cynote-${r.pid}`">{{ r.note || '—' }}</span></td>
                 <td>
                   <button v-if="r.explicit" class="slp-mini" title="清除显式值，回到自动推算"
                           :data-testid="`slp-cyclear-${r.pid}`"
@@ -267,6 +268,8 @@ const yearRows = computed(() => {
       oldOwner: oldPol || null,
       // 生效日期（合成时就是那条合成日期）；月日为 null 表示只到年
       y: display.y, m: display.m ?? null, d: display.d ?? null,
+      // 2026-12-25：易主事件的原因/叙述（生成器：战争割地/新势力自立；可缺省）
+      note: display.note || '',
       eventCount: events.length,
       explicit: !!e.explicit[pid],
       hasMonth: (display.m ?? null) !== null,
@@ -283,10 +286,10 @@ const yearRows = computed(() => {
  * 为什么不是直接 `events[0]`：合成值只有年，而显式值可能带月日 —— 拿错就会把用户录的月日藏起来。
  */
 function pickDisplayEvent(events) {
-  if (!events || !events.length) return { y: eraRange.value.start, m: null, d: null };
+  if (!events || !events.length) return { y: eraRange.value.start, m: null, d: null, note: '' };
   const explicit = events.filter((e) => e.explicit);
   const pick = explicit.length ? explicit[explicit.length - 1] : events[events.length - 1];
-  return { y: pick.y, m: pick.m ?? null, d: pick.d ?? null };
+  return { y: pick.y, m: pick.m ?? null, d: pick.d ?? null, note: pick.note || '' };
 }
 
 /** 输入框显示值：有草稿用草稿（用户正在编辑），否则用生效日期 */
@@ -346,7 +349,7 @@ function applyBulkSet() {
   //    等于在写“那天起变成无主”。旧实现只传 `{y,m,d}` → `owner` 落到 null，
   //    平时看不出来（缓存 ownership 没跟着改），但账本按事件回放时那一片会**直接变无主**。
   //    单省输入框一直是对的（带 `sc.ownership[pid]`），批量条漏了 —— 这里补上。
-  for (const r of yearRows.value) patch[r.pid] = { y: d.y, m: d.m, d: d.d, owner: r.owner };
+  for (const r of yearRows.value) patch[r.pid] = { y: d.y, m: d.m, d: d.d, owner: r.owner, ...(r.note ? { note: r.note } : {}) };
   emit('set-change-dates-bulk', { scenarioId: yearRows.value[0].scenarioId, patch, what: '统一设为该日' });
 }
 
@@ -354,7 +357,7 @@ function applyBulkSet() {
 function applyBulkSnap() {
   if (!yearRows.value.length) return;
   const patch = {};
-  for (const r of yearRows.value) patch[r.pid] = { y: r.y, m: r.m, d: r.d, owner: r.owner };
+  for (const r of yearRows.value) patch[r.pid] = { y: r.y, m: r.m, d: r.d, owner: r.owner, ...(r.note ? { note: r.note } : {}) };
   emit('set-change-dates-bulk', { scenarioId: yearRows.value[0].scenarioId, patch, what: '固化推算值' });
 }
 

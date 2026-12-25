@@ -218,13 +218,14 @@ export function computeEraChanges(scenarios, lineageOf, years) {
           if (!n) continue;
           // v2 的合成事件带 `synthesized: true`（重载后仍是合成，不计入"显式"统计）
           const synth = ev.synthesized === true;
-          list.push({
-            provinceId: pid,
-            y: n.y, m: n.m, d: n.d,
-            owner: ev.owner !== undefined && ev.owner !== null ? ev.owner : (s.ownership?.[pid] ?? null),
-            explicit: !synth,
-            synthesized: synth,
-          });
+        list.push({
+          provinceId: pid,
+          y: n.y, m: n.m, d: n.d,
+          owner: ev.owner !== undefined && ev.owner !== null ? ev.owner : (s.ownership?.[pid] ?? null),
+          note: typeof ev.note === 'string' ? ev.note : '',
+          explicit: !synth,
+          synthesized: synth,
+        });
         }
       }
       if (!list.length) {

@@ -123,9 +123,10 @@ export function eventsFromV2(initialOwnership, changeEvents, opts = {}) {
           provinceId: pid,
           // from 在 v2 里没记（v2 只记"最后一条赢"），这里如实写 null 而不是编造
           fromPolityId: null,
-          toPolityId: (ev && ev.owner !== undefined) ? ev.owner : null,
-          synthesized: !!(ev && ev.synthesized),
-          ...(at ? { at } : {}),
+        toPolityId: (ev && ev.owner !== undefined) ? ev.owner : null,
+        synthesized: !!(ev && ev.synthesized),
+        ...(ev && typeof ev.note === 'string' && ev.note.trim() ? { note: ev.note.trim() } : {}),
+        ...(at ? { at } : {}),
         },
       }));
     });

@@ -240,19 +240,19 @@ function onSetChangeDate({ scenarioId, provinceId, date, done }) {
     // `date = null` 走“整列表清空”；单条日期则保留同剧本里其它事件（面板只编辑生效的那一条）
     const sc = store.scenarios?.[scenarioId];
     const existing = Array.isArray(sc?.changeEvents?.[provinceId])
-      ? sc.changeEvents[provinceId].map(e => ({ y: e.y, m: e.m ?? null, d: e.d ?? null, owner: e.owner ?? null }))
+      ? sc.changeEvents[provinceId].map(e => ({ y: e.y, m: e.m ?? null, d: e.d ?? null, owner: e.owner ?? null, ...(e.note ? { note: e.note } : {}) }))
       : [];
     let list;
     if (!date) {
       list = [];
     } else if (existing.length <= 1) {
-      list = [{ ...date, owner: sc?.ownership?.[provinceId] ?? null }];
+      list = [{ ...date, owner: sc?.ownership?.[provinceId] ?? null, ...(existing[0]?.note ? { note: existing[0].note } : {}) }];
     } else {
       // 有历史多条事件（同省多次易主）：替换**同一天**那条，或在末尾追加
       const key = `${date.y}-${String(date.m ?? 1).padStart(2, '0')}-${String(date.d ?? 1).padStart(2, '0')}`;
       const at = existing.findIndex(e => `${e.y}-${String(e.m ?? 1).padStart(2, '0')}-${String(e.d ?? 1).padStart(2, '0')}` === key);
       list = existing.slice();
-      const rec = { ...date, owner: sc?.ownership?.[provinceId] ?? null };
+      const rec = { ...date, owner: sc?.ownership?.[provinceId] ?? null, ...(at >= 0 && existing[at]?.note ? { note: existing[at].note } : {}) };
       if (at >= 0) list[at] = rec; else list.push(rec);
     }
     const r = store.setChangeEvents(scenarioId, provinceId, list);
