@@ -57,8 +57,7 @@ async function main() {
   const root = pickTmpRoot();
   if (!root) throw new Error('找不到可写的临时目录');
   const tmp = fs.mkdtempSync(path.join(root, 'sitian-citydoc-'));
-  fs.copyFileSync(path.join(SRC_DIR, 'cityPlan.js'), path.join(tmp, 'cityPlan.js'));
-  fs.copyFileSync(path.join(SRC_DIR, 'cityDoc.js'), path.join(tmp, 'cityDoc.js'));
+  for (const f of ['cityPlan.js', 'cityParcels.js', 'cityDoc.js']) fs.copyFileSync(path.join(SRC_DIR, f), path.join(tmp, f));
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
   const D = await import(pathToFileURL(path.join(tmp, 'cityDoc.js')).href + '?t=' + Date.now());
 

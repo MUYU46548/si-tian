@@ -34,7 +34,7 @@ async function main() {
   const root = pickTmpRoot();
   if (!root) throw new Error('找不到可写临时目录');
   const tmp = fs.mkdtempSync(path.join(root, 'sitian-cityvar-'));
-  for (const f of ['cityPlan.js', 'cityDoc.js', 'cityVariantSet.js']) fs.copyFileSync(path.join(SRC_DIR, f), path.join(tmp, f));
+  for (const f of ['cityPlan.js', 'cityParcels.js', 'cityDoc.js', 'cityVariantSet.js']) fs.copyFileSync(path.join(SRC_DIR, f), path.join(tmp, f));
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
   const V = await import(pathToFileURL(path.join(tmp, 'cityVariantSet.js')).href + '?t=' + Date.now());
   const D = await import(pathToFileURL(path.join(tmp, 'cityDoc.js')).href + '?t=' + Date.now());

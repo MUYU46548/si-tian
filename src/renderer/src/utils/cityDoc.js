@@ -31,15 +31,17 @@
  *     meta: { generator: 'cityPlan.generateCityBlocks', generatorVersion: 4, ... },
  *   }
  *
- * 版本约定：改结构 → 升 version + 在 normalizeCityDoc 里补迁移；v1 只落地
- * `roads` + `blocks`（其余层留空数组，编辑器后续填，**不删字段**）。
+ * 版本约定：改结构 → 升 version + 在 normalizeCityDoc 里补迁移；v1 已落 `roads` + `blocks`
+ * + `parcels`（2026-12-25：矩形街区 + 宗地），其余层（landmarks/walls/labels/districts/water）
+ * 留空数组，编辑器后续填，**不删字段**。
  *
  * grade 命名（与原型「层级语义」一致）：`arterial` 主干 / `main` 主街 / `lane` 巷 /
  * `outer` 郊野路 / `highway` 官道。cityPlan 的 `majors`（落 families 的族）对应 `lane`，
  * `minors` 对应 `main`（见 generateCityDoc 内注释）。
  */
 
-import { generateCityBlocks } from './cityPlan.js';
+import { generateCityBlocks, polyArea, polyCenter } from './cityPlan.js';
+import { rectifyBlockPoly, parcelsOf, parcelSeedOf, blockDens } from './cityParcels.js';
 
 export const CITY_DOC_SCHEMA = 'sitian.city';
 export const CITY_DOC_VERSION = '1.0.0';
@@ -217,12 +219,17 @@ export function cityDocStats(doc) {
 }
 
 /**
- * 生成城市文档：cityPlan 的街道网 + 街区落成 v1 文档（可存盘、可进编辑器）。
+ * 生成城市文档：cityPlan 的街道网 + 街区（矩形化）+ 宗地（v1；P4 迁产品第一段）。
  * input 同 generateCityBlocks（seed/extent/lines/motif/roadSep/rowSep/rowAlong），
  * 另可给 name / id。
  *
  * grade 映射：cityPlan 的 `majors`（family:false，沿其布站的密族）→ `lane`；
  * `minors`（family:true，旋转 90° 的疏族）→ `main`。
+ *
+ * 街区：`cityParcels.rectifyBlockPoly`（原型 rectifyCells 同式）→ 沿最长边定向矩形（面积守恒 ×0.94，
+ * 超出 frame 等比收进）；中心/面积按矩形实算（不是原 Voronoi 的）。
+ * 宗地：每个街区按 `parcelsOf` 切成 `{ id:'p-<块序>-<宗地序>', blockId, poly, court? }`；
+ * dens 按距城心半径 `blockDens`（城心密、外缘疏）。尚无形态档 → 取默认档（lotW=1，正交里坊）。
  */
 export function generateCityDoc(input = {}) {
   const r = generateCityBlocks(input);
@@ -233,18 +240,36 @@ export function generateCityDoc(input = {}) {
   (r.minors || []).forEach((l, i) => {
     roads.push({ id: `main-${i}`, grade: 'main', pts: clone(l.pts) });
   });
-  const blocks = (r.blocks || []).map((b, i) => ({
-    id: b.id || `ward-${i}`,
-    poly: clone(b.polygon),
-    center: clone(b.center),
-    area: Number.isFinite(b.area) ? b.area : 0,
-    cover: 'built',
-  }));
+  const extent = Number.isFinite(r.extent) && r.extent > 0 ? r.extent : 300;
+  const bounds = [-extent, -extent, extent, extent];
+  const blocks = [];
+  const parcels = [];
+  (r.blocks || []).forEach((b, i) => {
+    const id = b.id || `ward-${i}`;
+    const raw = clone(b.polygon);
+    const poly = rectifyBlockPoly(raw, { shrink: 0.94, bounds });
+    const center = polyCenter(poly);
+    const area = polyArea(poly);
+    blocks.push({
+      id,
+      poly,
+      center,
+      area,
+      cover: 'built',
+    });
+    const dens = blockDens(center[0], center[1], extent);
+    const lots = parcelsOf(poly, center[0], center[1], parcelSeedOf(center[0], center[1]), dens, 1);
+    lots.forEach((lot, k) => {
+      const item = { id: `p-${i}-${k}`, blockId: id, poly: clone(lot.poly) };
+      if (lot.court) item.court = true;
+      parcels.push(item);
+    });
+  });
   const doc = emptyCityDoc({
     id: typeof input.id === 'string' && input.id ? input.id : 'city',
     name: typeof input.name === 'string' ? input.name : '',
     seed: typeof r.seed === 'string' ? r.seed : 'city',
-    frame: { w: r.extent * 2, h: r.extent * 2, origin: 'center' },
+    frame: { w: extent * 2, h: extent * 2, origin: 'center' },
     params: {
       seed: r.seed,
       extent: r.extent,
@@ -256,10 +281,12 @@ export function generateCityDoc(input = {}) {
     layers: {
       roads,
       blocks,
+      parcels,
     },
     meta: {
       generator: 'cityPlan.generateCityBlocks',
       generatorVersion: Number.isFinite(r.version) ? r.version : 4,
+      rectified: true,
     },
   });
   return doc;

@@ -212,6 +212,21 @@
 - **接线**：`AreaLandscape3D.vue` 增“地形笔刷”开关 + 子工具条（4 工具、半径 12–80、强度 4–40、撤销/重做、提示“左键涂抹 · 右键旋转 · 中键缩放”）；canvas 上 pointer 事件 + `THREE.Raycaster` 拾取地形 → 改高度 → 只重建地形几何；松手 `endStroke → pushHistory → rebuildAfterBrush`（水/树/地被跟随新地形）；笔刷开启时 OrbitControls 左键置空（右键旋转）。
 - **验证**：`test_landscape_brush.js` 6/6、`test_landscape_groundcover.js` 5/5（13 种）、`test_landscape_trees.js` 6/6（19 物种）；`drill_area_landscape_3d.py` 全 PASS（新 G1–G4：开笔刷工具条齐、左键拖一笔后撤销可点、undo/redo 状态正确），截图 `build/verify-area-landscape-1223/landscape-brush-after.png`。
 
+### P4 迁产品·第一段：街区矩形化 + 宗地（2026-12-25）
+
+- **背景**：12-24 收尾日志未做表第一项 = 原型完整生成链（宗地/城郭/地标/郊野/标注/水系）迁进产品；产品 `generateCityDoc` 只到街道场 + Voronoi 街区。本段先迁链条最下游两层：**街区几何（rectifyCells）+ 宗地（parcelsOf）**，按 12-21 schema 的预留层 `layers.parcels` 填，接口不变。
+- **新增 `src/renderer/src/utils/cityParcels.js`**（纯函数、无 DOM / store / IPC；移植自同仓原型 `prototype/map-bing-style.html`）：
+  - `rectifyBlockPoly(poly, {shrink=0.94, bounds})`（原型 `rectifyCells`）：最长边定向 → 4 点直角矩形，面积守恒 ×0.94；**产品特有**：超出 frame 等比收进框内（仍矩形，收过头退回原多边形）。
+  - `parcelsOf(poly, cx, cy, seed, dens, lotW)`（原型 `parcelsOf`）：内缩 2.4 → 每条临街边切进深条带 → 垂直切面宽 5.5~9m（城心收窄 0.72× / 墙根放宽 1.32×）→ 内院二分（`court`）；含 `insetConvex` / `bands` / `splitByLine` / `longestEdge`。
+  - `lotRoofRect(lot, gap)`（原型 `lotRoofRect`）：宗地最小外接矩形四边收 gap（屋顶）。
+  - `blockDens(cx, cy, extent)`（原型 `1 - ring/0.95`，ring 按产品圆形 extent 归一）；`parcelSeedOf(cx, cy)`（原型 `(wi%997)+1` 同式）；`ihash` 同式（SEED 换 `seedHashOf(seed)`）。
+- **接线 `cityDoc.js`**：`generateCityDoc` 街区改矩形（center/area 按矩形实算）；每块按 `blockDens` 切宗地 → `layers.parcels[] = { id:'p-<块序>-<序>', blockId, poly, court? }`；`meta.rectified = true`。schema / version / 已有字段零改动。
+- **渲染 `cityDocRender.js`**：街区之上画宗地屋顶（`lotRoofRect` + `roof` 三档灰 / `court` 淡绿，仅 `widths!==false && view.k>=0.12` 时画；极小缩放不糊成灰块）。
+- **口径差（不是漏迁）**：① 原型 `formNow().lotW` / `CUL.court` 是形态档倍率 → 产品暂无形态档，取默认（正交里坊）基线 `lotW=1` / `court=0.42`；② 原型 `SEED` 数值 → 产品字符串种子先 `seedHashOf`；③ 原型椭圆城形 `CITY/CITY_R` → 产品圆形 extent。
+- **验证**：`test_city_parcels.js` **9/9**（矩形化直角/面积守恒/确定性/收边/退化；宗地含于所属街区/面积>10/id 唯一/含内院；同 seed 逐字节一致；城心均宗地 < 外缘；lotW 收窄与 dens 提高都更密；屋顶矩形含于宗地）；`test_city_doc` 10/10、`test_city_doc_render` 4/4、`test_city_doc_to_area` 10/10、`test_city_variant_set` 15/15、`test_city_plan` 20/20、`test_area_city_base_panel` 7/7、`test_area_terrain_draw` 4/4、`test_undefined_identifiers` 9/9。真机 `drill_area_city_base.py` **PASS**：默认 118 街区 / 20 道路（与改前同数）、undo→0 / redo→118、换种子布局签名变、半径 500 更多、同参数签名逐字节一致；截图 `build/verify-area-citybase-1223/citybase-a-default.png`（2D 街区已是矩形块）。底稿预览 `node scripts/gen-city-doc.mjs --out build/round-1225-city-parcels` → `preview.png` 人眼确认屋顶颗粒（对照 `build/round-1222-citydoc/preview.png` 的 Voronoi 大块）。
+- **读数**（seed=aurelia, extent=300）：街区 127（全矩形）/ 宗地 2200 / 内院 88；城心均宗地 74.5m² vs 外缘 115.1m²；生成 44ms；JSON 562KB。
+- **未做（不冒充）**：宗地**不进 AreaMap 容器**（zones 会灌进 ~2~3 千个可编辑对象；进容器方式待拍板：底稿底图层 / building 子节点）；原型 estate（大院街区跳过宗地）与 `clipRoofOfRoads`（路廊裁屋顶）未迁；城郭 / 地标 / 郊野 / 标注 / 水系 / 形态档仍未迁。
+
 ### 木桥与营地（2026-12-24 收尾，Terrace Lab 最后一块）
 
 - **移植**：`utils/landscape/structures.js`（MIT 署名 + 上游出处）逐函数翻 `Footbridge.gd`（33 块桥板 + 铁钉 + 两侧栏杆柱/横梁/扶手 + 两盏灯笼，`bridgeDeck(x)=1.24-0.021x²`）+ `Camp.gd`（帐篷 `_tent` + 火堆 `_hearth`）+ `LandscapeCrossing.camp` 平台（18 板 + 9 柱）与 `MeshBatch.gd` 的 `plank`/`beam`。

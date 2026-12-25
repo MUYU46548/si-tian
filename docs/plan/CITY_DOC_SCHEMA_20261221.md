@@ -56,8 +56,8 @@
 - **cover**：`built` / `park` / `garden` / `green`。
 - **id**：层内唯一、字符串；`generateCityDoc` 用 `<grade>-<i>` / `ward-<i>`（稳定到"同输入必同 id"）。
   - 编辑器改单个对象时按 id 定位；**重生成会换 id**（整份文档被替换）。已拍板走“整份替换”策略（见 §6），故重生成前必须有破坏性确认 + 整文件备份，手改靠备份回滚。
-- **v1 已产出**：`roads`（main+lane）+ `blocks`（Voronoi 多边形 127 块 / 20 条路，seed=aurelia extent=300，压缩后 ~118 KB）。
-- **v1 预留（空数组，不删字段）**：`water/rivers`、`parcels`、`landmarks`、`walls`、`labels`、`districts` —— 迁原型对应层时填。
+- **v1 已产出**：`roads`（main+lane）+ `blocks`（**2026-12-25 起 = 矩形街区**，原型 `rectifyCells` 同式；127 块 / 20 条路，seed=aurelia extent=300）+ `parcels`（宗地，原型 `parcelsOf` 同式，同 seed 2200 块 / 内院 88；`court:true` 标内院）。
+- **v1 预留（空数组，不删字段）**：`water/rivers`、`landmarks`、`walls`、`labels`、`districts` —— 迁原型对应层时填。
 
 ## 4. 两个函数的契约
 
@@ -87,7 +87,7 @@
     ```
   - **存参数 + 懒生成**：`form`/`era` 是生成参数（几十字节），不是独立资产；`doc` 仅当用户手改过该 variant 才落盘（那时按 §6.3“整份替换”写入）。未手改的 variant 打开时按 params 重算，不占体积——避免 4 形态 × 4 时代 = 16 份全量 doc 把 `.sitian` 撑爆。
   - **key 稳定**：`<form>@<era>`，与 `variantIndex` 一一对应；切形态/时代 = 切 active variant，不是新建 doc。
-- **原型 vs 产品生成器**：原型那套完整生成链（场/流线/站点/街区/宗地/城郭/地标/郊野/标注）**还没迁**；产品 `cityPlan.js` 目前只到“街道场 + Voronoi 街区”。迁的时候按层填 cityDoc 的预留层，接口不变。
+- **原型 vs 产品生成器**：产品 `cityPlan.js` 只到“街道场 + Voronoi 街区”；完整生成链在 `generateCityDoc` 侧按层补（`cityParcels.js`：街区矩形化 + 宗地，2026-12-25）——**城郭/地标/郊野/标注/水系/形态档仍未迁**。迁的时候按层填 cityDoc 的预留层，接口不变。
 - **容器模块已落地但暂缓接入（2026-12-22）**：`utils/cityVariantSet.js`（`empty/normalize` 幂等深拷贝 / `validate` / `getVariant` / `setVariant` 不可变 / `resolveVariant` 懒生成 / `stats`）+ 单测 `test_city_variant_set.js` 15/15。因确认城市=AreaMap 底稿、不需要新容器，本模块**暂无消费者**；保留代码（纯函数、无副作用、已过测），不接产品。形态档/时代若要做，落为生成参数（生成时选 form/era），不必落盘成 variant。
 - **跨层坐标 Proof（2026-12-22）**：`scripts/tests/unit/test_city_anchor_proof.js` 6/6——节点 `coordinate` 是全局米制、三层共用同一坐标空间，往返稳定/缩放无关/锚点必填；行星地图按 layer 过滤不显示 building（尺度设计，非缺陷）。细节见 `MAP_VIEW_ROUTE_20261214.md` §七 12-22 修正段。
 

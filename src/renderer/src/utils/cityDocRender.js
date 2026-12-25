@@ -11,11 +11,24 @@
  *   drawCityDoc(ctx, doc, view);
  */
 
+import { lotRoofRect } from './cityParcels.js';
+
+/** 屋顶色调哈希（确定性，仅用于选色档；不参与几何） */
+function toneAt(x, y) {
+  let h = (Math.imul(Math.round(x * 2) | 0, 0x9e3779b1) ^ Math.imul(Math.round(y * 2) | 0, 0x85ebca77)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
+  h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
 /** 底稿配色（与原型观感一致的低饱和底图语言） */
 export const CITY_DOC_PALETTE = {
   bg: '#f2efe7',
   block: { built: '#e6e1d5', park: '#cfe3c8', garden: '#dbe8d1', green: '#cfe6c8' },
   blockEdge: '#cfc9ba',
+  roof: ['#e0ded7', '#dddbd3', '#e2e0d9'],
+  roofCourt: '#d6e1c7',
+  roofEdge: '#bab8b0',
   road: { arterial: '#b78a52', main: '#8d7a5e', lane: '#c8bda8', outer: '#b9b0a0', highway: '#b78a52' },
   roadWidth: { arterial: 4.2, main: 2.6, lane: 1.1, outer: 1.2, highway: 3.2 },
   landmark: '#9a6b4a',
@@ -43,7 +56,7 @@ function pathPoly(ctx, view, pts, close) {
 }
 
 /**
- * 画整份文档（背景 → 街区 → 道路由细到粗 → 地标）。
+ * 画整份文档（背景 → 水系 → 街区 → 宗地屋顶 → 道路由细到粗 → 地标）。
  * @param {CanvasRenderingContext2D} ctx
  * @param {object} doc cityDoc
  * @param {{k:number,ox:number,oy:number}} view fitCityDocView() 的返回
@@ -89,6 +102,24 @@ export function drawCityDoc(ctx, doc, view, opts = {}) {
     ctx.fillStyle = P.block[b.cover] || P.block.built;
     ctx.fill();
     ctx.stroke();
+  }
+
+  // 3b. 宗地屋顶（图纸上只在能看清时画：极小缩放整片屋顶糊成灰块，跳过）
+  const parcels = Array.isArray(L.parcels) ? L.parcels : [];
+  if (parcels.length && opts.widths !== false && view.k >= 0.12) {
+    ctx.lineWidth = 0.6;
+    ctx.strokeStyle = P.roofEdge;
+    for (const p of parcels) {
+      const roof = lotRoofRect(p && p.poly, 0.8);
+      if (!roof || !pathPoly(ctx, view, roof, true)) continue;
+      let cx = 0, cy = 0;
+      for (const q of p.poly) { cx += q[0] / p.poly.length; cy += q[1] / p.poly.length; }
+      ctx.fillStyle = p.court && toneAt(cx, cy) < 0.42
+        ? P.roofCourt
+        : P.roof[Math.min(P.roof.length - 1, (toneAt(cx, cy) * P.roof.length) | 0)];
+      ctx.fill();
+      ctx.stroke();
+    }
   }
 
   // 4. 道路：由细到粗（巷 → 主街 → 主干/官道）
