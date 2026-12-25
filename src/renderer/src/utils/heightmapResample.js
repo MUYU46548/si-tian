@@ -33,7 +33,8 @@ export const MAX_RESAMPLE_CELLS = 400000;
 /** 连续量通道（双线性插值）；其余（`biome` 等分类量）走最近邻 */
 // 2026-12-24：Pop/专题的肥力/农业/宜居/承载也是连续量（0..100），走插值；
 // 土壤与流域是分类编码，继续走最近邻（见下方分类量循环）。
-const CONTINUOUS_CHANNELS = ['h', 'temp', 'prec', 'soilFertility', 'agri', 'habitability', 'popCapacity'];
+// 2026-12-25：植被覆盖「veg」也是连续量（0..100）→ 走插值；柯本气候「koppen」是分类编码 → 自动落最近邻。
+const CONTINUOUS_CHANNELS = ['h', 'temp', 'prec', 'soilFertility', 'agri', 'habitability', 'popCapacity', 'veg'];
 
 /** 会被丢弃的运行期键（按旧网格建立，搬过去只会指向错误的格子） */
 const RUNTIME_KEYS = ['_spatialIndex', '_nearestCache', '_rasterCache'];

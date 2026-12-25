@@ -5317,6 +5317,7 @@ export function createScenarioEditingModule(ctx) {
       soil: hm.soil, soilFertility: hm.soilFertility,
       basin: hm.basin, basinCount: hm.basinCount, basinInfo: hm.basinInfo,
       agri: hm.agri, habitability: hm.habitability, popCapacity: hm.popCapacity,
+      koppen: hm.koppen, veg: hm.veg,
     };
     // ── P0-3（2026-10-25）：这里以前是 `deriveLayers(hm.h, pts, null, null)` ─────────
     // 后果：这次“重算派生图层”把纬度当 0、离岸距离当 100 → 温度只剩赤道基准 + 海拔惩罚，
@@ -5338,7 +5339,8 @@ export function createScenarioEditingModule(ctx) {
     // 只换温度降水、专题图仍是旧值，用户会看到两张互相打架的图。
     const pop = buildPopThemes({
       h: hm.h, grid: hm.grid,
-      temp: derived.temperature, prec: derived.precipitation, biome: derived.biome,
+      temp: derived.temperature, prec: derived.precipitation, moisture: derived.moisture,
+      biome: derived.biome,
       lakes: hm.lakes, river: hm.river,
       latitudeSpanDeg: climate.latitudeSpanDeg,
     });
@@ -5348,6 +5350,7 @@ export function createScenarioEditingModule(ctx) {
       basin: plainPop(pop.basin), basinCount: pop.basinCount, basinInfo: pop.basinInfo,
       agri: plainPop(pop.agri), habitability: plainPop(pop.habitability),
       popCapacity: plainPop(pop.popCapacity),
+      koppen: plainPop(pop.koppen), veg: plainPop(pop.veg),
     };
     // 省口径汇总：有 provinceOf 才重算（老项目没有就保持原样，不伪造省字段）。
     const bmNow = baseMaps.value[baseMapKey];

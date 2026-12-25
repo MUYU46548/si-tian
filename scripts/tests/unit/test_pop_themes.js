@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Node 单元测试：Pop/专题（土壤 / 流域 / 农业潜力 / 宜居度）—— 2026-12-24
+ * Node 单元测试：自然地理专题（土壤 / 流域 / 农业潜力 / 宜居度）—— 2026-12-24
+ *              + 柯本气候 / 生物群系 / 植被覆盖 —— 2026-12-25
  *
  * 口径来源：`build/round-1223-planetforge/manual-text.txt` A5–A8（竞品手册，自写实现）。
  * 守八件事：
@@ -11,7 +12,10 @@
  *   p5 连续专题：农业/宜居有高低分布（不是全图同色）；
  *   p6 回退路径：只给 heightmap 也能重算（“重算派生图层”用）；
  *   p7 渲染：四档海格平海色、陆格上色、分类/连续图例、图层分类函数；
- *   p8 接线闸门：scenario / scenarioEditing / ScenarioMap / overlays / resample。
+ *   p8 接线闸门：scenario / scenarioEditing / ScenarioMap / overlays / resample；
+ *   p9 柯本气候（A3）+ 植被覆盖（A9）：确定性 / 合法 / 分布跨得开 / 分类判据 / 名称表对齐；
+ *   p10 三档渲染：海格平海色、陆格上色、图例（带面积占比）/色带、调色板、图层清单；
+ *   p11 新三档接线：scenario / store / layerMode / resample。
  *
  * 用法：node scripts/tests/unit/test_pop_themes.js
  */
@@ -252,6 +256,100 @@ const read = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
     assert(/soilFertility', 'agri', 'habitability', 'popCapacity'/.test(rs), 'resample 没把连续专题纳入插值');
     assert(/maxV > 65535/.test(rs), 'resample 没按流域编号选容器（>255 会被 Uint8 截断）');
     return '五处接线齐全';
+  });
+
+  check('p9 柯本气候 + 植被覆盖：确定性 / 合法 / 分布 / 判据 / 名称表对齐', () => {
+    const eq = (a, b) => JSON.stringify(Array.from(a)) === JSON.stringify(Array.from(b));
+    assert(eq(res.koppen, res2.koppen) && eq(res.veg, res2.veg), '柯本/植被两次不一致');
+    assert(DEFS.BIOME_THEME_NAMES.length === HM.BIOME_KEYS.length, 'BIOME_THEME_NAMES 长度与 BIOME_KEYS 不一致');
+    assert(DEFS.BIOME_THEME_NAMES[HM.biomeKeyIndex('taiga')] === '针叶林'
+      && DEFS.BIOME_THEME_NAMES[HM.biomeKeyIndex('alpine')] === '高山'
+      && DEFS.BIOME_THEME_NAMES[HM.biomeKeyIndex('mediterranean')] === '地中海灌丛', '群系中文名与 BIOME_KEYS 下标错位');
+    assert(DEFS.KOPPEN_KEYS[0] === 'none' && DEFS.KOPPEN_KEYS.indexOf('Af') > 0, 'KOPPEN_KEYS 缺类');
+    // 合法：海/湖为零；陆格柯本 1..N-1、植被 0..100
+    let bad = 0, vegLo = 100, vegHi = 0;
+    for (let i = 0; i < n; i++) {
+      const land = terrain.land[i] === 1 && terrain.lake[i] !== 1;
+      if (!land) { if (res.koppen[i] !== 0 || res.veg[i] !== 0) bad++; continue; }
+      if (!(res.koppen[i] >= 1 && res.koppen[i] < DEFS.KOPPEN_TYPES.length)) bad++;
+      if (res.veg[i] < 0 || res.veg[i] > 100) bad++;
+      if (res.veg[i] < vegLo) vegLo = res.veg[i];
+      if (res.veg[i] > vegHi) vegHi = res.veg[i];
+    }
+    assert(bad === 0, `柯本/植被有 ${bad} 格越界或海湖没清零`);
+    // 分布：至少 5 个气候带；占比合计 ≈ 100；植被跨得开
+    const present = res.stats.koppenCounts.filter((c, i) => i > 0 && c > 0).length;
+    assert(present >= 5, `只有 ${present} 个气候带（应 ≥ 5）`);
+    const shareSum = res.stats.koppenShare.reduce((a, b) => a + b, 0);
+    assert(Math.abs(shareSum - 100) <= 1.5, `气候带占比合计 ${shareSum} 不像 100%`);
+    assert(vegHi - vegLo >= 50, `植被覆盖跨度过小：${vegLo}..${vegHi}`);
+    assert(res.stats.meanVeg > 5 && res.stats.meanVeg < 95, `植被均值不合理：${res.stats.meanVeg}`);
+    // 判据直查（温度带 × 湿度 × 群系）
+    const K = PT.classifyKoppenKey;
+    assert(K(25, 0.8, 'tropical_rainforest') === 'Af' && K(25, 0.5, 'tropical_seasonal') === 'Am'
+      && K(25, 0.3, 'savanna') === 'Aw', 'A 热带亚类不对');
+    assert(K(25, 0.1, 'hot_desert') === 'BWh' && K(10, 0.1, 'cold_desert') === 'BWk'
+      && K(25, 0.19, 'savanna') === 'BSh' && K(5, 0.19, 'grassland') === 'BSk', 'B 干旱亚类不对');
+    assert(K(15, 0.3, 'mediterranean') === 'Csa' && K(15, 0.5, 'temperate_deciduous') === 'Cfa'
+      && K(15, 0.8, 'temperate_rainforest') === 'Cfb' && K(15, 0.25, 'grassland') === 'Cw', 'C 温带亚类不对');
+    assert(K(5, 0.6, 'taiga') === 'Df' && K(5, 0.3, 'grassland') === 'Ds', 'D 冷温带亚类不对');
+    assert(K(-2, 0.5, 'tundra') === 'ET' && K(-20, 0.5, 'glacier') === 'EF' && K(5, 0.5, 'alpine') === 'H', 'E 极地高山不对');
+    // 回退路径（无 moisture）也要有柯本
+    const fb = PT.buildPopThemes({ h: terrain.h, grid, temp: derived.temperature, prec: derived.precipitation, biome: derived.biome, seaLevel: terrain.seaLevel, latitudeSpanDeg: climate.latitudeSpanDeg });
+    assert(fb.koppen.some((v) => v > 0), '回退路径（无 moisture）柯本全是 0');
+    return `${present} 个气候带 · 占比合计 ${shareSum}% · 植被 ${vegLo}..${vegHi}（均值 ${res.stats.meanVeg}）`;
+  });
+
+  check('p10 三档渲染：海格平海色 / 陆格上色 / 图例 / 调色板 / 图层清单', () => {
+    const sea = HR.FLAT_SEA_RGB;
+    const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+    const hm = {
+      h: [30, 30, 30, 12, 30],
+      koppen: [9, 1, 0, 9, 14],
+      biome: [4, 7, 0, 4, 14],
+      veg: [80, 10, 0, 60, 30],
+      grid: { cellsX: 5, cellsY: 1, spacing: 10, points: [[0, 0], [10, 0], [20, 0], [30, 0], [40, 0]] },
+    };
+    for (const kind of ['koppen', 'biome', 'veg']) {
+      const pal = L.layerPaletteFor(hm, kind);
+      assert(same(HR.cellColor(kind, 3, hm, pal, {}), sea), `${kind} 海格没有用平海色`);
+      assert(!same(HR.cellColor(kind, 0, hm, pal, {}), sea), `${kind} 陆格被画成海色`);
+      assert(L.isPopThemeLayer(kind) && L.isFilledBaseLayer(kind) && L.isAnyRasterLayer(kind), `${kind} 图层分类漏了`);
+      assert(!L.isRasterBaseLayer(kind), `${kind} 不该算地形底图`);
+    }
+    assert(same(HR.cellColor('koppen', 2, hm, null, {}), sea), '柯本 0（水/湖）没走海色');
+    assert(!same(HR.cellColor('koppen', 0, hm, null, {}), HR.cellColor('koppen', 1, hm, null, {})), '两个气候带同色');
+    assert(!same(HR.cellColor('biome', 0, hm, null, {}), HR.cellColor('biome', 1, hm, null, {})), '两种群系同色');
+    assert(!same(HR.cellColor('veg', 1, hm, null, {}), HR.cellColor('veg', 0, hm, null, {})), '植被高低同色');
+    assert(L.layerPaletteFor(hm, 'koppen').length === DEFS.KOPPEN_TYPES.length, '柯本调色板长度不对');
+    assert(L.layerPaletteFor(hm, 'biome').length === DEFS.BIOME_THEME_NAMES.length, '群系调色板长度不对');
+    const kl = HR.layerLegendInfo('koppen', hm);
+    assert(kl && kl.swatches.length === 3 && kl.swatches.every((s) => /%$/.test(s.label)), '柯本图例缺面积占比');
+    const bl = HR.layerLegendInfo('biome', hm);
+    assert(bl && bl.swatches.length === 3 && /热带雨林/.test(bl.swatches.map((s) => s.label).join('|')), '群系图例缺中文名');
+    const vl = HR.layerLegendInfo('veg', hm);
+    assert(vl && vl.stops.length >= 5 && vl.ticks.length >= 3, '植被图例缺色带/刻度');
+    for (const id of ['koppen', 'biome', 'veg']) {
+      const def = L.LAYER_MODES.find((m) => m.id === id);
+      assert(def && def.group === '专题' && def.needsHeight === true, `${id} 没进专题图层清单`);
+    }
+    return '三档海陆 / 图例 / 调色板 / 图层清单全过';
+  });
+
+  check('p11 新三档接线：scenario / store / layerMode / resample', () => {
+    const scenario = read(path.join(GEN, 'scenario.js'));
+    const store = read(path.join(ROOT, 'src', 'renderer', 'src', 'store', 'geodataModules', 'scenarioEditing.js'));
+    const rs = read(path.join(U, 'heightmapResample.js'));
+    const lm = read(path.join(SRC, 'scenario', 'layerMode.js'));
+    assert(/koppen: plain\(pop\.koppen\)/.test(scenario) && /veg: plain\(pop\.veg\)/.test(scenario), 'scenario.js 没把柯本/植被写进 heightmap');
+    assert(/moisture: derived\.moisture/.test(scenario), 'scenario.js 没把湿度传给 buildPopThemes');
+    assert(/koppen: hm\.koppen, veg: hm\.veg/.test(store), 'deriveAllLayers 的 oldPop 没带柯本/植被（撤销回不去）');
+    assert(/koppen: plainPop\(pop\.koppen\), veg: plainPop\(pop\.veg\)/.test(store), 'deriveAllLayers 的 popFields 没写柯本/植被');
+    assert(/moisture: derived\.moisture/.test(store), 'deriveAllLayers 没把湿度传给 buildPopThemes');
+    assert(/koppenPalette, biomePalette/.test(lm) && /k === 'koppen'\) return koppenPalette\(\)/.test(lm), 'layerMode 没接柯本/群系调色板');
+    assert(/CONTINUOUS_CHANNELS = \[[^\]]*'popCapacity', 'veg'\]/.test(rs), 'resample 没把植被纳入插值');
+    assert(!/CONTINUOUS_CHANNELS = \[[^\]]*'koppen'/.test(rs), 'koppen 是分类编码，不该走插值');
+    return '四处接线齐全';
   });
 
   const fails = results.filter((r) => !r.ok);

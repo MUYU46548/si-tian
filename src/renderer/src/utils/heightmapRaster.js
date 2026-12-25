@@ -24,6 +24,7 @@ import { CHANNEL_KEYS, CHANNEL_UNASSIGNED_HEX } from './heightmapChannels';
 import { buildSeaDepth } from './seaDepth';
 import {
   SOIL_TYPES, AGRI_RAMP, HABITABILITY_RAMP, OUTLET_TYPE_LABELS, POP_THEME_LABELS,
+  KOPPEN_TYPES, BIOME_THEME_NAMES, VEG_RAMP,
 } from './popThemeDefs';
 // 🔴 2026-11-29：浮雕色带**唯一定义**搬到 `landmassRelief.js`（那里同时拥有造陆面板那份）。
 //    本文件不再自带一份同名常量 —— 11-28 就是因为两份同名 `RELIEF_LAND_STOPS`，
@@ -111,6 +112,9 @@ export const PREC_RAMP = ['#fff7bc', '#fee391', '#fec44f', '#c7e9b4', '#7fcdbb',
 const SOIL_RGB = SOIL_TYPES.map((t) => hexToRgb(t.color));
 const AGRI_RGB = AGRI_RAMP.map(hexToRgb);
 const HABITABILITY_RGB = HABITABILITY_RAMP.map(hexToRgb);
+// 自然地理专题（2026-12-25）：柯本气候 / 生物群系（分类，颜色同表）/ 植被覆盖（色带）
+const KOPPEN_RGB = KOPPEN_TYPES.map((t) => hexToRgb(t.color));
+const VEG_RGB = VEG_RAMP.map(hexToRgb);
 
 /**
  * 气温专题图的**取值域**（2026-12-09，用户：“第三张红红的是什么鬼图？掉岩浆了？”）。
@@ -252,6 +256,61 @@ export function layerLegendInfo(kind, hm) {
       ticks: [{ t: 0, label: '低' }, { t: 0.5, label: '中' }, { t: 1, label: '高' }],
     };
   }
+  if (kind === 'koppen') {
+    // 柯本气候（A3）：图例列各气候带 + 陆地面积占比（手册要求「统计陆地面积占比」）
+    const arr = hm && hm.koppen;
+    if (!arr || !arr.length) return null;
+    const h = hm && hm.h;
+    const counts = new Array(KOPPEN_TYPES.length).fill(0);
+    let total = 0;
+    for (let i = 0; i < arr.length; i++) {
+      if (h && h.length > i && Number(h[i]) < RASTER_SEA_LEVEL) continue;
+      const v = arr[i] | 0;
+      if (v > 0 && v < KOPPEN_TYPES.length) { counts[v]++; total++; }
+    }
+    if (!total) return null;
+    const rows = [];
+    for (let i = 1; i < KOPPEN_TYPES.length; i++) {
+      if (!counts[i]) continue;
+      rows.push({
+        color: KOPPEN_TYPES[i].color,
+        label: `${KOPPEN_TYPES[i].name} ${Math.round((counts[i] / total) * 100)}%`,
+        count: counts[i],
+      });
+    }
+    rows.sort((a, b) => b.count - a.count);
+    return { kind, title: POP_THEME_LABELS.koppen, unit: '', swatches: rows.map((r) => ({ color: r.color, label: r.label })) };
+  }
+  if (kind === 'biome') {
+    // 生物群系（A4）：颜色取 `BIOME_RGB`（与卫星影像同表），名字取 `BIOME_THEME_NAMES`
+    const arr = hm && hm.biome;
+    if (!arr || !arr.length) return null;
+    const counts = new Array(BIOME_THEME_NAMES.length).fill(0);
+    let total = 0;
+    for (let i = 0; i < arr.length; i++) {
+      const v = arr[i] | 0;
+      if (v > 0 && v < BIOME_THEME_NAMES.length) { counts[v]++; total++; }
+    }
+    if (!total) return null;
+    const rows = [];
+    for (let i = 1; i < BIOME_THEME_NAMES.length; i++) {
+      if (!counts[i]) continue;
+      rows.push({
+        color: rgbToHex(BIOME_RGB[i] || FLAT_SEA_RGB),
+        label: `${BIOME_THEME_NAMES[i]} ${Math.round((counts[i] / total) * 100)}%`,
+        count: counts[i],
+      });
+    }
+    rows.sort((a, b) => b.count - a.count);
+    return { kind, title: POP_THEME_LABELS.biome, unit: '', swatches: rows.map((r) => ({ color: r.color, label: r.label })) };
+  }
+  if (kind === 'veg') {
+    return {
+      kind, title: POP_THEME_LABELS.veg, unit: '',
+      stops: VEG_RAMP.slice(),
+      ticks: [{ t: 0, label: '裸岩' }, { t: 0.5, label: '草原' }, { t: 1, label: '密林' }],
+    };
+  }
   return null;
 }
 
@@ -386,6 +445,16 @@ function hslToRgb(h, s, l) {
 /** 土壤分类调色板（下标 0 = 水体/无土） */
 export function soilPalette() {
   return SOIL_RGB;
+}
+
+/** 柯本气候分类调色板（下标 0 = 水体；1.. = `KOPPEN_TYPES` 顺序） */
+export function koppenPalette() {
+  return KOPPEN_RGB;
+}
+
+/** 生物群系调色板（下标 = `heightMath.BIOME_KEYS` 顺序；0 = 海洋） */
+export function biomePalette() {
+  return BIOME_RGB;
 }
 
 /**
@@ -545,8 +614,22 @@ export function cellColor(kind, i, hm, palette, ctx) {
   }
   // ── Pop/专题（2026-12-24）：土壤 / 流域 / 农业潜力 / 宜居度 ────────────────────
   // 与气温/降水同一条口径：只给陆地上色，海面平海色（`FLAT_SEA_RGB`）。
-  if (kind === 'soil' || kind === 'basin' || kind === 'agri' || kind === 'habitability') {
+  if (kind === 'soil' || kind === 'basin' || kind === 'agri' || kind === 'habitability'
+    || kind === 'koppen' || kind === 'biome' || kind === 'veg') {
     if (hm.h && hm.h[i] < RASTER_SEA_LEVEL) return FLAT_SEA_RGB;
+    // 柯本气候 / 生物群系（2026-12-25）：分类档，0 = 水/无 → 平海色
+    if (kind === 'koppen' || kind === 'biome') {
+      const arr = kind === 'koppen' ? hm.koppen : hm.biome;
+      const v = arr ? (arr[i] | 0) : 0;
+      if (!v) return FLAT_SEA_RGB;
+      const fixed = kind === 'koppen' ? KOPPEN_RGB : BIOME_RGB;
+      return (palette && palette[v]) || fixed[v] || FLAT_SEA_RGB;
+    }
+    // 植被覆盖：0..100 连续量 → 色带
+    if (kind === 'veg') {
+      const v = hm.veg ? (Number(hm.veg[i]) || 0) : 0;
+      return sampleRamp(VEG_RGB, clamp01(v / 100));
+    }
     if (kind === 'soil') {
       const arr = hm.soil;
       const v = arr ? (arr[i] | 0) : 0;
@@ -1011,6 +1094,9 @@ export function buildHeightmapRaster(hm, kind, opts) {
         : kind === 'basin' ? hm.basin
           : kind === 'agri' ? hm.agri
             : kind === 'habitability' ? hm.habitability
+              : kind === 'koppen' ? hm.koppen
+                : kind === 'biome' ? hm.biome
+                  : kind === 'veg' ? hm.veg
       : (CHANNEL_KEYS.indexOf(kind) >= 0) ? hm[kind]
         : hm.h;
   if (!values || !values.length) return null;

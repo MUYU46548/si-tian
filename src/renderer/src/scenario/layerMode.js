@@ -20,7 +20,7 @@
 // 唯一的例外是 `buildChannelPalette`（纯函数，取自 `utils/heightmapRaster.js`）——
 // 通道图层的调色板只有那一份实现，这里只是“该取哪张列表”的路由。
 
-import { buildChannelPalette, soilPalette, basinPalette } from '../utils/heightmapRaster';
+import { buildChannelPalette, soilPalette, basinPalette, koppenPalette, biomePalette } from '../utils/heightmapRaster';
 import { POP_THEME_IDS } from '../utils/popThemeDefs';
 
 /**
@@ -114,6 +114,30 @@ export const LAYER_MODES = Object.freeze([
     short: '宜居',
     group: '专题',
     title: '宜居度 —— 专题图：兼顾气候、水源、地形与土壤的长期定居舒适度',
+    needsHeight: true,
+  },
+  {
+    id: 'koppen',
+    name: '柯本气候',
+    short: '柯本',
+    group: '专题',
+    title: '柯本气候 —— 专题图：按热带 A / 干旱 B / 温带 C / 冷温带 D / 极地高山 E 五类细分气候带（年值简化），图例带陆地面积占比',
+    needsHeight: true,
+  },
+  {
+    id: 'biome',
+    name: '生物群系',
+    short: '群系',
+    group: '专题',
+    title: '生物群系 —— 专题图：雨林 / 季雨林 / 稀树草原 / 荒漠 / 落叶林 / 针叶林 / 苔原 / 冰盖等 15 类自然带',
+    needsHeight: true,
+  },
+  {
+    id: 'veg',
+    name: '植被覆盖',
+    short: '植被',
+    group: '专题',
+    title: '植被覆盖 —— 专题图：从荒漠裸岩到密林的植被浓密程度（0–100）',
     needsHeight: true,
   },
   {
@@ -214,7 +238,7 @@ export function isChannelLayer(id) {
   return k === 'culture' || k === 'religion';
 }
 
-/** Pop/专题四档（土壤 / 流域 / 农业潜力 / 宜居度）：不填省色、要画栅格，但不是地形底图 */
+/** 自然地理专题七档（土壤 / 流域 / 农业潜力 / 宜居度 / 柯本气候 / 生物群系 / 植被覆盖）：不填省色、要画栅格，但不是地形底图 */
 export function isPopThemeLayer(id) {
   return POP_THEME_IDS.indexOf(String(id || '')) >= 0;
 }
@@ -234,12 +258,14 @@ export function channelPaletteFor(hm, id) {
 }
 
 /**
- * 分类专题的调色板：文化/宗教（通道元数据）与土壤/流域（固定/按数量生成）。
- * 连续专题（气温/降水/农业/宜居）不走这里，返回 null。
+ * 分类专题的调色板：文化/宗教（通道元数据）与土壤/流域/柯本气候/生物群系（固定/按数量生成）。
+ * 连续专题（气温/降水/农业/宜居/植被覆盖）不走这里，返回 null。
  */
 export function layerPaletteFor(hm, id) {
   const k = String(id || '');
   if (k === 'soil') return soilPalette();
+  if (k === 'koppen') return koppenPalette();
+  if (k === 'biome') return biomePalette();
   if (k === 'basin') {
     const count = hm && (Number(hm.basinCount) || (Array.isArray(hm.basinInfo) ? hm.basinInfo.length : 0));
     return basinPalette(count || 0);

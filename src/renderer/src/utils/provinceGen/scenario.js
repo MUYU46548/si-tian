@@ -177,6 +177,7 @@ export function buildScenarioPayload(o) {
     cells, terrain,
     temp: derived.temperature,
     prec: derived.precipitation,
+    moisture: derived.moisture,
     biome: derived.biome,
     lakes: lakeClimate.lakes,
     latitudeSpanDeg: climate.latitudeSpanDeg,
@@ -229,6 +230,9 @@ export function buildScenarioPayload(o) {
     agri: plain(pop.agri),
     habitability: plain(pop.habitability),
     popCapacity: plain(pop.popCapacity),
+    // 2026-12-25（手册 A3/A9）：柯本气候带（下标 = KOPPEN_TYPES）与植被覆盖 0..100
+    koppen: plain(pop.koppen),
+    veg: plain(pop.veg),
     // 纬度跨度随这份高度图落盘：之后“重算派生图层”按同一个跨度算，
     // 否则“生成时 ±60°、重算时 ±90°”会让用户以为地形自己变了（静默不一致）。
     climateSpec: { latitudeSpanDeg: climate.latitudeSpanDeg },

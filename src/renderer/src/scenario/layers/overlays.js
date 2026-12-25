@@ -250,10 +250,11 @@ export function createOverlayLayers() {
     c.restore();
   }
 
-  /** 分类图例（土壤 / 流域）：色块 + 名称；与连续色带共用 `layerLegendInfo` 出口 */
+  /** 分类图例（土壤 / 流域 / 柯本气候 / 生物群系）：色块 + 名称；与连续色带共用 `layerLegendInfo` 出口 */
   function drawSwatchLegend(c, view, info) {
     const rowH = 15;
-    const shown = info.swatches.slice(0, 10);
+    // 16 行封顶：柯本气候 15 类 / 生物群系 15 类要能全列出来（原先 10 行会把末尾几类截掉）
+    const shown = info.swatches.slice(0, 16);
     c.font = '11px "PingFang SC", sans-serif';
     let maxW = 60;
     for (const r of shown) maxW = Math.max(maxW, c.measureText(String(r.label || '')).width);

@@ -1,14 +1,16 @@
-// utils/provinceGen/popThemes.js — Pop/专题的数据层（2026-12-24）
+// utils/provinceGen/popThemes.js — 自然地理专题的数据层（2026-12-24；12-25 补柯本气候 / 群系 / 植被）
 //
-// 产出四张专题图的逐格数据 + 人口承载：
+// 产出七张专题图的逐格数据 + 人口承载：
 //   · soil          土壤类型（下标 = `utils/popThemeDefs.js#SOIL_TYPES`）
 //   · soilFertility 肥力 0..100
 //   · basin         流域编号（0 = 海；1..basinCount = 汇入同一出口的陆格）
 //   · agri          农业潜力 0..100
 //   · habitability  宜居度 0..100
 //   · popCapacity   人口承载 0..100
+//   · koppen        柯本气候带（下标 = `utils/popThemeDefs.js#KOPPEN_TYPES`；0 = 水/湖）
+//   · veg           植被覆盖 0..100
 //
-// 口径来源：`build/round-1223-planetforge/manual-text.txt` A5–A8（竞品手册，只抄口径，
+// 口径来源：`build/round-1223-planetforge/manual-text.txt` A3–A9（竞品手册，只抄口径，
 // 不复制源码 —— 竞品仓库是 PolyForm Noncommercial 1.0.0）。
 //
 // 两种入口：
@@ -18,7 +20,8 @@
 //
 // 纯函数、确定性、无 DOM；输出 TypedArray（落盘由调用方 `plain()` 成普通数组）。
 
-import { SOIL_KEYS, SOIL_FERTILITY } from '../popThemeDefs.js';
+import { SOIL_KEYS, SOIL_FERTILITY, KOPPEN_KEYS } from '../popThemeDefs.js';
+import { BIOME_KEYS } from '../heightMath.js';
 
 const BIOME = Object.freeze({
   ocean: 0, hot_desert: 1, cold_desert: 2, savanna: 3, grassland: 4,
@@ -31,9 +34,54 @@ const SOIL = Object.freeze(
   SOIL_KEYS.reduce((acc, key, i) => { acc[key] = i; return acc; }, {}),
 );
 
+const KOPPEN = Object.freeze(
+  KOPPEN_KEYS.reduce((acc, key, i) => { acc[key] = i; return acc; }, {}),
+);
+
+/** 各生物群系的植被覆盖基准（0..100；手册 A9「森林 / 草原 / 灌丛 / 荒漠裸岩」） */
+const VEG_BASE = Object.freeze({
+  ocean: 0, hot_desert: 4, cold_desert: 8, savanna: 36, grassland: 55,
+  tropical_seasonal: 72, temperate_deciduous: 80, tropical_rainforest: 96,
+  temperate_rainforest: 90, taiga: 70, tundra: 24, glacier: 0, wetland: 85,
+  mediterranean: 46, alpine: 15, beach: 3,
+});
+
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
 const round1 = (v) => Math.round(v * 10) / 10;
+
+/**
+ * 柯本气候带 key（年值简化；2026-12-25）。
+ *
+ * 输入：年均温 `t`（°C）、湿度 `m`（0..1，与群系模型同一口径）、群系 key。
+ * 判据与 `heightMath.classifyBiomeModel` 的阈值同源（A/B/C/D 的界线就是「温 × 湿」那几条），
+ * 所以同一格在「柯本气候」与「生物群系」两张图上不会一个说沙漠一个说雨林。
+ *
+ * ⚠ 只有年值、没有月值：**未分 w/s 季节型**（柯本的夏干/冬干亚型判不了），
+ *   只按温度带 × 湿度细分 —— 图例与图名都写「年值简化」。
+ */
+export function classifyKoppenKey(t, m, biomeKey) {
+  if (biomeKey === 'glacier') return 'EF';
+  if (biomeKey === 'alpine') return 'H';
+  if (t < -10) return 'EF';
+  if (t < 1.5) return 'ET';
+  // B 干旱：湿度低于群系模型的「草原」线（0.22）/「荒漠」线（0.16）
+  if (m < 0.16) return t >= 20 ? 'BWh' : 'BWk';
+  if (m < 0.22) return t >= 20 ? 'BSh' : 'BSk';
+  if (t >= 20) {
+    if (m >= 0.62) return 'Af';
+    if (m >= 0.42) return 'Am';
+    return 'Aw';
+  }
+  if (t >= 13) {
+    if (m < 0.27) return 'Cw';
+    if (m < 0.42) return 'Csa';
+    if (m < 0.68) return 'Cfa';
+    return 'Cfb';
+  }
+  // 1.5 ≤ t < 13 → D 冷温带
+  return m >= 0.46 ? 'Df' : 'Ds';
+}
 
 /** 取格心坐标（优先 cells.centroid，其次 grid.points） */
 function makePointOf(cells, grid) {
@@ -325,12 +373,15 @@ export function buildPopThemes(o = {}) {
       soil: new Uint8Array(n), soilFertility: new Uint8Array(n),
       basin: new Uint32Array(n), basinCount: 0, basinInfo: [],
       agri: new Uint8Array(n), habitability: new Uint8Array(n), popCapacity: new Uint8Array(n),
+      koppen: new Uint8Array(n), veg: new Uint8Array(n),
       stats: { reason, cells: n },
     };
   };
   if (!h || !h.length || !temp || !prec || !biome) return empty('missing-input');
   const n = h.length;
   if (temp.length < n || prec.length < n || biome.length < n) return empty('length-mismatch');
+  // 湿度（0..1）：二维气候模型给的连续量；老数据/回退路径没有 → 由降水标尺反推（prec 100 ≈ 0.63）
+  const moisture = o.moisture && o.moisture.length >= n ? o.moisture : null;
 
   const seaLevel = num(o.seaLevel, terrain && terrain.seaLevel != null ? terrain.seaLevel : 20);
   const span = Number.isFinite(Number(o.latitudeSpanDeg)) && Number(o.latitudeSpanDeg) > 0
@@ -443,9 +494,12 @@ export function buildPopThemes(o = {}) {
   const agri = new Uint8Array(n);
   const habitability = new Uint8Array(n);
   const popCapacity = new Uint8Array(n);
+  const koppen = new Uint8Array(n);
+  const veg = new Uint8Array(n);
   const soilCounts = new Array(SOIL_KEYS.length).fill(0);
+  const koppenCounts = new Array(KOPPEN_KEYS.length).fill(0);
   let landCells = 0, lakeCells = 0, riverCells = 0;
-  let sumFert = 0, sumAgri = 0, sumHab = 0, sumCap = 0;
+  let sumFert = 0, sumAgri = 0, sumHab = 0, sumCap = 0, sumVeg = 0;
 
   for (let i = 0; i < n; i++) {
     if (land[i] !== 1) continue;
@@ -491,6 +545,21 @@ export function buildPopThemes(o = {}) {
     fert = clamp(fert, 0, 1);
     soilFertility[i] = Math.round(fert * 100);
 
+    // ── 柯本气候带（A3）：年温 + 湿度 + 群系 ──────────────────────────────
+    const bKey = BIOME_KEYS[biome[i] | 0] || '';
+    const moist = moisture ? clamp(num(moisture[i], 0), 0, 1) : clamp(pr / 158, 0, 1);
+    const kIdx = KOPPEN[classifyKoppenKey(t, moist, bKey)] || 0;
+    koppen[i] = kIdx;
+    koppenCounts[kIdx]++;
+
+    // ── 植被覆盖（A9）：群系基准 × 肥力 + 水源 − 坡度 ─────────────────────
+    const vegBase = VEG_BASE[bKey] != null ? VEG_BASE[bKey] : 40;
+    const vegVal = clamp(
+      vegBase * (0.55 + 0.45 * fert) + (isRiver ? 6 : 0) + (lakeNear ? 3 : 0) - sl * 12,
+      0, 100,
+    );
+    veg[i] = Math.round(vegVal);
+
     // ── 农业潜力（土壤肥力 + 积温 + 降水 + 坡度 + 海拔 + 水源）──────────────
     const tempSuit = Math.exp(-Math.pow((t - 15) / 14, 2));
     const precSuit = clamp((pr - 5) / 70, 0, 1);
@@ -533,6 +602,7 @@ export function buildPopThemes(o = {}) {
     info.cells += 1;
 
     sumFert += fert; sumAgri += agriVal; sumHab += habVal; sumCap += popCapacity[i] / 100;
+    sumVeg += vegVal / 100;
   }
 
   for (const info of infoList) info.area = Math.round(info.area * 100) / 100;
@@ -547,14 +617,19 @@ export function buildPopThemes(o = {}) {
   return {
     soil, soilFertility, basin: basinOut, basinCount: basinInfo.length, basinInfo,
     agri, habitability, popCapacity,
+    koppen, veg,
     stats: {
       cells: n, landCells, lakeCells, riverCells,
       basinCount: basinInfo.length, outletCounts,
       soilCounts,
+      koppenCounts,
+      // 各气候带占陆地面积比（%，按格数；图例与测试共用）
+      koppenShare: koppenCounts.map((c) => Math.round((c / denom) * 1000) / 10),
       meanFertility: Math.round((sumFert / denom) * 1000) / 10,
       meanAgri: Math.round((sumAgri / denom) * 1000) / 10,
       meanHabitability: Math.round((sumHab / denom) * 1000) / 10,
       meanPopCapacity: Math.round((sumCap / denom) * 1000) / 10,
+      meanVeg: Math.round((sumVeg / denom) * 1000) / 10,
     },
   };
 }
