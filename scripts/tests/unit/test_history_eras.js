@@ -13,6 +13,8 @@
  *   h6 项目自带纯函数复核：computeEraChanges 对 changed 省全 explicit；
  *      validateEvent/findConflicts 无 error/warning（含年份越界/冲突关系）
  *   h7 边界：eras=1 无易主/无战争；小地图 4 省 2 国不崩；无主省（owner0=-1）不进 ownership
+ *   h8 300 省/20 势力 seed 7：3 代出现灭亡（annexedPolities≥1、有“灭国战”标题、不能全灭）
+ *   h9 弱国会被吞并：原始小势力可灭亡（不只是新势力生灭）
  */
 'use strict';
 
@@ -267,6 +269,69 @@ async function main() {
       assert(Object.keys(era.ownership).length <= 10, 'ownership 不该冒出无主省');
     }
     return 'eras=1 / 4 省 2 国 / 无主省 都对';
+  });
+
+  check('h8 300 省/20 势力 seed 7：3 代出现灭亡（不是每代只 +1 新势力）', () => {
+    const C2 = 20, R2 = 15, P2 = C2 * R2, N2 = 20;
+    const adj2 = Array.from({ length: P2 }, () => new Set());
+    for (let y = 0; y < R2; y++) {
+      for (let x = 0; x < C2; x++) {
+        const p = y * C2 + x;
+        if (x + 1 < C2) { adj2[p].add(p + 1); adj2[p + 1].add(p); }
+        if (y + 1 < R2) { adj2[p].add(p + C2); adj2[p + C2].add(p); }
+      }
+    }
+    const pol2 = Array.from({ length: N2 }, (_, k) => ({ id: `cellpol_${k}`, name: `国${k}`, color: '#c4544a' }));
+    const own2 = new Int32Array(P2);
+    for (let p = 0; p < P2; p++) own2[p] = Math.floor((p % C2) / (C2 / N2));
+    const out2 = H.buildHistoryEras({
+      provinceCount: P2, adjacency: adj2, owner0: own2, polities: pol2,
+      provIdOf: (p) => `cellprov_${p}`,
+      eras: 3, eraSpan: 200, era0Start: 100, era0End: 300,
+      rng: mulberry32(7 + 13),
+      newPolityNames: Array.from({ length: 12 }, (_, i) => `新国${i + 1}`),
+      newPolityColor: () => '#8f8470',
+    });
+    const annexed = out2.eras.reduce((a, e) => a + (e.stats.annexedPolities || 0), 0);
+    assert(annexed >= 1, '300 省/20 势力/seed 7 三代内没有任何势力灭亡（又回到每代只 +1 新势力）');
+    const warTitles = out2.eras.flatMap((e) => (e.timelineEvents || []).filter((x) => x.type === 'war').map((x) => x.title || ''));
+    assert(warTitles.some((t) => /灭国战/.test(t)), '没有一场“灭国战”标题（灭亡在账本里看不出来）');
+    const finalOwners = new Set(Object.values(out2.eras[out2.eras.length - 1].ownership));
+    assert(finalOwners.size >= 10, `太狠：三代后只剩 ${finalOwners.size} 个势力`);
+    return `annexed=${annexed} / 存活=${finalOwners.size}`;
+  });
+
+  check('h9 弱国会被吞并：原始小势力可灭亡（不只是新势力生灭）', () => {
+    const C3 = 10, R3 = 10, P3 = C3 * R3;
+    const sizes3 = [30, 20, 15, 10, 8, 6, 4, 2, 2, 1, 1, 1];   // 合计 100
+    const adj3 = Array.from({ length: P3 }, () => new Set());
+    for (let y = 0; y < R3; y++) {
+      for (let x = 0; x < C3; x++) {
+        const p = y * C3 + x;
+        if (x + 1 < C3) { adj3[p].add(p + 1); adj3[p + 1].add(p); }
+        if (y + 1 < R3) { adj3[p].add(p + C3); adj3[p + C3].add(p); }
+      }
+    }
+    const pol3 = sizes3.map((_, k) => ({ id: `cellpol_${k}`, name: `国${k}`, color: '#c4544a' }));
+    const own3 = new Int32Array(P3);
+    let at = 0;
+    for (let k = 0; k < sizes3.length; k++) {
+      for (let j = 0; j < sizes3[k]; j++) own3[at++] = k;
+    }
+    const out3 = H.buildHistoryEras({
+      provinceCount: P3, adjacency: adj3, owner0: own3, polities: pol3,
+      provIdOf: (p) => `cellprov_${p}`,
+      eras: 3, eraSpan: 200, era0Start: 100, era0End: 300,
+      rng: mulberry32(20),
+      newPolityNames: ['新国甲', '新国乙', '新国丙'],
+      newPolityColor: () => '#8f8470',
+    });
+    const initial = new Set(pol3.map((p) => p.id));
+    const lastOwners = new Set(Object.values(out3.eras[out3.eras.length - 1].ownership));
+    const deadInit = [...initial].filter((id) => !lastOwners.has(id));
+    assert(deadInit.length >= 1, '原始小势力一个都没被吞并（只有新势力在生灭）');
+    assert(lastOwners.size >= 4, `小图太狠：三代后只剩 ${lastOwners.size} 个势力`);
+    return `原始灭亡 ${deadInit.length} / 存活 ${lastOwners.size}`;
   });
 
   // ── 源码闸门：store 接线（生成链必须真的调、真的写进同一条 undo）────────────

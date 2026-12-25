@@ -21,8 +21,11 @@ export const HISTORY_DEFAULTS = Object.freeze({
   eraSpan: 200,
   newPolitiesPerEra: 1,
   maxWarsPerEra: 12,
-  warsRatio: 0.15,
-  maxCessionsPerWar: 3,
+  warsRatio: 0.3,
+  targetSmallChance: 0.5,
+  maxCessionsPerWar: 5,
+  annexSize: 6,
+  annexChance: 0.5,
 });
 
 export const HISTORY_ROMANS = Object.freeze(['I', 'II', 'III', 'IV', 'V', 'VI']);
@@ -221,7 +224,23 @@ export function buildHistoryEras(o = {}) {
         // 至少败方要有省（两边都有省）
         const usable = edges.filter(([a, b]) => alive[a] && alive[b] && sizes[a] > 0 && sizes[b] > 0);
         if (!usable.length) break;
-        const [pa, pb] = usable[randIndex(rng, usable.length)];
+        // 2026-12-25（300 省/20 势力实测 20→21→22 从无灭亡）：一半的战争专门挑“最小邻接势力”
+        // 的边下手 —— 小国才会被反复割到 0；否则每场战争在 20 国里随机滚，谁都不会死。
+        let pa, pb;
+        if (rng.next() < HISTORY_DEFAULTS.targetSmallChance) {
+          let best = usable[0];
+          let bestMin = Infinity;
+          for (const e of usable) {
+            const m = Math.min(sizes[e[0]], sizes[e[1]]);
+            if (m < bestMin) { bestMin = m; best = e; }
+          }
+          pa = best[0];
+          pb = best[1];
+        } else {
+          const e = usable[randIndex(rng, usable.length)];
+          pa = e[0];
+          pb = e[1];
+        }
         // 大国略占优（6 成），也允许小国翻盘；不写死谁打谁
         let winner = pa, loser = pb;
         if (sizes[pa] < sizes[pb]) {
@@ -247,7 +266,8 @@ export function buildHistoryEras(o = {}) {
         lastWarEndYear = Math.max(lastWarEndYear, ey);
         const loserSize = sizes[loser];
         const cedeWant = 1 + randIndex(rng, HISTORY_DEFAULTS.maxCessionsPerWar);
-        const annex = loserSize <= cedeWant || (loserSize <= 4 && rng.next() < 0.5);
+        const annex = loserSize <= cedeWant
+          || (loserSize <= HISTORY_DEFAULTS.annexSize && rng.next() < HISTORY_DEFAULTS.annexChance);
         const cedeProvinces = annex
           ? (() => {
             const all = [];
@@ -256,7 +276,9 @@ export function buildHistoryEras(o = {}) {
           })()
           : takeRandom(border.filter((p) => provIds[p]), cedeWant, rng);
         if (!cedeProvinces.length) continue;
-        const warTitle = `${nameOf(winner)} × ${nameOf(loser)}：战争`;
+        const warTitle = annex
+          ? `${nameOf(winner)} × ${nameOf(loser)}：灭国战`
+          : `${nameOf(winner)} × ${nameOf(loser)}：战争`;
         for (const p of cedeProvinces) {
           owner[p] = winner;
           sizes[loser] -= 1;
