@@ -202,10 +202,11 @@ const read = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
       basinInfo: [{ id: 1, area: 10, cells: 1, outletType: 'sea' }, { id: 2, area: 5, cells: 1, outletType: 'lake' }],
       agri: [80, 10, 0, 80, 20],
       habitability: [80, 10, 0, 80, 20],
+      popCapacity: [80, 10, 0, 80, 20],
       temp: [15, 15, 15, 15, 15], prec: [50, 50, 50, 50, 50], biome: [4, 1, 0, 4, 11],
       grid: { cellsX: 5, cellsY: 1, spacing: 10, points: [[0, 0], [10, 0], [20, 0], [30, 0], [40, 0]] },
     };
-    for (const kind of ['soil', 'basin', 'agri', 'habitability']) {
+    for (const kind of ['soil', 'basin', 'agri', 'habitability', 'popcap']) {
       const pal = L.layerPaletteFor(hm, kind);
       assert(same(HR.cellColor(kind, 3, hm, pal, {}), sea), `${kind} 海格没有用平海色`);
       assert(!same(HR.cellColor(kind, 0, hm, pal, {}), sea), `${kind} 陆格被画成海色`);
@@ -220,6 +221,7 @@ const read = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
     // 连续：高值比低值更绿/更亮
     assert(!same(HR.cellColor('agri', 0, hm, null, {}), HR.cellColor('agri', 1, hm, null, {})), '农业高低同色');
     assert(!same(HR.cellColor('habitability', 0, hm, null, {}), HR.cellColor('habitability', 1, hm, null, {})), '宜居高低同色');
+    assert(!same(HR.cellColor('popcap', 0, hm, null, {}), HR.cellColor('popcap', 1, hm, null, {})), '人口承载高低同色');
     // 图例
     const soilLg = HR.layerLegendInfo('soil', hm);
     assert(soilLg && soilLg.swatches.length >= 3, '土壤图例缺分类色块');
@@ -228,8 +230,11 @@ const read = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
     const agriLg = HR.layerLegendInfo('agri', hm);
     assert(agriLg && agriLg.stops.length >= 5 && agriLg.ticks.length >= 3, '农业图例缺色带/刻度');
     assert(HR.layerLegendInfo('habitability', hm).stops.length >= 5, '宜居图例缺色带');
+    const popLg = HR.layerLegendInfo('popcap', hm);
+    assert(popLg && popLg.title === '人口承载' && popLg.stops.length >= 5 && popLg.ticks.length >= 3, '人口承载图例缺色带/刻度');
+    assert(DEFS.POPCAP_RAMP.length >= 5 && DEFS.POP_THEME_LABELS.popcap === '人口承载', '人口承载色带/标题定义缺');
     // 分类函数
-    for (const id of ['soil', 'basin', 'agri', 'habitability']) {
+    for (const id of ['soil', 'basin', 'agri', 'habitability', 'popcap']) {
       assert(L.isPopThemeLayer(id), `isPopThemeLayer 漏了 ${id}`);
       assert(L.isFilledBaseLayer(id), `isFilledBaseLayer 漏了 ${id}（会照填省色）`);
       assert(L.isAnyRasterLayer(id), `isAnyRasterLayer 漏了 ${id}（栅格不会画）`);
@@ -350,6 +355,18 @@ const read = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
     assert(/CONTINUOUS_CHANNELS = \[[^\]]*'popCapacity', 'veg'\]/.test(rs), 'resample 没把植被纳入插值');
     assert(!/CONTINUOUS_CHANNELS = \[[^\]]*'koppen'/.test(rs), 'koppen 是分类编码，不该走插值');
     return '四处接线齐全';
+  });
+
+  check('p12 人口承载专题接线：raster 取值 / 图例 / 图层清单 / 连续插值', () => {
+    const hr = read(path.join(U, 'heightmapRaster.js'));
+    const lm = read(path.join(SRC, 'scenario', 'layerMode.js'));
+    const defs = read(path.join(U, 'popThemeDefs.js'));
+    assert(/POPCAP_RAMP/.test(hr) && /kind === 'popcap' \? hm\.popCapacity/.test(hr), 'heightmapRaster 没接 popCapacity 取值');
+    assert(/kind === 'popcap'/.test(hr) && /POP_THEME_LABELS\.popcap/.test(hr), '图例没接人口承载');
+    assert(/id: 'popcap'/.test(lm), 'layerMode 没加人口承载图层');
+    assert(/'popcap'/.test(defs), 'POP_THEME_IDS 缺 popcap');
+    assert(/popCapacity/.test(read(path.join(U, 'heightmapResample.js'))), 'resample 缺 popCapacity');
+    return 'raster / legend / layerMode / resample 接线齐全';
   });
 
   const fails = results.filter((r) => !r.ok);

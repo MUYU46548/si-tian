@@ -68,9 +68,9 @@ async function main() {
   // ══════════════════════════════════════════════════════════════════════
   // a. 图层清单
   // ══════════════════════════════════════════════════════════════════════
-  check('a1 清单：id 集合与 ScenarioMap 的默认值/传值对得上（16 档，含 none、人文两档与自然地理专题七档）', () => {
+  check('a1 清单：id 集合与 ScenarioMap 的默认值/传值对得上（17 档，含 none、人文两档与自然地理专题八档）', () => {
     const ids = L.LAYER_IDS.slice().sort();
-    assert(ids.join(',') === ['agri', 'basin', 'biome', 'culture', 'habitability', 'height', 'koppen', 'landsea', 'none', 'prec', 'religion', 'satellite', 'soil', 'temp', 'terrain', 'veg'].join(','),
+    assert(ids.join(',') === ['agri', 'basin', 'biome', 'culture', 'habitability', 'height', 'koppen', 'landsea', 'none', 'popcap', 'prec', 'religion', 'satellite', 'soil', 'temp', 'terrain', 'veg'].join(','),
       '图层 id 集合变了：' + ids.join(','));
     const sm = readText(path.join(SRC, 'components', 'ScenarioMap.vue'));
     assert(/const rasterLayer = ref\('landsea'\)/.test(sm), 'ScenarioMap 的默认图层不再是 landsea');

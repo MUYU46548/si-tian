@@ -23,7 +23,7 @@
 import { CHANNEL_KEYS, CHANNEL_UNASSIGNED_HEX } from './heightmapChannels';
 import { buildSeaDepth } from './seaDepth';
 import {
-  SOIL_TYPES, AGRI_RAMP, HABITABILITY_RAMP, OUTLET_TYPE_LABELS, POP_THEME_LABELS,
+  SOIL_TYPES, AGRI_RAMP, HABITABILITY_RAMP, POPCAP_RAMP, OUTLET_TYPE_LABELS, POP_THEME_LABELS,
   KOPPEN_TYPES, BIOME_THEME_NAMES, VEG_RAMP,
 } from './popThemeDefs';
 // 🔴 2026-11-29：浮雕色带**唯一定义**搬到 `landmassRelief.js`（那里同时拥有造陆面板那份）。
@@ -112,6 +112,7 @@ export const PREC_RAMP = ['#fff7bc', '#fee391', '#fec44f', '#c7e9b4', '#7fcdbb',
 const SOIL_RGB = SOIL_TYPES.map((t) => hexToRgb(t.color));
 const AGRI_RGB = AGRI_RAMP.map(hexToRgb);
 const HABITABILITY_RGB = HABITABILITY_RAMP.map(hexToRgb);
+const POPCAP_RGB = POPCAP_RAMP.map(hexToRgb);
 // 自然地理专题（2026-12-25）：柯本气候 / 生物群系（分类，颜色同表）/ 植被覆盖（色带）
 const KOPPEN_RGB = KOPPEN_TYPES.map((t) => hexToRgb(t.color));
 const VEG_RGB = VEG_RAMP.map(hexToRgb);
@@ -253,6 +254,13 @@ export function layerLegendInfo(kind, hm) {
     return {
       kind, title: POP_THEME_LABELS.habitability, unit: '',
       stops: HABITABILITY_RAMP.slice(),
+      ticks: [{ t: 0, label: '低' }, { t: 0.5, label: '中' }, { t: 1, label: '高' }],
+    };
+  }
+  if (kind === 'popcap') {
+    return {
+      kind, title: POP_THEME_LABELS.popcap, unit: '',
+      stops: POPCAP_RAMP.slice(),
       ticks: [{ t: 0, label: '低' }, { t: 0.5, label: '中' }, { t: 1, label: '高' }],
     };
   }
@@ -614,7 +622,7 @@ export function cellColor(kind, i, hm, palette, ctx) {
   }
   // ── Pop/专题（2026-12-24）：土壤 / 流域 / 农业潜力 / 宜居度 ────────────────────
   // 与气温/降水同一条口径：只给陆地上色，海面平海色（`FLAT_SEA_RGB`）。
-  if (kind === 'soil' || kind === 'basin' || kind === 'agri' || kind === 'habitability'
+  if (kind === 'soil' || kind === 'basin' || kind === 'agri' || kind === 'habitability' || kind === 'popcap'
     || kind === 'koppen' || kind === 'biome' || kind === 'veg') {
     if (hm.h && hm.h[i] < RASTER_SEA_LEVEL) return FLAT_SEA_RGB;
     // 柯本气候 / 生物群系（2026-12-25）：分类档，0 = 水/无 → 平海色
@@ -646,9 +654,10 @@ export function cellColor(kind, i, hm, palette, ctx) {
       if (pal.length > 1) return pal[1 + ((v - 1) % (pal.length - 1))];
       return FLAT_SEA_RGB;
     }
-    const arr = kind === 'agri' ? hm.agri : hm.habitability;
+    const arr = kind === 'agri' ? hm.agri : kind === 'habitability' ? hm.habitability : hm.popCapacity;
     const v = arr ? (Number(arr[i]) || 0) : 0;
-    return sampleRamp(kind === 'agri' ? AGRI_RGB : HABITABILITY_RGB, clamp01(v / 100));
+    const ramp = kind === 'agri' ? AGRI_RGB : kind === 'habitability' ? HABITABILITY_RGB : POPCAP_RGB;
+    return sampleRamp(ramp, clamp01(v / 100));
   }
   // ── 专题图（气温 / 降水）**只给陆地上色**，海面铺平海色 ────────────────────────
   // 2026-12-09 用户：“只给陆地上色、海面铺平海色”。理由两条：
@@ -1094,7 +1103,8 @@ export function buildHeightmapRaster(hm, kind, opts) {
         : kind === 'basin' ? hm.basin
           : kind === 'agri' ? hm.agri
             : kind === 'habitability' ? hm.habitability
-              : kind === 'koppen' ? hm.koppen
+              : kind === 'popcap' ? hm.popCapacity
+                : kind === 'koppen' ? hm.koppen
                 : kind === 'biome' ? hm.biome
                   : kind === 'veg' ? hm.veg
       : (CHANNEL_KEYS.indexOf(kind) >= 0) ? hm[kind]

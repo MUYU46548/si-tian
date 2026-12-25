@@ -117,6 +117,14 @@ export const LAYER_MODES = Object.freeze([
     needsHeight: true,
   },
   {
+    id: 'popcap',
+    name: '人口承载',
+    short: '承载',
+    group: '专题',
+    title: '人口承载 —— 专题图：农业潜力 × 宜居度算出的可承载人口潜力（0–100），越深色越能养人（即人口分布专题）',
+    needsHeight: true,
+  },
+  {
     id: 'koppen',
     name: '柯本气候',
     short: '柯本',
@@ -238,7 +246,7 @@ export function isChannelLayer(id) {
   return k === 'culture' || k === 'religion';
 }
 
-/** 自然地理专题七档（土壤 / 流域 / 农业潜力 / 宜居度 / 柯本气候 / 生物群系 / 植被覆盖）：不填省色、要画栅格，但不是地形底图 */
+/** 自然地理专题八档（土壤 / 流域 / 农业潜力 / 宜居度 / 人口承载 / 柯本气候 / 生物群系 / 植被覆盖）：不填省色、要画栅格，但不是地形底图 */
 export function isPopThemeLayer(id) {
   return POP_THEME_IDS.indexOf(String(id || '')) >= 0;
 }
@@ -259,7 +267,7 @@ export function channelPaletteFor(hm, id) {
 
 /**
  * 分类专题的调色板：文化/宗教（通道元数据）与土壤/流域/柯本气候/生物群系（固定/按数量生成）。
- * 连续专题（气温/降水/农业/宜居/植被覆盖）不走这里，返回 null。
+ * 连续专题（气温/降水/农业/宜居/人口承载/植被覆盖）不走这里，返回 null。
  */
 export function layerPaletteFor(hm, id) {
   const k = String(id || '');

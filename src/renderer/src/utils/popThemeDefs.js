@@ -1,4 +1,4 @@
-// utils/popThemeDefs.js — 自然地理专题（土壤、流域、农业潜力、宜居度、柯本气候、生物群系、植被覆盖）的**纯数据定义**
+// utils/popThemeDefs.js — 自然地理专题（土壤、流域、农业潜力、宜居度、人口承载、柯本气候、生物群系、植被覆盖）的**纯数据定义**
 //
 // 单一来源：土壤类型/颜色/肥力基准、农业潜力与宜居度的色带、流域出口类型文案、
 // 柯本气候分类表、生物群系中文名、植被覆盖色带。
@@ -43,6 +43,11 @@ export const AGRI_RAMP = Object.freeze([
 /** 宜居度色带（低 → 高；偏灰蓝到青绿） */
 export const HABITABILITY_RAMP = Object.freeze([
   '#e6eef0', '#d3e4e0', '#b9d9d0', '#97c8bc', '#75b5a6', '#52a08e', '#2f8c77',
+]);
+
+/** 人口承载色带（低 → 高；暖砂到深赭红，与农业绿 / 宜居青绿区分） */
+export const POPCAP_RAMP = Object.freeze([
+  '#fff2e0', '#fbd9b0', '#f6bd7c', '#ea9a55', '#d6773a', '#b05627', '#7d3218',
 ]);
 
 /** 流域出口类型 → 人类可读文案（图例用） */
@@ -103,10 +108,11 @@ export const POP_THEME_LABELS = Object.freeze({
   basin: '流域',
   agri: '农业潜力',
   habitability: '宜居度',
+  popcap: '人口承载',
   koppen: '柯本气候',
   biome: '生物群系',
   veg: '植被覆盖',
 });
 
-/** 自然地理专题的七个图层 id（`layerMode.js` 与闸门共用） */
-export const POP_THEME_IDS = Object.freeze(['soil', 'basin', 'agri', 'habitability', 'koppen', 'biome', 'veg']);
+/** 自然地理专题的八个图层 id（`layerMode.js` 与闸门共用） */
+export const POP_THEME_IDS = Object.freeze(['soil', 'basin', 'agri', 'habitability', 'popcap', 'koppen', 'biome', 'veg']);
