@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /**
- * Node 单元测试：城市底稿静态层（S1=A 底稿底图层，2026-12-25）
+ * Node 单元测试：城市底稿静态层（S1=A 底稿底图层；2026-12-25 续：原型观感移植版）
  *
  * 测什么：
- *   - drawCityBaseLayer：文档米制坐标里画 街区底 → 宗地屋顶（路廊裁过）→ 道路；不画背景（无 fillRect）
- *   - 数量与几何同源：街区 127 / 道路 20 / 屋顶 2082（裁后），fill = 街区+屋顶、stroke = 街区+屋顶+道路
- *   - bakeCityBaseLayer：无 canvas 环境返回 null；注入 createCanvas 后按 pxPerM 出画布 + setTransform 做 y 翻转
+ *   - drawCityBaseLayer：文档米制里画 郊野 → 城底 → 街区/屋顶（路廊裁过）→ 道路 → 地标院落 → 水系/护城河 → 城墙 → 桥；
+ *     不画整幅背景（无背景 fillRect）；各层颜色/笔数同源（原型调色板）
+ *   - bakeCityBaseLayer：无 canvas 环境返回 null；注入 createCanvas 后按 pxPerM 出画布 + y 翻转 transform
  *   - AreaMap 接线守卫：生成后烘一次（bakeCityBase）；浏览模式一次 drawImage 且跳过 citydoc- 矢量；
  *     编辑模式不画位图、画可编辑对象；路由顶点圆点只在编辑模式画
+ *   - 路廊半宽与渲染同源（case||w + 净空）；屋顶跨路廊裁剪后 0（含巷），保留 ≥88%
  *
  * 用法：node scripts/tests/unit/test_city_base_layer.js
  */
@@ -24,12 +25,8 @@ const SRC_DIR = path.join(ROOT, 'src', 'renderer', 'src', 'utils');
 
 const results = [];
 function check(name, fn) {
-  try {
-    const detail = fn();
-    results.push({ name, ok: true, detail: detail || '' });
-  } catch (err) {
-    results.push({ name, ok: false, detail: (err && err.message) || String(err) });
-  }
+  try { const detail = fn(); results.push({ name, ok: true, detail: detail || '' }); }
+  catch (err) { results.push({ name, ok: false, detail: (err && err.message) || String(err) }); }
 }
 function assert(cond, msg) { if (!cond) throw new Error(msg); }
 
@@ -43,25 +40,26 @@ function pickTmpRoot() {
   return null;
 }
 
-/** 假 2D ctx：记录调用次数与关键参数 */
+/** 假 2D ctx：记录调用次数与样式（支持文档米制变换所需 API） */
 function fakeCtx() {
-  const log = { fill: 0, stroke: 0, fillRect: 0, setTransform: [], setLineDash: [], styles: [], alphas: [] };
+  const log = { fill: 0, stroke: 0, fillRect: 0, strokeRect: 0, arc: 0, ellipse: 0, setTransform: [], translate: 0, rotate: 0, styles: [], lineWidths: [], alphas: [], dashes: [] };
   const ctx = {
     canvas: { width: 0, height: 0 },
     save() {}, restore() {},
-    beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, arc() {}, rect() {},
+    beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, arc() { log.arc++; }, ellipse() { log.ellipse++; }, rect() {},
     fill() { log.fill++; },
     stroke() { log.stroke++; },
     fillRect() { log.fillRect++; },
+    strokeRect() { log.strokeRect++; },
     setTransform(...a) { log.setTransform.push(a); },
-    setLineDash(d) { log.setLineDash.push(d); },
-    set fillStyle(v) { log.styles.push(['fill', v]); },
-    get fillStyle() { return '#000'; },
-    set strokeStyle(v) { log.styles.push(['stroke', v]); },
-    get strokeStyle() { return '#000'; },
-    set globalAlpha(v) { log.alphas.push(v); },
-    get globalAlpha() { return 1; },
-    lineWidth: 1, lineCap: 'butt', lineJoin: 'miter',
+    translate() { log.translate++; },
+    rotate() { log.rotate++; },
+    setLineDash(d) { log.dashes.push(d); },
+    set fillStyle(v) { log.styles.push(['fill', v]); }, get fillStyle() { return '#000'; },
+    set strokeStyle(v) { log.styles.push(['stroke', v]); }, get strokeStyle() { return '#000'; },
+    set globalAlpha(v) { log.alphas.push(v); }, get globalAlpha() { return 1; },
+    set lineWidth(v) { log.lineWidths.push(v); }, get lineWidth() { return 1; },
+    lineCap: 'butt', lineJoin: 'miter',
     __log: log,
   };
   return ctx;
@@ -71,40 +69,45 @@ async function main() {
   const root = pickTmpRoot();
   if (!root) throw new Error('找不到可写临时目录');
   const tmp = fs.mkdtempSync(path.join(root, 'sitian-citybase-'));
-  for (const f of ['cityPlan.js', 'cityParcels.js', 'cityDoc.js', 'cityDocRender.js']) {
+  for (const f of ['cityPlan.js', 'cityParcels.js', 'cityProto.js', 'cityWater.js', 'cityPlaces.js', 'cityDoc.js', 'cityDocRender.js']) {
     fs.copyFileSync(path.join(SRC_DIR, f), path.join(tmp, f));
   }
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
   const R = await import(pathToFileURL(path.join(tmp, 'cityDocRender.js')).href + '?t=' + Date.now());
   const D = await import(pathToFileURL(path.join(tmp, 'cityDoc.js')).href + '?t=' + Date.now());
+  const P = await import(pathToFileURL(path.join(tmp, 'cityParcels.js')).href + '?t=' + Date.now());
 
   const doc = D.generateCityDoc({ seed: 'aurelia', extent: 300 });
-  const nBlocks = doc.layers.blocks.length;
-  const nRoads = doc.layers.roads.length;
+  const S = doc.meta.proto.scale;
+  const st = D.cityDocStats(doc);
 
-  let roofKept = 0;
   {
     const ctx = fakeCtx();
     R.drawCityBaseLayer(ctx, doc);
-    // 只数屋顶：临时排除街区/道路（第二次只画屋顶不方便；先数总 fill 再对比）
-    roofKept = ctx.__log.fill - nBlocks;
-    assert(ctx.__log.fillRect === 0, '底稿层不应画背景 fillRect');
-    assert(ctx.__log.stroke === nBlocks + roofKept + nRoads, `stroke 数应 = 街区+屋顶+道路（${ctx.__log.stroke} vs ${nBlocks}+${roofKept}+${nRoads}）`);
-    assert(ctx.__log.fill === nBlocks + roofKept, 'fill 数应 = 街区+屋顶');
-    assert(roofKept > 1500, '屋顶应成规模（路廊裁后仍 >1500），实际 ' + roofKept);
-    const fills = ctx.__log.styles.filter((s) => s[0] === 'fill').map((s) => s[1]);
-    assert(fills.includes('#d9c39a'), '街区底应为 zone 同色 #d9c39a');
-    const strokes = ctx.__log.styles.filter((s) => s[0] === 'stroke').map((s) => s[1]);
-    assert(strokes.includes('#b78a52'), '道路应为 route 同色 #b78a52');
-    assert(ctx.__log.alphas.includes(0.18), '街区填充应半透明 0.18');
-    // 确定性：再画一遍数量一致
-    const ctx2 = fakeCtx();
-    R.drawCityBaseLayer(ctx2, doc);
-    assert(ctx2.__log.fill === ctx.__log.fill && ctx2.__log.stroke === ctx.__log.stroke, '同文档两次绘制数量应一致');
+    const log = ctx.__log;
+    assert(log.setTransform.length === 0, 'drawCityBaseLayer 不自己设变换（调用方已在文档米制）');
+    assert(log.fill > 500, '底稿层填充次数应成规模（街区/屋顶/郊野/院落），实际 ' + log.fill);
+    assert(log.stroke > 500, '底稿层描边次数应成规模（屋顶边/道路/水/墙/郊野边），实际 ' + log.stroke);
+    const styles = log.styles.map((s) => s[1]);
+    // 原型调色板：街区纸面色 / 屋顶 / 路 / 水 / 岸线 / 墙 / 郊野 / 地标院
+    for (const [nm, col] of [
+      ['街区纸面色', '#e9e9e4'], ['屋顶描边', '#bab8b0'], ['主干路面', '#fbf3dc'], ['主干描边', '#b39a6a'],
+      ['主街路面', '#fdfbf5'], ['河面水色', '#9dc8de'], ['水岸线', '#83b4c9'], ['城墙石色', '#f2e9d4'], ['城墙描边', '#7e7462'],
+      ['地标院落地面', '#f0e8d4'], ['郊野田块', '#ecefd3'],
+    ]) {
+      assert(styles.includes(col), `底稿层应画“${nm}”(${col})`);
+    }
+    // 无整幅背景：fillRect 只来自院落/门楼/村舍等小矩形，不应出现与画布同尺寸的背景块（ctx.canvas 宽高为 0 → 不能从尺寸判，改查 bg 色未被 fill）
+    const fills = log.styles.filter((s) => s[0] === 'fill').map((s) => s[1]);
+    assert(!fills.includes('#e3e7e2'), '底稿层不应铺整幅背景色 PAL.land（由 AreaMap 地形/背景负责）');
+    assert(log.dashes.length === 0, '底稿层不应画虚线');
+    const st2 = fakeCtx();
+    R.drawCityBaseLayer(st2, doc);
+    assert(st2.__log.fill === log.fill && st2.__log.stroke === log.stroke, '同文档两次绘制应确定');
   }
 
-  check('drawCityBaseLayer：街区底 → 屋顶（裁后）→ 道路，不画背景，数量同源', () => {
-    return `blocks=${nBlocks} roofs=${roofKept} roads=${nRoads}`;
+  check('drawCityBaseLayer：郊野→街区/屋顶→道路→院落→水系→城墙→桥，不铺背景，颜色同源', () => {
+    return `fill=${st.blocks}街区/${st.parcels}宗地，田块=${st.fields}，城门=${doc.layers.walls[0].gates.length}，桥=${doc.layers.bridges.length}`;
   });
 
   check('bakeCityBaseLayer：无 canvas 环境返回 null；注入 createCanvas → pxPerM 画布 + y 翻转 transform', () => {
@@ -124,6 +127,7 @@ async function main() {
     assert(t.length === 1, '应设一次 setTransform');
     assert(t[0][0] === 2 && t[0][1] === 0 && t[0][2] === 0 && t[0][3] === -2 && t[0][4] === 600 && t[0][5] === 600,
       'setTransform 应：x×2 / y×-2 / 平移中心 → ' + JSON.stringify(t[0]));
+    assert(created._ctx.__log.fill > 500, '烘焙里应真画了城市（不是空画布）');
     assert(R.bakeCityBaseLayer({ frame: { w: 0, h: 0 } }, { createCanvas: factory }) === null, '空 frame 应返回 null');
   });
 
@@ -136,6 +140,31 @@ async function main() {
     assert(/if \(cityBakedThisFrame && isCityDocLayer\(route\)\) return;/.test(src), 'drawRoutes 应在位图有效时跳过 citydoc- route');
     assert(/if \(!fast && editMode\.value\) \{/.test(src), '路线顶点圆点应只在编辑模式画');
     assert(/if \(cityBaseCheck\) \{ cityBaseCheck = false; validateCityBase\(\); \}/.test(src), 'onRender 应按需核对指纹（不逐帧算）');
+  });
+
+  check('路廊半宽与渲染同源（case||w + 净空），屋顶跨路廊精确裁剪后为 0（含巷、保留 ≥88%）', () => {
+    const one = (grade) => P.buildRoofCorridor([{ id: 'x', grade, pts: [[0, 0], [100, 0]] }], R.CITY_DOC_PALETTE.road).segs[0].half;
+    assert(Math.abs(one('main') - 2.5) < 1e-9, `主街半宽应 (4.0+1)/2=2.5，实际 ${one('main')}`);
+    assert(Math.abs(one('arterial') - 3.4) < 1e-9, `主干半宽应 (5.8+1)/2=3.4，实际 ${one('arterial')}`);
+    assert(Math.abs(one('lane') - 1.075) < 1e-9, `巷半宽应 (1.15+1)/2=1.075，实际 ${one('lane')}`);
+    const widths = {};
+    for (const [g, r] of Object.entries(R.CITY_DOC_PALETTE.road)) widths[g] = { w: r.w * S, case: r.case * S };
+    const cor = P.buildRoofCorridor(doc.layers.roads, widths, 24, 2.5 * S);
+    let before = 0, after = 0, kept = 0, total = 0;
+    for (const p of doc.layers.parcels) {
+      const raw = P.lotRoofRect(p.poly, 0.8 * S);
+      if (!raw) continue;
+      total++;
+      if (P.corridorOverlap(raw, cor) > 0.03) before++;
+      const c = P.clipRoofOfRoads(raw, cor, 8 * S * S);
+      if (!c) continue;
+      kept++;
+      if (P.corridorOverlap(c, cor) > 0.03) after++;
+    }
+    assert(before > 0, '样例文档应有跨路屋顶（没跨=测不到）');
+    assert(after === 0, `裁剪后不应再有压路廊的屋顶（含巷），实际 ${after}`);
+    assert(kept >= total * 0.88, `屋顶保留率应 ≥88%，实际 ${(kept / total * 100).toFixed(1)}%`);
+    return `road before=${before}→${after}; kept=${kept}/${total}`;
   });
 
   const pass = results.filter((r) => r.ok).length;

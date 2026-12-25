@@ -3,59 +3,49 @@
  *
  * ⚠️ 纯函数模块：无 DOM、无 IPC、无 Pinia 依赖（Node 侧可直接 import）。
  *
- * 定位（与 cityPlan.js 的分工）：
- *   - `cityPlan.js` = 生成器（街道场 → 流线 → 站点 → 街区），每次从种子重算；
- *   - 本模块 = **城市文档**：生成结果落成一份可序列化、可增量编辑的 JSON
- *     （编辑器改的是这份文档，不再是"改参数重算全城"）。
- *
  * `.sitian` 里的城市文档（v1）：
  *   {
- *     schema: 'sitian.city',
- *     version: '1.0.0',
- *     id: 'city',                         // 城市 id（对应产品 city 实体 id 或生成 id）
- *     name: '',                           // 城名（可为空）
- *     seed: 'city',                       // 生成种子（字符串，cityPlan 同口径）
- *     units: 'm',                         // 坐标单位：米（1px 原型 ≈ 1m，产品 CITY 16m 格距）
- *     frame: { w, h, origin: 'center' },  // 画幅（米），中心为原点 —— 与 cityPlan.js 一致
- *     params: { ... },                    // 生成参数快照（extent/roadSep/motif/rowSep/rowAlong）
+ *     schema: 'sitian.city', version: '1.0.0', id, name, seed,
+ *     units: 'm', frame: { w, h, origin: 'center' },
+ *     params: { seed, extent, roadSep, motif:'proto', water:true },
  *     layers: {
- *       water:     { rivers: [], lakes: [] },
- *       roads:     [ { id, grade, pts:[[x,y],...] } ],
- *       blocks:    [ { id, poly:[[x,y],...], center:[x,y], area, cover } ],
- *       parcels:   [ { id, blockId, poly } ],
- *       landmarks: [ { id, kind, x, y, w, d } ],
- *       walls:     [ { id, kind, pts } ],
- *       labels:    [ { id, text, x, y, kind } ],
- *       districts: [ { id, name, blockIds:[] } ],
+ *       water:     { rivers:[{id,pts,ws,w}], tributaries:[{id,pts,w0,w1,edge}], lakes:[{id,cx,cy,r,poly,ring,belt}] },
+ *       roads:     [ { id, grade, pts } ]            // lane/main/arterial/river(滨河路)/highway/outer(郊野路)
+ *       blocks:    [ { id, poly, center, area, cover:'built'|'park'|'orchard'|'green' } ]
+ *       parcels:   [ { id, blockId, poly, court? } ]
+ *       country:   { blocks:[{id,kind,tone,ang,cx,cy,poly,strips}], hamlets:[{x,y,houses}] }   // 城外郊野
+ *       walls:     [ { id, kind:'wall', era:'stone', thick, moatW, moatD, loop, solid, gates, towers, moat, waterGates } ]
+ *       landmarks: [ { id, kind, name, icon, x, y, w, d, ang, poly, plan, compound:true } ]    // 占地大院（plan = 院落 op 计划）
+ *       pois:      [ { id, kind, name, icon, x, y, blockId, source? } ]
+ *       labels:    [ { id, text, x, y, kind, presetKey } ]
+ *       districts: []
  *     },
- *     meta: { generator: 'cityPlan.generateCityBlocks', generatorVersion: 4, ... },
+ *     meta: { proto:{ halfPx, origin, scale }, generator:'cityProto ...', generatorVersion:1, rectified:true },
  *   }
  *
- * 版本约定：改结构 → 升 version + 在 normalizeCityDoc 里补迁移；v1 已落 `roads` + `blocks`
- * + `parcels`（2026-12-25：矩形街区 + 宗地），其余层（landmarks/walls/labels/districts/water）
- * 留空数组，编辑器后续填，**不删字段**。
- *
- * grade 命名（与原型「层级语义」一致）：`arterial` 主干 / `main` 主街 / `lane` 巷 /
- * `outer` 郊野路 / `highway` 官道。cityPlan 的 `majors`（落 families 的族）对应 `lane`，
- * `minors` 对应 `main`（见 generateCityDoc 内注释）。
+ * 2026-12-25 续（暮雨反馈）：生成链换成 `cityProto.js`（原型 prototype/map-bing-style.html 的 buildCity 移植）：
+ *   街道场/流线/加权 Voronoi/矩形化/宗地 + 郊野 + 城郭（墙/门/敌台/护城河/水门）+ 地标大院 + 江/支流/湖 + 跨江桥。
+ *   旧的简化生成器（cityPlan/cityWater 直驱）退场；cityPlan cityParcels 仅作几何库（裁剪/宗地/矩形化）复用。
  */
 
-import { generateCityBlocks, polyArea, polyCenter } from './cityPlan.js';
-import { rectifyBlockPoly, parcelsOf, parcelSeedOf, blockDens } from './cityParcels.js';
+import { generateProtoCity } from './cityProto.js';
+import { generateCityPlaces } from './cityPlaces.js';
+import { polyArea } from './cityPlan.js';
 
 export const CITY_DOC_SCHEMA = 'sitian.city';
 export const CITY_DOC_VERSION = '1.0.0';
 export const CITY_DOC_UNITS = 'm';
 
-export const ROAD_GRADES = ['arterial', 'main', 'lane', 'outer', 'highway'];
-export const BLOCK_COVERS = ['built', 'park', 'garden', 'green'];
+export const ROAD_GRADES = ['arterial', 'main', 'lane', 'river', 'outer', 'highway'];
+export const BLOCK_COVERS = ['built', 'park', 'garden', 'green', 'orchard'];
 export const LANDMARK_KINDS = ['yamen', 'temple', 'market', 'tower', 'gate', 'dock', 'other'];
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isPair = (p) => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]);
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+const numOf = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
 
-const LAYER_ARRAYS = ['roads', 'blocks', 'parcels', 'landmarks', 'walls', 'labels', 'districts'];
+const LAYER_ARRAYS = ['roads', 'blocks', 'parcels', 'landmarks', 'pois', 'walls', 'labels', 'districts', 'bridges'];
 
 /** 空城市文档（全默认值；供编辑器新建 / 测试用） */
 export function emptyCityDoc(overrides = {}) {
@@ -69,12 +59,15 @@ export function emptyCityDoc(overrides = {}) {
     frame: { w: 800, h: 800, origin: 'center' },
     params: {},
     layers: {
-      water: { rivers: [], lakes: [] },
+      water: { rivers: [], lakes: [], tributaries: [] },
       roads: [],
       blocks: [],
       parcels: [],
+      country: { blocks: [], hamlets: [] },
       landmarks: [],
+      pois: [],
       walls: [],
+      bridges: [],
       labels: [],
       districts: [],
     },
@@ -93,6 +86,7 @@ export function normalizeCityDoc(raw) {
   const src = isObj(raw) ? raw : {};
   const layers = isObj(src.layers) ? src.layers : {};
   const water = isObj(layers.water) ? layers.water : {};
+  const country = isObj(layers.country) ? layers.country : {};
   const out = {
     schema: typeof src.schema === 'string' && src.schema ? src.schema : CITY_DOC_SCHEMA,
     version: typeof src.version === 'string' && src.version ? src.version : CITY_DOC_VERSION,
@@ -110,6 +104,12 @@ export function normalizeCityDoc(raw) {
       water: {
         rivers: Array.isArray(water.rivers) ? clone(water.rivers) : [],
         lakes: Array.isArray(water.lakes) ? clone(water.lakes) : [],
+        tributaries: Array.isArray(water.tributaries) ? clone(water.tributaries) : [],
+        ...(isObj(water.morph) ? { morph: clone(water.morph) } : {}),
+      },
+      country: {
+        blocks: Array.isArray(country.blocks) ? clone(country.blocks) : [],
+        hamlets: Array.isArray(country.hamlets) ? clone(country.hamlets) : [],
       },
     },
     meta: isObj(src.meta) ? clone(src.meta) : {},
@@ -117,6 +117,8 @@ export function normalizeCityDoc(raw) {
   for (const k of LAYER_ARRAYS) {
     out.layers[k] = Array.isArray(layers[k]) ? clone(layers[k]) : [];
   }
+  if (isObj(layers.palace)) out.layers.palace = clone(layers.palace);
+  if (isObj(layers.suburb)) out.layers.suburb = clone(layers.suburb);
   return out;
 }
 
@@ -145,8 +147,27 @@ export function validateCityDoc(doc) {
   else {
     if (!Array.isArray(L.water.rivers)) push('layers.water.rivers 应为数组');
     if (!Array.isArray(L.water.lakes)) push('layers.water.lakes 应为数组');
+    if (L.water.tributaries !== undefined && !Array.isArray(L.water.tributaries)) push('layers.water.tributaries 应为数组');
+    if (L.water.morph !== undefined && !isObj(L.water.morph)) push('layers.water.morph 应为对象');
   }
   for (const k of LAYER_ARRAYS) if (!Array.isArray(L[k])) push(`layers.${k} 应为数组`);
+  if (L.country !== undefined) {
+    if (!isObj(L.country)) push('layers.country 应为对象');
+    else {
+      if (!Array.isArray(L.country.blocks)) push('layers.country.blocks 应为数组');
+      if (!Array.isArray(L.country.hamlets)) push('layers.country.hamlets 应为数组');
+    }
+  }
+  if (L.palace !== undefined) {
+    if (!isObj(L.palace)) push('layers.palace 应为对象');
+    else if (!Array.isArray(L.palace.plan)) push('layers.palace.plan 应为数组');
+  }
+  if (L.suburb !== undefined) {
+    if (!isObj(L.suburb)) push('layers.suburb 应为对象');
+    else for (const k of ['lanes', 'lots', 'blocks', 'parks', 'steles']) {
+      if (!Array.isArray(L.suburb[k])) push(`layers.suburb.${k} 应为数组`);
+    }
+  }
 
   const uniq = (arr, label, idOf) => {
     if (!Array.isArray(arr)) return;
@@ -183,14 +204,32 @@ export function validateCityDoc(doc) {
       if (!Array.isArray(p.poly) || p.poly.length < 3 || !p.poly.every(isPair)) push(`parcels[${i}].poly 应为 ≥3 个数值点`);
     });
   }
-  if (Array.isArray(L.landmarks)) {
-    uniq(L.landmarks, 'landmarks', (m) => m && m.id);
-    L.landmarks.forEach((m, i) => {
-      if (!isObj(m)) return push(`landmarks[${i}] 不是对象`);
-      if (!(Number.isFinite(m.x) && Number.isFinite(m.y))) push(`landmarks[${i}] 坐标非法`);
+  for (const key of ['landmarks', 'pois']) {
+    if (Array.isArray(L[key])) {
+      uniq(L[key], key, (m) => m && m.id);
+      L[key].forEach((m, i) => {
+        if (!isObj(m)) return push(`${key}[${i}] 不是对象`);
+        if (!(Number.isFinite(m.x) && Number.isFinite(m.y))) push(`${key}[${i}] 坐标非法`);
+      });
+    }
+  }
+  if (Array.isArray(L.walls)) {
+    uniq(L.walls, 'walls', (w) => w && w.id);
+    L.walls.forEach((w, i) => {
+      if (!isObj(w)) return push(`walls[${i}] 不是对象`);
+      if (Array.isArray(w.loop)) {
+        for (const p of w.loop) if (!isPair(p)) { push(`walls[${i}].loop 应为数值点`); break; }
+      }
     });
   }
-  if (Array.isArray(L.walls)) uniq(L.walls, 'walls', (w) => w && w.id);
+  if (Array.isArray(L.bridges)) {
+    L.bridges.forEach((b, i) => {
+      if (!isObj(b)) return push(`bridges[${i}] 不是对象`);
+      if (b.kind === 'cross' || (!b.a && Array.isArray(b.pts))) {
+        if (!Array.isArray(b.pts) || b.pts.length < 2 || !b.pts.every(isPair)) push(`bridges[${i}].pts 应为 ≥2 个数值点`);
+      } else if (!isPair(b.a) || !isPair(b.b)) push(`bridges[${i}] 应为 {a,b} 数值点`);
+    });
+  }
   if (Array.isArray(L.labels)) uniq(L.labels, 'labels', (l) => l && l.id);
   if (Array.isArray(L.districts)) uniq(L.districts, 'districts', (d) => d && d.id);
 
@@ -209,85 +248,107 @@ export function cityDocStats(doc) {
     blocks: arr('blocks').length,
     parcels: arr('parcels').length,
     landmarks: arr('landmarks').length,
+    pois: arr('pois').length,
     walls: arr('walls').length,
     labels: arr('labels').length,
     districts: arr('districts').length,
     rivers: ((L.water && L.water.rivers) || []).length,
     lakes: ((L.water && L.water.lakes) || []).length,
+    fields: ((L.country && L.country.blocks) || []).length,
     blockArea: arr('blocks').reduce((s, b) => s + (Number.isFinite(b.area) ? b.area : 0), 0),
   };
 }
 
 /**
- * 生成城市文档：cityPlan 的街道网 + 街区（矩形化）+ 宗地（v1；P4 迁产品第一段）。
- * input 同 generateCityBlocks（seed/extent/lines/motif/roadSep/rowSep/rowAlong），
- * 另可给 name / id。
- *
- * grade 映射：cityPlan 的 `majors`（family:false，沿其布站的密族）→ `lane`；
- * `minors`（family:true，旋转 90° 的疏族）→ `main`。
- *
- * 街区：`cityParcels.rectifyBlockPoly`（原型 rectifyCells 同式）→ 沿最长边定向矩形（面积守恒 ×0.94，
- * 超出 frame 等比收进）；中心/面积按矩形实算（不是原 Voronoi 的）。
- * 宗地：每个街区按 `parcelsOf` 切成 `{ id:'p-<块序>-<宗地序>', blockId, poly, court? }`；
- * dens 按距城心半径 `blockDens`（城心密、外缘疏）。尚无形态档 → 取默认档（lotW=1，正交里坊）。
+ * 生成城市文档（原型生成链移植版，2026-12-25 续）。
+ * input: { seed, extent, roadSep, name, id }
+ * 输出 layers：water（江/支流/湖）/ roads / blocks / parcels / country（郊野）/ walls（城郭）/ landmarks（地标大院）/ bridges；
+ * 再由 cityPlaces 补 POI / 地名标注（40 个地标里 4 个主地标带占地院落 plan）。
  */
 export function generateCityDoc(input = {}) {
-  const r = generateCityBlocks(input);
-  const roads = [];
-  (r.majors || []).forEach((l, i) => {
-    roads.push({ id: `lane-${i}`, grade: 'lane', pts: clone(l.pts) });
+  const seed = typeof input.seed === 'string' && input.seed ? input.seed : 'city';
+  const extent = Math.max(100, numOf(input.extent, 300));
+  const roadSep = Math.max(20, numOf(input.roadSep, 60));
+  const proto = generateProtoCity({ seed, extent, roadSep });
+  const L = proto.layers;
+
+  // ── 地标：主地标（衙署/文庙/市集/鼓楼）用原位大院（带 plan），其余沿用地点层的模板点位 ──
+  const major = L.landmarks.slice();
+  const majorByKind = new Map(major.map((m) => [m.kind, m]));
+  const minorDoc = {
+    seed,
+    name: typeof input.name === 'string' ? input.name : '',
+    frame: { w: extent * 2, h: extent * 2 },
+    params: { extent },
+    layers: { blocks: L.blocks, roads: L.roads, water: L.water },
+  };
+  const places = generateCityPlaces(minorDoc);
+  const replaceName = { yamen: '衙署', temple: '文庙', tower: '鼓楼', market: '东市' };
+  const renameLabel = { 东市: '市集' };
+  const landmarks = places.landmarks.map((lm) => {
+    for (const [kind, nm] of Object.entries(replaceName)) {
+      if (lm.name === nm && majorByKind.has(kind)) {
+        const m = majorByKind.get(kind);
+        majorByKind.delete(kind);
+        return {
+          ...lm,
+          kind: m.kind,
+          name: m.name,
+          icon: m.icon,
+          x: m.x, y: m.y,
+          compound: true, cx: m.cx, cy: m.cy, ang: m.ang, side: m.side, w: m.w, d: m.d, poly: m.poly, plan: m.plan,
+        };
+      }
+    }
+    return lm;
   });
-  (r.minors || []).forEach((l, i) => {
-    roads.push({ id: `main-${i}`, grade: 'main', pts: clone(l.pts) });
+  // 若有主地标没匹配到模板名（如换词表），直接追加
+  for (const m of majorByKind.values()) landmarks.push(m);
+  // 地标名标注同步到新位置（东市 → 市集）
+  const lmByName = new Map(landmarks.map((m) => [m.name, m]));
+  const labels = places.labels.map((lb) => {
+    if (lb.kind !== 'landmark') return lb;
+    const nm = renameLabel[lb.text] || lb.text;
+    const m = lmByName.get(nm);
+    return m ? { ...lb, text: m.name, x: m.x, y: m.y } : lb;
   });
-  const extent = Number.isFinite(r.extent) && r.extent > 0 ? r.extent : 300;
-  const bounds = [-extent, -extent, extent, extent];
-  const blocks = [];
-  const parcels = [];
-  (r.blocks || []).forEach((b, i) => {
-    const id = b.id || `ward-${i}`;
-    const raw = clone(b.polygon);
-    const poly = rectifyBlockPoly(raw, { shrink: 0.94, bounds });
-    const center = polyCenter(poly);
-    const area = polyArea(poly);
-    blocks.push({
-      id,
-      poly,
-      center,
-      area,
-      cover: 'built',
-    });
-    const dens = blockDens(center[0], center[1], extent);
-    const lots = parcelsOf(poly, center[0], center[1], parcelSeedOf(center[0], center[1]), dens, 1);
-    lots.forEach((lot, k) => {
-      const item = { id: `p-${i}-${k}`, blockId: id, poly: clone(lot.poly) };
-      if (lot.court) item.court = true;
-      parcels.push(item);
-    });
-  });
+
   const doc = emptyCityDoc({
     id: typeof input.id === 'string' && input.id ? input.id : 'city',
     name: typeof input.name === 'string' ? input.name : '',
-    seed: typeof r.seed === 'string' ? r.seed : 'city',
+    seed,
     frame: { w: extent * 2, h: extent * 2, origin: 'center' },
     params: {
-      seed: r.seed,
-      extent: r.extent,
-      motif: r.traits && r.traits.motif,
-      roadSep: Number.isFinite(input.roadSep) ? input.roadSep : 60,
-      rowSep: Number.isFinite(input.rowSep) ? input.rowSep : 0.8,
-      rowAlong: Number.isFinite(input.rowAlong) ? input.rowAlong : 1.2,
+      seed,
+      extent,
+      roadSep,
+      motif: 'proto',
+      water: L.water.rivers.length > 0,
+      proto: true,
     },
     layers: {
-      roads,
-      blocks,
-      parcels,
+      water: L.water,
+      roads: L.roads,
+      blocks: L.blocks,
+      parcels: L.parcels,
+      country: L.country,
+      walls: L.walls,
+      landmarks,
+      pois: places.pois,
+      labels,
+      bridges: L.bridges,
+      ...(L.palace ? { palace: L.palace } : {}),
+      ...(L.suburb ? { suburb: L.suburb } : {}),
     },
     meta: {
-      generator: 'cityPlan.generateCityBlocks',
-      generatorVersion: Number.isFinite(r.version) ? r.version : 4,
-      rectified: true,
+      ...proto.meta,
+      stats: proto.stats,
     },
   });
   return doc;
+}
+
+/** 供测试/导出：宗地面积合计（与 cityParcels 口径一致） */
+export function parcelsArea(doc) {
+  return ((doc && doc.layers && doc.layers.parcels) || []).reduce((s, p) => s + polyArea(p.poly), 0);
 }

@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>city parity render</title>
+<style>html,body{margin:0;background:#fff}canvas{display:none}</style></head>
+<body>
+<script type="module">
+import { paintCity, CITY_DOC_PALETTE } from '/src/renderer/src/utils/cityDocRender.js';
+import { lotRoofRect, buildRoofCorridor, clipRoofOfRoads } from '/src/renderer/src/utils/cityParcels.js';
+
+const qs = new URLSearchParams(location.search);
+const docUrl = qs.get('doc') || '/build/city-parity/product/city-doc.json';
+const doc = await (await fetch(docUrl)).json();
+const S = doc.meta.proto.scale;
+const meta = doc.meta.proto;
+
+// 画布 = 原型 1280×1280 窗口（CITY ±640 原型 px），1 原型 px = 1 画布 px
+const W = 1280, H = 1280;
+const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
+const setDocTf = (ctx, scale = 1) => {
+  // doc 米（±extent）→ 画布 px：1 原型 px = scale 画布 px
+  ctx.setTransform((1 / S) * scale, 0, 0, -(1 / S) * scale, W * scale / 2, H * scale / 2);
+};
+const reset = (ctx) => { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); };
+
+// 1) 产品全图（含底土，对应原型 BAKE）
+const full = mk(), fctx = full.getContext('2d');
+fctx.fillStyle = CITY_DOC_PALETTE.bg; fctx.fillRect(0, 0, W, H);
+setDocTf(fctx); paintCity(fctx, doc);
+
+// 2) 屋顶 mask（与渲染器同口径：宗地屋基 gap 按 dens，路廊裁，minArea 8·S²；含大院 roofs）
+const roofM = mk(), rctx = roofM.getContext('2d'); reset(rctx); setDocTf(rctx);
+{
+  const widths = {};
+  for (const [g, r] of Object.entries(CITY_DOC_PALETTE.road)) widths[g] = { w: r.w * S, case: r.case * S };
+  const cor = buildRoofCorridor(doc.layers.roads || [], widths, 24, 2.5 * S);
+  const byBlock = new Map();
+  for (const p of doc.layers.parcels || []) { if (!byBlock.has(p.blockId)) byBlock.set(p.blockId, []); byBlock.get(p.blockId).push(p); }
+  const fillPoly = (pts) => { rctx.beginPath(); pts.forEach((p, i) => i ? rctx.lineTo(p[0], p[1]) : rctx.moveTo(p[0], p[1])); rctx.closePath(); rctx.fillStyle = '#fff'; rctx.fill(); };
+  for (const b of doc.layers.blocks || []) {
+    if ((b.cover || 'built') !== 'built') continue;
+    if (b.estate && b.estatePlan) {
+      for (const r0 of b.estatePlan.roofs || []) {
+        const r = clipRoofOfRoads(r0, cor, 8 * S * S);
+        if (r && r.length >= 3) fillPoly(r);
+      }
+      continue;
+    }
+    const dens = Number.isFinite(b.dens) ? b.dens : 0.6;
+    const gap = (dens > 0.62 ? 0.7 : dens > 0.32 ? 0.8 : 0.9) * S;
+    for (const p of byBlock.get(b.id) || []) {
+      const r0 = lotRoofRect(p.poly, gap);
+      if (!r0) continue;
+      const roof = clipRoofOfRoads(r0, cor, 8 * S * S);
+      if (roof && roof.length >= 3) fillPoly(roof);
+    }
+  }
+}
+// 3) 道路 mask（按渲染器实际线宽：描边宽 case||w）
+const roadM = mk(), dctx = roadM.getContext('2d'); reset(dctx); setDocTf(dctx);
+dctx.lineCap = 'butt'; dctx.lineJoin = 'round'; dctx.strokeStyle = '#fff';
+for (const r of doc.layers.roads || []) {
+  const spec = CITY_DOC_PALETTE.road[r.grade]; if (!spec) continue;
+  dctx.lineWidth = (spec.case || spec.w) * S;
+  dctx.beginPath(); r.pts.forEach((p, i) => i ? dctx.lineTo(p[0], p[1]) : dctx.moveTo(p[0], p[1])); dctx.stroke();
+}
+// 4) 水面 mask：湖（含水带）+ 支流 + 主江 + 护城河
+const waterM = mk(), wctx = waterM.getContext('2d'); reset(wctx); setDocTf(wctx);
+{
+  const Wt = doc.layers.water || {};
+  const fillPoly = (pts, color = '#fff') => { wctx.beginPath(); pts.forEach((p, i) => i ? wctx.lineTo(p[0], p[1]) : wctx.moveTo(p[0], p[1])); wctx.closePath(); wctx.fillStyle = color; wctx.fill(); };
+  const strokePoly = (pts, lw) => { wctx.beginPath(); pts.forEach((p, i) => i ? wctx.lineTo(p[0], p[1]) : wctx.moveTo(p[0], p[1])); wctx.strokeStyle = '#fff'; wctx.lineWidth = lw; wctx.stroke(); };
+  for (const lk of Wt.lakes || []) {
+    if (lk.poly) fillPoly(lk.poly);
+  }
+  wctx.lineCap = 'round'; wctx.lineJoin = 'round';
+  for (const t of Wt.tributaries || []) {
+    const tp = t.pts || []; const n = tp.length - 1;
+    for (let i = 0; i < n; i++) {
+      const k = i / n;
+      wctx.strokeStyle = '#fff';
+      wctx.lineWidth = (t.e0 + (t.e1 - t.e0) * k);
+      wctx.beginPath(); wctx.moveTo(tp[i][0], tp[i][1]); wctx.lineTo(tp[i + 1][0], tp[i + 1][1]); wctx.stroke();
+    }
+  }
+  for (const rv of Wt.rivers || []) {
+    const pts = rv.pts, ws = rv.ws, left = [], right = [], n = pts.length;
+    for (let i = 0; i < n; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+      const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+      const nx = (-dy / L) * ws[i] / 2, ny = (dx / L) * ws[i] / 2;
+      left.push([pts[i][0] + nx, pts[i][1] + ny]); right.push([pts[i][0] - nx, pts[i][1] - ny]);
+    }
+    fillPoly(left.concat(right.reverse()));
+  }
+  const wall = (doc.layers.walls || [])[0];
+  if (wall) {
+    wctx.lineCap = 'butt'; wctx.lineJoin = 'round';
+    for (const run of wall.moat || []) {
+      wctx.strokeStyle = '#fff'; wctx.lineWidth = wall.moatW;
+      wctx.beginPath(); run.forEach((p, i) => i ? wctx.lineTo(p[0], p[1]) : wctx.moveTo(p[0], p[1])); wctx.stroke();
+    }
+  }
+}
+// 5) 桥 mask（pair 6.2S；cross 按路等级 case+0.7 / w+1.0）
+const bridgeM = mk(), bctx = bridgeM.getContext('2d'); reset(bctx); setDocTf(bctx);
+bctx.lineCap = 'butt'; bctx.lineJoin = 'round';
+for (const b of doc.layers.bridges || []) {
+  bctx.strokeStyle = '#fff';
+  if (b.kind === 'cross') {
+    const R = CITY_DOC_PALETTE.road[b.grade] || CITY_DOC_PALETTE.road.lane;
+    const wCase = (R.case ? R.case + 0.7 : R.w + 1.0) * S;
+    bctx.lineWidth = wCase;
+    bctx.beginPath(); b.pts.forEach((p, i) => i ? bctx.lineTo(p[0], p[1]) : bctx.moveTo(p[0], p[1])); bctx.stroke();
+  } else if (b.kind === 'pair') {
+    bctx.lineWidth = 6.2 * S;
+    bctx.beginPath(); bctx.moveTo(b.a[0], b.a[1]); bctx.lineTo(b.b[0], b.b[1]); bctx.stroke();
+  }
+}
+
+// ── 像素门禁（阈值 128，0=空 1=占）──
+const grab = (cv) => {
+  const d = cv.getContext('2d').getImageData(0, 0, W, H).data;
+  const m = new Uint8Array(W * H);
+  for (let i = 0, k = 0; k < W * H; k++, i += 4) m[k] = d[i] > 127 ? 1 : 0;
+  return m;
+};
+const rM = grab(roofM), dM = grab(roadM), wM = grab(waterM), bM = grab(bridgeM);
+const dilate = (src, rad) => {
+  const out = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (!src[y * W + x]) continue;
+    for (let dy = -rad; dy <= rad; dy++) {
+      const yy = y + dy; if (yy < 0 || yy >= H) continue;
+      for (let dx = -rad; dx <= rad; dx++) {
+        const xx = x + dx; if (xx < 0 || xx >= W) continue;
+        out[yy * W + xx] = 1;
+      }
+    }
+  }
+  return out;
+};
+const bDil = dilate(bM, 2);
+let roadOnRoof = 0, waterOnRoof = 0, waterOnRoad = 0, waterOnRoadUnbridged = 0;
+let roofN = 0, roadN = 0, waterN = 0;
+for (let k = 0; k < W * H; k++) {
+  if (rM[k]) roofN++;
+  if (dM[k]) roadN++;
+  if (wM[k]) waterN++;
+  if (rM[k] && dM[k]) roadOnRoof++;
+  if (rM[k] && wM[k]) waterOnRoof++;
+  if (wM[k] && dM[k]) {
+    waterOnRoad++;
+    if (!bDil[k]) waterOnRoadUnbridged++;
+  }
+}
+const byGrade = {};
+{
+  const tmp = mk(), tctx = tmp.getContext('2d');
+  for (const grade of ['lane', 'main', 'arterial', 'river', 'highway', 'outer']) {
+    reset(tctx); setDocTf(tctx);
+    tctx.lineCap = 'butt'; tctx.lineJoin = 'round'; tctx.strokeStyle = '#fff';
+    const spec = CITY_DOC_PALETTE.road[grade];
+    if (!spec) continue;
+    tctx.lineWidth = (spec.case || spec.w) * S;
+    let any = false;
+    for (const r of doc.layers.roads || []) {
+      if (r.grade !== grade) continue; any = true;
+      tctx.beginPath(); r.pts.forEach((p, i) => i ? tctx.lineTo(p[0], p[1]) : tctx.moveTo(p[0], p[1])); tctx.stroke();
+    }
+    if (!any) continue;
+    const gm = grab(tmp);
+    let wet = 0, unb = 0;
+    for (let k = 0; k < W * H; k++) if (gm[k] && wM[k]) { wet++; if (!bDil[k]) unb++; }
+    byGrade[grade] = { wet, unb };
+  }
+}
+window.__metrics = JSON.stringify({ W, H, roofN, roadN, waterN, roadOnRoof, waterOnRoof, waterOnRoad, waterOnRoadUnbridged, byGrade, bridges: (doc.layers.bridges || []).length });
+
+// 导出 1280×1100（对应原型世界 y 0..1100；产品画布行 80..1180）给对拍
+const crop = mk(); crop.width = 1280; crop.height = 1100;
+const cctx = crop.getContext('2d');
+cctx.drawImage(full, 0, 80, 1280, 1100, 0, 0, 1280, 1100);
+window.__png = crop.toDataURL('image/png');
+window.__done = true;
+</script>
+</body></html>

@@ -1,54 +1,73 @@
 /**
- * cityDocRender.js —— cityDoc 的 Canvas2D 渲染（产品画布用，纯函数、无 DOM 依赖）
+ * cityDocRender.js —— cityDoc 的 Canvas2D 渲染（原型观感移植版；2026-12-25 续 2：按原型逐段补齐）
  *
- * 职责边界：
- *   - 只读城市文档（cityDoc）→ 调 ctx 画图；**不修改 doc**、不碰 store、不依赖 Vue。
- *   - 坐标：文档是米制、中心原点（y 向上）；屏幕 y 向下 → 这里统一做 y 翻转。
- *   - 这是「静态底稿」渲染层：编辑器后续按层重绘时也走这里（同一份 view/颜色表）。
+ * 职责边界：只读 doc → 画；不改 doc、不碰 store/Vue。坐标：文档米制、中心原点、y 向上。
+ * 调用方把 ctx 变换到「文档米制」坐标（x 右、y 上，1 单位 = 1 米），本模块内部按
+ *   S = doc.meta.proto.scale（1 原型 px = S 米）把原型 px 线宽/半径换算成米；种子取 doc.meta.seedInt。
  *
- * 用法：
- *   const view = fitCityDocView(doc, canvas.width, canvas.height, 16);
- *   drawCityDoc(ctx, doc, view);
+ * 绘制顺序照抄原型 bakeStatic：
+ *   底土 → 城底色（墙内）→ 郊野（田块/条田/田垄/林地/果园/草点/田埂/树篱/村舍）→ 街区（纸面/公园园圃/墙根绿带/大院/屋顶）
+ *   → 道路（郊野路/巷/滨河路/主街/官道/主干）→ 地标院落 plan → 护城河/支流/湖岸绿带/湖/主江/等距岸线/江心亮带/江心洲/汊道/湿地/码头
+ *   → 城墙（墙段/棱堡敌台/水门/门墩/门桥/城楼）→ 桥（跨江配对桥 + 过水桥）。
  */
 
-import { lotRoofRect, buildRoofCorridor, clipRoofOfRoads } from './cityParcels.js';
+import { lotRoofRect, buildRoofCorridor, clipRoofOfRoads, corridorOverlap } from './cityParcels.js';
 
-/** 屋顶色调哈希（确定性，仅用于选色档；不参与几何） */
-function toneAt(x, y) {
-  let h = (Math.imul(Math.round(x * 2) | 0, 0x9e3779b1) ^ Math.imul(Math.round(y * 2) | 0, 0x85ebca77)) >>> 0;
+export const CITY_DOC_PALETTE = {
+  bg: '#e3e7e2',
+  urbanTint: 'rgba(243,242,237,0.58)',
+  block: ['#e9e9e4', '#eaeae5', '#e9e9e4', '#eaeae5'],
+  blockCover: { built: '#e9e9e4', park: '#d5e6c3', garden: '#d7e5bd', green: '#d9e5c4', orchard: '#d7e5bd' },
+  roof: ['#e0ded7', '#dddbd3', '#e2e0d9'],
+  roofCourt: '#d6e1c7',
+  roofEdge: '#bab8b0',
+  road: {
+    arterial: { w: 4.0, case: 5.8, fill: '#fbf3dc', edge: '#b39a6a' },
+    main: { w: 2.8, case: 4.0, fill: '#fdfbf5', edge: '#c7bfad' },
+    lane: { w: 1.15, case: 0, fill: '#f8f5ec', edge: '#ddd7c8' },
+    river: { w: 2.2, case: 3.2, fill: '#fbf8ee', edge: '#d6d0c0' },
+    outer: { w: 1.7, case: 2.7, fill: '#fcf9f0', edge: '#d2c9b2' },
+    highway: { w: 3.6, case: 5.3, fill: '#f1e1b8', edge: '#b1904f' },
+  },
+  roadWidth: { arterial: 5.8, main: 4.0, lane: 1.15, river: 3.2, outer: 2.7, highway: 5.3 },
+  landmark: '#9a6b4a',
+  water: '#9dc8de',
+  waterEdge: '#83b4c9',
+  waterInner: '#b8dce9',
+  land: '#e3e7e2',
+  field: {
+    crop: ['#ecefd3', '#e6ead0', '#f2f2df', '#e2e8cd'],
+    meadow: ['#d8e5c1', '#cfdfb7'],
+    pasture: ['#e2ecc8', '#d9e5bc'],
+    orchard: ['#d5e3b8', '#cbdcab'],
+    garden: ['#e9eecb', '#dfe8bd'],
+    paddy: ['#d3e3bd', '#c9dbaf'],
+    forest: ['#bcd4a4', '#b0c997'],
+    scrub: ['#e3e6d5', '#dbdfcd'],
+  },
+  wall: { case: '#7e7462', face: '#f2e9d4', tower: '#f4eddb', post: '#f5efdd', bridge: '#eae3d0', roof: '#a88f73' },
+  moat: { edge: '#83b4c9', fill: '#9dc8de', inner: '#b8dce9' },
+  lmRoof: {
+    main: { fill: '#c8c9c6', ridge: '#9ea19e', stroke: '#8b8e8b' },
+    mid: { fill: '#d5d6d3', ridge: '#adb0ad', stroke: '#999c99' },
+    light: { fill: '#e0e1de', ridge: '#babdb9', stroke: '#a7aaa6' },
+    dark: { fill: '#b3b5b2', ridge: '#8b8e8b', stroke: '#787b78' },
+    stallA: { fill: '#d0d1ce', ridge: '#a9aca8', stroke: '#959894' },
+    stallB: { fill: '#c6c8c4', ridge: '#a0a39f', stroke: '#8d908c' },
+  },
+};
+
+const ROAD_ORDER = ['outer', 'lane', 'river', 'main', 'highway', 'arterial'];
+
+// ── 原型同款哈希（SEED 存 doc.meta.seedInt）──
+function ihash(seed, x, y, t) {
+  let h = (seed ^ Math.imul(x | 0, 0x9e3779b1) ^ Math.imul(y | 0, 0x85ebca77) ^ Math.imul(t | 0, 0x27d4eb2f)) >>> 0;
   h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
   h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-/** 路廊缓存：按 doc.layers.roads 数组引用复用（重生成/编辑换数组即失效） */
-const corridorCache = new WeakMap();
-function corridorOf(doc) {
-  const roads = doc && doc.layers && doc.layers.roads;
-  if (!Array.isArray(roads) || !roads.length) return null;
-  let c = corridorCache.get(roads);
-  if (!c) {
-    c = buildRoofCorridor(roads, CITY_DOC_PALETTE.roadWidth);
-    corridorCache.set(roads, c);
-  }
-  return c;
-}
-
-/** 底稿配色（与原型观感一致的低饱和底图语言） */
-export const CITY_DOC_PALETTE = {
-  bg: '#f2efe7',
-  block: { built: '#e6e1d5', park: '#cfe3c8', garden: '#dbe8d1', green: '#cfe6c8' },
-  blockEdge: '#cfc9ba',
-  roof: ['#e0ded7', '#dddbd3', '#e2e0d9'],
-  roofCourt: '#d6e1c7',
-  roofEdge: '#bab8b0',
-  road: { arterial: '#b78a52', main: '#8d7a5e', lane: '#c8bda8', outer: '#b9b0a0', highway: '#b78a52' },
-  roadWidth: { arterial: 4.2, main: 2.6, lane: 1.1, outer: 1.2, highway: 3.2 },
-  landmark: '#9a6b4a',
-  water: '#b9d3e0',
-};
-
-/** 文档取景：整幅画布居中铺满（留 pad 像素边） */
+// ── 文档取景 ──────────────────────────────────────────────────────────────
 export function fitCityDocView(doc, canvasW, canvasH, pad = 16) {
   const fw = (doc && doc.frame && doc.frame.w) || 800;
   const fh = (doc && doc.frame && doc.frame.h) || 800;
@@ -56,148 +75,8 @@ export function fitCityDocView(doc, canvasW, canvasH, pad = 16) {
   return { k, ox: canvasW / 2, oy: canvasH / 2 };
 }
 
-const sx = (view, p) => view.ox + p[0] * view.k;
-const sy = (view, p) => view.oy - p[1] * view.k;
-
-function pathPoly(ctx, view, pts, close) {
-  if (!Array.isArray(pts) || pts.length < 2) return false;
-  ctx.beginPath();
-  ctx.moveTo(sx(view, pts[0]), sy(view, pts[0]));
-  for (let i = 1; i < pts.length; i++) ctx.lineTo(sx(view, pts[i]), sy(view, pts[i]));
-  if (close) ctx.closePath();
-  return true;
-}
-
-/** 遍历所有可画的屋顶（宗地 → 最小外接矩形 → 收 gap → 路廊裁剪）；callback(roof, isCourt, tone) */
-function eachRoof(doc, fn) {
-  const parcels = Array.isArray(doc && doc.layers && doc.layers.parcels) ? doc.layers.parcels : [];
-  if (!parcels.length) return;
-  const corridor = corridorOf(doc);
-  for (const p of parcels) {
-    const roof0 = lotRoofRect(p && p.poly, 0.8);
-    const roof = roof0 ? clipRoofOfRoads(roof0, corridor) : null;
-    if (!roof || roof.length < 3) continue;
-    let cx = 0, cy = 0;
-    for (const q of p.poly) { cx += q[0] / p.poly.length; cy += q[1] / p.poly.length; }
-    const tone = toneAt(cx, cy);
-    fn(roof, !!(p.court && tone < 0.42), tone);
-  }
-}
-
-/**
- * 画整份文档（背景 → 水系 → 街区 → 宗地屋顶 → 道路由细到粗 → 地标）。
- * @param {CanvasRenderingContext2D} ctx
- * @param {object} doc cityDoc
- * @param {{k:number,ox:number,oy:number}} view fitCityDocView() 的返回
- * @param {{widths?: boolean}} [opts] widths=false 时全按 1px 画（极缩略视图）
- */
-export function drawCityDoc(ctx, doc, view, opts = {}) {
-  const P = CITY_DOC_PALETTE;
-  const W = (g) => (opts.widths === false ? 1 : Math.max(0.8, P.roadWidth[g] * view.k));
-
-  // 1. 背景 + 外框
-  ctx.save();
-  ctx.fillStyle = P.bg;
-  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-
-  const L = (doc && doc.layers) || {};
-
-  // 2. 水系（画在街区之下）
-  const water = L.water || {};
-  if (Array.isArray(water.rivers) && water.rivers.length) {
-    ctx.strokeStyle = P.water;
-    ctx.lineCap = 'round';
-    for (const r of water.rivers) {
-      const pts = Array.isArray(r && r.pts) ? r.pts : r;
-      if (!pathPoly(ctx, view, pts, false)) continue;
-      ctx.lineWidth = Math.max(1, ((r && r.w) || 24) * view.k);
-      ctx.stroke();
-    }
-  }
-  if (Array.isArray(water.lakes) && water.lakes.length) {
-    ctx.fillStyle = P.water;
-    for (const lk of water.lakes) {
-      const pts = Array.isArray(lk && lk.poly) ? lk.poly : lk;
-      if (!pathPoly(ctx, view, pts, true)) continue;
-      ctx.fill();
-    }
-  }
-
-  // 3. 街区（面）
-  ctx.lineWidth = 0.6;
-  ctx.strokeStyle = P.blockEdge;
-  for (const b of Array.isArray(L.blocks) ? L.blocks : []) {
-    if (!pathPoly(ctx, view, b.poly, true)) continue;
-    ctx.fillStyle = P.block[b.cover] || P.block.built;
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  // 3b. 宗地屋顶（图纸上只在能看清时画：极小缩放整片屋顶糊成灰块，跳过）
-  //     屋顶先按路廊裁（原型 clipRoofOfRoads 同式）：路穿过屋顶就裁掉越界半边，裁不干净的整栋不画
-  if (opts.widths !== false && view.k >= 0.12) {
-    ctx.lineWidth = 0.6;
-    ctx.strokeStyle = P.roofEdge;
-    eachRoof(doc, (roof, court, tone) => {
-      if (!pathPoly(ctx, view, roof, true)) return;
-      ctx.fillStyle = court ? P.roofCourt : P.roof[Math.min(P.roof.length - 1, (tone * P.roof.length) | 0)];
-      ctx.fill();
-      ctx.stroke();
-    });
-  }
-
-  // 4. 道路：由细到粗（巷 → 主街 → 主干/官道）
-  const order = ['lane', 'outer', 'main', 'highway', 'arterial'];
-  const roads = Array.isArray(L.roads) ? L.roads : [];
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  for (const g of order) {
-    const list = roads.filter((r) => r && r.grade === g);
-    if (!list.length) continue;
-    ctx.strokeStyle = P.road[g] || P.road.lane;
-    ctx.lineWidth = W(g);
-    for (const r of list) {
-      if (!pathPoly(ctx, view, r.pts, false)) continue;
-      ctx.stroke();
-    }
-  }
-
-  // 5. 地标（点：小圆 + 外圈）
-  for (const m of Array.isArray(L.landmarks) ? L.landmarks : []) {
-    if (!Number.isFinite(m.x) || !Number.isFinite(m.y)) continue;
-    const cx = view.ox + m.x * view.k;
-    const cy = view.oy - m.y * view.k;
-    const rr = Math.max(2.5, 6 * view.k);
-    ctx.beginPath();
-    ctx.arc(cx, cy, rr, 0, Math.PI * 2);
-    ctx.fillStyle = P.landmark;
-    ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = '#fff';
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-// ═══════════════════════════════════════════════════════════════════════
-// 城市底稿静态层（2026-12-25 · 方寸问卷 S1=A：底稿底图层，画完锁死）
-// ═══════════════════════════════════════════════════════════════════════
-// 用途：AreaMap 生成城市底稿时把「街区底 + 宗地屋顶 + 道路」烘成一张离屏位图（一次），
-//   浏览模式每帧只 drawImage 一次（不再逐帧画 127 街区 / 2200 屋顶 / 20 道路，也不读回 2200 个数组）；
-//   编辑模式不画它、改画可编辑的 zones/routes（改完退出编辑按需重烘）。
-// 样式跟 AreaMap 现状一致：街区 = #d9c39a（填充 α0.18 + 虚线描边 1.5）；道路 = #b78a52 宽 3。
-// 坐标系：ctx 单位 = cityDoc 米、中心原点、y 向上（用 setTransform 做翻转/缩放，由 bakeCityBaseLayer 设）。
-
-export const CITY_BASE_STYLE = {
-  block: '#d9c39a',
-  blockFillAlpha: 0.18,
-  blockStrokeWidth: 1.5,
-  blockDash: [4, 3],
-  road: '#b78a52',
-  roadWidth: 3,
-};
-
-function docPath(ctx, pts, close) {
+// ── 基础画笔（ctx 已在文档米制坐标）──
+function pathPoly(ctx, pts, close) {
   if (!Array.isArray(pts) || pts.length < 2) return false;
   ctx.beginPath();
   ctx.moveTo(pts[0][0], pts[0][1]);
@@ -205,57 +84,990 @@ function docPath(ctx, pts, close) {
   if (close) ctx.closePath();
   return true;
 }
-
-/**
- * 在「文档米制坐标」里画底稿静态层（无背景；街区 → 宗地屋顶 → 道路）。
- * 只读 doc，不引用 DOM/Vue；可被 drawCityDoc 的离屏烘焙与单测直接调用。
- */
-export function drawCityBaseLayer(ctx, doc) {
-  const P = CITY_DOC_PALETTE;
-  const S = CITY_BASE_STYLE;
-  const L = (doc && doc.layers) || {};
+function fillPoly(ctx, pts, color) {
+  if (!pathPoly(ctx, pts, true)) return;
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+function strokePoly(ctx, pts, color, lw, close = false) {
+  if (!pathPoly(ctx, pts, close)) return;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(1e-5, lw);
+  ctx.stroke();
+}
+function strokeOne(ctx, pts, color, lw) {
+  if (!pts || pts.length < 2) return;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(1e-5, lw);
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.stroke();
+}
+function rectAt(ctx, x, y, ang, w, h, fill, stroke, lw) {
   ctx.save();
-
-  // 1. 街区底
-  ctx.fillStyle = S.block;
-  ctx.strokeStyle = S.block;
-  for (const b of Array.isArray(L.blocks) ? L.blocks : []) {
-    if (!docPath(ctx, b && b.poly, true)) continue;
-    ctx.globalAlpha = S.blockFillAlpha;
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.lineWidth = S.blockStrokeWidth;
-    if (typeof ctx.setLineDash === 'function') ctx.setLineDash(S.blockDash);
+  ctx.translate(x, y);
+  ctx.rotate(ang);
+  if (fill) { ctx.fillStyle = fill; ctx.fillRect(-w / 2, -h / 2, w, h); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = Math.max(1e-5, lw); ctx.strokeRect(-w / 2, -h / 2, w, h); }
+  ctx.restore();
+}
+function lmRect(ctx, u, v, w, h, fill, stroke, lw) {
+  if (fill) { ctx.fillStyle = fill; ctx.fillRect(u - w / 2, v - h / 2, w, h); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = Math.max(1e-5, lw || 0.8); ctx.strokeRect(u - w / 2, v - h / 2, w, h); }
+}
+function lmRoof(ctx, u, v, w, h, tone, ridge, S) {
+  const pal = CITY_DOC_PALETTE.lmRoof[tone] || CITY_DOC_PALETTE.lmRoof.mid;
+  ctx.fillStyle = pal.fill; ctx.fillRect(u - w / 2, v - h / 2, w, h);
+  ctx.strokeStyle = pal.stroke; ctx.lineWidth = Math.max(1e-5, 0.9 * S); ctx.strokeRect(u - w / 2, v - h / 2, w, h);
+  if (ridge !== false) {
+    ctx.strokeStyle = pal.ridge; ctx.lineWidth = Math.max(1e-5, 0.8 * S);
+    ctx.beginPath();
+    if (w >= h) { ctx.moveTo(u - w / 2 + 1.3 * S, v); ctx.lineTo(u + w / 2 - 1.3 * S, v); }
+    else { ctx.moveTo(u, v - h / 2 + 1.3 * S); ctx.lineTo(u, v + h / 2 - 1.3 * S); }
     ctx.stroke();
-    if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
   }
+}
+function lmTree(ctx, u, v, r) {
+  ctx.beginPath(); ctx.arc(u + 0.7, v + 0.8, r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(80,70,40,0.18)'; ctx.fill();
+  ctx.beginPath(); ctx.arc(u, v, r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(142,174,110,0.94)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(104,136,82,0.8)'; ctx.lineWidth = Math.max(1e-5, r * 0.22); ctx.stroke();
+}
 
-  // 2. 宗地屋顶（路廊裁过）
-  ctx.strokeStyle = P.roofEdge;
-  ctx.lineWidth = 0.6;
-  eachRoof(doc, (roof, court, tone) => {
-    if (!docPath(ctx, roof, true)) return;
-    ctx.fillStyle = court ? P.roofCourt : P.roof[Math.min(P.roof.length - 1, (tone * P.roof.length) | 0)];
-    ctx.fill();
-    ctx.stroke();
+/** 地标院落 op 计划（局部坐标已是文档米） */
+function runLandmarkPlan(ctx, plan, S) {
+  for (const op of plan) {
+    if (op.t === 'rect') lmRect(ctx, op.u, op.v, op.w, op.h, op.fill || null, op.stroke || null, op.lw);
+    else if (op.t === 'roof') lmRoof(ctx, op.u, op.v, op.w, op.h, op.tone, op.ridge !== false, S);
+    else if (op.t === 'tree') lmTree(ctx, op.u, op.v, op.r);
+    else if (op.t === 'plaza') {
+      const hw = op.w / 2, hd = op.h / 2, ch = Math.min(op.ch || 0, hw * 0.5, hd * 0.5);
+      const poly = [[-hw + ch, -hd], [hw - ch, -hd], [hw, -hd + ch], [hw, hd - ch], [hw - ch, hd], [-hw + ch, hd], [-hw, hd - ch], [-hw, -hd + ch]];
+      fillPoly(ctx, poly, op.fill);
+      strokePoly(ctx, poly, op.stroke, op.lw || 1, true);
+      // 广场铺石网格（原型 runLandmarkPlan：6px 格）
+      ctx.save();
+      pathPoly(ctx, poly, true);
+      if (typeof ctx.clip === 'function') ctx.clip();
+      ctx.strokeStyle = 'rgba(160,140,100,0.16)'; ctx.lineWidth = Math.max(1e-5, 0.7 * S);
+      for (let x = -hw + 6 * S; x < hw; x += 6 * S) { ctx.beginPath(); ctx.moveTo(x, -hd); ctx.lineTo(x, hd); ctx.stroke(); }
+      for (let y = -hd + 6 * S; y < hd; y += 6 * S) { ctx.beginPath(); ctx.moveTo(-hw, y); ctx.lineTo(hw, y); ctx.stroke(); }
+      ctx.restore();
+    } else if (op.t === 'ellipse') {
+      ctx.beginPath();
+      ctx.ellipse(op.u, op.v, Math.max(1e-5, op.rx), Math.max(1e-5, op.ry), 0, 0, Math.PI * 2);
+      if (op.fill) { ctx.fillStyle = op.fill; ctx.fill(); }
+      if (op.stroke) { ctx.strokeStyle = op.stroke; ctx.lineWidth = Math.max(1e-5, op.lw || 1); ctx.stroke(); }
+    } else if (op.t === 'poly') {
+      if (op.fill) fillPoly(ctx, op.pts, op.fill);
+      if (op.stroke) strokePoly(ctx, op.pts, op.stroke, op.lw || 1, true);
+    }
+  }
+}
+
+// ── 路廊缓存（doc.layers.roads 引用）──
+const corridorCache = new WeakMap();
+function corridorOf(doc, S) {
+  const roads = doc && doc.layers && doc.layers.roads;
+  if (!Array.isArray(roads) || !roads.length) return null;
+  let c = corridorCache.get(roads);
+  if (!c) {
+    const widths = {};
+    for (const [g, r] of Object.entries(CITY_DOC_PALETTE.road)) widths[g] = { w: r.w * S, case: r.case * S };
+    c = buildRoofCorridor(roads, widths, 24, 2.5 * S);
+    corridorCache.set(roads, c);
+  }
+  return c;
+}
+
+// ═══ 郊野（原型 drawCountryside 逐段移植）═══════════════════════════════════
+function drawCountry(ctx, doc, S, seed, origin) {
+  const C = doc.layers && doc.layers.country;
+  if (!C || !Array.isArray(C.blocks) || !C.blocks.length) return;
+  const P = CITY_DOC_PALETTE;
+  const ox = origin[0], oy = origin[1];
+  const toPx = (p) => [ox + p[0] / S, oy - p[1] / S];
+  const P2 = (x, y) => [(x - ox) * S, -(y - oy) * S];
+  ctx.save();
+  if (typeof ctx.globalAlpha === 'number') ctx.globalAlpha = 0.95;
+  for (const b of C.blocks) {
+    const pal = P.field[b.kind] || P.field.pasture;
+    fillPoly(ctx, b.poly, b.strips && b.strips.length ? pal[1] : pal[0]);
+    const cpx = toPx([b.cx, b.cy]);
+    const ang = -b.ang;   // 原型 px 角（y 向下）
+    if (b.strips && b.strips.length) {
+      for (const s of b.strips) {
+        // 原型：每条向条心内缩 0.94，缝里露出片底色（田埂）
+        let scx = 0, scy = 0;
+        for (const p of s.poly) { scx += p[0] / s.poly.length; scy += p[1] / s.poly.length; }
+        const shrunk = s.poly.map((p) => [scx + (p[0] - scx) * 0.94, scy + (p[1] - scx * 0 - scy) * 0.94]);
+        fillPoly(ctx, shrunk, pal[Math.floor(s.tone * 40) % pal.length] || pal[0]);
+        // 条内顺垄细线（原型 3 道 ±1.25px）
+        ctx.save();
+        pathPoly(ctx, s.poly, true);
+        if (typeof ctx.clip === 'function') ctx.clip();
+        ctx.strokeStyle = 'rgba(110,114,72,0.24)'; ctx.lineWidth = Math.max(1e-5, 0.62 * S);
+        let sx = 0, sy = 0;
+        for (const q of s.poly) { sx += q[0] / s.poly.length; sy += q[1] / s.poly.length; }
+        const ux = Math.cos(b.ang), uy = Math.sin(b.ang), nx = -uy, ny = ux;
+        for (const off of [-1.25, 0, 1.25]) {
+          ctx.beginPath();
+          ctx.moveTo(sx + (nx * off - ux * 90) * S, sy + (ny * off - uy * 90) * S);
+          ctx.lineTo(sx + (nx * off + ux * 90) * S, sy + (ny * off + uy * 90) * S);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+    // 林地树点 / 果园行 / 草地草点（原型 ihash 用 px 坐标 → 这里还原 px）
+    ctx.save();
+    pathPoly(ctx, b.poly, true);
+    if (typeof ctx.clip === 'function') ctx.clip();
+    if (b.kind === 'forest') {
+      for (let k = 0; k < 44; k++) {
+        const x = cpx[0] + (ihash(seed, k, cpx[0] | 0, 851) - 0.5) * 230;
+        const y = cpx[1] + (ihash(seed, k, cpx[1] | 0, 852) - 0.5) * 230;
+        const r = (2.1 + ihash(seed, k, 3, 853) * 1.7) * S;
+        const q = P2(x, y);
+        ctx.beginPath(); ctx.arc(q[0] + 0.7 * S, q[1] - 0.8 * S, r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(92,116,70,0.34)'; ctx.fill();
+        ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(150,182,124,0.60)'; ctx.fill();
+      }
+    } else if (b.kind === 'orchard') {
+      ctx.strokeStyle = 'rgba(150,178,122,0.55)'; ctx.lineWidth = Math.max(1e-5, 1.1 * S);
+      const nx = -Math.sin(ang), ny = Math.cos(ang);
+      for (let t = -120; t <= 120; t += 8) {
+        const a = P2(cpx[0] + nx * t - Math.cos(ang) * 130, cpx[1] + ny * t - Math.sin(ang) * 130);
+        const bb = P2(cpx[0] + nx * t + Math.cos(ang) * 130, cpx[1] + ny * t + Math.sin(ang) * 130);
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(bb[0], bb[1]); ctx.stroke();
+      }
+    } else if (!b.strips) {
+      ctx.strokeStyle = 'rgba(112,128,82,0.10)'; ctx.lineWidth = Math.max(1e-5, 0.7 * S);
+      const nx = -Math.sin(ang), ny = Math.cos(ang);
+      for (let t = -110; t <= 110; t += 7) {
+        const a = P2(cpx[0] + nx * t - Math.cos(ang) * 110, cpx[1] + ny * t - Math.sin(ang) * 110);
+        const bb = P2(cpx[0] + nx * t + Math.cos(ang) * 110, cpx[1] + ny * t + Math.sin(ang) * 110);
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(bb[0], bb[1]); ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(120,136,88,0.26)';
+      for (let t = -100; t <= 100; t += 9) for (let k = -14; k <= 14; k++) {
+        const jx = (ihash(seed, k + 100, t + 300, 861) - 0.5) * 5, jy = (ihash(seed, k + 200, t + 400, 862) - 0.5) * 5;
+        const x = cpx[0] + Math.cos(ang) * (k * 8 + jx) + nx * (t + jy);
+        const y = cpx[1] + Math.sin(ang) * (k * 8 + jx) + ny * (t + jy);
+        const q = P2(x, y);
+        ctx.beginPath(); ctx.moveTo(q[0] - 1.5 * S, q[1]); ctx.lineTo(q[0] + 1.5 * S, q[1]); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+  // 田埂 + 树篱
+  C.blocks.forEach((b, bi) => {
+    strokePoly(ctx, b.poly, 'rgba(116,128,84,0.5)', 0.85 * S, true);
+    if (b.kind !== 'forest') {
+      const h = ihash(seed, bi, 7, 1461), h2 = ihash(seed, bi, 9, 1462);
+      if (h < 0.44) {
+        const e = Math.floor(h2 * b.poly.length) % b.poly.length;
+        const a = b.poly[e], c2 = b.poly[(e + 1) % b.poly.length];
+        const L = Math.hypot(c2[0] - a[0], c2[1] - a[1]) / S;
+        if (L > 24) {
+          for (let s = 4; s < L - 3; s += 5.5) {
+            const t = s / L;
+            const x = a[0] + (c2[0] - a[0]) * t, y = a[1] + (c2[1] - a[1]) * t;
+            ctx.beginPath();
+            ctx.arc(x, y, (1.35 + ihash(seed, bi * 13 + (s | 0), 11, 1463) * 0.8) * S, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(126,158,96,0.72)'; ctx.fill();
+          }
+        }
+      }
+    }
   });
-
-  // 3. 道路（浏览态不画顶点圆点；编辑态由可编辑 route 对象画）
-  ctx.strokeStyle = S.road;
-  ctx.lineWidth = S.roadWidth;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  for (const r of Array.isArray(L.roads) ? L.roads : []) {
-    if (!docPath(ctx, r && r.pts, false)) continue;
-    ctx.stroke();
+  // 村舍
+  for (const hm of C.hamlets || []) {
+    for (const h of hm.houses || []) {
+      rectAt(ctx, h.x, h.y, h.ang || 0, h.w, h.h, '#efe9da', '#a89f8a', 1.0 * S);
+    }
   }
   ctx.restore();
 }
 
+function drawUrbanBase(ctx, doc) {
+  const W = doc.layers && doc.layers.walls && doc.layers.walls[0];
+  if (W && Array.isArray(W.loop) && W.loop.length > 3) fillPoly(ctx, W.loop, CITY_DOC_PALETTE.urbanTint);
+}
+
+// ═══ 地形 / 山体晕渲（原型 drawTerrain + drawRelief，2026-12-25 照搬）══════════
+function hash2(seed, x, y, t) {
+  let h = (seed ^ Math.imul(x | 0, 0x9e3779b1) ^ Math.imul(y | 0, 0x85ebca77) ^ Math.imul(t | 0, 0x27d4eb2f)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
+  h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function noise2(seed, x, y, t) {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  const tx = x - ix, ty = y - iy;
+  const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+  const a = hash2(seed, ix, iy, t), b = hash2(seed, ix + 1, iy, t);
+  const c = hash2(seed, ix, iy + 1, t), d = hash2(seed, ix + 1, iy + 1, t);
+  return (a + (b - a) * sx) + ((c + (d - c) * sx) - (a + (b - a) * sx)) * sy;
+}
+function fbm2(seed, x, y, t, oct = 4) {
+  let s = 0, a = 0.5, f = 1, sum = 0;
+  for (let i = 0; i < oct; i++) { s += a * noise2(seed, x * f, y * f, t + i); sum += a; a *= 0.5; f *= 2; }
+  return s / sum;
+}
+function mountainMask2(seed, x, y) {
+  const n = fbm2(seed, x / 260, y / 260, 11, 3) - 0.5;
+  const d1 = Math.hypot((x - 60) / 1.0, (y - 40) / 0.75);
+  const d2 = Math.hypot((x - 980) / 1.2, (y + 220) / 0.5);
+  return Math.max(1 - d1 / 760, 1 - d2 / 620) + n * 0.55;
+}
+function heightAt2(seed, x, y) {
+  const m = Math.max(0, mountainMask2(seed, x, y));
+  return m * (0.55 + 0.45 * fbm2(seed, x / 90, y / 90, 21, 5));
+}
+function reliefHeight2(seed, x, y) {
+  const m = Math.max(0, mountainMask2(seed, x, y));
+  return m * (0.62 + 0.38 * fbm2(seed, x / 190, y / 190, 21, 2));
+}
+function urbanAt2(seed, x, y) {
+  const dx = (x - 820) / 1.18, dy = (y - 560) / 0.92;
+  const r = Math.hypot(dx, dy);
+  const edge = fbm2(seed, x / 260, y / 260, 41, 3) - 0.5;
+  const lobe = fbm2(seed, x / 520, y / 520, 42, 2) - 0.5;
+  const mountain = Math.max(0, mountainMask2(seed, x, y));
+  const u = 1 - r / 520 + edge * 0.55 + lobe * 0.32 - mountain * 0.5;
+  return Math.max(0, Math.min(1, u * 2.4));
+}
+function drawTerrain(ctx, S, seed, origin) {
+  const ox = origin[0], oy = origin[1];
+  const P2 = (x, y) => [(x - ox) * S, -(y - oy) * S];
+  const step = 4;
+  for (let y = 0; y < 1100; y += step) for (let x = 0; x < 1600; x += step) {
+    const h = heightAt2(seed, x, y);
+    if (h < 0.03) continue;
+    const gx = heightAt2(seed, x + 6, y) - heightAt2(seed, x - 6, y);
+    const gy = heightAt2(seed, x, y + 6) - heightAt2(seed, x, y - 6);
+    const shade = Math.max(-1, Math.min(1, (-gx * 0.7 - gy * 0.7) * 22));
+    const r = Math.round(198 - h * 46 + shade * 34);
+    const g = Math.round(204 - h * 50 + shade * 36);
+    const b = Math.round(180 - h * 48 + shade * 26);
+    const q = P2(x, y);
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
+    ctx.fillRect(q[0], q[1] - (step + 1) * S, (step + 1) * S, (step + 1) * S);
+  }
+}
+function drawRelief(ctx, S, seed, origin) {
+  const step = 4, W = Math.ceil(1600 / step), H = Math.ceil(1100 / step);
+  const pixel = (x, y) => {
+    const h = reliefHeight2(seed, x, y);
+    if (urbanAt2(seed, x, y) > 0.16) return null;
+    let r = 0, g = 0, b = 0, a = 0;
+    const gx = reliefHeight2(seed, x + 9, y) - reliefHeight2(seed, x - 9, y);
+    const gy = reliefHeight2(seed, x, y + 9) - reliefHeight2(seed, x, y - 9);
+    const sh = (-gx * 0.66 - gy * 0.75) * 30;
+    const shA = Math.min(0.40, Math.abs(sh));
+    if (shA > 0.025) {
+      if (sh >= 0) { r = 255; g = 250; b = 235; a = shA; } else { r = 86; g = 74; b = 50; a = shA * 0.88; }
+    }
+    const tint = Math.min(0.34, Math.max(0, h - 0.20) * 0.50);
+    if (tint > 0.01) {
+      const over = tint + a * (1 - tint);
+      r = (r * a + 168 * tint * (1 - a)) / (over || 1);
+      g = (g * a + 150 * tint * (1 - a)) / (over || 1);
+      b = (b * a + 112 * tint * (1 - a)) / (over || 1);
+      a = over;
+    }
+    if (a < 0.02) return null;
+    return [r | 0, g | 0, b | 0, Math.round(a * 255)];
+  };
+  const ox = origin[0], oy = origin[1];
+  const tx = (0 - ox) * S, ty = -(0 - oy) * S;
+  try {
+    if (typeof document === 'undefined' || !document || typeof document.createElement !== 'function') return;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    const img = g.createImageData(W, H);
+    if (!img || !img.data) return;
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      const p = pixel(i * step + step / 2, j * step + step / 2);
+      if (!p) continue;
+      const o = (j * W + i) * 4;
+      img.data[o] = p[0]; img.data[o + 1] = p[1]; img.data[o + 2] = p[2]; img.data[o + 3] = p[3];
+    }
+    g.putImageData(img, 0, 0);
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(c, 0, 0, W, H, tx, ty - 1100 * S, 1600 * S, 1100 * S);
+    ctx.restore();
+  } catch (e) {
+    // 探针/无 document 环境跳过（不影响门禁像素）
+  }
+}
+/** 关厢（原型 drawSuburb 照搬）：关厢路暖灰底带 → 地块/铺面 → 遗址公园 → 关厢路描边 → 碑 */
+function drawSuburb(ctx, doc, S, seed) {
+  const B = doc.layers && doc.layers.suburb;
+  if (!B) return;
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const lane of B.lanes || []) {
+    if (!Array.isArray(lane) || lane.length < 2) continue;
+    strokeOne(ctx, lane, 'rgba(236,231,219,0.94)', 27 * S);
+  }
+  ctx.restore();
+  for (const b of B.blocks || []) {
+    fillPoly(ctx, b.poly, b.gap ? '#eaeae5' : '#e8e5dc');
+    let lx = 0, ly = 0;
+    for (const p of b.poly) { lx += p[0] / b.poly.length; ly += p[1] / b.poly.length; }
+    const inner = b.poly.map((p) => {
+      const r = Math.hypot(p[0] - lx, p[1] - ly) || 1;
+      const k2 = Math.max(0, 1 - (0.9 * S) / r);
+      return [lx + (p[0] - lx) * k2, ly + (p[1] - ly) * k2];
+    });
+    fillPoly(ctx, inner, b.gap ? '#e7e4dd' : '#dcd8cc');
+    strokePoly(ctx, inner, 'rgba(160,152,132,0.6)', 0.6 * S, true);
+  }
+  for (const poly of B.lots || []) {
+    fillPoly(ctx, poly, '#dcd8cc');
+    strokePoly(ctx, poly, 'rgba(160,152,132,0.55)', 0.55 * S, true);
+  }
+  for (const pk of B.parks || []) {
+    fillPoly(ctx, pk.poly, '#d5e6c3');
+    strokePoly(ctx, pk.poly, '#b7cba2', 1.1 * S, true);
+    const ox = 820, oy = 560;
+    const cx = ox + pk.cx / S, cy = oy - pk.cy / S;
+    const P2 = (x, y) => [(x - ox) * S, -(y - oy) * S];
+    for (let k = 0; k < 6; k++) {
+      const a = (ihash(seed, k, 31, 953) - 0.5) * 2, bb = (ihash(seed, k, 37, 954) - 0.5) * 1.2;
+      const q = P2(cx + a * 14, cy + bb * 10);
+      ctx.beginPath(); ctx.arc(q[0], q[1], (1.8 + ihash(seed, k, 41, 955) * 1.2) * S, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(150,182,124,0.65)'; ctx.fill();
+    }
+  }
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const lane of B.lanes || []) {
+    if (!Array.isArray(lane) || lane.length < 2) continue;
+    strokeOne(ctx, lane, '#d3ccba', 2.7 * S);
+    strokeOne(ctx, lane, '#fdfcf6', 1.75 * S);
+  }
+  ctx.restore();
+  for (const st of B.steles || []) {
+    ctx.fillStyle = '#8a8272';
+    ctx.fillRect(st.x - 2.4 * S, st.y - 2.4 * S, 4.8 * S, 4.8 * S);
+    ctx.strokeStyle = '#f5f2e8'; ctx.lineWidth = Math.max(1e-5, 1 * S);
+    ctx.strokeRect(st.x - 2.4 * S, st.y - 2.4 * S, 4.8 * S, 4.8 * S);
+  }
+}
+
+/** 公园 / 园圃（原型 drawCellGreen 移植；用块的多边形在原型 px 里算树点，再换回文档米） */
+function drawCellGreen(ctx, doc, b, S, seed, origin) {
+  const ox = origin[0], oy = origin[1];
+  const toPx = (p) => [ox + p[0] / S, oy - p[1] / S];
+  const P2 = (x, y) => [(x - ox) * S, -(y - oy) * S];
+  const cellPx = b.poly.map(toPx);
+  const cx = ox + b.center[0] / S, cy = oy - b.center[1] / S;
+  const ci = parseInt(String(b.id).replace(/^ward-/, ''), 10) || 0;
+  const kind = b.cover;
+  fillPoly(ctx, b.poly, kind === 'orchard' ? '#d7e5bd' : '#d5e6c3');
+  strokePoly(ctx, b.poly, '#bed1a6', 0.8 * S, true);
+  ctx.save();
+  pathPoly(ctx, b.poly, true);
+  if (typeof ctx.clip === 'function') ctx.clip();
+  let rMax = 0;
+  for (const p of cellPx) rMax = Math.max(rMax, Math.hypot(p[0] - cx, p[1] - cy));
+  if (kind === 'orchard') {
+    // 原型 cellAngle：最长边方向
+    let bi = 0, bl = 0;
+    for (let i = 0; i < cellPx.length; i++) {
+      const p = cellPx[i], q = cellPx[(i + 1) % cellPx.length];
+      const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (d > bl) { bl = d; bi = i; }
+    }
+    const pa = cellPx[bi], pb = cellPx[(bi + 1) % cellPx.length];
+    const ang = Math.atan2(pb[1] - pa[1], pb[0] - pa[0]) * 0.55 + 0.65;
+    const dx = Math.cos(ang), dy = Math.sin(ang), nx = -dy, ny = dx;
+    const n = Math.ceil(rMax / 3.6);
+    for (let t = -rMax; t <= rMax; t += 5.2) {
+      for (let k = -n; k <= n; k++) {
+        const x = cx + dx * k * 4.0 + nx * t + (ihash(seed, k + 20, ci, 1111) - 0.5) * 1.3;
+        const y = cy + dy * k * 4.0 + ny * t + (ihash(seed, k + 40, ci, 1111) - 0.5) * 1.3;
+        const q = P2(x, y);
+        ctx.beginPath(); ctx.arc(q[0], q[1], (1.2 + ihash(seed, k, ci, 1112) * 0.5) * S, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(132,166,100,0.72)'; ctx.fill();
+      }
+    }
+  } else {
+    const nCl = 2 + (ihash(seed, ci, 3, 1113) < 0.5 ? 1 : 0);
+    for (let c = 0; c < nCl; c++) {
+      const bx = cx + (ihash(seed, ci, c + 10, 1114) - 0.5) * Math.min(24, rMax);
+      const by = cy + (ihash(seed, ci, c + 20, 1114) - 0.5) * Math.min(30, rMax);
+      for (let k = 0; k < 4; k++) {
+        const a = ihash(seed, ci, c * 7 + k, 1115) * Math.PI * 2, rr = ihash(seed, ci, c * 9 + k + 3, 1116) * 6;
+        const q = P2(bx + Math.cos(a) * rr, by + Math.sin(a) * rr * 0.8);
+        ctx.beginPath(); ctx.arc(q[0], q[1], (1.25 + ihash(seed, ci, k + c, 1117) * 0.9) * S, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(132,166,100,0.66)'; ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+/** 四坡顶屋脊（原型 drawRoofRidges；矩形屋顶） */
+function drawRoofRidges(ctx, rect, S) {
+  if (!rect || rect.length !== 4) return;
+  let bi = 0, bl = 0;
+  for (let i = 0; i < 4; i++) { const a = rect[i], b = rect[(i + 1) % 4]; const d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (d > bl) { bl = d; bi = i; } }
+  const a = rect[bi], b = rect[(bi + 1) % 4];
+  let ux = b[0] - a[0], uy = b[1] - a[1]; const L = Math.hypot(ux, uy) || 1; ux /= L; uy /= L;
+  const nx = -uy, ny = ux;
+  let wid = 0;
+  const cx = rect.reduce((s, p) => s + p[0] / 4, 0), cy = rect.reduce((s, p) => s + p[1] / 4, 0);
+  for (const p of rect) wid = Math.max(wid, Math.abs((p[0] - cx) * nx + (p[1] - cy) * ny));
+  const h = Math.max(0, L / 2 - wid);
+  const ridge = [[cx - ux * h, cy - uy * h], [cx + ux * h, cy + uy * h]];
+  ctx.save();
+  ctx.strokeStyle = 'rgba(96,82,62,0.5)'; ctx.lineWidth = Math.max(1e-5, 0.55 * S); ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(ridge[0][0], ridge[0][1]); ctx.lineTo(ridge[1][0], ridge[1][1]); ctx.stroke();
+  for (const end of ridge) {
+    let i0 = 0, i1 = 1, d0 = Infinity, d1 = Infinity;
+    for (let i = 0; i < 4; i++) {
+      const p = rect[i], d = (p[0] - end[0]) ** 2 + (p[1] - end[1]) ** 2;
+      if (d < d0) { d1 = d0; i1 = i0; d0 = d; i0 = i; }
+      else if (d < d1) { d1 = d; i1 = i; }
+    }
+    for (const p of [rect[i0], rect[i1]]) { ctx.beginPath(); ctx.moveTo(end[0], end[1]); ctx.lineTo(p[0], p[1]); ctx.stroke(); }
+  }
+  ctx.restore();
+}
+
+function drawBlocksAndRoofs(ctx, doc, S, seed, origin) {
+  const P = CITY_DOC_PALETTE;
+  const L = doc.layers;
+  const corridor = corridorOf(doc, S);
+  const wall = L.walls && L.walls[0];
+  const byBlock = new Map();
+  for (const p of L.parcels || []) {
+    if (!p || !p.blockId) continue;
+    let arr = byBlock.get(p.blockId);
+    if (!arr) byBlock.set(p.blockId, arr = []);
+    arr.push(p);
+  }
+  const belt = [];
+  for (const b of L.blocks || []) {
+    if (!b || !Array.isArray(b.poly)) continue;
+    const cover = b.cover || 'built';
+    if (cover === 'green') { belt.push(b); continue; }
+    if (cover !== 'built') { drawCellGreen(ctx, doc, b, S, seed, origin); continue; }
+    if (b.palace) {
+      // 宫城街区：只铺浅院底（原型 drawBlocks gongcheng 分支），殿宇由 palace plan 压上
+      fillPoly(ctx, b.poly, '#f0e8d4');
+      strokePoly(ctx, b.poly, 'rgba(176,150,110,0.45)', 0.7 * S, true);
+      continue;
+    }
+    const tone = Number.isFinite(b.tone) ? b.tone : 0;
+    fillPoly(ctx, b.poly, P.block[tone % 4]);
+    // 大院街区（原型 drawEstate：院墙内大屋 + 院地 + 树）
+    if (b.estate && b.estatePlan) {
+      const ep = b.estatePlan;
+      ctx.save();
+      pathPoly(ctx, b.poly, true);
+      if (typeof ctx.clip === 'function') ctx.clip();
+      fillPoly(ctx, ep.yard, ep.yardFill || '#e9e3d2');
+      const ER = P.lmRoof.mid;
+      for (const r0 of ep.roofs || []) {
+        const r = clipRoofOfRoads(r0, corridor, 8 * S * S);
+        if (!r || r.length < 3) continue;
+        fillPoly(ctx, r, ER.fill);
+        strokePoly(ctx, r, ER.stroke, 0.6 * S, true);
+        if (r.length === 4) drawRoofRidges(ctx, r, S);
+      }
+      for (const [x, y, rr] of ep.trees || []) {
+        ctx.beginPath(); ctx.arc(x, y, rr, 0, Math.PI * 2); ctx.fillStyle = 'rgba(132,164,100,0.78)'; ctx.fill();
+      }
+      ctx.restore();
+      continue;
+    }
+    const dens = Number.isFinite(b.dens) ? b.dens : 0.6;
+    const gap = (dens > 0.62 ? 0.7 : dens > 0.32 ? 0.8 : 0.9) * S;
+    for (const p of byBlock.get(b.id) || []) {
+      const roof0 = lotRoofRect(p.poly, gap);
+      if (!roof0) continue;
+      const roof = clipRoofOfRoads(roof0, corridor, 8 * S * S);
+      if (!roof || roof.length < 3) continue;
+      let cx = 0, cy = 0;
+      for (const q of p.poly) { cx += q[0] / p.poly.length; cy += q[1] / p.poly.length; }
+      const toneP = Number.isFinite(p.tone) ? p.tone : (Math.round(cx * 2 + cy * 3) & 1);
+      const isCourt = p.court && (p.courtGreen !== undefined ? p.courtGreen : false);
+      fillPoly(ctx, roof, isCourt ? P.roofCourt : P.roof[((toneP % 3) + 3) % 3]);
+      strokePoly(ctx, roof, P.roofEdge, 0.6 * S, true);
+    }
+  }
+  // 墙根绿带（贴墙碎单元：裁在墙内 + 树点；原型 drawBlocks belt 段）
+  if (belt.length && wall && Array.isArray(wall.loop) && wall.loop.length > 3) {
+    ctx.save();
+    pathPoly(ctx, wall.loop, true);
+    if (typeof ctx.clip === 'function') ctx.clip();
+    for (const b of belt) {
+      fillPoly(ctx, b.poly, '#d9e5c4');
+      strokePoly(ctx, b.poly, 'rgba(186,205,163,0.7)', 0.7 * S, true);
+      ctx.save();
+      pathPoly(ctx, b.poly, true);
+      if (typeof ctx.clip === 'function') ctx.clip();
+      const cpx = [origin[0] + b.center[0] / S, origin[1] - b.center[1] / S];
+      const n = Math.max(3, Math.round((b.area || 0) / (85 * S * S)));
+      for (let k = 0; k < n; k++) {
+        const x = b.center[0] + (ihash(seed, k, Math.round(cpx[0]), 1121) - 0.5) * 34 * S;
+        const y = b.center[1] - (ihash(seed, k, Math.round(cpx[1]), 1122) - 0.5) * 34 * S;
+        ctx.beginPath(); ctx.arc(x, y, (1.4 + ihash(seed, k + 5, Math.round(cpx[0]), 1123) * 1.1) * S, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(130,164,100,0.7)'; ctx.fill();
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+}
+
+function drawRoads(ctx, doc, S) {
+  const P = CITY_DOC_PALETTE;
+  const roads = Array.isArray(doc.layers.roads) ? doc.layers.roads : [];
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'round';
+  for (const g of ROAD_ORDER) {
+    const spec = P.road[g];
+    if (!spec) continue;
+    const list = roads.filter((r) => r && r.grade === g);
+    if (!list.length) continue;
+    if (spec.case) {
+      ctx.strokeStyle = spec.edge;
+      ctx.lineWidth = Math.max(1e-5, spec.case * S);
+      for (const r of list) if (pathPoly(ctx, r.pts, false)) ctx.stroke();
+    }
+    ctx.strokeStyle = spec.fill;
+    ctx.lineWidth = Math.max(1e-5, spec.w * S);
+    for (const r of list) if (pathPoly(ctx, r.pts, false)) ctx.stroke();
+  }
+}
+
+function drawLandmarks(ctx, doc, S) {
+  for (const m of doc.layers.landmarks || []) {
+    if (!m || !m.compound || !Array.isArray(m.plan)) continue;
+    ctx.save();
+    ctx.translate(m.cx, m.cy);
+    ctx.rotate(m.ang || 0);
+    runLandmarkPlan(ctx, m.plan, S);
+    ctx.restore();
+  }
+  // 东方中轴宫城（原型 drawLandmarks 末尾：与地标同变换、同 op 词汇）
+  const P = doc.layers.palace;
+  if (P && Array.isArray(P.plan) && P.plan.length) {
+    ctx.save();
+    ctx.translate(P.cx, P.cy);
+    ctx.rotate(P.ang || 0);
+    runLandmarkPlan(ctx, P.plan, S);
+    ctx.restore();
+  }
+}
+
+// ═══ 水：护城河 + 支流 + 湖（绿带/步道/水面）+ 主江（变宽带/岸线/等距线/亮带）+ 水系形态 ═══
+function makeWaterGeo(doc, S) {
+  const W = doc.layers && doc.layers.water;
+  const rv = W && Array.isArray(W.rivers) && W.rivers[0];
+  if (!rv) return null;
+  const pts = rv.pts, ws = Array.isArray(rv.ws) && rv.ws.length === pts.length ? rv.ws : pts.map(() => rv.w || 24);
+  const nearRiver = (x, y) => {
+    let best = 1e9, bi = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const d = (pts[i][0] - x) ** 2 + (pts[i][1] - y) ** 2;
+      if (d < best) { best = d; bi = i; }
+    }
+    return { d: Math.sqrt(best), i: bi, half: ws[bi] / 2 };
+  };
+  const tribs = W.tributaries || [];
+  const inTrib = (x, y) => {
+    for (const t of tribs) {
+      const tp = t.pts || [];
+      for (let i = 0; i + 1 < tp.length; i++) {
+        const tt = (i + 0.5) / Math.max(1, tp.length - 1);
+        const half = (t.w0 + (t.w1 - t.w0) * tt) / 2 + 0.6 * S;
+        if (segDistM([x, y], tp[i], tp[i + 1]) < half) return true;
+      }
+    }
+    return false;
+  };
+  const inLake = (x, y) => {
+    for (const l of W.lakes || []) {
+      const dx = (x - l.cx) / l.r, dy = (y - l.cy) / (l.r * 0.8);
+      if (dx * dx + dy * dy < 0.86 * 0.86) return true;
+    }
+    return false;
+  };
+  const waterDist = (x, y) => {
+    const nr = nearRiver(x, y);
+    let d = nr.d - nr.half;
+    for (const l of W.lakes || []) d = Math.min(d, Math.hypot(x - l.cx, y - l.cy) - l.r * 0.85);
+    return d;
+  };
+  return { rv, pts, ws, nearRiver, inTrib, inLake, waterDist };
+}
+function segDistM(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const L = dx * dx + dy * dy;
+  let t = L ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  return Math.hypot(p[0] - (a[0] + dx * t), p[1] - (a[1] + dy * t));
+}
+function riverPolygon(r) {
+  const pts = r.pts, ws = Array.isArray(r.ws) && r.ws.length === pts.length ? r.ws : pts.map(() => r.w || 24);
+  const left = [], right = [];
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const L = Math.hypot(dx, dy) || 1;
+    const nx = (-dy / L) * ws[i] / 2, ny = (dx / L) * ws[i] / 2;
+    left.push([pts[i][0] + nx, pts[i][1] + ny]);
+    right.push([pts[i][0] - nx, pts[i][1] - ny]);
+  }
+  return left.concat(right.reverse());
+}
+
+function drawMoat(ctx, doc, S) {
+  const W = doc.layers && doc.layers.walls && doc.layers.walls[0];
+  if (!W || !Array.isArray(W.moat)) return;
+  const M = CITY_DOC_PALETTE.moat;
+  ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
+  for (const run of W.moat) {
+    strokeOne(ctx, run, M.edge, W.moatW + 2.6 * S);
+    strokeOne(ctx, run, M.fill, W.moatW);
+    ctx.save();
+    if (typeof ctx.globalAlpha === 'number') ctx.globalAlpha = 0.35;
+    strokeOne(ctx, run, M.inner, W.moatW * 0.4);
+    ctx.restore();
+  }
+}
+
+function drawWater(ctx, doc, S, seed, opts) {
+  const P = CITY_DOC_PALETTE;
+  const W = doc.layers && doc.layers.water;
+  if (!W) return;
+  const geo = makeWaterGeo(doc, S);
+  drawMoat(ctx, doc, S);
+  // 支流：原型 strokeTapered(2.2→7.5 edge, 1.2→6.0 water)
+  for (const t of W.tributaries || []) {
+    const tp = t.pts || [];
+    if (tp.length < 2) continue;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const n = tp.length - 1;
+    for (let i = 0; i < n; i++) {
+      const k = i / n;
+      strokeOne(ctx, [tp[i], tp[i + 1]], P.waterEdge, (t.e0 || 2.2 * S) + ((t.e1 || 7.5 * S) - (t.e0 || 2.2 * S)) * k);
+    }
+    for (let i = 0; i < n; i++) {
+      const k = i / n;
+      strokeOne(ctx, [tp[i], tp[i + 1]], P.water, (t.w0 || 1.2 * S) + ((t.w1 || 6.0 * S) - (t.w0 || 1.2 * S)) * k);
+    }
+  }
+  // 湖岸绿带（原型 drawLakeBelts）
+  const protoMeta = (doc.meta && doc.meta.proto) || {};
+  const ox = (protoMeta.origin || [820, 560])[0], oy = (protoMeta.origin || [820, 560])[1];
+  for (const lk of W.lakes || []) {
+    if (!lk.belt) continue;
+    fillPoly(ctx, lk.belt, '#d4e5c0');
+    strokePoly(ctx, lk.belt, '#b6ca9e', 0.9 * S, true);
+    if (Array.isArray(lk.ring)) {
+      strokePoly(ctx, lk.ring, '#ece5d0', 1.9 * S, true);
+      strokePoly(ctx, lk.ring, '#c7bb9c', 0.6 * S, true);
+    }
+    const n = Math.max(8, Math.round(lk.r / S * 0.5));
+    const cpx = [Math.round(ox + lk.cx / S), Math.round(oy - lk.cy / S)];
+    for (let k = 0; k < n; k++) {
+      const i = Math.round((k / n) * 30) % 30;
+      const ring = lk.ring || lk.belt, belt = lk.belt;
+      const x = ring[i][0] * 0.45 + belt[i][0] * 0.55, y = ring[i][1] * 0.45 + belt[i][1] * 0.55;
+      ctx.beginPath(); ctx.arc(x, y, (1.3 + ihash(seed, k, cpx[0], 1132) * 0.9) * S, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(130,164,100,0.72)'; ctx.fill();
+    }
+  }
+  // 湖面
+  for (const lk of W.lakes || []) {
+    if (!Array.isArray(lk.poly)) continue;
+    fillPoly(ctx, lk.poly, P.water);
+    strokePoly(ctx, lk.poly, P.waterEdge, 1.2 * S, true);
+  }
+  // 主江（变宽带 + 岸线）
+  for (const r of W.rivers || []) {
+    if (!r || !Array.isArray(r.pts) || r.pts.length < 2) continue;
+    const poly = riverPolygon(r);
+    fillPoly(ctx, poly, P.water);
+    strokePoly(ctx, poly, P.waterEdge, 2.4 * S, true);
+  }
+  // 等距岸线（原型：岸外 4.2 / 9.0 px 两条浅线，只画陆地上）
+  if (geo) {
+    const { pts, ws, nearRiver, inTrib, inLake, waterDist } = geo;
+    for (const offPx of [4.2, 9.0]) {
+      for (const side of [1, -1]) {
+        let run = [];
+        const flush = () => {
+          if (run.length > 6) {
+            strokePoly(ctx, run, offPx < 6 ? 'rgba(122,170,196,0.48)' : 'rgba(150,190,208,0.32)', (offPx < 6 ? 1.15 : 0.8) * S);
+          }
+          run = [];
+        };
+        for (let i = 2; i < pts.length - 2; i += 3) {
+          const p = pts[i];
+          const a = pts[i - 2], b = pts[i + 2];
+          const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+          const d = ws[i] / 2 + offPx * S;
+          const x = p[0] - (dy / L) * d * side, y = p[1] + (dx / L) * d * side;
+          const nr = nearRiver(x, y);
+          if (nr.d < nr.half + S || waterDist(x, y) < 2 * S) { flush(); continue; }
+          if (inTrib(x, y) || inLake(x, y)) { flush(); continue; }
+          run.push([x, y]);
+        }
+        flush();
+      }
+    }
+    // 江心亮带（原型：clip 到江面 + alpha 0.22 画中线）
+    const rv = W.rivers[0];
+    ctx.save();
+    pathPoly(ctx, riverPolygon(rv), true);
+    if (typeof ctx.clip === 'function') ctx.clip();
+    if (typeof ctx.globalAlpha === 'number') ctx.globalAlpha = 0.22;
+    ctx.strokeStyle = P.waterInner; ctx.lineWidth = 30 * S; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i += 6) {
+      if (i) ctx.lineTo(pts[i][0], pts[i][1]); else ctx.moveTo(pts[i][0], pts[i][1]);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+  // 水系形态（原型 drawWaterMorph：汊道 → 江心洲 → 湿地 → 码头）
+  const M = W.morph;
+  if (M) {
+    for (const b of M.braids || []) {
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (const [col, add] of [[P.waterEdge, 1.8 * S], [P.water, 0]]) {
+        ctx.strokeStyle = col;
+        for (let i = 0; i + 1 < b.pts.length; i++) {
+          ctx.lineWidth = Math.max(1e-5, Math.max(b.ws[i], b.ws[i + 1]) + add);
+          ctx.beginPath(); ctx.moveTo(b.pts[i][0], b.pts[i][1]); ctx.lineTo(b.pts[i + 1][0], b.pts[i + 1][1]); ctx.stroke();
+        }
+      }
+    }
+    for (const s of M.islands || []) {
+      fillPoly(ctx, s.poly, '#e7e5cf');
+      const inner = s.poly.map((p) => [s.cx + (p[0] - s.cx) * 0.72, s.cy + (p[1] - s.cy) * 0.72]);
+      fillPoly(ctx, inner, '#d6e1bd');
+      strokePoly(ctx, s.poly, P.waterEdge, 1.3 * S, true);
+      ctx.fillStyle = 'rgba(150,182,124,0.75)';
+      const ca = Math.cos(s.ang || 0), sa = Math.sin(s.ang || 0);
+      for (let k = 0; k < 7; k++) {
+        const u = (ihash(seed, k, 31, 991) - 0.5) * 0.9, v = (ihash(seed, k, 37, 992) - 0.5) * 0.9;
+        const lx = s.cx + (u * ca - v * sa) * 22 * S, ly = s.cy + (u * sa + v * ca) * 8 * S;
+        ctx.beginPath(); ctx.arc(lx, ly, (1.2 + ihash(seed, k, 41, 993) * 0.9) * S, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    for (const w of M.wetlands || []) {
+      fillPoly(ctx, w.poly, 'rgba(205,224,193,0.62)');
+      strokePoly(ctx, w.poly, 'rgba(140,175,150,0.55)', 0.9 * S, true);
+      ctx.strokeStyle = 'rgba(90,130,120,0.55)'; ctx.lineWidth = Math.max(1e-5, 0.9 * S); ctx.lineCap = 'round';
+      const wpx = [Math.round(ox + w.cx / S), Math.round(oy - w.cy / S)];
+      for (let k = 0; k < 7; k++) {
+        const u = (ihash(seed, wpx[0], k + 40, 989) - 0.5) * 1.2, v = (ihash(seed, wpx[1], k + 50, 990) - 0.5) * 1.0;
+        const x = w.cx + u * w.rx * 0.62, y = w.cy + v * w.ry * 0.62;
+        ctx.beginPath(); ctx.moveTo(x - 1.6 * S, y); ctx.lineTo(x + 1.6 * S, y); ctx.stroke();
+      }
+    }
+    for (const pr of M.piers || []) {
+      const dx = pr.head[0] - pr.bank[0], dy = pr.head[1] - pr.bank[1], L = Math.hypot(dx, dy) || 1;
+      const ux = dx / L, uy = dy / L, px = -uy, py = ux;
+      ctx.lineCap = 'round';
+      strokeOne(ctx, [pr.bank, pr.head], '#8f8064', 3.0 * S);
+      strokeOne(ctx, [pr.bank, pr.head], '#c9b593', 1.9 * S);
+      if (pr.kind === 'wharf') {
+        const a0 = [pr.head[0] - px * 4.8 * S, pr.head[1] - py * 4.8 * S], a1 = [pr.head[0] + px * 4.8 * S, pr.head[1] + py * 4.8 * S];
+        strokeOne(ctx, [a0, a1], '#8f8064', 3.4 * S);
+        strokeOne(ctx, [a0, a1], '#c9b593', 2.3 * S);
+      } else {
+        rectAt(ctx, pr.head[0], pr.head[1], Math.atan2(uy, ux), 4.4 * S, 4.4 * S, '#c9b593', '#8f8064', 0.8 * S);
+        if (pr.route) {
+          ctx.save();
+          // 底稿烘焙层（AreaMap）约定不画虚线；常规完整渲染按原型画渡口虚线航线
+          if (!opts.noDash && typeof ctx.setLineDash === 'function') ctx.setLineDash([4 * S, 4 * S]);
+          ctx.lineCap = 'butt';
+          strokeOne(ctx, pr.route, '#5b8dab', 1.2 * S);
+          ctx.restore();
+          const bx = pr.route[0][0] + (pr.route[1][0] - pr.route[0][0]) * 0.42;
+          const by = pr.route[0][1] + (pr.route[1][1] - pr.route[0][1]) * 0.42;
+          rectAt(ctx, bx, by, Math.atan2(pr.route[1][1] - pr.route[0][1], pr.route[1][0] - pr.route[0][0]), 4.8 * S, 2.0 * S, '#d9c7a6', '#7d6f57', 0.7 * S);
+        }
+      }
+    }
+  }
+}
+
+function drawWall(ctx, doc, S) {
+  const W = doc.layers && doc.layers.walls && doc.layers.walls[0];
+  if (!W || !Array.isArray(W.loop) || W.loop.length < 3) return;
+  const P = CITY_DOC_PALETTE;
+  const pal = P.wall;
+  const loop = W.loop, solid = W.solid || [], n = loop.length;
+  const thick = W.thick;
+  const gap = 7 * S;
+  const gates = W.gates || [];
+  const gateNear = (p) => gates.some((g) => Math.hypot(g.x - p[0], g.y - p[1]) < gap * 0.5);
+  const runs = [];
+  let cur = [];
+  for (let i = 0; i < n; i++) {
+    const a = loop[i], b = loop[(i + 1) % n];
+    if (!solid[i]) { if (cur.length > 1) runs.push(cur); cur = []; continue; }
+    if (!cur.length) cur.push(a);
+    if (gateNear(b)) { cur.push(b); runs.push(cur); cur = []; continue; }
+    cur.push(b);
+  }
+  if (cur.length > 1) runs.push(cur);
+  ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+  for (const run of runs) {
+    strokeOne(ctx, run, pal.case, thick + 1.3 * S);
+    strokeOne(ctx, run, pal.face, Math.max(1e-5, thick - 1.0 * S));
+  }
+  for (const t of W.towers || []) {
+    const nx = t.nx || 0, ny = t.ny || 0, ang = t.ang || 0;
+    if (t.protrude) {
+      const ux = Math.cos(ang), uy = Math.sin(ang);
+      const T_D = 6.2 * S, T_W = 8.6 * S, off = thick / 2 - 0.6 * S;
+      const Q = (u, v) => [t.x + ux * u + nx * (off + v), t.y + uy * u + ny * (off + v)];
+      const poly = [Q(-T_W / 2, 0), Q(-T_W * 0.38, T_D * 0.52), Q(0, T_D), Q(T_W * 0.38, T_D * 0.52), Q(T_W / 2, 0)];
+      fillPoly(ctx, poly, pal.tower);
+      strokePoly(ctx, poly, pal.case, 1.1 * S, true);
+    } else {
+      ctx.beginPath(); ctx.arc(t.x, t.y, thick * 1.15, 0, Math.PI * 2);
+      ctx.fillStyle = pal.tower; ctx.fill();
+      ctx.strokeStyle = pal.case; ctx.lineWidth = Math.max(1e-5, 1.1 * S); ctx.stroke();
+    }
+  }
+  for (const wg of W.waterGates || []) {
+    const a = [wg.ax, wg.ay], b = [wg.bx, wg.by], mid = [wg.mx, wg.my];
+    strokeOne(ctx, [a, b], pal.case, thick * 0.9 + 1.3 * S);
+    strokeOne(ctx, [a, b], pal.face, Math.max(1e-5, thick * 0.9 - 0.4 * S));
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+    const hw = Math.min(wg.span * 0.28, 7 * S);
+    strokeOne(ctx, [[mid[0] - (dx / L) * hw, mid[1] - (dy / L) * hw], [mid[0] + (dx / L) * hw, mid[1] + (dy / L) * hw]], P.waterEdge, thick * 0.52 + 1.4 * S);
+    strokeOne(ctx, [[mid[0] - (dx / L) * hw, mid[1] - (dy / L) * hw], [mid[0] + (dx / L) * hw, mid[1] + (dy / L) * hw]], P.water, thick * 0.52);
+    if (wg.pav) {
+      const ang = Math.atan2(dy, dx), pw = wg.pav.w, ph = wg.pav.h;
+      rectAt(ctx, mid[0], mid[1], ang, pw, ph, pal.tower, pal.case, 1 * S);
+      rectAt(ctx, mid[0], mid[1], ang, pw - 2.6 * S, ph * 0.6, pal.roof, pal.case, 0.8 * S);
+    }
+  }
+  ctx.lineCap = 'round';
+  for (const g of gates) {
+    const ux = Math.cos(g.ang), uy = Math.sin(g.ang);
+    const tx = -g.ny, ty = g.nx;
+    for (const side of [-1, 1]) {
+      const pw = 6.6 * S;
+      rectAt(ctx, g.x + tx * (gap + 3.4 * S) * side, g.y + ty * (gap + 3.4 * S) * side, g.ang, pw, pw * 0.82, pal.post, pal.case, 1 * S);
+    }
+    strokeOne(ctx, [[g.x - ux * 9 * S, g.y - uy * 9 * S], [g.x + ux * 9 * S, g.y + uy * 9 * S]], P.road.arterial.edge, 3.9 * S);
+    strokeOne(ctx, [[g.x - ux * 9 * S, g.y - uy * 9 * S], [g.x + ux * 9 * S, g.y + uy * 9 * S]], P.road.arterial.fill, 2.7 * S);
+    if (g.bridge) {
+      const d0 = thick / 2 + 1.5 * S, d1 = W.moatD + W.moatW / 2 + 2.5 * S;
+      const A = [g.x + g.nx * d0, g.y + g.ny * d0];
+      const B = [g.x + g.nx * d1, g.y + g.ny * d1];
+      strokeOne(ctx, [A, B], pal.case, 8.4 * S);
+      strokeOne(ctx, [A, B], pal.bridge, 6.6 * S);
+    }
+    if (g.pav) {
+      const ga = Math.atan2(-ty, tx);
+      const pw = g.pav.w, ph = g.pav.h;
+      rectAt(ctx, g.x, g.y, ga, pw, ph, pal.tower, pal.case, 1 * S);
+      rectAt(ctx, g.x, g.y, ga, pw * 0.82, ph * 0.62, pal.roof, pal.case, 0.8 * S);
+    }
+  }
+}
+
+function drawBridges(ctx, doc, S) {
+  const list = Array.isArray(doc.layers.bridges) ? doc.layers.bridges : [];
+  ctx.lineCap = 'butt';
+  // 跨江配对桥（原型 drawBridges 第一段）
+  for (const b of list) {
+    if (!b || b.kind !== 'pair' || !Array.isArray(b.a) || !Array.isArray(b.b)) continue;
+    const dx = b.b[0] - b.a[0], dy = b.b[1] - b.a[1], L = Math.hypot(dx, dy) || 1;
+    const px = -dy / L, py = dx / L;
+    strokeOne(ctx, [b.a, b.b], '#cbc6b8', 6.2 * S);
+    strokeOne(ctx, [b.a, b.b], '#fdfcf7', 4.0 * S);
+    const a0 = [b.a[0] + (dx / L) * 4 * S, b.a[1] + (dy / L) * 4 * S];
+    const a1 = [b.b[0] - (dx / L) * 4 * S, b.b[1] - (dy / L) * 4 * S];
+    for (const s of [1, -1]) {
+      strokeOne(ctx, [[a0[0] + px * 2.3 * S * s, a0[1] + py * 2.3 * S * s], [a1[0] + px * 2.3 * S * s, a1[1] + py * 2.3 * S * s]], '#a89f8c', 0.8 * S);
+    }
+  }
+  // 过水桥（原型 findWaterCrossings 的桥：按路等级同款线宽 + 两侧栏杆）
+  const P = CITY_DOC_PALETTE;
+  for (const b of list) {
+    if (!b || b.kind !== 'cross' || !Array.isArray(b.pts) || b.pts.length < 2) continue;
+    const R = P.road[b.grade] || P.road.lane;
+    const wFill = R.w + 0.3, wCase = R.case ? R.case + 0.7 : R.w + 1.0;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    strokeOne(ctx, b.pts, R.edge, wCase * S);
+    strokeOne(ctx, b.pts, R.fill, wFill * S);
+    ctx.strokeStyle = '#a89f8c'; ctx.lineWidth = Math.max(1e-5, 0.7 * S); ctx.lineCap = 'butt';
+    for (const side of [1, -1]) {
+      ctx.beginPath();
+      for (let i = 0; i < b.pts.length; i++) {
+        const a = b.pts[Math.max(0, i - 1)], c = b.pts[Math.min(b.pts.length - 1, i + 1)];
+        const dx = c[0] - a[0], dy = c[1] - a[1], L = Math.hypot(dx, dy) || 1;
+        const off = (wFill / 2 + 0.4) * S * side;
+        const x = b.pts[i][0] - (dy / L) * off, y = b.pts[i][1] + (dx / L) * off;
+        if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+      }
+      ctx.stroke();
+    }
+  }
+}
+
 /**
- * 烘一张底稿静态位图（离屏 canvas）。失败（无 canvas 环境 / 空文档）返回 null。
- * @returns {{canvas:any, frame:{w:number,h:number}}|null}
+ * 在「文档米制」坐标里画整座城市（ctx 由调用方变换好）。
  */
+export function paintCity(ctx, doc, opts = {}) {
+  const S = (doc && doc.meta && doc.meta.proto && doc.meta.proto.scale > 0) ? doc.meta.proto.scale : 1;
+  const origin = (doc && doc.meta && doc.meta.proto && Array.isArray(doc.meta.proto.origin)) ? doc.meta.proto.origin : [820, 560];
+  const seed = (doc && doc.meta && Number.isFinite(doc.meta.seedInt)) ? doc.meta.seedInt >>> 0 : 0;
+  ctx.save();
+  // 原型 bakeStatic 顺序：底土+城区底 → 地形 → 郊野 → 关厢 → 山体晕渲 → 街区/屋顶 → 道路 → 地标 → 水 → 墙 → 桥
+  drawUrbanBase(ctx, doc);
+  drawTerrain(ctx, S, seed, origin);
+  drawCountry(ctx, doc, S, seed, origin);
+  drawSuburb(ctx, doc, S, seed);
+  drawRelief(ctx, doc, S, seed, origin);
+  drawBlocksAndRoofs(ctx, doc, S, seed, origin);
+  drawRoads(ctx, doc, S);
+  drawLandmarks(ctx, doc, S);
+  drawWater(ctx, doc, S, seed, opts || {});
+  drawWall(ctx, doc, S);
+  drawBridges(ctx, doc, S);
+  ctx.restore();
+}
+
+export function drawCityDoc(ctx, doc, view, opts = {}) {
+  ctx.save();
+  ctx.fillStyle = CITY_DOC_PALETTE.bg;
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.restore();
+  ctx.save();
+  ctx.setTransform(view.k, 0, 0, -view.k, view.ox, view.oy);
+  paintCity(ctx, doc, opts);
+  ctx.restore();
+}
+
+export function drawCityBaseLayer(ctx, doc, opts = {}) {
+  ctx.save();
+  paintCity(ctx, doc, { ...opts, noDash: true });
+  ctx.restore();
+}
+
 export function bakeCityBaseLayer(doc, opts = {}) {
   const pxPerM = Number.isFinite(opts.pxPerM) && opts.pxPerM > 0 ? opts.pxPerM : 2;
   const fw = Number(doc && doc.frame && doc.frame.w) || 0;
@@ -275,7 +1087,9 @@ export function bakeCityBaseLayer(doc, opts = {}) {
   if (!ctx) return null;
   ctx.save();
   ctx.setTransform(cw / fw, 0, 0, -ch / fh, cw / 2, ch / 2);
-  drawCityBaseLayer(ctx, doc);
+  paintCity(ctx, doc, { pxPerM, noDash: true });
   ctx.restore();
   return { canvas: cv, frame: { w: fw, h: fh } };
 }
+
+export { corridorOverlap };

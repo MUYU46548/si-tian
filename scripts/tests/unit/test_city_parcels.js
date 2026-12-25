@@ -77,6 +77,21 @@ function isRectangle(poly) {
   return true;
 }
 
+/** 凸多边形检查：所有相邻边叉积同号（允许共线） */
+function isConvex(poly) {
+  if (!Array.isArray(poly) || poly.length < 3) return false;
+  let sign = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length], c = poly[(i + 2) % poly.length];
+    const z = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+    if (Math.abs(z) < 1e-9) continue;
+    const s = z > 0 ? 1 : -1;
+    if (sign && s !== sign) return false;
+    sign = s;
+  }
+  return sign !== 0;
+}
+
 /** 点在多边形内（射线法，边界算内） */
 function pointInPoly(poly, x, y) {
   let inside = false;
@@ -94,7 +109,7 @@ async function main() {
   const root = pickTmpRoot();
   if (!root) throw new Error('找不到可写的临时目录');
   const tmp = fs.mkdtempSync(path.join(root, 'sitian-cityparcels-'));
-  for (const f of ['cityPlan.js', 'cityParcels.js', 'cityDoc.js']) fs.copyFileSync(path.join(SRC_DIR, f), path.join(tmp, f));
+  for (const f of ['cityPlan.js', 'cityParcels.js', 'cityProto.js', 'cityWater.js', 'cityPlaces.js', 'cityDoc.js']) fs.copyFileSync(path.join(SRC_DIR, f), path.join(tmp, f));
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
   const P = await import(pathToFileURL(path.join(tmp, 'cityParcels.js')).href + '?t=' + Date.now());
   const D = await import(pathToFileURL(path.join(tmp, 'cityDoc.js')).href + '?t=' + Date.now());
@@ -139,24 +154,32 @@ async function main() {
     assert(Math.abs(area(a) + area(b) - area(sq)) < 1e-6, '对半切面积应守恒');
   });
 
-  check('generateCityDoc：街区全为矩形、数量与 cityPlan 一致、全在 frame 内', () => {
-    const raw = CP.generateCityBlocks(baseInput);
+  check('generateCityDoc：街区全为凸多边形、cover 合法、全在 frame 内（原型生成链：沿街矩形化 + 裁窗）', () => {
     const blocks = doc.layers.blocks;
-    assert(blocks.length === raw.blocks.length, `街区数应一致（${blocks.length} vs ${raw.blocks.length}）`);
+    assert(blocks.length > 120, '街区应成规模，实际 ' + blocks.length);
     const hw = doc.frame.w / 2, hh = doc.frame.h / 2;
+    const covers = new Set();
+    let rects = 0, clipped = 0;
     for (const b of blocks) {
-      assert(isRectangle(b.poly), `街区 ${b.id} 不是矩形`);
+      assert(isConvex(b.poly), `街区 ${b.id} 应为凸多边形`);
+      assert(['built', 'park', 'orchard', 'green', 'garden'].includes(b.cover), `街区 ${b.id} cover 非法：${b.cover}`);
+      covers.add(b.cover);
+      if (isRectangle(b.poly)) rects++; else clipped++;
       for (const p of b.poly) assert(Math.abs(p[0]) <= hw + 1e-6 && Math.abs(p[1]) <= hh + 1e-6, `街区 ${b.id} 越界`);
       assert(Math.abs(area(b.poly) - b.area) < 1e-6, `街区 ${b.id} area 字段应与多边形一致`);
+      assert(pointInPoly(b.poly, b.center[0], b.center[1]), `街区 ${b.id} 质心应在多边形内`);
     }
+    assert(covers.has('built') && (covers.has('park') || covers.has('orchard')), '应同时有建成街区与公园/园圃');
+    assert(rects > clipped, `原型街区以矩形为主（矩形 ${rects} / 裁边 ${clipped}）`);
     assert(D.validateCityDoc(doc).ok, '文档应合法');
-    return `blocks=${blocks.length}`;
+    const st = D.cityDocStats(doc);
+    return `blocks=${blocks.length} (rect=${rects}, 裁边=${clipped}, 宗地=${st.parcels})`;
   });
 
-  check('generateCityDoc：宗地全部落在所属街区内、面积 > 10、id 唯一、含内院', () => {
+  check('generateCityDoc：宗地全部落在所属街区内、面积 > 1.5m²、id 唯一、含内院；只有建成街区有宗地', () => {
     const blocks = new Map(doc.layers.blocks.map((b) => [b.id, b]));
     const parcels = doc.layers.parcels;
-    assert(parcels.length > 500, '宗地应成规模，实际 ' + parcels.length);
+    assert(parcels.length > 1500, '宗地应成规模，实际 ' + parcels.length);
     const seen = new Set();
     let courts = 0;
     for (const p of parcels) {
@@ -164,8 +187,9 @@ async function main() {
       seen.add(p.id);
       const b = blocks.get(p.blockId);
       assert(b, 'blockId 应指向真实街区：' + p.blockId);
+      assert(b.cover === 'built', `宗地 ${p.id} 应只挂在建成街区（${b.id} cover=${b.cover}）`);
       assert(Array.isArray(p.poly) && p.poly.length >= 3, '宗地 poly 应 ≥3 点');
-      assert(area(p.poly) > 10, `宗地 ${p.id} 面积应 >10，实际 ${area(p.poly).toFixed(1)}`);
+      assert(area(p.poly) > 1.5, `宗地 ${p.id} 面积应 >1.5m²，实际 ${area(p.poly).toFixed(1)}`);
       const cx = p.poly.reduce((s, q) => s + q[0], 0) / p.poly.length;
       const cy = p.poly.reduce((s, q) => s + q[1], 0) / p.poly.length;
       assert(pointInPoly(b.poly, cx, cy), `宗地 ${p.id} 质心不在街区 ${p.blockId} 内`);
@@ -208,14 +232,14 @@ async function main() {
   });
 
   check('形态参数：lotW 收窄 / dens 提高 → 宗地更密（均面积更小）', () => {
-    const b = doc.layers.blocks[Math.floor(doc.layers.blocks.length / 2)];
-    const c = b.center;
+    // parcelsOf 的切分阈值按原型 px 尺度标定（10/15 等）→ 用一块 40×28 的合成街区测形态参数
+    const sq = [[0, 0], [40, 0], [40, 28], [0, 28]];
     const mean = (lots) => lots.reduce((s, l) => s + area(l.poly), 0) / Math.max(1, lots.length);
-    const wide = P.parcelsOf(b.poly, c[0], c[1], 77, 0.5, 1);
-    const narrow = P.parcelsOf(b.poly, c[0], c[1], 77, 0.5, 0.72);
+    const wide = P.parcelsOf(sq, 20, 14, 77, 0.5, 1);
+    const narrow = P.parcelsOf(sq, 20, 14, 77, 0.5, 0.72);
     assert(narrow.length > wide.length, `lotW 0.72 应切更多宗地（${narrow.length} vs ${wide.length}）`);
     assert(mean(narrow) < mean(wide), 'lotW 收窄后均宗地面积应更小');
-    const dense = P.parcelsOf(b.poly, c[0], c[1], 77, 0.95, 1);
+    const dense = P.parcelsOf(sq, 20, 14, 77, 0.95, 1);
     assert(mean(dense) < mean(wide), 'dens 提高后均宗地面积应更小');
     return `wide=${wide.length}/${mean(wide).toFixed(1)} narrow=${narrow.length}/${mean(narrow).toFixed(1)}`;
   });
@@ -231,55 +255,55 @@ async function main() {
     assert(P.lotRoofRect([[0, 0], [1.2, 0], [1.2, 1.2], [0, 1.2]], 0.8) === null, '过窄宗地应返回 null');
   });
 
-  check('路廊裁屋顶：主街穿过屋顶 → 裁掉越界半边；细巷只裁不剔；整栋裁没返回 null', () => {
+  check('路廊裁屋顶：主街穿过屋顶 → 裁掉越界半边；细巷只裁不剔；整栋裁没返回 null；宽房屋被细巷从正中穿过也要裁', () => {
     const widths = { main: 2.6, lane: 1.1 };
     const corMain = P.buildRoofCorridor([{ id: 'r0', grade: 'main', pts: [[0, 0], [100, 0]] }], widths);
     // 屋顶 y -1..6：路中线 y=0 穿过（两侧各 2 顶点）→ 保留质心侧（上方），下缘退到路半宽外
     const cut = P.clipRoofOfRoads([[40, -1], [50, -1], [50, 6], [40, 6]], corMain);
     assert(cut && cut.length >= 3, '应保留主体');
     for (const q of cut) assert(q[1] >= 1.8 - 1e-6, `裁剪后顶点应退到路半宽外，实际 y=${q[1]}`);
+    assert(P.corridorOverlap(cut, corMain) <= 0.03, '裁后不应再压进路廊');
     // 屋顶完全压在路面上 → 两半都被裁（或过小）→ 整栋不画
     const corWide = P.buildRoofCorridor([{ id: 'r1', grade: 'main', pts: [[0, 0], [100, 0]] }], { main: 16 });
     const gone = P.clipRoofOfRoads([[40, -2], [50, -2], [50, 2], [40, 2]], corWide);
-    assert(gone === null || gone.length < 3 || Math.abs(gone.reduce((t, q) => t + q[0], 0)) < 0, '整栋被路吃干应返回 null');
-    // 细巷穿过：只裁不剔（removable=false）
+    assert(gone === null, '整栋被路吃干应返回 null');
+    // 细巷穿过：只裁不剔（不整栋删）
     const corLane = P.buildRoofCorridor([{ id: 'r2', grade: 'lane', pts: [[0, 0], [100, 0]] }], widths);
     const laneCut = P.clipRoofOfRoads([[40, -1], [50, -1], [50, 6], [40, 6]], corLane);
     assert(laneCut && laneCut.length >= 3, '细巷不应把整栋剔掉');
+    assert(P.corridorOverlap(laneCut, corLane) <= 0.03, '细巷裁后也不应压路');
+    // 2026-12-25 修的旧病根：宽 12m 的屋顶被细巷从正中穿过，四角都离路中线 > half+2（旧 nearHit 判不到）
+    const wideRoof = [[40, -6], [56, -6], [56, 6], [40, 6]];
+    assert(P.corridorOverlap(wideRoof, corLane) > 1, '构造的宽屋顶应正好被巷穿过（测得到）');
+    const fixed = P.clipRoofOfRoads(wideRoof, corLane);
+    assert(fixed && fixed.length >= 3, '宽屋顶应保留主体');
+    assert(P.corridorOverlap(fixed, corLane) <= 0.03, '宽屋顶裁后不应再被巷穿过');
+    // 路廊外 1m 的房子不动；路廊边上只压一角的也要退出去
+    const far = [[40, 10], [50, 10], [50, 18], [40, 18]];
+    const same = P.clipRoofOfRoads(far, corMain);
+    assert(json(same) === json(far), '远离路廊的屋顶应原样保留');
+    const poke = [[40, 1], [50, 1], [50, 8], [40, 8]];
+    const pokeCut = P.clipRoofOfRoads(poke, corMain);
+    assert(pokeCut === null || P.corridorOverlap(pokeCut, corMain) <= 0.03, '压进路廊一角也要裁净');
   });
 
-  check('真实文档 + 路廊：屋顶跨主街 185 → 裁剪后 0，保留 ≥88%', () => {
-    const widths = { arterial: 4.2, main: 2.6, lane: 1.1, outer: 1.2, highway: 3.2 };
-    const cor = P.buildRoofCorridor(doc.layers.roads, widths);
-    const crosses = (roof) => {
-      for (const sg of cor.segs) {
-        if (!sg.removable) continue;
-        const vx = sg.b[0] - sg.a[0], vy = sg.b[1] - sg.a[1], L = Math.hypot(vx, vy) || 1;
-        const nx = -vy / L, ny = vx / L;
-        let pos = 0, neg = 0, hit = 0;
-        for (const q of roof) {
-          const side = (q[0] - sg.a[0]) * nx + (q[1] - sg.a[1]) * ny;
-          if (side > 0) pos++; else if (side < 0) neg++;
-          const t = Math.max(0, Math.min(1, ((q[0] - sg.a[0]) * vx + (q[1] - sg.a[1]) * vy) / (L * L)));
-          if (Math.hypot(q[0] - sg.a[0] - t * vx, q[1] - sg.a[1] - t * vy) < sg.half + 2) hit++;
-        }
-        if (pos >= 2 && neg >= 2 && hit) return true;
-      }
-      return false;
-    };
+  check('真实文档 + 路廊：屋顶跨路（精确几何判定）裁剪后 0 穿房，保留 ≥88%', () => {
+    const S = doc.meta.proto.scale;
+    const widths = { arterial: { w: 4.0 * S, case: 5.8 * S }, main: { w: 2.8 * S, case: 4.0 * S }, lane: { w: 1.15 * S, case: 0 }, river: { w: 2.2 * S, case: 3.2 * S }, outer: { w: 1.7 * S, case: 2.7 * S }, highway: { w: 3.6 * S, case: 5.3 * S } };
+    const cor = P.buildRoofCorridor(doc.layers.roads, widths, 24, 2.5 * S);
     let total = 0, before = 0, after = 0, kept = 0;
     for (const p of doc.layers.parcels) {
-      const raw = P.lotRoofRect(p.poly, 0.8);
+      const raw = P.lotRoofRect(p.poly, 0.8 * S);
       if (!raw) continue;
       total++;
-      if (crosses(raw)) before++;
-      const c = P.clipRoofOfRoads(raw, cor);
+      if (P.corridorOverlap(raw, cor) > 0.03) before++;
+      const c = P.clipRoofOfRoads(raw, cor, 8 * S * S);
       if (!c) continue;
       kept++;
-      if (crosses(c)) after++;
+      if (P.corridorOverlap(c, cor) > 0.03) after++;
     }
     assert(before > 0, '样例文档本应有跨路屋顶（没跨=测不到）');
-    assert(after === 0, `裁剪后不应再有跨主街屋顶，实际 ${after}`);
+    assert(after === 0, `裁剪后不应再有压路廊的屋顶（含巷），实际 ${after}`);
     assert(kept >= total * 0.88, `保留率应 ≥88%，实际 ${(kept / total * 100).toFixed(1)}%`);
     return `before=${before} after=${after} kept=${kept}/${total}`;
   });

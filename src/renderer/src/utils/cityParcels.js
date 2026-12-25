@@ -16,7 +16,9 @@
  *   3. 原型 `formNow().lotW` / `CUL.court` 是形态档倍率；产品暂无形态档 → 取默认档（正交里坊）基线 1 / 0.42。
  *
  * 未迁（留给后续切片，不冒充）：大院型街区（estate，原型会跳过宗地）。
- * 2026-12-25 补：路廊裁屋顶（原型 `buildRoadCorridor` + `clipRoofOfRoads`）—— 屋顶放下去前先裁掉越出路廊的部分。
+ * 2026-12-25 补：路廊裁屋顶（原型 `buildRoadCorridor` + `clipRoofOfRoads`）—— 屋顶放下去前先裁掉越出路廊的部分；
+ *   同日修“路仍穿房”：把原型的 nearHit 顶点启发式改成精确几何判据 segPolyDist < half（宽房屋被路从正中穿过也裁），
+ *   并加 `buildWaterCorridor` / `clipPolyOutOfCorridor` 供城市自带河的河岸避让共用。
  */
 
 import { seedHashOf, clipHalf, polyArea } from './cityPlan.js';
@@ -261,25 +263,49 @@ export function lotRoofRect(lot, gap = 0.8) {
   return [P(u0 + gu, v0 + gv), P(u1 - gu, v0 + gv), P(u1 - gu, v1 - gv), P(u0 + gu, v1 - gv)];
 }
 
-// ── 路廊裁屋顶（原型 buildRoadCorridor + clipRoofOfRoads；P10 治本）────────
+// ── 路廊/水系带：建空间索引 + 精确裁剪（P10 治本；2026-12-25 修“路仍穿房”）────────
 // 原型做法：房子放下去之前把越出路廊的部分裁掉（clipHalf），裁没了就不画 —— 房子与路同源、不跨路。
-// 口径同原型：corridor 半宽 = (路面宽 + 1) / 2（贴路缘）；removeOnCross = 主级路（canCutRemove）真穿过就整栋不画，
-// 细巷只裁不剔（1px 细线穿过房子视觉上就是贴巷，不值得整栋删）。
+// 口径同原型：corridor 半宽 = (描边宽 + 1) / 2（贴路缘；描边宽取 `case || w`，与渲染同源）。
+//
+// 2026-12-25 修（产品实测 2385/7351 栋屋顶被路中线穿过，裁后仍剩 259 栋）：
+//   原型判定用「屋顶顶点是否落在路中线 half+2 内」当 nearHit —— 房子宽于 ~6m 时路从正中间穿过，
+//   四个角都离路中线 > half+2 → 根本不进裁剪分支。这里换成真正的几何判据：
+//   `segPolyDist(路中线, 屋顶) < half` 才算碰路廊；裁剪后用同一判据复核，仍碰廊的整栋不画。
+//   所有等级（含巷）都适用同一判据，不再分 removable。
 
-/** 从 cityDoc.roads 建路廊空间索引（CELL=24m 网格）。widths: {grade: 路面宽}；可裁路径：grade !== 'lane' */
-export function buildRoofCorridor(roads, widths, cell = 24) {
-  const segs = [];
-  for (const r of Array.isArray(roads) ? roads : []) {
-    if (!r || !Array.isArray(r.pts) || r.pts.length < 2) continue;
-    const w = widths && Number.isFinite(widths[r.grade]) ? widths[r.grade] : 2.2;
-    const half = (w + 1) / 2;
-    const removable = r.grade !== 'lane';
-    for (let i = 0; i + 1 < r.pts.length; i++) {
-      const a = r.pts[i], b = r.pts[i + 1];
-      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 2) continue;
-      segs.push({ a, b, half, removable });
+/** 线段到凸多边形的最近距离（0 = 相交或端点落在多边形内） */
+function segPolyDist(a, b, poly) {
+  let best = Infinity;
+  // 端点在多边形内（射线法）
+  for (const q of [a, b]) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const p = poly[i], r = poly[j];
+      if (((p[1] > q[1]) !== (r[1] > q[1])) && (q[0] < ((r[0] - p[0]) * (q[1] - p[1])) / (r[1] - p[1]) + p[0])) inside = !inside;
     }
+    if (inside) return 0;
   }
+  const pd = (p, s0, s1) => {
+    const dx = s1[0] - s0[0], dy = s1[1] - s0[1];
+    const L2 = dx * dx + dy * dy;
+    let t = L2 > 1e-12 ? ((p[0] - s0[0]) * dx + (p[1] - s0[1]) * dy) / L2 : 0;
+    t = clamp(t, 0, 1);
+    return Math.hypot(p[0] - (s0[0] + t * dx), p[1] - (s0[1] + t * dy));
+  };
+  const cross = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  for (let i = 0; i < poly.length; i++) {
+    const c = poly[i], d = poly[(i + 1) % poly.length];
+    // 线段 ab 与多边形边 cd 相交 → 0
+    const d1 = cross(a, b, c), d2 = cross(a, b, d), d3 = cross(c, d, a), d4 = cross(c, d, b);
+    if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return 0;
+    const dd = Math.min(pd(c, a, b), pd(d, a, b), pd(a, c, d), pd(b, c, d));
+    if (dd < best) best = dd;
+  }
+  return best;
+}
+
+/** 从线段表建 24m 网格空间索引（路廊与水系带共用） */
+function indexCorridor(segs, cell = 24) {
   const grid = new Map();
   segs.forEach((sg, idx) => {
     const x0 = Math.floor((Math.min(sg.a[0], sg.b[0]) - sg.half - 2) / cell);
@@ -296,7 +322,49 @@ export function buildRoofCorridor(roads, widths, cell = 24) {
   return { segs, grid, cell };
 }
 
-function nearSegs(corridor, poly) {
+/**
+ * 从 cityDoc.roads 建路廊空间索引（CELL=24m 网格，原型 buildRoadCorridor:3402 同式）。
+ * widths: {grade: 路面宽} 或 {grade: {w, case}}；后者取 `case || w`（原型 `R.case || R.w`），
+ * 保证路廊半宽与渲染描边宽同源。
+ */
+export function buildRoofCorridor(roads, widths, cell = 24, pad = 1) {
+  const segs = [];
+  for (const r of Array.isArray(roads) ? roads : []) {
+    if (!r || !Array.isArray(r.pts) || r.pts.length < 2) continue;
+    const spec = widths && widths[r.grade];
+    const w = typeof spec === 'object' && spec !== null
+      ? (Number.isFinite(spec.case) && spec.case > 0 ? spec.case : (Number.isFinite(spec.w) ? spec.w : 1.15))
+      : (Number.isFinite(spec) ? spec : 1.15);
+    const half = (w + pad) / 2;
+    for (let i = 0; i + 1 < r.pts.length; i++) {
+      const a = r.pts[i], b = r.pts[i + 1];
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 2) continue;
+      segs.push({ a, b, half, removable: half >= 2 });
+    }
+  }
+  return indexCorridor(segs, cell);
+}
+
+/**
+ * 城市水系（河）的避让带索引：rivers 中心线 ±(河宽/2 + pad)。
+ * 与路廊同构，街区/宗地/屋顶可用同一套 clipPolyOutOfCorridor 裁出水面。
+ */
+export function buildWaterCorridor(water, pad = 5, cell = 24) {
+  const segs = [];
+  for (const r of (water && Array.isArray(water.rivers) ? water.rivers : [])) {
+    if (!r || !Array.isArray(r.pts) || r.pts.length < 2) continue;
+    const w = Number.isFinite(r.w) && r.w > 0 ? r.w : 24;
+    const half = w / 2 + pad;
+    for (let i = 0; i + 1 < r.pts.length; i++) {
+      const a = r.pts[i], b = r.pts[i + 1];
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 2) continue;
+      segs.push({ a, b, half, removable: true });
+    }
+  }
+  return indexCorridor(segs, cell);
+}
+
+function corridorSegsNear(corridor, poly) {
   const set = new Set();
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
   for (const p of poly) {
@@ -312,60 +380,81 @@ function nearSegs(corridor, poly) {
   return set;
 }
 
-/**
- * 抄 clearOf：多路一遍遍裁屋顶，直到不碰路廊；返回 null = 整栋被路吃掉，不画。
- * @param {Array<[number,number]>} roof
- * @param {{segs:Array, grid:Map, cell:number}} corridor buildRoofCorridor 的结果
- */
-export function clipRoofOfRoads(roof, corridor) {
-  if (!corridor || !roof || roof.length < 3) return roof;
-  let out = roof;
-  for (let pass = 0; pass < 8 && out && out.length >= 3; pass++) {
-    let changed = false;
-    for (const i of nearSegs(corridor, out)) {
-      const sg = corridor.segs[i];
-      const vx = sg.b[0] - sg.a[0], vy = sg.b[1] - sg.a[1], L = Math.hypot(vx, vy) || 1;
-      const nx = -vy / L, ny = vx / L;
-      // 这段路是否真穿过当前屋顶（两侧都有顶点）；单角贴路是正常临街，不裁
-      let pos = 0, neg = 0, nearHit = 0;
-      for (const q of out) {
-        const side = (q[0] - sg.a[0]) * nx + (q[1] - sg.a[1]) * ny;
-        if (side > 0) pos++; else if (side < 0) neg++;
-        const t = Math.max(0, Math.min(1, ((q[0] - sg.a[0]) * vx + (q[1] - sg.a[1]) * vy) / (L * L)));
-        if (Math.hypot(q[0] - sg.a[0] - t * vx, q[1] - sg.a[1] - t * vy) < sg.half + 2) nearHit++;
-      }
-      if (pos >= 1 && neg >= 1 && pos + neg >= 4 && nearHit) {
-        // 裁掉越界那半，保留质心侧主体；边界点放在路半宽外，保留侧整体退让出路廊
-        let cx = 0, cy = 0;
-        for (const q of out) { cx += q[0] / out.length; cy += q[1] / out.length; }
-        const cs = (cx - sg.a[0]) * nx + (cy - sg.a[1]) * ny;
-        const keepN = cs >= 0 ? [-nx, -ny] : [nx, ny];
-        const keepO = cs >= 0
-          ? [sg.a[0] + nx * (sg.half + 0.5), sg.a[1] + ny * (sg.half + 0.5)]
-          : [sg.a[0] - nx * (sg.half + 0.5), sg.a[1] - ny * (sg.half + 0.5)];
-        const clipped = clipHalf(out, keepO, keepN);
-        // 产品修（原型只比顶点数）：矩形被裁掉一侧后仍是 4 点，长度不变但坐标变了 → 必须比坐标
-        if (clipped.length >= 3 && !(clipped.length === out.length
-          && clipped.every((q, k) => Math.abs(q[0] - out[k][0]) < 1e-9 && Math.abs(q[1] - out[k][1]) < 1e-9))) { out = clipped; changed = true; }
-      }
-    }
-    if (!changed) break;
-  }
-  // 裁后仍被主级路穿过 → 整栋不画；细巷（lane）只裁不剔
-  for (const i of nearSegs(corridor, out)) {
+/** 多边形压进廊道的最大深度（米）；0 = 完全在廊道外。测试/复核用同一把尺 */
+export function corridorOverlap(poly, corridor) {
+  if (!corridor || !Array.isArray(poly) || poly.length < 3 || !corridor.segs.length) return 0;
+  let pen = 0;
+  for (const i of corridorSegsNear(corridor, poly)) {
     const sg = corridor.segs[i];
-    if (!sg.removable) continue;
+    const d = segPolyDist(sg.a, sg.b, poly);
+    if (sg.half - d > pen) pen = sg.half - d;
+  }
+  return pen;
+}
+
+/** 点是否落在廊道带内（街区质心落在河面上 → 整块不出） */
+export function pointInCorridor(p, corridor) {
+  if (!corridor || !corridor.segs.length) return false;
+  const gx = Math.floor(p[0] / corridor.cell), gy = Math.floor(p[1] / corridor.cell);
+  for (const i of corridor.grid.get(gx * 100003 + gy) || []) {
+    const sg = corridor.segs[i];
+    const dx = sg.b[0] - sg.a[0], dy = sg.b[1] - sg.a[1];
+    const L2 = dx * dx + dy * dy;
+    let t = L2 > 1e-12 ? ((p[0] - sg.a[0]) * dx + (p[1] - sg.a[1]) * dy) / L2 : 0;
+    t = clamp(t, 0, 1);
+    if (Math.hypot(p[0] - (sg.a[0] + t * dx), p[1] - (sg.a[1] + t * dy)) < sg.half) return true;
+  }
+  return false;
+}
+
+/**
+ * 把凸多边形裁到廊道带外：每遍找压得最深的一段路/河，沿它的法线在「质心侧」退半宽；
+ * 多段夹击仍裁不净（或整块压在廊道上）→ 返回 null（整块不画）。
+ * 路廊裁屋顶与河岸裁街区共用这一份实现。
+ */
+export function clipPolyOutOfCorridor(poly, corridor, opts = {}) {
+  if (!corridor || !Array.isArray(poly) || poly.length < 3) return poly;
+  const eps = Number.isFinite(opts.eps) ? opts.eps : 0.03;
+  const maxPass = Number.isFinite(opts.passes) ? opts.passes : 24;
+  let out = poly;
+  for (let pass = 0; pass < maxPass && out && out.length >= 3; pass++) {
+    let worst = null;
+    for (const i of corridorSegsNear(corridor, out)) {
+      const sg = corridor.segs[i];
+      const pen = sg.half - segPolyDist(sg.a, sg.b, out);
+      if (pen > eps && (!worst || pen > worst.pen)) worst = { sg, pen };
+    }
+    if (!worst) break;
+    const sg = worst.sg;
     const vx = sg.b[0] - sg.a[0], vy = sg.b[1] - sg.a[1], L = Math.hypot(vx, vy) || 1;
     const nx = -vy / L, ny = vx / L;
-    let pos = 0, neg = 0, hit = 0;
-    for (const q of out) {
-      const side = (q[0] - sg.a[0]) * nx + (q[1] - sg.a[1]) * ny;
-      if (side > 0) pos++; else if (side < 0) neg++;
-      const t = Math.max(0, Math.min(1, ((q[0] - sg.a[0]) * vx + (q[1] - sg.a[1]) * vy) / (L * L)));
-      if (Math.hypot(q[0] - sg.a[0] - t * vx, q[1] - sg.a[1] - t * vy) < sg.half + 2) hit++;
-    }
-    if (pos >= 2 && neg >= 2 && hit) return null;
+    let cx = 0, cy = 0;
+    for (const q of out) { cx += q[0] / out.length; cy += q[1] / out.length; }
+    const cs = (cx - sg.a[0]) * nx + (cy - sg.a[1]) * ny;
+    const sgn = cs >= 0 ? 1 : -1;
+    const next = clipHalf(
+      out,
+      [sg.a[0] + sgn * nx * sg.half, sg.a[1] + sgn * ny * sg.half],
+      [-sgn * nx, -sgn * ny],
+    );
+    if (next.length < 3) return null;
+    const unchanged = next.length === out.length
+      && next.every((q, k) => Math.abs(q[0] - out[k][0]) < 1e-9 && Math.abs(q[1] - out[k][1]) < 1e-9);
+    if (unchanged) break;
+    out = next;
   }
-  if (!out || out.length < 3 || polyArea(out) < 8) return null;
+  if (!out || out.length < 3) return null;
+  if (corridorOverlap(out, corridor) > eps) return null;
+  return out;
+}
+
+/**
+ * 屋顶避路廊：裁到路廊带外；裁没了 / 裁后面积 < minArea → null（整栋不画）。
+ * minArea 默认 8（米制/原型 px 同量纲时）；按比例缩放的文档树由调用方传 8·S²。
+ */
+export function clipRoofOfRoads(roof, corridor, minArea = 8) {
+  if (!corridor || !roof || roof.length < 3) return roof;
+  const out = clipPolyOutOfCorridor(roof, corridor);
+  if (!out || out.length < 3 || polyArea(out) < minArea) return null;
   return out;
 }

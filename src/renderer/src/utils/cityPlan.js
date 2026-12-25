@@ -154,6 +154,24 @@ class PtHash {
     }
     return best;
   }
+  /** 原型 PtHash.nearestPoint：r 米内最近点的坐标（joinEnds 接丁字口用） */
+  nearestPoint(q, r) {
+    let best = null, bd = r * r;
+    const n = Math.ceil(r / this.cs);
+    const ci = Math.floor(q[0] / this.cs), cj = Math.floor(q[1] / this.cs);
+    for (let j = cj - n; j <= cj + n; j++) {
+      for (let i = ci - n; i <= ci + n; i++) {
+        const a = this.m.get(this.key(i, j));
+        if (!a) continue;
+        for (let t = 0; t < a.length; t += 3) {
+          const dx = a[t] - q[0], dy = a[t + 1] - q[1];
+          const d = dx * dx + dy * dy;
+          if (d < bd) { bd = d; best = [a[t], a[t + 1]]; }
+        }
+      }
+    }
+    return best;
+  }
   near(q, r, self = -1) {
     const r2 = r * r;
     const n = Math.ceil(r / this.cs);
@@ -189,8 +207,10 @@ export function fieldTraits(seedHash, center, opts = {}) {
     contour: 2.2 + 2.2 * h('contour'),
     shore: 1.2 + 1.4 * h('shore'),
     shoreReach: 90,
-    ring: 0.35 + 0.7 * h('ring'),
-    ringReach: 0.9,
+    // 原型 buildField:404/418：老城环向权 2.0、作用半径 0.18·CITY_R（仅城心一两圈），
+    // 不是 Cartographer 覆盖全城的弱环向（那会让全场被单一底向拉成平行长带）
+    ring: 1.25,
+    ringReach: 0.18,
     grid: 0.4,
     radial: 0,
     road: 2.8,
@@ -199,11 +219,9 @@ export function fieldTraits(seedHash, center, opts = {}) {
   if (motif === 'river') {
     t.shore = 3.5 + 2 * h('shore.m');
     t.shoreReach = 260 + 200 * h('shore.r');
-    t.ring *= 0.4;
   } else {
     t.wob = 0.6 + 0.5 * h('wob.m');
     t.wobScale = 220 + 220 * h('wobScale.m');
-    t.ring *= 0.5;
   }
   return t;
 }
@@ -298,8 +316,8 @@ export function buildField(opts) {
       // 上游 tensor.ts:258-269：绕城心环向（径向倍角取反）
       const rx = q[0] - center[0], ry = q[1] - center[1];
       const dc = Math.hypot(rx, ry);
-      if (dc > 1) {
-        const ringW = traits.ring * Math.exp(-dc / Math.max(120, extent * traits.ringReach));
+      if (dc > 1 && dc < extent * 1.2) {
+        const ringW = traits.ring * Math.exp(-dc / Math.max(24, extent * traits.ringReach));
         const rc = -(rx * rx - ry * ry) / (dc * dc);
         const rs = -(2 * rx * ry) / (dc * dc);
         out[0] += ringW * (rc * cw - rs * sw);
@@ -421,9 +439,94 @@ export function traceStreamlines(seedHash, center, F, o) {
 }
 
 /**
+ * 原型 pickArterials（map-bing-style.html:652-683）：主干 = 疏族主街的子集。
+ * 街坊天然以主干为界，宽度顺序（主干 > 主街 > 巷）与间距顺序（疏 > 中 > 密）一致；
+ * 绝不另积一遍流线当主干（那会穿过街坊、切地块，即"又粗又细没语义"的根因）。
+ * 产品无江/城墙，wallEnd 用「端点接近城缘」、dc 阈值按 extent 等比缩放。
+ */
+export function pickArterials(mains, center, extent, open) {
+  const E = Math.max(100, extent);
+  const C = center || [0, 0];
+  const lineLen = (l) => {
+    let s = 0;
+    for (let i = 1; i < l.length; i++) s += dist(l[i], l[i - 1]);
+    return s;
+  };
+  // 端头“到头”= 到城缘，或到河岸（2026-12-25：有穿城河时主街停在河岸，不算半截路）
+  const wallEnd = (p) => dist(p, C) >= E * 0.72 || (typeof open === 'function' && !open(p));
+  const pool = mains.map((l) => {
+    if (l.pts.length < 8) return null;
+    const len = lineLen(l.pts);
+    if (len < E * 0.55) return null;
+    if (!wallEnd(l.pts[0]) && !wallEnd(l.pts[l.pts.length - 1])) return null;
+    let dc = 1e9;
+    for (const p of l.pts) {
+      const d = dist(p, C);
+      if (d < dc) dc = d;
+    }
+    if (dc > E * 0.95) return null;
+    return {
+      l, len, dc,
+      score: len * 0.6 - dc * 0.45 + (dc < E * 0.28 ? 380 : 0) + (dc < E * 0.12 ? 260 : 0) + (dc < E * 0.04 ? 150 : 0),
+    };
+  }).filter(Boolean).sort((a, b) => b.score - a.score);
+  const picked = [];
+  const minGap = E * 0.14;
+  const closeTo = (l) => picked.some((p) => {
+    for (let i = 0; i < l.pts.length; i += 2) {
+      for (let j = 0; j < p.l.pts.length; j += 2) {
+        if (dist(l.pts[i], p.l.pts[j]) < minGap) return true;
+      }
+    }
+    return false;
+  });
+  // 主干只占疏族的一部分：小城（河把主街切短后只剩几条）也要留住“主街”这一级，不能全提成主干
+  const maxPick = Math.max(1, Math.min(8, Math.floor(mains.length * 0.6)));
+  for (const o of pool) {
+    if (picked.length >= maxPick) break;
+    if (closeTo(o.l)) continue;
+    picked.push(o);
+  }
+  // 兜底：城太小时至少 1~4 条主干（始终给 main 留 ≥2 条）
+  const floorPick = mains.length >= 3 ? Math.min(maxPick, Math.max(1, Math.min(4, mains.length - 2))) : 0;
+  if (picked.length < floorPick) {
+    const rest = mains.slice().sort((a, b) => lineLen(b.pts) - lineLen(a.pts));
+    for (const l of rest) {
+      if (picked.length >= floorPick) break;
+      if (lineLen(l.pts) < E * 0.2 || picked.some((p) => p.l === l)) continue;
+      picked.push({ l, len: lineLen(l.pts) });
+    }
+  }
+  return picked.map((o) => o.l);
+}
+
+/**
  * 城市街道网：建场 → 追两族流线。
  * input: { seed, extent, lines:[{points,kind:'road'|'shore'}], motif, roadSep }
  */
+/** 原型 joinEnds：街的端头往前探到另一条线（丁字口），不再留断头路 */
+export function joinEnds(lines, others, reach, open) {
+  const hash = new PtHash(6);
+  others.forEach((l, k) => { for (const q of l.pts) hash.add(q, -2 - k); });
+  for (const l of lines) {
+    if (l.pts.length < 4) continue;
+    for (const head of [true, false]) {
+      const e = head ? l.pts[0] : l.pts[l.pts.length - 1];
+      const p = head ? l.pts[2] : l.pts[l.pts.length - 3];
+      const d = dist(e, p);
+      if (d < 1e-6) continue;
+      const ux = (e[0] - p[0]) / d, uy = (e[1] - p[1]) / d;
+      for (let st = 2; st <= reach; st += 2) {
+        const m = [e[0] + ux * st, e[1] + uy * st];
+        const hit = hash.nearestPoint(m, 3.5);
+        if (hit) { head ? l.pts.unshift(hit) : l.pts.push(hit); break; }
+        if (open && !open(m)) break;
+      }
+    }
+  }
+  return lines;
+}
+
 export function generateStreetField(input = {}) {
   const seed = input.seed ?? 'city';
   const seedHash = seedHashOf(seed);
@@ -438,10 +541,24 @@ export function generateStreetField(input = {}) {
   const F = buildField({ seedHash, center, extent, pad: 60, traits, lines });
   const sep = Math.max(20, num(input.roadSep, 60));
   const bounds = [center[0] - extent, center[1] - extent, center[0] + extent, center[1] + extent];
-  const open = (q) => Math.hypot(q[0] - center[0], q[1] - center[1]) <= extent;
-  const opts = { sep: () => sep, open, bounds, fixed: [] };
-  const majors = traceStreamlines(seedHash, center, F, { ...opts, family: false });
-  const minors = traceStreamlines(seedHash, center, F, { ...opts, family: true });
+  // open = 城区圆内 + 调用方可选禁区（如城市自带河的河面，2026-12-25）：原型 openAt 的司天版
+  const userOpen = typeof input.openAt === 'function' ? input.openAt : null;
+  const open = (q) => Math.hypot(q[0] - center[0], q[1] - center[1]) <= extent && (!userOpen || userOpen(q));
+  // 原型 buildCity 的径向 grain（城心密、墙根疏）+ 疏密两族街距（19:76 @ roadSep=60）：
+  // 窄而密 = 巷（fam 0），宽而疏 = 主街（fam 1）；同距会让两族流线织成十字网、街区不贴街线。
+  const grain = (q) => {
+    const t = Math.min(1, Math.hypot(q[0] - center[0], q[1] - center[1]) / (extent * 0.95));
+    return 1.24 - 0.62 * t * t;
+  };
+  const sepLane = (q) => Math.max(10, (sep * 19 / 60) / grain(q));
+  const sepMain = (q) => Math.max(30, (sep * 76 / 60) / grain(q));
+  const majors = traceStreamlines(seedHash, center, F, { sep: sepLane, open, bounds, fixed: [], family: false });
+  const minors = traceStreamlines(seedHash, center, F, { sep: sepMain, open, bounds, fixed: [], family: true });
+  joinEnds(minors, majors, 24, open);
+  // 主干 = 疏族主街（minors）的子集，街坊以主干为界；其余疏族为主街，密族为巷
+  const arterials = pickArterials(minors, center, extent, open);
+  const arterialSet = new Set(arterials);
+  const mainStreets = minors.filter((l) => !arterialSet.has(l));
   return {
     version: 3,
     seed,
@@ -451,10 +568,16 @@ export function generateStreetField(input = {}) {
     field: F,
     majors,
     minors,
+    arterials,
+    mainStreets,
+    sepLane,
+    sepMain,
     fieldGrid: F.grid,
     stats: {
       major: majors.length,
       minor: minors.length,
+      arterial: arterials.length,
+      mainStreet: mainStreets.length,
       majorPoints: majors.reduce((s, l) => s + l.pts.length, 0),
       minorPoints: minors.reduce((s, l) => s + l.pts.length, 0),
     },
@@ -575,9 +698,18 @@ export function cellSites(seedHash, center, majors, minors, o) {
   majors.forEach((l, k) => { for (const q of l.pts) hash.add(q, k); });
   const cross = new PtHash(6);
   minors.forEach((l, k) => { for (const q of l.pts) cross.add(q, k); });
+  const siteHash = new PtHash(12);
   const out = [];
+  // 原型 cellSites 的关键修复（2026-12-25 补齐）：相邻主线量到的是同一个格子中心，
+  // 不去重会留成对相距 ~4px 的站点进 Voronoi → 切出 5~6 边碎单元、边界不贴街线。
+  const addSite = (q) => {
+    const minSep = typeof o.minSepOf === 'function' ? o.minSepOf(q[0], q[1]) : 0;
+    if (minSep > 0 && siteHash.near(q, minSep)) return;
+    siteHash.add(q, out.length);
+    out.push(q);
+  };
   majors.forEach((l, k) => {
-    const step = o.along(l.sep);
+    const step = typeof o.along === 'function' ? o.along(l.pts[0]) : 48;
     const pts = l.pts;
     const cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + dist(pts[i - 1], pts[i]));
@@ -612,12 +744,12 @@ export function cellSites(seedHash, center, majors, minors, o) {
       const nx = -(b[1] - a[1]) / d;
       const ny = (b[0] - a[0]) / d;
       for (const sg of [1, -1]) {
-        let gap = l.sep;
-        for (let s = 4; s <= l.sep * 1.3; s += 3) {
+        let gap = step;
+        for (let s = 4; s <= step * 1.4; s += 3) {
           const m = [q[0] + nx * s * sg, q[1] + ny * s * sg];
           if (!o.open(m) || hash.near(m, 4, k)) { gap = s; break; }
         }
-        out.push([q[0] + nx * (gap / 2) * sg, q[1] + ny * (gap / 2) * sg]);
+        addSite([q[0] + nx * (gap / 2) * sg, q[1] + ny * (gap / 2) * sg]);
       }
     }
   });
@@ -653,9 +785,14 @@ export function generateCityBlocks(input = {}) {
   const extent = field.extent;
   const rowSep = num(input.rowSep, 0.8);
   const rowAlong = num(input.rowAlong, 1.2);
+  const sepLane = field.sepLane || (() => 19);
+  const sepMain = field.sepMain || (() => 76);
+  const baseSep = (x, y) => Math.sqrt(sepLane([x, y]) * sepMain([x, y]));
+  const userOpen = typeof input.openAt === 'function' ? input.openAt : null;
   const sites = cellSites(seedHash, center, field.majors, field.minors, {
-    open: (q) => Math.hypot(q[0] - center[0], q[1] - center[1]) <= extent,
-    along: (sep) => (sep / rowSep) * rowAlong,
+    open: (q) => Math.hypot(q[0] - center[0], q[1] - center[1]) <= extent && (!userOpen || userOpen(q)),
+    along: () => (rowSep > 0 && rowAlong > 0 ? (sepLane(center) / rowSep) * rowAlong * 1.68 : 48),
+    minSepOf: (x, y) => baseSep(x, y) * 0.465,
     merge: field.traits.motif === 'drift' ? 0.12 : 0.08,
   });
   const bounds = [center[0] - extent, center[1] - extent, center[0] + extent, center[1] + extent];
@@ -678,6 +815,8 @@ export function generateCityBlocks(input = {}) {
     traits: field.traits,
     majors: field.majors,
     minors: field.minors,
+    arterials: field.arterials,
+    mainStreets: field.mainStreets,
     sites,
     blocks,
     stats: {

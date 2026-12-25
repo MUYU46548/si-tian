@@ -57,7 +57,7 @@ async function main() {
   const root = pickTmpRoot();
   if (!root) throw new Error('找不到可写的临时目录');
   const tmp = fs.mkdtempSync(path.join(root, 'sitian-citydoc-'));
-  for (const f of ['cityPlan.js', 'cityParcels.js', 'cityDoc.js']) fs.copyFileSync(path.join(SRC_DIR, f), path.join(tmp, f));
+  for (const f of ['cityPlan.js', 'cityParcels.js', 'cityProto.js', 'cityWater.js', 'cityPlaces.js', 'cityDoc.js']) fs.copyFileSync(path.join(SRC_DIR, f), path.join(tmp, f));
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
   const D = await import(pathToFileURL(path.join(tmp, 'cityDoc.js')).href + '?t=' + Date.now());
 
@@ -76,16 +76,28 @@ async function main() {
     }
   });
 
-  check('生成文档：roads/blocks 非空且通过 schema 校验', () => {
+  check('生成文档：原型生成链产出齐全（街/块/宗地/郊野/城郭/地标大院/水系/桥）且通过 schema 校验', () => {
     const doc = D.generateCityDoc(baseInput);
     const v = D.validateCityDoc(doc);
     assert(v.ok, '生成文档应合法：' + v.errors.slice(0, 3).join('; '));
     const st = D.cityDocStats(doc);
-    assert(st.roads > 0, 'roads 应非空');
-    assert(st.blocks > 60, 'blocks 应成规模，实际 ' + st.blocks);
-    assert(st.roadByGrade.main > 0 && st.roadByGrade.lane > 0, '主街/巷两级都应存在');
+    assert(st.roads > 50, 'roads 应成规模，实际 ' + st.roads);
+    assert(st.blocks > 120, 'blocks 应成规模，实际 ' + st.blocks);
+    for (const g of ['lane', 'main', 'arterial', 'river', 'highway', 'outer']) {
+      assert(st.roadByGrade[g] > 0, `道路分级应含 ${g}（原型 6 级）`);
+    }
+    assert(st.parcels > 1500, '宗地应成规模，实际 ' + st.parcels);
+    assert(st.fields > 60, '城外郊野田块应成规模，实际 ' + st.fields);
+    assert(st.walls === 1, '应有城郭（walls=1）');
+    assert(st.rivers === 1 && st.lakes >= 4, '应有主江与湖');
+    assert((doc.layers.water.tributaries || []).length >= 3, '应有支流');
+    assert(doc.layers.walls[0].gates.length >= 4, '应有城门');
+    assert(doc.layers.walls[0].towers.length >= 8, '应有敌台');
+    assert(doc.layers.bridges.length >= 2, '应有跨江桥');
+    assert(doc.layers.landmarks.filter((m) => m.compound).length === 4, '应有 4 个主地标大院（衙署/文庙/鼓楼/市集）');
+    assert(st.landmarks === 40, '地标标记仍应 40 个');
     assert(st.blockArea > 0, '街区总面积应为正');
-    return `roads=${st.roads}(main ${st.roadByGrade.main}/lane ${st.roadByGrade.lane}) blocks=${st.blocks}`;
+    return `roads=${st.roads} blocks=${st.blocks} parcels=${st.parcels} fields=${st.fields} gates=${doc.layers.walls[0].gates.length} towers=${doc.layers.walls[0].towers.length}`;
   });
 
   check('生成文档：同输入逐字节一致、不同种子不同', () => {
@@ -96,19 +108,28 @@ async function main() {
     assert(a !== c, '不同种子应产出不同文档');
   });
 
-  check('生成文档：所有几何点都落在 frame 内（中心原点米制）', () => {
+  check('生成文档：道路/街区/宗地几何都落在 frame 内（中心原点米制，超窗裁到框边）', () => {
     const doc = D.generateCityDoc(baseInput);
     const hw = doc.frame.w / 2, hh = doc.frame.h / 2;
     assert(doc.frame.w === 600 && doc.frame.h === 600, 'extent=300 → frame 600×600');
     for (const r of doc.layers.roads) {
       for (const p of r.pts) {
-        assert(Math.abs(p[0]) <= hw + 1e-6 && Math.abs(p[1]) <= hh + 1e-6, '道路点越界');
+        assert(Math.abs(p[0]) <= hw + 1e-6 && Math.abs(p[1]) <= hh + 1e-6, `道路 ${r.id} 点越界：${p}`);
       }
     }
     for (const b of doc.layers.blocks) {
       for (const p of b.poly) {
-        assert(Math.abs(p[0]) <= hw + 1 && Math.abs(p[1]) <= hh + 1, '街区点越界');
+        assert(Math.abs(p[0]) <= hw + 1e-6 && Math.abs(p[1]) <= hh + 1e-6, `街区 ${b.id} 点越界`);
       }
+    }
+    for (const p of doc.layers.parcels) {
+      for (const q of p.poly) {
+        assert(Math.abs(q[0]) <= hw + 1e-6 && Math.abs(q[1]) <= hh + 1e-6, `宗地 ${p.id} 点越界`);
+      }
+    }
+    // 城郭环也应在框内（墙包住全部街区）
+    for (const pt of doc.layers.walls[0].loop) {
+      assert(Math.abs(pt[0]) <= hw + 1e-6 && Math.abs(pt[1]) <= hh + 1e-6, '城墙点越界');
     }
   });
 

@@ -27,9 +27,10 @@ function arg(name, def) {
 
 const seed = arg('seed', 'aurelia');
 const extent = Number(arg('extent', '300')) || 300;
+const roadSep = Number(arg('roadsep', '60')) || 60;
 const outDir = path.resolve(ROOT, arg('out', 'build/round-1222-citydoc'));
 
-const doc = generateCityDoc({ seed, extent });
+const doc = generateCityDoc({ seed, extent, roadSep });
 const v = validateCityDoc(doc);
 if (!v.ok) {
   console.error('cityDoc 校验失败：');

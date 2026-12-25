@@ -50,14 +50,21 @@
 
 - **单位**：米；**坐标**：中心原点、y 向上（渲染时 `cityDocRender` 做 y 翻转）。
 - **坐标系来源**：`cityPlan.js`（`CELL=16` / `TRACE_STEP=5` 同为米，1px 原型 ≈ 1m）。
-- **grade**：`arterial` 主干 / `main` 主街 / `lane` 巷 / `outer` 郊野路 / `highway` 官道。
-  - 当前 `generateCityDoc` 只产出 `lane`（cityPlan `majors`，沿其布站的密族）与 `main`（`minors`，旋转 90° 的疏族）。
-  - `arterial` 待迁原型的 `pickArterials`；其余待迁。
+- **grade**：`arterial` 主干 / `main` 主街 / `lane` 巷 / `river` 滨河路（2026-12-25 加，原型 `ROAD.river`，有河时两岸各 1 条）/ `outer` 郊野路 / `highway` 官道。
+  - 当前 `generateCityDoc` 产出 `lane`（cityPlan `majors`，沿其布站的密族）、`main`（`minors` 里的非主干）+ `arterial`（`minors` 里由 `pickArterials` 挑出的子集）+ `river`（沿河两岸偏移的滨河路，河岸裁齐后街网端头正好搭上它）；`outer` / `highway` 待迁。
 - **cover**：`built` / `park` / `garden` / `green`。
 - **id**：层内唯一、字符串；`generateCityDoc` 用 `<grade>-<i>` / `ward-<i>`（稳定到"同输入必同 id"）。
   - 编辑器改单个对象时按 id 定位；**重生成会换 id**（整份文档被替换）。已拍板走“整份替换”策略（见 §6），故重生成前必须有破坏性确认 + 整文件备份，手改靠备份回滚。
 - **v1 已产出**：`roads`（main+lane）+ `blocks`（**2026-12-25 起 = 矩形街区**，原型 `rectifyCells` 同式；127 块 / 20 条路，seed=aurelia extent=300）+ `parcels`（宗地，原型 `parcelsOf` 同式，同 seed 2200 块 / 内院 88；`court:true` 标内院）。
-- **v1 预留（空数组，不删字段）**：`water/rivers`、`landmarks`、`walls`、`labels`、`districts` —— 迁原型对应层时填。
+- **v1 已产出（2026-12-25 续）**：`landmarks`（40 重点地标，≤50）、`pois`（120–480 带图标 POI，300m 城 305 个）、`labels`（城名/坊名/街名/地标名/POI 抽样，300m 城 137 条）由 `cityPlaces.js` 确定性生成；`cityDocToArea` 把 landmarks+pois 转成 `citydoc-` markers、labels 转成 `citydoc-` texts。
+- **v1 已产出（2026-12-25 再续，原型整链移植 `cityProto.js`）**：生成链改为原型 `prototype/map-bing-style.html` 的 `buildCity()` 移植（见 `MAP_VIEW_ROUTE_20261214.md` 末节）：
+  - `water`：`rivers = [{ id:'river-0', pts, ws(每点河宽), w }]`（原型固定江形，变宽 46~90px 等比）+ `tributaries = [{ id, pts, w0, w1, edge }]`（5 条）+ `lakes = [{ id, cx, cy, r, poly, ring, belt }]`（8 个湖：水面/步道环/湖岸绿带）；城市自带、不靠行星底图。
+  - `country`（新层，对象）：`{ blocks:[{id, kind( crop/meadow/pasture/orchard/garden/paddy/forest/scrub ), tone, ang, cx, cy, poly, strips}], hamlets:[{x,y,houses}] }`（城外郊野田块/条田/村舍）。
+  - `walls`：`[ { id:'wall-0', kind:'wall', era:'stone', thick, moatW, moatD, loop, solid, gates:[{x,y,ang,nx,ny,bridge,pav}], towers:[{x,y,nx,ny,ang,protrude}], moat:[[pts]...], waterGates } ]`（城墙实/断段 + 城门 + 敌台 + 护城河 + 水门）。
+  - `landmarks`：40 个标记里衙署/文庙/市集/鼓楼 4 个为占地大院（`compound:true, cx, cy, ang, w, d, poly, plan`；plan 为院墙/屋顶/树等 op 列表，已转成文档米制局部坐标）。
+  - `bridges`（新层数组）：`[{ a:[x,y], b:[x,y] }]` 跨江桥（街在两岸断头 → 配对成桥；另 highway 可跨江配桥）。
+  - `blocks`：`cover ∈ built/park/orchard/green`（`green` = 贴墙绿带 belt）；`parcels` 只在 built 街区。
+- **v1 预留（空数组，不删字段）**：`districts`、`water.waterMorph`（江心洲/汊道/湿地）、城郭细项（瓮城/土城木栅/残城断段）—— 迁原型对应层时填。
 
 ## 4. 两个函数的契约
 
@@ -87,7 +94,7 @@
     ```
   - **存参数 + 懒生成**：`form`/`era` 是生成参数（几十字节），不是独立资产；`doc` 仅当用户手改过该 variant 才落盘（那时按 §6.3“整份替换”写入）。未手改的 variant 打开时按 params 重算，不占体积——避免 4 形态 × 4 时代 = 16 份全量 doc 把 `.sitian` 撑爆。
   - **key 稳定**：`<form>@<era>`，与 `variantIndex` 一一对应；切形态/时代 = 切 active variant，不是新建 doc。
-- **原型 vs 产品生成器**：产品 `cityPlan.js` 只到“街道场 + Voronoi 街区”；完整生成链在 `generateCityDoc` 侧按层补（`cityParcels.js`：街区矩形化 + 宗地，2026-12-25）——**城郭/地标/郊野/标注/水系/形态档仍未迁**。迁的时候按层填 cityDoc 的预留层，接口不变。
+- **原型 vs 产品生成器**：`generateCityDoc` → `cityProto.generateProtoCity`（原型 buildCity 整链移植：field/流线/加权 Voronoi/矩形化/宗地/郊野/城郭/地标大院/江支流湖/桥，坐标 原型 px 1280 方窗 → 文档米制 ±extent，`meta.proto.scale = extent/640`）；`cityPlaces.js` 补 POI/地名；`cityParcels.js` 提供宗地切分 + 路廊精确裁剪（`clipPolyOutOfCorridor`/`clipRoofOfRoads`，误差 ≤0.03m）；`cityPlan.js` 保留几何小件（clipHalf/dedupe/polyArea）。**仍未迁**：时代/形态档（stone/ortho 以外）、关厢/宫城、人口生长、街道细节（行道树/斑马线/渠化/路缘）、水观感形态（江心洲/汊道/湿地）、瓮城与土城/残城/开城形制；`cityWater.js` 的旧正弦河已被原型江替代（模块暂留，不再被 generateCityDoc 调用）。
 - **容器模块已落地但暂缓接入（2026-12-22）**：`utils/cityVariantSet.js`（`empty/normalize` 幂等深拷贝 / `validate` / `getVariant` / `setVariant` 不可变 / `resolveVariant` 懒生成 / `stats`）+ 单测 `test_city_variant_set.js` 15/15。因确认城市=AreaMap 底稿、不需要新容器，本模块**暂无消费者**；保留代码（纯函数、无副作用、已过测），不接产品。形态档/时代若要做，落为生成参数（生成时选 form/era），不必落盘成 variant。
 - **跨层坐标 Proof（2026-12-22）**：`scripts/tests/unit/test_city_anchor_proof.js` 6/6——节点 `coordinate` 是全局米制、三层共用同一坐标空间，往返稳定/缩放无关/锚点必填；行星地图按 layer 过滤不显示 building（尺度设计，非缺陷）。细节见 `MAP_VIEW_ROUTE_20261214.md` §七 12-22 修正段。
 

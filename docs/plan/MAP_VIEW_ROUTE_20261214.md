@@ -228,9 +228,23 @@
 - **路廊裁屋顶（12-25 续；原型 `buildRoadCorridor` + `clipRoofOfRoads` 迁入 `cityParcels.js`）**：`buildRoofCorridor`（路段 + 半宽 `(宽+1)/2` + 24m 网格；lane 只裁不剔，main 级可整栋剔）+ `clipRoofOfRoads`（`clipHalf` 反复裁，退到路半宽+0.5）；`cityDocRender` 按 `doc.layers.roads` 引用 WeakMap 缓存路廊（2ms），2135 屋顶裁剪 46ms。**产品修一处**：原型判定 `clipped.length !== out.length` 对矩形裁一侧（仍 4 点）恒不生效 → 改比坐标；读数 before 185 → **after 0**，保留 2082/2135（97.5%，丢 53）；`preview.png` 已重拍，主街成连续净空走廊。单测 `test_city_parcels` **11/11**。
 - **未做（不冒充）**：宗地**不进 AreaMap 容器**（zones 会灌进 ~2~3 千个可编辑对象；进容器方式待拍板：底稿底图层 / building 子节点）；原型 estate（大院街区跳过宗地）与 `clipRoofOfRoads`（路廊裁屋顶）未迁；城郭 / 地标 / 郊野 / 标注 / 水系 / 形态档仍未迁。
 
+### 性能根治 + 地点层（2026-12-25 续，问卷 S2 追问卷批复后）
+
+- **性能根治（暮雨：“不点编辑的时候很多东西都不加载；底图常态锁死；别一秒加载几千次”）**：
+  - `planetTerrainCrop.js` 加 `buildTerrainCellIndex` / `cropPlanetTerrainIndexed`：规律网格按 `(x-origin)/spacing` O(1) 反算行列，非规律点集退回一次性空间哈希；WeakMap 按 `grid/biome` 引用自动重建。512²（262144 点）视口 4800 格裁切 **1.40ms → 0.18ms（≈8×）**，与旧全表扫描逐字段一致（15 组视口 + 大网格对拍）。
+  - `AreaMap.drawTerrainBase` 视口键缓存瓦片（LRU 6 张）：同机位重绘零裁切、零离屏重建，只一次 drawImage；`test_planet_terrain_crop` 12/12、`test_area_terrain_draw` 4/4、真机 `drill_area_terrain_base.py` PASS。
+  - 浏览/编辑分流（前段已落地）：底稿生成时烘 1200² 离屏位图、cityDoc 数组出栈；浏览态一次 drawImage + 顶点圆点仅在编辑态画；底稿位图指纹失效不逐帧算。
+- **问卷 `1225-sitian-city-port-s2` 批复**：T1=D（POI 数百 + 地名文字上百 + 地标建筑 ≤50，且 **POI 必须可检索可快速跳转**）；T2=C（CSV 给人改 + JSON 做全，用户自己有一批 Obsidian/小说地点提取器的地点待导入，大概率由 AI 整理成 JSON）。
+- **地点层生成 `cityPlaces.js`**（纯函数，自有确定性词表，不读私有格式）：
+  - `layers.landmarks` 40 个重点地标（衙署/文庙/鼓楼/东西市/城隍庙/四门…，`icon` 全部命中 `canvasIcon.js`）；`layers.pois` 120–480 个（300m 城 305 个）；`layers.labels` 城名 + 坊名 + 街名 + 地标名 + POI 抽样（300m 城 137 条，避让排布）。名字非空且唯一，同 seed 逐字节一致。
+  - `cityDoc.js` 加 `pois` 层（schema/version 不变）；`cityDocToArea.js` 把 `landmarks + pois` → `citydoc-` markers、`labels` → `citydoc-` texts，全部可单独增删改/整表导出再导入。
+- **地点表批量导入导出 `areaPointsIo.js` + `AreaMap` 面板**：导出完整 JSON（`sitian.areaPoints v1.0.0`）与 UTF-8 BOM / CRLF CSV（Excel/WPS 可改）；导入自动识别 JSON/CSV，宽松收顶层数组 / `{points:[{kind}]}`，校验坐标有限+名字非空+上限 5000 → 预览确认 → `store.appendAreaPoints` 一条 undo 追加（不覆盖手画对象）。坏输入全有或全无。
+- **地点检索与快速跳转**：区域浏览态输入检索（标记名/地名/节点名），结果按精确匹配 + 类型排序，点击即 `renderer.focusOn` + 屏幕恒定光圈高亮 + 选中属性条；回车跳第一条。
+- **POI 观感 LOD**：数百个 POI 若全画黑底圆标会糊成一片 → 浏览态 `sc<0.55` 地标也是小点；`sc<1.6` POI 淡色小点、地标小图标；`sc≥1.6` POI 图标、`sc≥2.0/2.2` 才画 POI 文字；编辑态全量显示手柄。数据始终全量在容器，检索/跳转/导出不受影响。
+- **验证**：`test_city_places` 5/5、`test_area_points_io` 5/5、`test_planet_terrain_crop` 12/12、`test_city_doc` 10/10、`test_city_doc_to_area` 10/10 等 13 项相关单测全绿；真机 `drill_area_city_base.py` PASS（默认 118 街区 / 20 道路 / 323 地点 / 137 地名；undo/redo、换种子、半径 500、同参数签名逐字节一致；新增检索跳转 F 与导入导出 G 断言）。
 ### 城市底稿静态层 + 浏览/编辑分流（2026-12-25，方寸问卷 1225-sitian-city-port 批复后）
 
-- **问卷结果**：S1=A（底稿底图层，静态图不占容器）；S3=B（裁切行星底图的水当河，后续接）；S2=修订（「4 个地标不够，要几百个 + 自定义 + 批量导入导出」）→ 另立追问卷 `1225-sitian-city-port-s2`（T1 几百个是什么 / T2 CSV/JSON 导入导出），答前不按 4 地标做。
+- **问卷结果**：S1=A（底稿底图层，静态图不占容器）；S3=B（裁切行星底图的水当河，后续接）；S2=修订（“4 个地标不够，要几百个 + 自定义 + 批量导入导出”）→ 另立追问卷 `1225-sitian-city-port-s2`（T1 几百个是什么 / T2 CSV/JSON 导入导出），答前不按 4 地标做。
 - **性能口径（暮雨指出：浏览/编辑没分开、底图要常态锁死、不许一秒重算几千次）**：
   - **底稿位图**：`cityDocRender.js` 增 `drawCityBaseLayer(ctx, doc)`（文档米制坐标画 街区底 #d9c39a α0.18+虚线描边 / 宗地屋顶（路廊裁后）/ 道路 #b78a52 宽 3，**无背景**）+ `bakeCityBaseLayer(doc, {pxPerM:2})`（离屏 canvas，`setTransform(cw/fw,0,0,-ch/fh,cw/2,ch/2)`，frame 600 → 1200×1200）。
   - **AreaMap**：`applyCityBase` 成功即 `bakeCityBase(area.id, doc, anchor)` 烘一次，**cityDoc 数组不再保留**（2200 宗地/560KB 出栈，只剩一张图）；浏览模式 `drawCityBaked` **每帧一次 `drawImage`**，`drawZones`/`drawRoutes` 跳过 `citydoc-` 对象（`cityBakedThisFrame && isCityDocLayer`）；**路线顶点圆点改成只在编辑模式画**（浏览态每帧省几千次 arc）。
@@ -245,3 +259,36 @@
 - **接线**：`AreaLandscape3D.vue` `buildCrossing()`——`span/9.5` 只缩 x、桥中心下移 `deck(4.75)-0.03`；营地 = 平台 + 帐篷/火堆（`rotation.y = ±π/2`）；笔刷松手后随新地形重建；stat 标“木桥+营地”；`.landscape-title`/`.landscape-stat` 加 nowrap/ellipsis 防工具栏被长读数挤换行。
 - **植被清空**：补 `crossingClearance()`（抄 `LandscapeCrossing.clearance`：引道半宽 1.25、营地平台半宽 3.1），按上游 `RandomLandscapeFlora` 的阈值过滤（乔木 <2.5 留树冠余量、地被 <0.65），桥面/引道/营地不再被树穿过；`crossingSite()` 缓存选址，笔刷松手与重建时失效。
 - **验证**：`test_landscape_crossing.js` 6/6（桥长 9.5m/确定性、营地+平台、合成河道找到跨河点且营地在外侧、全陆地返回 null、净空 C4、MIT 署名）；`drill_area_landscape_3d.py` 全 PASS：风云线 3×/4× 都生成 "木桥 1 座 + 营地 2 处"、近景留证 `landscape-crossing-close.png`（H 项）人眼确认桥与营地无树穿过，丰竹镇 2D 城市底稿 118/20 不变。
+
+### 路零穿房 + 城市自带水系（2026-12-25 续，暮雨：“每条道路依然在穿过房屋，继续修”“行星底图如果根本没水怎么办？有人进酒吧点炒饭不是很正常吗？”）
+
+- **根因（不是骨架，是裁剪判据）**：`cityPlan` 的 Voronoi 单元经 `rectifyBlockPoly` 矩形化后，约 1/3 屋顶（extent=520 实测 **2385/7351**）会跨到路中线外；原型的 `clipRoofOfRoads` 用“屋顶顶点是否落在路中线 half+2 内”当 `nearHit` —— 房屋宽于 ~6m 时路从正中穿过四个角都够不着 → 根本不进裁剪分支（裁后仍剩 **259 栋**，其中巷 241）；`removable` 判据 `pos>=2&&neg>=2` 对裁后三角形/五边形也失效（主干 7 + 主街 11 漏网）；测试里的 crosses 镜像了同一把错尺 → 假绿。
+- **修法 `cityParcels.js`**：新增精确几何判据 `segPolyDist(路中线, 凸多边形)`（含线段相交 / 端点在内 / 边到边距离）与 `corridorOverlap(poly, corridor)`；`clipPolyOutOfCorridor(poly, corridor)` 每遍找压得最深的段、沿法线在质心侧退到半宽（`sg.half`，= (描边宽+1)/2，与渲染 `case||w` 同源），多段夹击裁不净 → `null` 整块不画；`clipRoofOfRoads = clipPolyOutOfCorridor + 面积≥8`（所有等级同一判据，巷也裁）。`buildWaterCorridor` / `pointInCorridor` 与路廊同构，河岸避让共用。墙内半边不再分 removable：细巷只裁不剔（裁后复核通过），裁不净才剔。
+- **城市自带水系 `cityWater.js`（S3=B 口径修正：行星底图可以根本没水——城市自带一条穿城河是底稿本分）**：
+  - `generateCityWater({seed,extent,center})`：走向（东西/南北 + 种子偏角）+ 离城心偏移（±0.18E）+ 两条正弦摆动；河宽 `extent×(0.085+0.035h)`（300m 城 ≈ 27~37m / 520m 城 ≈ 44~62m）；两端精确裁到 frame 方框边界。`input.water:false` 关；传 `{rivers,lakes}` 可用调用方给的水（以后行星底图有水时传入即可）。
+  - **河进街道场**：`generateStreetField` / `generateCityBlocks` 新增可选 `openAt`（原型 `openAt` 的司天版：城区圆内 + 岸外净空 5m），河岸线以 `shore` 进 `buildField` → 母题 `river`、顺河弯；街不跨河。
+  - **街区退河**：`rectifyBlockPoly` 后，质心落进河岸带（半宽+5m）的街区不出；压到河岸的用 `clipPolyOutOfCorridor` 沿河岸裁齐（保持凸多边形）。仍为矩形/凸多边形，宗地沿新岸沿照切。
+  - **滨河路**（原型 `drawRiverside`）：`buildRiversideRoads` 沿两岸偏移 河宽/2+7m（街在岸外 5m 停，路内缘 5.4m → 端头搭上，不留断缝），`grade:'river'`（ROAD 表新增：w2.2 / case3.2 / fill #fbf8ee / edge #d6d0c0；`ROAD_GRADES` 同步加 `river`），有河必出 2 条。
+  - **渲染**：`cityDocRender` 的 `strokeWaterLayer` 被 `drawCityDoc` 与 `drawCityBaseLayer` 共用（先岸线 #83b4c9 后河面 #9dc8de，湖 fill+描边）；`eachRoof` 在路廊裁后再按河岸带裁一刀（安全网，实测消掉 1 栋河岸 OOB 屋顶）；`cityPlaces.pointInBlock` 改从质心落点 + 必须仍在街区内（裁过河岸的街区 bbox 中心可能在河上）。
+  - **主干分级**：`pickArterials` 端头“到头”= 到城缘**或到河岸**（河把主街截停在岸边不算半截路），主干上限 `min(8, floor(mains×0.6))`、兜底保证给 `main` 留 ≥2 条（河切短主街后 extent=300 仍有 arterial 4 / main 3 / lane 42）。
+- **读数**（seed=aurelia, extent=520）：道路 **99**（lane 83 / arterial 8 / main 6 / river 2），街区 **428**（无水 571），宗地 **7125**，屋顶 6882（裁掉 358），**压路廊 0（最大穿透 0.000）· 压河岸带 0 · 道路点入水 0 · 地标/POI 落水 0**；生成 ~190ms（含裁剪 ~190ms）。extent=300：道路 51（lane 42 / arterial 4 / main 3 / river 2），街区 138，宗地 2331，屋顶压路/压水 0。对照：改前 259 栋屋顶被路中线穿过、48/63 条路受影响。
+- **验证**：`test_city_water.js` **5/5**（新增）、`test_city_parcels` **11/11**（新增宽屋顶被细巷正中穿过必裁、路廊外不动/压角必退、真实文档精确判定 before→after 0、带水街区凸且沿河裁齐/无水仍全矩形）、`test_city_base_layer` **4/4**（水系笔数/颜色纳入计数；屋顶跨路→0 且跨河岸带→0；保留率 ≥88%）、`test_city_doc_render` **5/5**（水系层绘制顺序与笔数）、`test_city_plan` **20/20**、`test_city_doc` **10/10**、`test_city_doc_to_area` **10/10**、`test_city_places` **5/5**、`test_city_variant_set` **15/15**、`test_area_city_base_panel` **7/7**、`test_area_terrain_draw` **4/4**、`test_area_hit` **11/11**、`test_area_edit_wiring` **9/9**、`test_undefined_identifiers` **9/9**（464 文件 0 条）、`quote-audit` 界面/代码 0、`test_quote_marks` 4/4。真机 `drill_area_city_base.py` **PASS**：默认 140 街区/52 道路/376 地点（含河 1 条+滨河路 2 条）· undo→0/redo→140 · 换种子 153/53 · 半径 500 → 406/92/520 · 同参数逐字节同 · 检索跳转/导入导出/浏览态帧时间 1.45ms 全过。对照图 `build/round-1225-city-road-water/ab-before-after.png`（上：改前/改后全图；下：同一区域放大），预览 `build/round-1225-city-road-water/preview.png`，真机截图 `build/verify-area-citybase-1223/citybase-c-extent500.png`。
+- **未做（不冒充）**：桥（街在河岸停，两岸靠滨河路不连通；原型 `pairBridges` + 桥面渲染未迁）、湖/江心洲/汊道/湿地、河宽沿程变化（当前等宽）、滨河绿带/公园分类、城郭/郊野/形态档。`layers.water.lakes` 本轮仍空数组。日常改动未提交（工作区有并行会话改动）。
+
+### 原型整链移植（2026-12-25 再续——暮雨：“改后仍有部分穿房，而且路太怪……城墙等怎么没了？之前可是做了一堆东西的”）
+
+- **结论（诚实复盘）**：上一段只把 Cartographer 派生的简化街道场 + 矩形街区 + 宗地 + 正弦河拼进产品，**没把原型 `map-bing-style.html` 里的城郭/地标大院/郊野/江形/桥/街网形态迁进来**；简化场的街道又长又同向（“梳齿”），街区不贴路，屋顶靠事后裁剪成半截 → 观感不合格。上面“路零穿房 + 城市自带水系”一段的简化链（`cityPlan.generateCityBlocks` + `cityWater.generateCityWater` + 河岸带裁块）**已被本段取代**（`cityWater.js` 暂留但不再被 generateCityDoc 调用；`cityPlan` 只留几何小件；`cityParcels` 保留宗地切分/精确路廊裁剪作几何库）。
+- **新模块 `cityProto.js`**（原型 `buildCity()` 整链纯函数移植，内部原型 px 坐标系 1600×1100 / CITY=[820,560] / R=520；输出以 CITY 为中心 1280×1280 方窗 → 文档米制 ±extent，`scale = extent/640`、y 取反）：
+  - **城市形状/地形**：`urbanAt`（椭圆 + fbm 噪声边缘 + 山体缺口）、`mountainMask/heightAt`、`fbm/vnoise`。
+  - **街道**：原型 `buildField`（底向 GRAIN0 + 片区朝向 fbm(420/230) × curvature 0.35 + 老城环向 + 顺江 160px 衰减 + 官道引导）→ `traceStreamlines`（G=22 种子 / STEP=5 / 700 步）→ `joinEnds` → `cellSites` → 加权 `voronoi`（power diagram）→ `rectifyBlockPoly`（沿最长边矩形 ×0.94）→ `parcelsOf`（宗地）。
+  - **路网**：`pickArterials`（主街子集：8 主干，端头到墙/江）+ `streetGroups` 等价（`landSegments` 按 urbanAt/江裁剪 + `trimRuns` + `cleanNetwork` 接丁字口/删残段 + `wallSideStreet` 顺城街）+ 滨河路 + `HIGHWAYS` 官道/驿路 + 郊野路；输出 6 级 `lane/main/arterial/river/highway/outer`，全部裁进输出方窗（文档内严格 ±extent）。
+  - **水系**：原型固定江形 `RIVER_SAMPLES`（261 点，`riverWidth` 46~90px 沿程变宽；输出 131 点 + `ws[]`）+ 5 条渐变支流 + 8 个湖（水面/步道环/湖岸绿带）；**城市自带，不靠行星底图有没有水**。
+  - **城郭 `buildWall`**：`urbanWallLoop(0.115)` 射线取城墙基线 → `simplifyLoop/tidyLoop/offsetLoop` → `densifyWall`（入水/出水断开 solid）→ `wallGates`（官道穿墙 + 主干贴墙端头，≤8 门）→ `wallTowers`（拐角/断口/每 76px 敌台）→ `wallMoat`（沿墙外偏移 ±16px，随断口断）→ `waterGates`；门楼/门墩/门桥几何随文档。
+  - **地标大院 `buildLandmarks`**：沿主干选位（衙署靠城心 → 文庙 120~280px → 鼓楼近主街十字 → 市集靠江/兜底），印 `LM_SPEC` 尺寸（78×52 / 70×54 / 40×32 / 66×44px），生成原型“东方院落” `landmarkPlan`（院墙+正殿/厢房+树/广场，23/22/32/9 op）→ 占地 cell cover=`lm` 不进街区/宗地。
+  - **郊野 `buildCountry`**：78px 站点 Voronoi 田块按杜能圈分 crop/meadow/pasture/orchard/garden/paddy/forest/scrub，条田用 `bands` 切垄；村舍 + 郊野路；187 田块（extent 520, auracelia）。
+  - **桥 `pairBridges`**：跨江断头街两两配对（≤6 座），输出 `layers.bridges`。
+- **渲染 `cityDocRender.js` 重写（原型绘制顺序/调色板）**：底土 → 城底色（墙内 urbanTint）→ 郊野（田块/条田/边线/村舍）→ 街区（纸面色/公园园圃绿/树点）→ 宗地屋顶（`lotRoofRect` + 路廊精确裁剪，路缘外留 1.5 原型 px 净空，`minArea = 8·S²` 随尺度缩放）→ 道路 6 级（先 case 后 fill）→ 地标院落 plan（translate/rotate 局部米制；LM_ROOF_STONE 灰瓦 + 米色院地）→ 护城河/支流/湖/主江（原型 drawWater 顺序：水压岸）→ 城墙（墙段 case/face 两遍、五角棱堡敌台、水门、门墩、门桥、城楼）→ 跨江桥。`drawCityDoc`/`drawCityBaseLayer` 共用 `paintCity(ctx, doc)`（ctx 已变换到文档米制，线宽=原型 px×S）；`bakeCityBaseLayer` 保持无整幅背景（透明底，与 AreaMap 地形衔接自然）。
+- **POI/地名**：`cityPlaces` 继续生成 36 个次地标 + POI(480) + 地名(180)；4 个主地标（衙署/文庙/鼓楼/市集）替换为原型院落位置/几何，标注同步（东市→市集）。
+- **读数**（seed=aurelia, extent=520, roadSep=60）：生成 ~360ms；道路 142（lane 68 / main 27 / arterial 8 / river 2 / highway 2 / outer 35）、街区 410（built 330 + park 36 + green 13 + orchard 13 + 边缘裁窗后）、宗地 4188、郊野 187 田块/26 村舍、城郭 1（环 37 点/实 32/门 8/敌台 27/护城河 4 段/水门）、主江 宽 23~45m（S=0.81）、支流 5、湖 8、跨江桥 6、主地标大院 4、POI 480、地名 180。extent=300 同拓扑（scale 0.469）读数为 142/410/4188；roadSep=45 时街区 829。**屋顶压路廊（精确判定+像素对照）0 栋**（保留率 92.2%，pad 2.5S）；道路离江面最小 +1.9m；街区质心落江 0；桥 6/6 两端在岸中点压江。
+- **验证**：单测更新后 15 项全绿——`test_city_water` **6/6**（水系/城郭/地标大院/郊野/桥）、`test_city_doc` 10/10、`test_city_doc_render` **7/7**、`test_city_base_layer` 4/4（调色板/各层笔数/无背景/烘焙 transform/路廊 0 压房）、`test_city_parcels` 11/11、`test_city_doc_to_area` 10/10、`test_city_places` 5/5、`test_city_plan` 20/20、`test_city_variant_set` 15/15、`test_area_city_base_panel` 7/7、`test_area_terrain_draw` 4/4、`test_area_points_io` 5/5、`test_area_hit` 11/11、`test_area_edit_wiring` 9/9、`test_city_anchor_proof` 6/6；`test_undefined_identifiers` 9/9（0 条）、quote-audit 界面/代码 0、`test_quote_marks` 4/4。真机 `drill_area_city_base.py` **PASS**：默认 360 街区/126 道路/520 地点（丰竹镇）· undo/redo · 换种子 377/148 · 半径 500 同 377/148（同种子只缩放）· 同参数逐字节一致 · 检索/导入导出/浏览态帧时间 3.32ms。对照图 `build/round-1225-city-proto/ab-before-after.png`（上一轮 vs 本轮，全图+城心放大）、预览 `build/round-1225-city-proto/preview.png`、真机截图 `build/verify-area-citybase-1223/citybase-c-extent500.png`。
+- **未做（不冒充）**：时代/形态档（只做砖石城/正交里坊默认档）、关厢 `buildSuburb` / 宫城 / 人口生长、街道细节（路缘石/行道树/斑马线/路口渠化）、水观感形态（江心洲/汊道/湿地/等距岸线/江水亮带）、瓮城/马面水门细节（当前敌台=五角棱堡简化）、四文化形态、原型标签避让（产品走 AreaMap texts 层）。`cityWater.js` 旧正弦河与 `cityPlan` 旧街道场生成已不被产品生成器调用（前者清理待办）。日常改动未提交、未打包（工作区有并行会话改动）。
