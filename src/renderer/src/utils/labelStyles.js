@@ -13,6 +13,8 @@ import { ref } from 'vue';
 
 // 单一写闸门（writeGate #5）：无项目只读态下 saveToVault 不得写库内 .sitian/config
 import { guardWrite } from '../store/writeGate';
+// 2026-12-25：字体族只有一份（mapTextStyles.js 的 fontFamilyCss）——画布 `fontString` 与导出共用
+import { fontFamilyCss } from './mapTextStyles';
 
 /** 描边默认值（关闭态；开启后由预设补 color/width） */
 const NO_STROKE = { enabled: false, color: '#101820', width: 2 };
@@ -353,12 +355,10 @@ function cachedLabelWidth(ctx, text) {
  */
 export function fontString(style, screenScale = 1) {
   const size = effectiveFontSize(style, screenScale);
-  const family = style.fontFamily === 'serif'
-    ? 'Georgia, "Songti SC", "SimSun", serif'
-    : style.fontFamily === 'monospace'
-      ? 'Consolas, "SFMono-Regular", monospace'
-      : '"Microsoft YaHei", "PingFang SC", sans-serif';
-  return `${style.weight || 'normal'} ${size}px ${family}`;
+  // 2026-12-25 修：旧实现只认 `'serif'` 三个字面量，`polityLabels` 里传的是完整字体栈
+  // （`MAP_SERIF_FAMILY`）→ 一路掉进 sans 分支，画布国名/省名实际在渲染雅黑，和导出（思源宋）对不上，
+  // 地形注记（`'serif'`）又走衬线 → 同一张图出现两套字。现在统一走 `fontFamilyCss` 这一份。
+  return `${style.weight || 'normal'} ${size}px ${fontFamilyCss(style)}`;
 }
 
 /** lockScreenSize=true 时把屏幕字号换算回世界坐标字号（画布已被 ctx.scale 缩放） */

@@ -31,7 +31,7 @@ async function main() {
     + Buffer.from(fs.readFileSync(SRC, 'utf8'), 'utf8').toString('base64'));
   const {
     ZOOM_DETAILS, ZOOM_DETAIL_THRESHOLDS, DETAIL_CAPS,
-    rawZoomDetail, zoomDetail, detailCaps, labelFontScale,
+    rawZoomDetail, zoomDetail, detailCaps, burgCapFor, labelFontScale,
   } = mod;
   // C5（2026-10-29）：道路分级渐显与标签**同一套档位**（routeDensity 无 import → data: URL 可直接载）
   const rd = await import('data:text/javascript;base64,'
@@ -46,7 +46,7 @@ async function main() {
     eq(rawZoomDetail(0.61), 'mid', '0.61');
     eq(rawZoomDetail(2.2), 'mid', '2.2');
     eq(rawZoomDetail(2.21), 'far', '2.21');
-    // 整图可见（地图占视口 62%，ratio 1.62）仍是 mid —— 首都名不该在"地图还看得清"时消失
+    // 整图可见（地图占视口 62%，ratio 1.62）仍是 mid 档；首都要到省名档才出（见 z7）
     eq(rawZoomDetail(1.62), 'mid', '1.62（test_149 的适屏比例）');
     // 脏输入不产生 NaN 档位（回到中档 = 保守值）
     eq(rawZoomDetail(NaN), 'mid', 'NaN');
@@ -155,6 +155,20 @@ async function main() {
     assert(!shouldDrawRoute(null, 'close'), '空路线不画');
     assert(!shouldDrawRoute({ points: [{ x: 0, y: 0 }] }, 'close'), '单点路线不画');
     return `far ${th} / 分档 ${Object.keys(ROUTE_TIER_GROUPS).length} 档`;
+  });
+
+  check('z7 城镇/首都名只在省名档（province）及更近出现（2026-12-25 用户口径）', () => {
+    // 势力名档 / 简称档：一律不画（全图只留国名 + 地形注记）
+    eq(burgCapFor('mid', 'polity'), -1, 'mid + 势力名档');
+    eq(burgCapFor('near', 'polity'), -1, 'near + 势力名档');
+    eq(burgCapFor('far', 'abbr'), -1, 'far + 简称档');
+    // 省名档：按 detail 容量放开（mid/near 只首都，close 全部）
+    eq(burgCapFor('mid', 'province'), 0, 'mid + 省名档 = 只首都');
+    eq(burgCapFor('near', 'province'), 1, 'near + 省名档');
+    eq(burgCapFor('close', 'province'), 2, 'close + 省名档 = 全部城镇');
+    // 缺 tier（旧调用/测试夹具）→ 不画，不把首都漏回全图
+    eq(burgCapFor('mid', undefined), -1, '缺 tier 保守回 -1');
+    return 'polity/abbr=-1；province: mid 0 / near 1 / close 2';
   });
 
   for (const r of results) console.log(`${r.ok ? '✅' : '❌'} ${r.name}${r.detail ? ' — ' + r.detail : ''}`);

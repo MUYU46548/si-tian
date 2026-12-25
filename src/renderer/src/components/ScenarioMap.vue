@@ -495,7 +495,7 @@
         v-model:show-burgs="showBurgs"
         v-model:show-labels="showLabels"
         v-model:show-place-names="showPlaceNames"
-        v-model:show-terrain-names="showTerrainNames"
+        v-model:show-terrain-names="showTerrainNames" v-model:show-sea-borders="showSeaBorders"
         v-model:show-polity-labels="showPolityLabels"
         v-model:show-province-names="showProvinceNames"
         v-model:show-named-provinces-only="showNamedProvincesOnly"
@@ -1569,7 +1569,7 @@ const fmgOpen = ref(false);
 // 落库走 store 的 `applyTerrainLabels`（整表一条 undo）。
 const terrainLabelsOpen = ref(false);
 /** 与“自动地名”分开：FMG 的英文城镇名可以关，山系名是自己的数据、默认开 */
-const showTerrainNames = ref(true);
+const showTerrainNames = ref(true); const showSeaBorders = ref(true);
 
 // ── D3 手绘（2026-10-27）：山系/海域拖一条线、平原点一个点 ──────────────────
 // 为什么几何采集放这里而不是面板里：只有画布知道相机与屏幕→世界的换算，
@@ -4152,7 +4152,7 @@ function buildLayerView(opts) {
     showProvinceNames: showProvinceNames.value,
     showBurgs: showBurgs.value,
     showNamedProvincesOnly: showNamedProvincesOnly.value,
-    showTerrainNames: showTerrainNames.value,
+    showTerrainNames: showTerrainNames.value, showSeaBorders: showSeaBorders.value,
     showRiverBase: showRiverBase.value,
     GRID_STEP,
     SEA_EDGE,
@@ -4794,7 +4794,7 @@ onUnmounted(() => {
   rasterCache.clear();
 });
 // ⚠️ `riverSource` / `terrainShade` / `terrainShadeStrength` / `terrainRelief` 必须在这里 —— 漏了就是"下拉改了画布没反应"（test_69 抓到过 `diffPixels: 0`）。
-watch([rasterLayer, showRivers, riverSource, showRoutes, colorMode, showBiomes, showBorders, showLabels, showPlaceNames, showPolityLabels, showProvinceNames, showTerrainNames, terrainShade, terrainShadeStrength, terrainRelief], () => render());
+watch([rasterLayer, showRivers, riverSource, showRoutes, colorMode, showBiomes, showBorders, showLabels, showPlaceNames, showPolityLabels, showProvinceNames, showTerrainNames, showSeaBorders, terrainShade, terrainShadeStrength, terrainRelief], () => render());
 // 数据/剧本/图层一变就解冻 plan（只平移才冻结；见 scenario/p0Drag.js）。
 watch([baseMap, selectedScenario, tlEra, tlDate, showPolityLabels, showProvinceNames, showLabels], () => {
   cameraSettle.unfreeze();

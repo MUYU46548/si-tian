@@ -93,6 +93,8 @@ async function main() {
       .replace(/'\.\.\/\.\.\/utils\/polityLabels\.js'/g, "'./polityLabels.js'"));
   fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'polityLabels.js'),
     path.join(tmp, 'polityLabels.js'));
+  fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'mapTextStyles.js'),
+    path.join(tmp, 'mapTextStyles.js'));
   fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'labelOrient.js'),
     path.join(tmp, 'labelOrient.js'));
   // 2026-12-14：省界改成只描「省-省共边」（`utils/provinceBorderEdges.js` + `utils/vertexSharing.js`）。
@@ -273,6 +275,35 @@ async function main() {
     return '1 stroke · SEA_ZONE_BORDER_COLOR';
   });
 
+  // 2026-12-25（用户：海区分界要有显示开关；势力名缩放档默认关闭，只留海名）
+  check('m3 省界层 两相邻海省 + 势力名档（polity）：海区线不画（0 次）', () => {
+    const c = makeCtx();
+    const sea2 = { id: 'sea2', kind: 'sea' };
+    P.drawProvinceBordersLayer(c, makeBorderView('landsea', [sea, sea2], { polityLabelTier: 'polity' }));
+    assert(c.calls.stroke === 0, `势力名档不该画海区线，实际 ${c.calls.stroke}`);
+    return '0 stroke（势力名档自动隐藏）';
+  });
+
+  check('m4 省界层 两相邻海省 + 省名档（province）+ 开关开：仍描 1 次', () => {
+    const c = makeCtx();
+    const sea2 = { id: 'sea2', kind: 'sea' };
+    P.drawProvinceBordersLayer(c, makeBorderView('landsea', [sea, sea2], {
+      polityLabelTier: 'province', showSeaBorders: true,
+    }));
+    assert(c.calls.stroke === 1, `省名档 + 开关开应描 1 次海区线，实际 ${c.calls.stroke}`);
+    return '1 stroke（省名档）';
+  });
+
+  check('m5 省界层 两相邻海省 + 开关关（showSeaBorders:false）：0 次', () => {
+    const c = makeCtx();
+    const sea2 = { id: 'sea2', kind: 'sea' };
+    P.drawProvinceBordersLayer(c, makeBorderView('landsea', [sea, sea2], {
+      polityLabelTier: 'province', showSeaBorders: false,
+    }));
+    assert(c.calls.stroke === 0, `开关关掉后不该画海区线，实际 ${c.calls.stroke}`);
+    return '0 stroke（开关关闭）';
+  });
+
   check('m2 省界层 两相邻海省 + height（非 landsea）：不描海-海共边（0 次，用户 12-19 问的穿插虚线/实线）', () => {
     const c = makeCtx();
     const sea2 = { id: 'sea2', kind: 'sea' };
@@ -287,8 +318,20 @@ async function main() {
       '海区线没有走 `seaOnly`（会把陆-海海岸也描成海区线）');
     assert(/view\.rasterLayer === 'landsea'[^\n]*canBatch[^\n]*!view\.altStraight/.test(src),
       '海区线没有只限 landsea 档');
+    assert(/view\.showSeaBorders !== false/.test(src), '海区线没有接显示开关 showSeaBorders');
+    assert(/view\.polityLabelTier === 'province'/.test(src), '海区线没有按势力名/省名档位隐藏');
     assert(!/seaShared\.path[^\n]*setLineDash/.test(src), '海区线又用回虚线了（六边形格纸口径）');
     return 'seaOnly / landsea / 无虚线';
+  });
+
+  check('o 开关接线：工具栏有“海区分界”复选框，ScenarioMap 把 showSeaBorders 送进 view', () => {
+    const row = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'panels', 'toolbar', 'LayerColorRow.vue'), 'utf8');
+    const map = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'ScenarioMap.vue'), 'utf8');
+    assert(/data-testid="toggle-sea-borders"/.test(row) && /showSeaBorders/.test(row),
+      'LayerColorRow 里没有“海区分界”开关（用户要能看见/关掉）');
+    assert(/v-model:show-sea-borders="showSeaBorders"/.test(map), 'ScenarioMap 没把开关接到 LayerColorRow');
+    assert(/showSeaBorders:\s*showSeaBorders\.value/.test(map), 'buildLayerView 没把 showSeaBorders 送进层视图');
+    return '复选框 + v-model + view 字段都在';
   });
 
   // 2026-12-02 dc84744 改向：世界档**照画省界但压淡**（EU4 口径），不再整层不画。判据随之改。

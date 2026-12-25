@@ -22,7 +22,7 @@ const ROOT = path.resolve(__dirname, '..', '..', '..');
 const SRC_DIR = path.join(ROOT, 'src', 'renderer', 'src', 'utils');
 // 与 test_basemap_identity 同一份依赖清单（少一个文件 → ERR_MODULE_NOT_FOUND，表现为“无输出”）
 const DEPS = ['basemapIdentity.js', 'provinceShape.js', 'geometry.js', 'gridOutline.js',
-  'polylineSmooth.js', 'labelOrient.js', 'polityLabels.js'];
+  'polylineSmooth.js', 'labelOrient.js', 'mapTextStyles.js', 'polityLabels.js'];
 
 const results = [];
 function check(name, fn) {

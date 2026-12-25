@@ -14,6 +14,9 @@
 
 // C2（2026-10-29）：领土主轴的数学与"折行/旋转"判据在 `labelOrient.js`（画布与导出共用）
 import { axisFromMoments } from './labelOrient.js';
+// 2026-12-25：衬线字体栈收口到 `mapTextStyles.js`（唯一一份；这里再导出给旧 import 用）
+import { MAP_SERIF_FAMILY } from './mapTextStyles.js';
+export { MAP_SERIF_FAMILY };
 
 /**
  * 档位阈值。`visibleRatio = 视口可见世界宽度 / 地图世界宽度`。
@@ -307,8 +310,6 @@ export function labelFitsOnScreen(areaWorld, scale, minAreaPx) {
  * 本机装了 **Noto Serif SC（思源宋体，OFL）**，参考图的字形就是这一路。
  * 没装的机器按 Source Han → STSong → SimSun 降级。
  */
-export const MAP_SERIF_FAMILY = '"Noto Serif SC", "Source Han Serif SC", "STSong", "SimSun", serif';
-
 /** 两个本地样式：与用户预设解耦（预设被调成全透明时“势力名整片消失”是查不出来的） */
 export const POLITY_LABEL_STYLE = Object.freeze({
   key: 'polity-name',

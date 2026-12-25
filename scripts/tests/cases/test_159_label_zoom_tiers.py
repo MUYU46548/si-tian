@@ -15,8 +15,8 @@
 判据（读真实排布结论 + 真实像素）：
   1. far（ratio≈3）：只剩势力名 —— 没有省名/城镇名/河名；地形注记也不画（开关前后 0 像素差）；
   2. mid（ratio≈1）：整图可见 —— 势力名 + 地形注记，仍没有城镇/河名；
-  3. near（ratio≈0.5）：出首都名与河名；
-  4. close（ratio≈0.25）：出省名 + 全部城镇名；
+  3. near（ratio≈0.5，势力名档）：出河名，不出首都名（2026-12-25 用户：首都到省名档才出）；
+  4. close（ratio≈0.25，省名档）：出省名 + 首都名 + 全部城镇名；
   5. 字号系数随放大变大：close 档的同一个标签 style.fontSize > far 档；且 far 档不小于 0.95 倍；
   6. 滞回：从 mid 缩到 ratio≈0.62 不换档（仍 mid），到 ≈0.5 才换 near。
 """
@@ -213,21 +213,23 @@ def run(cdp):
     if int(mid.get('terrainPx') or 0) < 20:
         fails.append(f"mid 档应画地形注记（差 {mid.get('terrainPx')} 像素）")
 
-    # ③ near：出首都名 + 河名
+    # ③ near：出河名；**不出首都名**（2026-12-25 用户：首都建议到省名缩放挡位再显示，防混乱）
     if near.get('detail') != 'near':
         fails.append(f"ratio 0.5 应为 near 档（实测 {near.get('detail')}，appRatio={near.get('appRatio')}）")
-    if int(near.get('nCapital') or 0) < 1:
-        fails.append(f"near 档应出首都名：{near.get('kinds')} dropped={near.get('dropped')}")
+    if int(near.get('nCapital') or 0) != 0:
+        fails.append(f"near 档（势力名档）不该出首都名：{near.get('kinds')} dropped={near.get('dropped')}")
     if int(near.get('nRiver') or 0) < 1:
         fails.append(f"near 档应出河名：{near.get('kinds')} dropped={near.get('dropped')} riverdbg={near.get('riverdbg')}")
     if int(near.get('nProvince') or 0) != 0:
         fails.append(f"near 档还不该出省名（那是 close 档）：{near.get('kinds')}")
 
-    # ④ close：出省名 + 全部城镇名
+    # ④ close（省名档）：出省名 + 首都名 + 全部城镇名
     if close.get('detail') != 'close':
         fails.append(f"ratio 0.25 应为 close 档（实测 {close.get('detail')}，appRatio={close.get('appRatio')}）")
     if int(close.get('nProvince') or 0) < 1:
         fails.append(f"close 档应出省名：{close.get('kinds')}")
+    if int(close.get('nCapital') or 0) < 1:
+        fails.append(f"close 档（省名档）应出首都名：{close.get('kinds')}")
     if int(close.get('nTown') or 0) < 1:
         fails.append(f"close 档应出全部城镇名：{close.get('kinds')}")
 
@@ -305,6 +307,6 @@ def run(cdp):
                 pass
 
     return True, (f"far(3.0)={far.get('kinds')}（仅势力名，地形注记 0 px）→ mid(1.0) 地形注记 "
-                  f"{mid.get('terrainPx')} px → near(0.5) 出河名 → close(0.25) 出省名+城镇名；"
+                  f"{mid.get('terrainPx')} px → near(0.5) 出河名、不出首都 → close(0.25) 出省名+首都+城镇名；"
                   f"字号系数 {k_far:.2f} → {k_close:.2f}；"
                   f"滞回：near 内 0.62 不掉档、0.68 才 mid；mid 内 0.58 不换档、0.5 才 near")

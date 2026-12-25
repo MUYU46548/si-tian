@@ -1112,7 +1112,12 @@ export function drawProvinceBordersLayer(c, view) {
   // 2026-12-19：政治档的 **EU4 式海区线**（用户：“EU4 式的海洋省份（近海和远海等）”）。
   // 只描海-海共边（`seaOnly`），海岸边仍归海岸层、陆-海不描；海区填色仍由 landsea 栅格负责。
   // 与陆省界分开一套线宽/颜色：淡、细、无虚线，不是 12-02 那种六边形虚线格纸。
-  if (view.rasterLayer === 'landsea' && canBatch && !view.altStraight) {
+  // 2026-12-25（用户：海区分界线要有显示开关；势力名缩放档默认关闭，只留 XX洋/XX海 文本）：
+  //   开关关掉 = 整层不画；开关开着也只在省名档（province）画，势力名/简称档自动隐去。
+  //   `view.polityLabelTier` 缺失（旧夹具/导出）按“可见”处理，不改既有单测与导出。
+  if (view.rasterLayer === 'landsea' && canBatch && !view.altStraight
+    && view.showSeaBorders !== false
+    && (!view.polityLabelTier || view.polityLabelTier === 'province')) {
     const seaShared = sharedSeaZoneBorderPath(terrain);
     if (seaShared.path && seaShared.edges > 0) {
       c.save();

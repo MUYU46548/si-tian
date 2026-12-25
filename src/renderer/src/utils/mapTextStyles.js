@@ -165,11 +165,21 @@ export function terrainLabelTextStyle() {
   };
 }
 
+/**
+ * 地图衬线字体的唯一栈（2026-11-29：裸 `serif` 在 Windows 落 SimSun 小字号会断笔，
+ * 改随包的 Noto Serif SC VF（`assets/fonts/NotoSerifSC-VF.ttf`，OFL，`utils/mapFont.js` 懒加载）。
+ * 国名/省名（`polityLabels.MAP_SERIF_FAMILY` 是它的再导出）、地形注记、导出 SVG 共用这一份。
+ */
+export const MAP_SERIF_FAMILY = '"Noto Serif SC", "Source Han Serif SC", "STSong", "SimSun", serif';
+
 /** 与 `labelStyles.fontString` 同一套字体映射（导出侧不能引用 canvas 的 fontString） */
 export function fontFamilyCss(style) {
-  return style && style.fontFamily === 'serif'
-    ? 'Georgia, "Songti SC", "SimSun", serif'
-    : '"Microsoft YaHei", "PingFang SC", sans-serif';
+  const raw = String((style && style.fontFamily) || '').trim();
+  if (!raw || raw === 'sans' || raw === 'sans-serif') return '"Microsoft YaHei", "PingFang SC", sans-serif';
+  if (raw === 'serif') return MAP_SERIF_FAMILY;
+  if (raw === 'monospace') return 'Consolas, "SFMono-Regular", monospace';
+  // 已是完整字体栈（如 MAP_SERIF_FAMILY / 用户预设里的族名清单）→ 原样用
+  return raw;
 }
 
 /**

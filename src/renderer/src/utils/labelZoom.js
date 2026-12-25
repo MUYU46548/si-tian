@@ -19,7 +19,7 @@
 // ── 档位（与 EU4 的观感一致）───────────────────────────────────────────────
 //   close (≤0.35)：只看到地图三分之一以内 → 省名 + 全部城镇 + 河名全开 + 地形注记
 //   near  (≤0.6) ：再缩小一点         → 势力名 + 首都 + 大河名 + 地形注记
-//   mid   (≤2.2) ：整图可见（地图占视口 ≥45%）→ 势力名 + 首都（+ 地形注记）
+//   mid   (≤2.2) ：整图可见（地图占视口 ≥45%）→ 势力名 + 地形注记（首都要到省名档才出，见 burgCapFor）
 //   far   (>2.2) ：地图只占视口一小块 → **只剩势力名**（城镇/河流/地形注记全隐）
 //
 // ── 滞回（hysteresis）─────────────────────────────────────────────────────
@@ -107,6 +107,18 @@ export function zoomDetail(ratio, prev = null, hysteresis = 0.12) {
 
 export function detailCaps(detail) {
   return DETAIL_CAPS[detail] || DETAIL_CAPS.mid;
+}
+
+/**
+ * 城镇/首都名档位（2026-12-25 用户：“首都建议到省名缩放挡位再显示，或者再近一些的时候显示，防止混乱”）。
+ *
+ * 只由 `polityLabelTier`（省名档 = province / 势力名档 = polity / 简称档 = abbr）决定出不出现：
+ * 势力名档、简称档一律不画；省名档起才按 `detailCaps(detail).burgs` 出（mid/near 只首都，close 全部）。
+ * 单源在这里，labels.js 不再自己写 if。
+ */
+export function burgCapFor(detail, tier) {
+  if (tier !== 'province') return -1;
+  return detailCaps(detail).burgs;
 }
 
 /**

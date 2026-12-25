@@ -75,7 +75,7 @@ const TIER_ORDER = { province: 0, polity: 1, abbr: 2 };
 
 async function main() {
   const load = async (p) => import('data:text/javascript;base64,' + Buffer.from(fs.readFileSync(p, 'utf8'), 'utf8').toString('base64'));
-  const { url } = loadUtilsModule(['labelOrient.js', 'polityLabels.js', 'scenarioLabels.js']);
+  const { url } = loadUtilsModule(['labelOrient.js', 'mapTextStyles.js', 'polityLabels.js', 'scenarioLabels.js']);
   const mod = await import(url('polityLabels.js'));
   const SL = await import(url('scenarioLabels.js'));
   const LO = await import(url('labelOrient.js'));

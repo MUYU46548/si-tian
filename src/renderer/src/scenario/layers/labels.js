@@ -25,7 +25,7 @@ import { drawStyledLabel, fontString, drawTextAlongPath } from '../../utils/labe
 import { layoutTextAlongPath, slicePathAroundPoint, pathLength } from '../../utils/textOnPath';
 import { layoutLabels, labelRetryPasses, dropRiversCoveredBy, rectsOverlap } from '../../utils/labelLayout';
 import { dropOverlaps } from '../../utils/labelEngine';
-import { detailCaps, rawZoomDetail, labelFontScale } from '../../utils/labelZoom';
+import { detailCaps, burgCapFor, rawZoomDetail, labelFontScale } from '../../utils/labelZoom';
 import { protoBandForScale, protoWindowFor } from '../../utils/labelProtoTiers';
 import {
   scenarioLabelTextStyle, burgLabelTextStyle, riverLabelTextStyle, terrainLabelTextStyle,
@@ -890,6 +890,8 @@ export function createLabelLayers() {
     if (!quiet) lastPlanView = { cameraX: view.cameraX, cameraY: view.cameraY, scale, W, H, plan: null };
     const detail = view.labelDetail();
     const caps = detailCaps(detail);
+    // 2026-12-25（用户：首都到省名缩放挡位再显示，防止混乱）：城镇/首都名按档位判定收在 burgCapFor
+    const burgCaps = burgCapFor(detail, view.polityLabelTier);
     const fontScale = view.labelScale();
     const toScreen = (x, y) => ({ x: view.cameraX + x * scale, y: view.cameraY + y * scale });
     const tl0 = view.screenToWorld(0, 0);
@@ -997,7 +999,7 @@ export function createLabelLayers() {
       collectedLabels = labels;
     }
     return {
-      view, refs, nums, planT0, tLabels, scale, W, H, detail, caps, fontScale,
+      view, refs, nums, planT0, tLabels, scale, W, H, detail, caps, burgCaps, fontScale,
       toScreen, worldRect, cands, burgsRef, riversRef, collectedLabels,
       quiet,
     };
@@ -1010,7 +1012,7 @@ export function createLabelLayers() {
    */
   function* planWork(st) {
     const {
-      view, scale, W, H, caps, fontScale, toScreen, worldRect, cands,
+      view, scale, W, H, caps, burgCaps, fontScale, toScreen, worldRect, cands,
       burgsRef, riversRef, planT0, tLabels, refs, nums, collectedLabels, quiet,
     } = st;
     if (collectedLabels) {
@@ -1308,12 +1310,12 @@ export function createLabelLayers() {
     // 鈶?鍩庨晣鍚嶏紙鍦嗙偣鍙充晶浼樺厛锛屾斁涓嶄笅鎹㈠乏/涓?涓嬶紱鍦嗙偣鏈韩鏄殰纰嶇墿锛?
     if (!quiet && typeof window !== 'undefined') {
       window.__SITIAN_LABEL_BURGDBG__ = {
-        capsBurgs: caps.burgs, showPlaceNames: !!view.showPlaceNames, showBurgs: !!view.showBurgs,
+        capsBurgs: burgCaps, showPlaceNames: !!view.showPlaceNames, showBurgs: !!view.showBurgs,
         burgsLen: burgsRef ? burgsRef.length : 0,
       };
     }
-    if (caps.burgs >= 0 && view.showPlaceNames && view.showBurgs && burgsRef && burgsRef.length) {
-      for (const lb of collectBurgLabels(burgsRef, { tier: caps.burgs, rect: worldRect })) {
+    if (burgCaps >= 0 && view.showPlaceNames && view.showBurgs && burgsRef && burgsRef.length) {
+      for (const lb of collectBurgLabels(burgsRef, { tier: burgCaps, rect: worldRect })) {
         if (!quiet && typeof window !== 'undefined') {
           window.__SITIAN_LABEL_BURGDBG__.collected = (window.__SITIAN_LABEL_BURGDBG__.collected || 0) + 1;
         }

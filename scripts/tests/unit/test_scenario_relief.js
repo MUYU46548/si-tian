@@ -101,7 +101,7 @@ async function main() {
   fs.writeFileSync(coastCopy, fs.readFileSync(coastCopy, 'utf8')
     .replace(/'\.\.\/\.\.\/utils\/vertexSharing\.js'/g, "'../utils/vertexSharing.js'"));
   fs.mkdirSync(path.join(tmp, 'utils'), { recursive: true });
-  for (const f of ['polityLabels.js', 'labelOrient.js', 'eraTransition.js', 'colorMix.js', 'vertexSharing.js',
+  for (const f of ['polityLabels.js', 'mapTextStyles.js', 'labelOrient.js', 'eraTransition.js', 'colorMix.js', 'vertexSharing.js',
     'provinceBorderEdges.js', 'borderChainToCoast.js']) {
     fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', f), path.join(tmp, 'utils', f));
   }

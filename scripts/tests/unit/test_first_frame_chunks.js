@@ -45,6 +45,7 @@ const COPY = [
   'utils/provinceBorderEdges.js',
   'utils/borderChainToCoast.js',
   'utils/polityLabels.js',
+  'utils/mapTextStyles.js',
   'utils/labelOrient.js',
   'utils/colorMix.js',
   'utils/scenarioPalette.js',
