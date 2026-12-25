@@ -9,6 +9,9 @@
  *   c4 era 选择 / 越界夹取 / 空账本 / 无 timeline 不崩
  *   c5 synthesized 事件日期标“（推算）”、explicit=false
  *   c6 源码闸门：ScenarioLineagePanel 有“账本年表”tab 并接 buildChronicle
+ *   c7 chronicleToCsv：BOM + 表头 + RFC4180 转义 + 空值安全
+ *   c8 onChronicleJump：切时代/日期/定位省/相机居中（只动视图与选中态）
+ *   c9 源码闸门：面板导出/跳转按钮 + ScenarioMap 接线 + 行数 ≤5,762
  */
 'use strict';
 
@@ -18,7 +21,6 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
-const UTILS = path.join(ROOT, 'src', 'renderer', 'src', 'utils');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'sitian-chronicle-'));
 
 const results = [];
@@ -32,13 +34,23 @@ function eq(a, b, label) {
 }
 
 async function main() {
-  const fixExt = (src) => src.replace(/from '(\.{1,2}\/[A-Za-z0-9_./-]+)'/g,
-    (m, p) => (p.endsWith('.js') ? m : `from '${p}.js'`));
+  const SRC_DIR = path.join(ROOT, 'src', 'renderer', 'src');
+  const flat = (rel) => {
+    const src = fs.readFileSync(path.join(SRC_DIR, rel), 'utf8').replace(/\r\n/g, '\n');
+    // 全部相对 import 拉平到临时目录同一层（只给 Node 加载纯模块用，不改仓库源码）
+    return src.replace(/from '(?:\.\.?\/)+(?:utils\/)?([A-Za-z0-9_-]+)(?:\.js)?'/g, "from './$1.js'");
+  };
   fs.writeFileSync(path.join(TMP, 'package.json'), JSON.stringify({ type: 'module' }));
-  for (const f of ['scenarioDates.js', 'scenarioEventLedger.js', 'scenarioChronicle.js']) {
-    fs.writeFileSync(path.join(TMP, f), fixExt(fs.readFileSync(path.join(UTILS, f), 'utf8').replace(/\r\n/g, '\n')));
+  for (const rel of [
+    'utils/scenarioDates.js', 'utils/scenarioEventLedger.js', 'utils/scenarioChronicle.js',
+    'utils/scenarioTimeline.js', 'utils/scenarioGroups.js', 'utils/polityLabels.js',
+    'utils/labelOrient.js', 'utils/mapTextStyles.js',
+    'scenario/worldFrame.js', 'scenario/interaction/timeline.js',
+  ]) {
+    fs.writeFileSync(path.join(TMP, path.basename(rel)), flat(rel));
   }
   const C = await import(pathToFileURL(path.join(TMP, 'scenarioChronicle.js')).href);
+  const TL = await import(pathToFileURL(path.join(TMP, 'timeline.js')).href);
 
   const factions = [{ id: 'A', name: '甲国' }, { id: 'B', name: '乙国' }, { id: 'C', name: '丙国' }];
   const tl = {
@@ -148,10 +160,92 @@ async function main() {
   check('c6 源码闸门：谱系面板有“账本年表”tab 且用 buildChronicle', () => {
     const panel = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'ScenarioLineagePanel.vue'), 'utf8');
     assert(/data-testid="slp-tab-chronicle"/.test(panel), '缺“账本年表”tab');
-    assert(/import \{ buildChronicle \} from '\.\.\/utils\/scenarioChronicle'/.test(panel), '面板没引 buildChronicle');
+    assert(/import \{ buildChronicle(?:, chronicleToCsv)? \} from '\.\.\/utils\/scenarioChronicle'/.test(panel), '面板没引 buildChronicle');
     assert(/data-testid="slp-chron-table"/.test(panel) && /data-testid="slp-chron-era"/.test(panel), '面板缺年表表格/时代选择');
     assert(/data-testid="slp-chronicle-body"/.test(panel), '缺年表主体');
     return 'tab + 表格 + 时代选择';
+  });
+
+  check('c7 chronicleToCsv：BOM + 表头 + RFC4180 转义 + 空值安全', () => {
+    eq(typeof C.chronicleToCsv, 'function', 'chronicleToCsv 存在');
+    const csv = C.chronicleToCsv(C.buildChronicle(tl, 1, names));
+    assert(csv.startsWith('\uFEFF日期,类别,事由,详情,原因/叙述\r\n'), 'BOM + 表头 + CRLF');
+    assert(csv.includes('350-06-01,易主,青原 易主,甲国 → 乙国,甲国 × 乙国：战争'), '易主行');
+    assert(csv.includes('340-01-01 ~ 350-06-01,事件,乙国 × 甲国：战争'), '事件行');
+    eq(csv.split('\r\n').filter(Boolean).length, 4, '表头+3 行');
+    const esc = C.chronicleToCsv({ rows: [{ dateText: '1', kind: 'owner', title: 'a,b', detail: '说"好"', note: '第一行\n第二行' }] });
+    assert(esc.includes('"a,b","说""好""","第一行\n第二行"'), '逗号/引号/换行转义');
+    eq(C.chronicleToCsv(null), '\uFEFF日期,类别,事由,详情,原因/叙述\r\n', 'null 只出表头');
+    return 'BOM/CRLF/转义/空安全';
+  });
+
+  check('c8 onChronicleJump：切时代/日期/定位省/相机居中，只动视图', () => {
+    const calls = { render: 0, status: [] };
+    const scenarios = [{ id: 's1', name: '一', order: 1 }, { id: 's2', name: '二', order: 2 }];
+    const province = { id: 'p2', name: '云岭', points: [[0, 0], [10, 0], [10, 10], [0, 10]] };
+    const ctx = {
+      askText: async () => '',
+      render: () => { calls.render += 1; },
+      selectedPolity: { value: { id: 'old' } },
+      selectedScenario: { value: scenarios[0] },
+      sortedScenarios: { value: scenarios },
+      statusMsg: (t) => { calls.status.push(String(t)); },
+      store: {},
+      timeline: { value: { years: [{ start: 100, end: 300 }, { start: 300, end: 500 }], scenarios } },
+      tlDate: { value: { y: 0, m: null, d: null } },
+      tlEra: { value: 0 },
+      tlPlaying: { value: false },
+      viewMode: { value: 'basemap' },
+      baseMapKey: { value: 'k' },
+      activeGroupId: { value: 'default' },
+      baseMap: { value: { terrain: [province] } },
+      selectedProvince: { value: null },
+      cameraX: { value: 0 }, cameraY: { value: 0 }, cameraScale: { value: 1 },
+      cw: () => 800, ch: () => 600,
+      markUserCamera: () => { calls.claimed = true; },
+    };
+    const acts = TL.createTimelineActions(ctx);
+    const ok = acts.onChronicleJump({ eraIndex: 1, row: { kind: 'owner', provinceId: 'p2', date: { y: 350, m: 6, d: 1 }, dateText: '350-06-01', title: '云岭 易主' } });
+    eq(ok, true, '返回 true');
+    eq(calls.claimed, true, '接管镜头（不再被自动适屏抢回去）');
+    eq(ctx.tlEra.value, 1, '切到目标时代');
+    eq(ctx.selectedScenario.value.id, 's2', '切到目标剧本');
+    eq(ctx.tlDate.value.y, 350, '年份');
+    eq(ctx.tlDate.value.m, 6, '月');
+    eq(ctx.tlDate.value.d, 1, '日');
+    eq(ctx.selectedProvince.value.id, 'p2', '选中省');
+    eq(ctx.cameraX.value, 380, '相机 x 居中（4×）');
+    eq(ctx.cameraY.value, 280, '相机 y 居中（4×）');
+    eq(ctx.cameraScale.value, 4, '小省拉近到 4×');
+    eq(ctx.viewMode.value, 'scenario', '切回剧本视图');
+    ctx.cameraScale.value = 10;
+    acts.onChronicleJump({ eraIndex: 1, row: { kind: 'owner', provinceId: 'p2', date: { y: 350, m: 6, d: 1 }, dateText: '350-06-01', title: '云岭 易主' } });
+    eq(ctx.cameraScale.value, 10, '已经更近时不拉远');
+    eq(ctx.cameraX.value, 350, '新倍率下重新居中 x');
+    eq(ctx.cameraY.value, 250, '新倍率下重新居中 y');
+    const res = acts.onChronicleJump({ eraIndex: 0, row: { kind: 'diplomacy', date: { y: 150, m: 1, d: 1 }, dateText: '150-01-01 ~ 至今', title: '同盟' } });
+    eq(res, true, '事件行也跳');
+    eq(ctx.tlDate.value.y, 150, '事件日期');
+    eq(ctx.selectedProvince.value.id, 'p2', '事件行不改选中省');
+    const bad = acts.onChronicleJump({ eraIndex: 0, row: { kind: 'owner', date: {} } });
+    eq(bad, false, '无日期返回 false');
+    eq(ctx.tlDate.value.y, 150, '无日期的行不改游标');
+    assert(calls.status.length >= 4 && calls.render >= 3, '状态/渲染有回音');
+    return 'era/date/province/camera/zoom';
+  });
+
+  check('c9 源码闸门：面板联动按钮 + ScenarioMap 接线 + 行数 ≤5,762', () => {
+    const panel = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'ScenarioLineagePanel.vue'), 'utf8');
+    assert(/data-testid="slp-chron-export"/.test(panel), '缺导出 CSV 按钮');
+    assert(/slp-chron-jump-/.test(panel), '缺行跳转按钮');
+    assert(/emit\('jump-chronicle'/.test(panel), '面板没发 jump-chronicle');
+    assert(/chronicleToCsv/.test(panel), '面板没用 chronicleToCsv');
+    const sm = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'ScenarioMap.vue'), 'utf8').replace(/\r\n/g, '\n');
+    assert(/@jump-chronicle="onChronicleJump"/.test(sm), 'ScenarioMap 没接 jump-chronicle');
+    assert(sm.split('\n').length <= 5762, `ScenarioMap 行数 ${sm.split('\n').length} 超 5,762`);
+    const tjs = fs.readFileSync(path.join(SRC_DIR, 'scenario', 'interaction', 'timeline.js'), 'utf8');
+    assert(/function onChronicleJump/.test(tjs), 'timeline.js 缺 onChronicleJump');
+    return 'panel/ScenarioMap/timeline 接线 + 行数';
   });
 
   const failed = results.filter((r) => !r.ok);

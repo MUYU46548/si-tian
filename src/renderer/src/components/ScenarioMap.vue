@@ -951,7 +951,7 @@
       @close="showLineagePanel = false"
       @set-polity-lineage="onSetPolityLineage"
       @set-change-date="onSetChangeDate"
-      @set-change-dates-bulk="onSetChangeDatesBulk"
+      @set-change-dates-bulk="onSetChangeDatesBulk" @jump-chronicle="onChronicleJump"
       @reject="onPanelReject"
     />
 
@@ -4894,12 +4894,12 @@ watch(baseMap, () => {
   render();
 });
 // ── N1.5：时间轴 / 播放 / 切片点（函数体逐字搬出，ref 与 watch 仍在上面）──
-const { onPanelReject, onSaveSlicePoint, onEditSlicePoint, onTimelineSelectScenario, scenarioMeta, selectScenarioAt, onTimelineSetYear, onDiplomacySetDate, daysInMonthOf, resetTimelineToStart, applyInitialScenario } = createTimelineActions({
+const { onPanelReject, onSaveSlicePoint, onEditSlicePoint, onTimelineSelectScenario, scenarioMeta, selectScenarioAt, onTimelineSetYear, onDiplomacySetDate, onChronicleJump, daysInMonthOf, resetTimelineToStart, applyInitialScenario } = createTimelineActions({
   askText,
   render,
   selectedPolity,
   selectedScenario,
-  sortedScenarios, baseMapKey, activeGroupId,
+  sortedScenarios, baseMapKey, activeGroupId, baseMap, selectedProvince, cameraX, cameraY, cameraScale, cw, ch, markUserCamera: () => { initialFitPending = false; },
   statusMsg,
   store,
   timeline,

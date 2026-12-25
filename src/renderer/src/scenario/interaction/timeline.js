@@ -13,6 +13,8 @@
 import { formatDate } from '../../utils/scenarioTimeline';
 import { parseDateText } from '../../utils/scenarioDates';
 import { scenarioGroupIdOf, scenarioMetaText } from '../../utils/scenarioGroups';
+import { mapWorldRect, clampCameraRect } from '../worldFrame';
+import { ringAreaCentroid } from '../../utils/polityLabels';
 
 export function createTimelineActions(ctx) {
   const {
@@ -30,6 +32,14 @@ export function createTimelineActions(ctx) {
     viewMode,
     baseMapKey,
     activeGroupId,
+    baseMap,
+    selectedProvince,
+    cameraX,
+    cameraY,
+    cameraScale,
+    cw,
+    ch,
+    markUserCamera,
   } = ctx;
 
 /** 面板里的输入被拒（越界年份等）：拒绝必须有回音 —— 静默吞掉等于用户以为改成功了 */
@@ -197,6 +207,91 @@ function onDiplomacySetDate(next) {
   render();
 }
 
+/** 把相机移到省形心：省太小时拉近到可读（≤4×），当前已经更近则不拉远；越出正式图幅时按 worldFrame 同一份 clamp 收回 */
+function centerOnProvince(prov) {
+  const pts = prov && Array.isArray(prov.points) ? prov.points : null;
+  if (!pts || pts.length < 3) return false;
+  const c = ringAreaCentroid(pts);
+  if (!c || !Number.isFinite(c.cx) || !Number.isFinite(c.cy)) return false;
+  const viewW = typeof cw === 'function' ? Number(cw()) || 0 : Number(cw) || 0;
+  const viewH = typeof ch === 'function' ? Number(ch()) || 0 : Number(ch) || 0;
+  if (!(viewW > 0 && viewH > 0)) return false;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of pts) {
+    const x = p && p.x !== undefined ? Number(p.x) : Number(Array.isArray(p) ? p[0] : NaN);
+    const y = p && p.y !== undefined ? Number(p.y) : Number(Array.isArray(p) ? p[1] : NaN);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
+  const span = Math.max(maxX - minX, maxY - minY);
+  const curScale = Math.max(0.1, Math.min(50, Number(cameraScale.value) || 1));
+  const want = Number.isFinite(span) && span > 0 ? Math.min(4, Math.max(1, 140 / span)) : 1;
+  const scale = Math.max(0.1, Math.min(50, Math.max(curScale, want)));
+  let x = viewW / 2 - c.cx * scale;
+  let y = viewH / 2 - c.cy * scale;
+  const frame = mapWorldRect(baseMap && baseMap.value);
+  if (frame) {
+    const cl = clampCameraRect(x, y, scale, viewW, viewH, frame);
+    x = cl.x;
+    y = cl.y;
+  }
+  cameraX.value = x;
+  cameraY.value = y;
+  cameraScale.value = scale;
+  return true;
+}
+
+/**
+ * 账本年表联动（2026-12-25）：把时间轴移到该行日期；易主行另选中并居中到该省。
+ * 只移动视图与选中态（tlDate 仍是唯一真源，selectScenarioAt 负责切剧本/时代），
+ * 不写任何数据、不产生 undo。返回 false = 没跳（调用方/测试可判）。
+ */
+function onChronicleJump(payload = {}) {
+  const row = payload && payload.row;
+  if (!row) return false;
+  const list = sortedScenarios.value || [];
+  if (!list.length) { statusMsg('还没有剧本，无法跳转账本年表'); return false; }
+  const d = row.date || {};
+  const yy = Number(d.y);
+  if (!Number.isFinite(yy)) { statusMsg('账本年表：这一行没有可跳转的日期'); return false; }
+  const k = Math.max(0, Math.min(list.length - 1, Math.trunc(Number(payload.eraIndex) || 0)));
+  const target = list[k];
+  if (target) selectScenarioAt(target, { silent: true });
+  else if (tlEra.value !== k) tlEra.value = k;
+  // 用户点了跳转 = 已经接管镜头：不许布局定稿后的“自动适屏”再把镜位抢回去（否则状态栏一换行、
+  // 画布变矮触发 ResizeObserver → fitToView 会把刚定位到的省打回适屏原点）。
+  if (typeof markUserCamera === 'function') markUserCamera();
+  const m = d.m == null ? null : Number(d.m);
+  const dd = d.d == null ? null : Number(d.d);
+  const cur = tlDate.value;
+  if (!(cur && cur.y === yy && (cur.m ?? null) === m && (cur.d ?? null) === dd)) {
+    tlDate.value = { y: yy, m, d: dd };
+  }
+  let located = false;
+  let pname = '';
+  if (row.kind === 'owner' && row.provinceId && baseMap && selectedProvince) {
+    const p = (baseMap.value?.terrain || []).find((q) => q && String(q.id) === String(row.provinceId));
+    if (p) {
+      selectedProvince.value = p;
+      pname = p.name || p.id;
+      located = centerOnProvince(p);
+    }
+  }
+  render();
+  const when = row.dateText || formatDate({ y: yy, m, d: dd });
+  if (row.kind === 'owner') {
+    statusMsg(located
+      ? `账本年表：已跳到 ${when}，定位到省“${pname}”`
+      : `账本年表：已跳到 ${when}${pname ? '，已选中省“' + pname + '”' : '（该省不在当前底图，未定位）'}`);
+  } else {
+    statusMsg(`账本年表：已跳到 ${when}（${row.title || '事件'}）`);
+  }
+  return true;
+}
+
 /** 该年在该月的天数（播放插值用；与 scenarioDates 同口径，闰年照算） */
 function daysInMonthOf(y, m) {
   const v = Math.abs(y);
@@ -234,6 +329,7 @@ function resetTimelineToStart() {
     selectScenarioAt,
     onTimelineSetYear,
     onDiplomacySetDate,
+    onChronicleJump,
     daysInMonthOf,
     resetTimelineToStart,
     applyInitialScenario,

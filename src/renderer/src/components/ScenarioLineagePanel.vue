@@ -157,11 +157,11 @@
         </template>
       </div>
 
-      <!-- Tab 3（2026-12-25）：账本年表（只读；易主 + 外交/战争事件按日期排） -->
+      <!-- Tab 3（2026-12-25）：账本年表（易主 + 外交/战争事件按日期排；可跳日期/定位省/导出 CSV） -->
       <div v-else-if="tab === 'chronicle'" class="slp-body" data-testid="slp-chronicle-body">
         <p class="slp-note">
           本剧本的账本年表：按日期列出<b>易主</b>（旧主 → 新主 + 原因/叙述）与<b>外交/战争事件</b>（起止日期）。
-          只读视图，数据来自既有账本事件流与 `timelineEvents`。
+          数据来自既有账本事件流与 `timelineEvents`；点<b>跳到该日</b>把时间轴移到该日期（易主行并选中、居中到该省）。
         </p>
         <div class="slp-bulk">
           <span class="slp-bulklabel">时代：</span>
@@ -174,11 +174,15 @@
           <span class="slp-stat" data-testid="slp-chron-count">
             {{ chronicle.rows.length }} 条（易主 {{ chronicle.counts.ownership }} / 事件 {{ chronicle.counts.diplomacy }}）
           </span>
+          <button class="slp-mini slp-chron-act" data-testid="slp-chron-export"
+                  title="把当前时代的账本年表导出为 CSV（Excel / WPS 可直接打开）"
+                  @click="onExportChronicle">导出 CSV</button>
+          <span v-if="chronExportMsg" class="slp-hint-inline" data-testid="slp-chron-export-msg">{{ chronExportMsg }}</span>
         </div>
         <div v-if="!chronicle.rows.length" class="slp-empty" data-testid="slp-chron-empty">这个时代没有账本记录。</div>
         <table v-else class="slp-table" data-testid="slp-chron-table">
           <thead>
-            <tr><th>日期</th><th>类别</th><th>事由</th><th>详情</th><th>原因 / 叙述</th></tr>
+            <tr><th>日期</th><th>类别</th><th>事由</th><th>详情</th><th>原因 / 叙述</th><th>联动</th></tr>
           </thead>
           <tbody>
             <tr v-for="(r, i) in chronicle.rows" :key="'chron' + i" :data-testid="`slp-chron-row-${i}`">
@@ -187,6 +191,13 @@
               <td>{{ r.title }}</td>
               <td>{{ r.detail }}</td>
               <td>{{ r.note || '—' }}</td>
+              <td>
+                <button class="slp-mini slp-chron-act" :data-testid="`slp-chron-jump-${i}`"
+                        :title="r.kind === 'owner' ? `把时间轴跳到 ${r.dateText}，并选中、居中到该省` : `把时间轴跳到 ${r.dateText}`"
+                        @click="onChronicleJump(r)">
+                  {{ r.kind === 'owner' ? '跳到该日·定位省' : '跳到该日' }}
+                </button>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -210,7 +221,7 @@ import { groupMap } from '../utils/scenarioTimeline';
 // 易主日期合法性判定 / 体检的**唯一实现**（与导出链、与用例共用一份；组件里不许再写一套区间比较）
 import { validateChangeDateInRange, changeDateStats } from '../utils/scenarioSlices';
 import { formatDate } from '../utils/scenarioDates';
-import { buildChronicle } from '../utils/scenarioChronicle';
+import { buildChronicle, chronicleToCsv } from '../utils/scenarioChronicle';
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -224,6 +235,8 @@ const emit = defineEmits([
   'close', 'set-polity-lineage',
   // 单省整列表替换（月日精度：一个省一条命令，支持同省多条事件）
   'set-change-date', 'set-change-dates-bulk',
+  // 账本年表联动（2026-12-25）：纯视图/选中态，不写数据
+  'jump-chronicle',
   'reject',
 ]);
 
@@ -232,6 +245,35 @@ const tab = ref('lineage');
 const chronEra = ref(0);
 watch(() => props.currentEra, (k) => { chronEra.value = Number(k) || 0; }, { immediate: true });
 const chronicle = computed(() => buildChronicle(props.timeline, chronEra.value, props.provinceNames || {}));
+const chronExportMsg = ref('');
+watch(chronEra, () => { chronExportMsg.value = ''; });
+/** 点年表一行：把该行（及所选时代）交给父级做时间轴/省定位联动；本组件不碰 store */
+function onChronicleJump(row) {
+  if (!row) return;
+  emit('jump-chronicle', { eraIndex: chronEra.value, row });
+}
+/** 导出当前时代的账本年表 CSV（Blob 下载，与 AreaMap 地点表同一模式；不新增 IPC） */
+function onExportChronicle() {
+  const c = chronicle.value;
+  try {
+    const text = chronicleToCsv(c);
+    const stamp = new Date().toISOString().slice(0, 10);
+    const safe = (s) => String(s || '时代').replace(/[\\/:*?"<>|]/g, '_');
+    const name = `sitian-chronicle-${safe(c.name || ('era' + (c.eraIndex + 1)))}-${stamp}.csv`;
+    const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    chronExportMsg.value = `已导出 ${c.rows.length} 条（${name}）`;
+  } catch (e) {
+    chronExportMsg.value = `导出失败：${(e && e.message) || e}`;
+  }
+}
 // 批量输入：年必填、月/日可空（留空 = 只到年）
 const bulkY = ref('');
 const bulkM = ref('');
@@ -529,6 +571,8 @@ const multiText = computed(() => {
   border-radius: 4px; font-size: 10px; padding: 1px 6px; cursor: pointer; font-family: inherit;
 }
 .slp-mini:hover { background: #334155; }
+/* 账本年表联动按钮：可点元素 ≥28×28（AGENTS 界面基线） */
+.slp-chron-act { min-height: 28px; padding: 2px 10px; white-space: nowrap; }
 .slp-auto { font-size: 10px; color: #64748b; }
 
 .slp-foot {

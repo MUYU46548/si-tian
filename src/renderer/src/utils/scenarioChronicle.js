@@ -119,3 +119,32 @@ export function buildChronicle(timeline, eraIndex = 0, provinceNames = {}) {
     counts: { ownership: ownEvents.length, diplomacy: tevs.length },
   };
 }
+
+// ── 账本年表导出（2026-12-25 联动）────────────────────────────────────────
+// 口径与 `utils/areaPointsIo.js` 的 CSV 一致：UTF-8 BOM + CRLF（Excel/WPS 直接打开不乱码），
+// 单元格 RFC4180 转义（逗号 / 引号 / 换行）。纯函数，无 DOM / IPC。
+export const CHRONICLE_CSV_HEADER = ['日期', '类别', '事由', '详情', '原因/叙述'];
+
+function csvCell(v) {
+  if (v === undefined || v === null) return '';
+  const s = String(v);
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+/** 年表 → CSV 文本（表头 + 当前时代全部行；空/坏输入只出表头，不抛） */
+export function chronicleToCsv(chronicle) {
+  const c = chronicle || {};
+  const rows = Array.isArray(c.rows) ? c.rows : [];
+  const lines = [CHRONICLE_CSV_HEADER.join(',')];
+  for (const r of rows) {
+    if (!r) continue;
+    lines.push([
+      csvCell(r.dateText || ''),
+      csvCell(r.kind === 'owner' ? '易主' : '事件'),
+      csvCell(r.title || ''),
+      csvCell(r.detail || ''),
+      csvCell(r.note || ''),
+    ].join(','));
+  }
+  return '\uFEFF' + lines.join('\r\n') + '\r\n';
+}
