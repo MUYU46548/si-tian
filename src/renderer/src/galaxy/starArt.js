@@ -56,6 +56,14 @@ export function starScreenRadius(lod, { major = false, exportMode = false, uiSca
   return major ? base * 1.25 : base;
 }
 
+/**
+ * 星点光晕的远景断点（2026-12-25 吸收群星：**远景只留星点、不画光晕**，`星域视图3/5/6` 的全图档）。
+ * 之前的注释说"远景没有光晕就只剩几个看不出是星的像素点"—— 那是按司天 10 颗星的旧密度说的；
+ * 120 颗星的示例星系里，远景 120 团光晕叠在一起反而糊成一片。
+ * 导出是静态大图（`exportMode`），不受这个断点影响。
+ */
+export const STAR_HALO_MIN_LOD = 0.28;
+
 function rgba(hex, a) {
   const s = String(hex || '#ffffff');
   if (s.startsWith('rgb')) return s.replace(/rgba?\(([^)]+)\)/, (m, body) => {
@@ -85,12 +93,13 @@ export function paintStar(ctx, star, o) {
   const r = rPx / scale;            // 屏幕恒定 → 世界半径
   const tint = starTintOf(star.id);
   const owner = star.factionColor || null;
+  const showHalo = exportMode || lod >= STAR_HALO_MIN_LOD;
 
   ctx.save();
   if (fade < 1) ctx.globalAlpha = fade;
 
   // ① 归属光晕底衬（低透明）：远处也能看出"这一片是谁的"
-  if (owner && (exportMode || lod >= 0.2)) {
+  if (owner && showHalo) {
     const hr = r * (exportMode ? 3.6 : 3.2);
     const g = ctx.createRadialGradient(star.x, star.y, 0, star.x, star.y, hr);
     g.addColorStop(0, rgba(owner, 0.22));
@@ -102,8 +111,8 @@ export function paintStar(ctx, star, o) {
     ctx.fill();
   }
 
-  // ② 色温光晕（所有档位都画：远景没有光晕就只剩几个看不出是星的像素点）
-  {
+  // ② 色温光晕（中近景画；远景断点见 STAR_HALO_MIN_LOD —— 远景只留星点）
+  if (showHalo) {
     const flicker = exportMode ? 1 : 0.94 + Math.sin(time * 1.6 + (hash01(String(star.id), 3) * 6.28)) * 0.06;
     const gr = r * (major ? 3.2 : 2.8) * flicker;
     const g = ctx.createRadialGradient(star.x, star.y, 0, star.x, star.y, gr);

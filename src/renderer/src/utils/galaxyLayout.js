@@ -444,6 +444,11 @@ export function hyperlaneColor(h, opts = {}) {
   const isDark = opts.isDark !== false;
   const hovered = !!opts.hovered;
   const isUserCreated = !String(h && h.id || '').startsWith('auto_');
+  if (h && h.type === 'trade') {
+    // 贸易路线（2026-12-25）：与航道同族青，靠**细虚线**区分（线型在 `hyperlaneStroke`）
+    return hovered ? 'rgba(170, 240, 250, 0.95)'
+      : (isDark ? 'rgba(110, 205, 225, 0.70)' : 'rgba(40, 110, 125, 0.5)');
+  }
   if (h && h.type === 'cross_domain') {
     return hovered ? 'rgba(160, 235, 245, 0.95)'
       : (isDark ? 'rgba(96, 190, 205, 0.42)' : 'rgba(40, 110, 125, 0.45)');
@@ -458,6 +463,28 @@ export function hyperlaneColor(h, opts = {}) {
   }
   return hovered ? 'rgba(190, 250, 255, 1.0)'
     : (isDark ? 'rgba(120, 214, 232, 0.62)' : 'rgba(50, 130, 150, 0.5)');
+}
+
+/**
+ * 航道线型（**唯一实现**：画布 `GalaxyMap` 与“导出 PNG(全图)”`App.vue` 共用）。
+ *
+ * 2026-12-25 吸收群星（`refs/MANIFEST.md` §7.5 `d132f186e8.png` + §〇 `星链接线2/3`）：
+ *   · 普通航道（local）= **青色实线**（旧画布给自动航道画了虚线 —— 与参考图相反，导出那边反而是实线）；
+ *   · 贸易路线（type='trade'）= 青色**细虚线**，与航道（实线）区分；
+ *   · 跨域航道 = 虚线（非直连/特殊，§〇 `星域视图4` ④）；
+ *   · 超空间跳跃（虫洞）= 紫色虚线（颜色在 `hyperlaneColor`）；
+ *   · 用户手建 = 亮绿实线。
+ * 返回**屏幕像素** `{ width, dash }`（dash=null 即实线）；调用方再 ÷scale 或 ×uiScale。
+ */
+export function hyperlaneStroke(h, opts = {}) {
+  const hovered = !!opts.hovered;
+  const type = (h && h.type) || 'local';
+  const isUserCreated = !String((h && h.id) || '').startsWith('auto_');
+  if (type === 'hyperjump') return { width: hovered ? 2.4 : 1.3, dash: [9, 5] };
+  if (type === 'cross_domain') return { width: hovered ? 2.4 : 1.2, dash: [5, 6] };
+  if (type === 'trade') return { width: hovered ? 1.8 : 0.9, dash: [2, 4] };
+  if (isUserCreated) return { width: hovered ? 2.2 : 1.6, dash: null };
+  return { width: hovered ? 1.8 : 1.0, dash: null };
 }
 
 /**

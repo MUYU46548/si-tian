@@ -36,6 +36,7 @@
           <option value="local">域内航道</option>
           <option value="cross_domain">跨域航道</option>
           <option value="hyperjump">超空间跳跃</option>
+          <option value="trade">贸易路线</option>
         </select>
         <button 
           :class="{ active: filterPanelOpen }" 
@@ -155,7 +156,7 @@ import { targetMatches } from '../utils/eventTarget';
 // （§bug 导出与画布不同源：这些原先在 App.vue 里各有一份，两边结果不一致且不报错）
 import {
   getFactionColor, resolveDomainColor as resolveDomainColorShared,
-  layoutDomains, layoutGalaxies, factionBorders, hyperlaneColor, sparsifyHyperlanes,
+  layoutDomains, layoutGalaxies, factionBorders, hyperlaneColor, hyperlaneStroke, sparsifyHyperlanes,
   lanesVisibleAt, LANE_FAR_LOD,
 } from '../utils/galaxyLayout';
 // 星系绘制美术（**吸收自 SP-1025 原型**，2026-11-01）：背景资产 / 恒星色温与归属环 / LOD 标签。
@@ -740,27 +741,16 @@ function drawHyperlanes(ctx) {
     }
 
     const isHovered = hoveredHyperlane === h.id;
-    const isUserCreated = !h.id.startsWith('auto_');
     
     // 单层静态样式：类型区分靠颜色 + 虚线样式，hover 提亮加粗
-    // ⚠️ 颜色取自 `utils/galaxyLayout.js` 的 `hyperlaneColor`（**唯一实现**）——
-    //    导出 PNG(全图) 也调它，否则"画布 4 类 / 导出 3 类"（§bug 导出与画布不同源）
+    // ⚠️ 颜色取自 `utils/galaxyLayout.js` 的 `hyperlaneColor`、线型取自 `hyperlaneStroke`（**唯一实现**）——
+    //    导出 PNG(全图) 也调这两份，否则"画布 4 类 / 导出 3 类"（§bug 导出与画布不同源）
     const color = hyperlaneColor(h, { isDark: true, hovered: isHovered });
     // 线宽收细（2026-11-01）：原先跨域线 2px 紫虚线在远景把整幅图铺成"紫色乱麻"（原型 README 点名过的病）。
-    // 现在：跨域 1.2px、跳跃 1.3px、用户建 1.6px、自动 1.0px —— 细线 + 暗色，星与领土才是主角。
-    let lineWidth, dash = null;
-    if (h.type === 'cross_domain') {
-      lineWidth = isHovered ? 2.4 : 1.2;
-      dash = [5, 6];
-    } else if (h.type === 'hyperjump') {
-      lineWidth = isHovered ? 2.4 : 1.3;
-      dash = [9, 5];
-    } else if (isUserCreated) {
-      lineWidth = isHovered ? 2.2 : 1.6;
-    } else {
-      lineWidth = isHovered ? 1.8 : 1.0;
-      dash = [4, 6];
-    }
+    // 2026-12-25：线宽/虚线改走共享 `hyperlaneStroke`（普通航道 = 实线、贸易路线 = 细虚线，画布与导出同一份）。
+    const stroke = hyperlaneStroke(h, { hovered: isHovered });
+    const lineWidth = stroke.width;
+    const dash = stroke.dash;
     // 远景再压一档透明度：`scale < 0.5` 时线是背景，不该比星还抢眼
     const laneAlpha = vt.scale < 0.5 ? 0.62 : 1;
     
@@ -898,6 +888,10 @@ function drawGalaxyNodes(ctx, lod) {
   const hit = renderer.getCurrentHit();
   const hoveredId = hit && hit.node ? hit.node.id : null;
   const stars = [];
+  // 2026-12-25 星名灰度分级（群星）：已殖民 = 有行星（子节点）或有据点（capital/station 标签）
+  const planetParents = new Set((store.planets || []).map(p => p.parentId).filter(Boolean));
+  const isDeveloped = (g) => planetParents.has(g.id)
+    || (g.tags || []).includes('capital') || (g.tags || []).includes('station');
 
   nodes.forEach(galaxy => {
     const isSource = editMode.value && dragSourceNode && dragSourceNode.id === galaxy.id;
@@ -915,6 +909,7 @@ function drawGalaxyNodes(ctx, lod) {
       degree: degreeOf.get(galaxy.id) || 0,
       matched,
       current: isCurrent,
+      developed: isDeveloped(galaxy),
       hovered: hoveredId === galaxy.id,
       selected: selectedNodeIds.value.has(galaxy.id),
       fade,

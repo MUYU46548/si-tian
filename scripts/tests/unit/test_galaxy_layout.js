@@ -293,7 +293,31 @@ async function main() {
     assert(G.hyperlaneColor({ id: 'auto_9', type: 'local' }, {}) === auto, '自动航道的色应稳定');
     assert(G.hyperlaneColor({ id: 'h1', type: 'local' }, { hovered: true }) !== user, '悬停态应不同');
     assert(G.hyperlaneColor({ id: 'auto_1', type: 'local' }, { isDark: false }) !== auto, '亮色主题应不同');
+    // 贸易路线（2026-12-25）：同族青、可区分
+    const trade = G.hyperlaneColor({ id: 'auto_8', type: 'trade' }, {});
+    const tr = hueOf(trade);
+    assert(tr && tr[1] > tr[0] + 40 && tr[2] > tr[0] + 40, `贸易路线应与航道同族（青），实测 ${trade}`);
+    assert(trade !== auto && trade !== cross, '贸易路线颜色应能与普通/跨域航道区分');
     return [auto, user, cross, jump].join(' / ');
+  });
+
+  check('e1b 航道线型：普通航道**实线**、贸易路线**细虚线**、跨域/跳跃虚线（2026-12-25 吸收群星）', () => {
+    assert(typeof G.hyperlaneStroke === 'function', '缺 hyperlaneStroke（唯一实现）');
+    const auto = G.hyperlaneStroke({ id: 'auto_1', type: 'local' }, {});
+    assert(auto.dash == null, '普通航道必须是实线（群星：航道青色实线）');
+    const trade = G.hyperlaneStroke({ id: 'auto_2', type: 'trade' }, {});
+    assert(Array.isArray(trade.dash) && trade.dash.length === 2, '贸易路线必须是虚线');
+    assert(trade.width < auto.width, '贸易路线应是细虚线（比航道细）');
+    assert(Array.isArray(G.hyperlaneStroke({ id: 'auto_3', type: 'cross_domain' }, {}).dash), '跨域航道仍是虚线（非直连/特殊）');
+    assert(Array.isArray(G.hyperlaneStroke({ id: 'h4', type: 'hyperjump' }, {}).dash), '跳跃（虫洞）是虚线');
+    assert(G.hyperlaneStroke({ id: 'h5', type: 'local' }, {}).dash == null, '用户手建是实线');
+    assert(G.hyperlaneStroke({ id: 'auto_1', type: 'local' }, { hovered: true }).width > auto.width, '悬停应加粗');
+    // 唯一实现闸门：画布与导出都得调它（旧实现两边各写一套，画布给自动航道画虚线、导出画实线）
+    const gm = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'GalaxyMap.vue'), 'utf8');
+    const app = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'App.vue'), 'utf8');
+    assert(/hyperlaneStroke\(h,/.test(gm), 'GalaxyMap 没接 hyperlaneStroke');
+    assert(/hyperlaneStroke\(h,/.test(app), 'App.vue 导出没接 hyperlaneStroke');
+    return JSON.stringify({ auto, trade });
   });
 
   check('i1 远景整批不画航道（群星全景没有线）；编辑态 / 悬停例外，画与命中同一份', () => {

@@ -40,6 +40,38 @@ export function toRgba(color, alpha = 1) {
   return `rgba(${r},${g},${b},${alpha})`;
 }
 
+/**
+ * 边界线宽分档（2026-12-25 吸收群星“边界粗细随缩放分档”：远档厚软带 8~12px，**近档反而收细**到 ~1.5px 亮边）。
+ * `lod` 0 = 全图远景，1 = 近景；返回值是**屏幕像素**（调用方再 × unit）。
+ * 口径来源：`refs/MANIFEST.md` §7.5 `cdc2745b1e.png`（近档 1.5px 细亮边）+ §〇 `星域视图2/4`（中景厚软带）。
+ */
+export function domainBorderWidths(lod) {
+  const t = Math.max(0, Math.min(1, (Number(lod) - 0.35) / 0.65));
+  const lerp = (a, b) => a + (b - a) * t;
+  return { glow: lerp(11, 4.5), band: lerp(4.2, 1.4), line: lerp(1.2, 1.5) };
+}
+
+/** 远景“领土压暗块”的 lod 断点：低于它时领土不再径向渐亮，压成一块平涂暗块 */
+export const FAR_DOMAIN_LOD = 0.3;
+
+/**
+ * 字距排字（逐字画、整体居中）。
+ * 群星星区名是“斜体 + 字距大 + 低饱和”—— `ctx.letterSpacing` 在画布/导出两侧的度量口径不一
+ * （末尾多算一段间距会把整行顶偏），这里自己排字，两端结果逐字一致。
+ */
+function paintSpacedText(ctx, text, cx, cy, spacing, draw) {
+  const chars = Array.from(String(text || ''));
+  if (!chars.length) return 0;
+  const widths = chars.map(ch => ctx.measureText(ch).width);
+  const total = widths.reduce((a, b) => a + b, 0) + spacing * (chars.length - 1);
+  let x = cx - total / 2;
+  for (let i = 0; i < chars.length; i++) {
+    draw(chars[i], x + widths[i] / 2);
+    x += widths[i] + spacing;
+  }
+  return total;
+}
+
 /** 向某个中性色去饱和（t = 0..1） */
 function mixToward(color, target, t) {
   const { r, g, b } = toRgb(color);
@@ -109,6 +141,9 @@ export function paintDomainBorders(ctx, borders, opts = {}) {
 
   // 1 屏幕像素 = 多少世界单位
   const unit = exportMode ? uiScale : 1 / Math.max(0.0001, scale);
+  // 边界线宽分档（2026-12-25）：画布按当前 lod 取档；导出是整幅全图，固定按中景档（导出/画布仍同一份画法）
+  const bw = domainBorderWidths(exportMode ? 0.45 : lod);
+  const farBlock = !exportMode && lod < FAR_DOMAIN_LOD;
 
   for (const border of borders) {
     const loops = loopsOf(border);
@@ -127,32 +162,41 @@ export function paintDomainBorders(ctx, borders, opts = {}) {
     const cy = border.center ? border.center.y : loops[0][0].y;
     const rOuter = border.fadeRadius || 360;
     const tint = mixToward(border.color, [10, 14, 24], 0.66);   // 向深空色去饱和，只留一点点归属色
-    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rOuter);
     const base = isDark ? 1 : 0.5;
-    g.addColorStop(0, toRgba(tint, Math.min(1, (0.36 + boost) * base)));
-    g.addColorStop(0.85, toRgba(tint, Math.min(1, (0.40 + boost) * base)));
-    g.addColorStop(1, toRgba(tint, Math.min(1, (0.24 + boost) * base)));
-    ctx.fillStyle = g;
-    ctx.fill();
+    if (farBlock) {
+      // 远景（2026-12-25 吸收群星全景）：领土**压成暗块** —— 去掉径向渐亮，整块平涂、比星空更暗，
+      // 只留边界那一圈亮边（`星域视图1/3/5` 的全图档就是这个观感）。
+      ctx.fillStyle = toRgba(tint, Math.min(1, (0.30 + boost) * base));
+      ctx.fill();
+    } else {
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rOuter);
+      g.addColorStop(0, toRgba(tint, Math.min(1, (0.36 + boost) * base)));
+      g.addColorStop(0.85, toRgba(tint, Math.min(1, (0.40 + boost) * base)));
+      g.addColorStop(1, toRgba(tint, Math.min(1, (0.24 + boost) * base)));
+      ctx.fillStyle = g;
+      ctx.fill();
+    }
     ctx.restore();
 
     // ── 边界：**内亮线 + 中软带 + 外柔光**（群星是"厚软带"而不是一条细线）──
+    // 2026-12-25：三档宽度不再写死 —— 走 `domainBorderWidths(lod)`（远档厚软带 / 近档收细到 ~1.5px 亮边）。
     const lineAlpha = (isEditing ? 0.95 : isHovered ? 0.9 : 0.78) + (lod < 0.4 ? -0.22 : 0);
+    const editK = isEditing ? 1.45 : 1;
     ctx.save();
     traceLoops(ctx, loops);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     // 外柔光：宽、低透明
     ctx.strokeStyle = toRgba(border.color, Math.max(0.04, lineAlpha * 0.16));
-    ctx.lineWidth = (isEditing ? 16 : 11) * unit;
+    ctx.lineWidth = bw.glow * editK * unit;
     ctx.stroke();
     // 中软带：半宽
     ctx.strokeStyle = toRgba(border.color, Math.max(0.08, lineAlpha * 0.42));
-    ctx.lineWidth = (isEditing ? 6 : 4.2) * unit;
+    ctx.lineWidth = bw.band * editK * unit;
     ctx.stroke();
     // 内亮线：屏幕恒定细线
     ctx.strokeStyle = toRgba(mixToward(border.color, [255, 255, 255], 0.25), Math.max(0.15, lineAlpha));
-    ctx.lineWidth = (isEditing ? 1.8 : 1.2) * unit;
+    ctx.lineWidth = bw.line * editK * unit;
     ctx.stroke();
     ctx.restore();
 
@@ -167,17 +211,20 @@ export function paintDomainBorders(ctx, borders, opts = {}) {
     const fontPx = exportMode ? 17 * uiScale : Math.max(12, Math.min(22, pxRadius / 4.6));
     const fontSize = exportMode ? fontPx : fontPx * unit;
     ctx.save();
-    ctx.font = `600 ${fontSize}px "Segoe UI", system-ui, "Microsoft YaHei", sans-serif`;
+    // 2026-12-25 吸收群星星区名：**斜体 + 字距大 + 低饱和**（`星系视图2~4` 的 Jasmak / Jabban / Tolam）。
+    // 字色不再向白提亮（那是"高亮大字"的路子），改为向灰蓝去饱和 —— 星区名是底图注记，不抢星名。
+    ctx.font = `italic 600 ${fontSize}px "Segoe UI", system-ui, "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
     ctx.strokeStyle = isDark ? 'rgba(4, 7, 14, 0.78)' : 'rgba(255, 255, 255, 0.9)';
     ctx.lineWidth = (exportMode ? 3.2 * uiScale : 3.2 * unit) * Math.max(0.55, Math.min(1, fontPx / 16));
     ctx.globalAlpha = labelAlpha * (exportMode ? 1 : Math.min(1, Math.max(0.88, lod * 0.9 + 0.6)));
-    ctx.strokeText(border.name || '', cx, cy);
-    // 字色向白提亮 42%：势力色原样用在深底上，紫/蓝这类颜色几乎读不出来（第一版实测：四个名字全是暗块）
-    ctx.fillStyle = toRgba(mixToward(border.color, [255, 255, 255], 0.42), 0.95);
-    ctx.fillText(border.name || '', cx, cy);
+    ctx.fillStyle = toRgba(mixToward(border.color, [150, 162, 178], 0.55), 0.9);
+    paintSpacedText(ctx, border.name || '', cx, cy, fontSize * 0.26, (ch, x) => {
+      ctx.strokeText(ch, x, cy);
+      ctx.fillText(ch, x, cy);
+    });
     ctx.restore();
   }
 }

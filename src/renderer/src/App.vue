@@ -472,7 +472,7 @@ import { iconSvg } from './utils/iconSvg';
 // 星系/星域视图的布局 + 凸包 + 配色 + 航道色：**与画布共用唯一实现**
 // （§bug 导出与画布不同源，2026-10-18 第十二修：原先 App.vue 自带第二套 convexHull / 配色 / 星云）
 import {
-  layoutDomains, layoutGalaxies, factionBorders, hyperlaneColor, nodeColor, nodeRadius, STARFIELD, sparsifyHyperlanes,
+  layoutDomains, layoutGalaxies, factionBorders, hyperlaneColor, hyperlaneStroke, nodeColor, nodeRadius, STARFIELD, sparsifyHyperlanes,
 } from './utils/galaxyLayout';
 // 星系美术（2026-11-01 吸收 SP-1025 原型）：背景资产 / 恒星色温与归属环 / LOD 标签。
 // 🔴 画布（GalaxyMap.vue）与本导出**调同一份** —— 任何一边自己再画一套，就又回到
@@ -1169,14 +1169,17 @@ async function handleExportFullPNG() {
     const fp = posOf(from), tp = posOf(to);
     if (!fp || !tp) return;
     const color = hyperlaneColor(h, { isDark });
+    // 线型走共享 `hyperlaneStroke`（2026-12-25）：普通航道实线 / 贸易路线细虚线 / 跨域虚线 / 跳跃紫虚线 ——
+    // 与画布同一份（旧导出这边自己写 1.2/1.6 与 cross_domain 虚线，画布那边自动航道却是虚线 → 同一条航道两个样子）。
+    const stroke = hyperlaneStroke(h, { hovered: false });
     ctx.save();
     ctx.shadowColor = color;
     ctx.shadowBlur = 8;
     ctx.strokeStyle = color;
     // 线宽与画布同口径收细（2026-11-01）：旧值 2.5 在 3617px 的图上仍把整幅铺成紫色虚线网。
-    ctx.lineWidth = (h.type === 'cross_domain' ? 1.2 : 1.6) * uiScale;
+    ctx.lineWidth = stroke.width * uiScale;
     ctx.globalAlpha = 0.75;
-    if (h.type === 'cross_domain') ctx.setLineDash([6 * uiScale, 5 * uiScale]);
+    if (stroke.dash) ctx.setLineDash(stroke.dash.map(d => d * uiScale));
     ctx.beginPath();
     ctx.moveTo(fp.x, fp.y);
     ctx.lineTo(tp.x, tp.y);
@@ -1209,6 +1212,8 @@ async function handleExportFullPNG() {
     degreeOf.set(h.fromId, (degreeOf.get(h.fromId) || 0) + 1);
     degreeOf.set(h.toId, (degreeOf.get(h.toId) || 0) + 1);
   }
+  // 2026-12-25 星名灰度分级：与画布同口径（有行星 / capital·station 标签 = 已殖民）
+  const planetParents = new Set((store.planets || []).map(p => p.parentId).filter(Boolean));
   const starEntries = [];
   for (const g of galaxyNodes) {
     const p = posOf(g);
@@ -1222,6 +1227,8 @@ async function handleExportFullPNG() {
       degree: degreeOf.get(g.id) || 0,
       matched: false,
       current: false,
+      developed: planetParents.has(g.id)
+        || (g.tags || []).includes('capital') || (g.tags || []).includes('station'),
       fade: 1,
     };
     paintStar(ctx, star, { scale: 1, lod: 1, exportMode: true, uiScale });

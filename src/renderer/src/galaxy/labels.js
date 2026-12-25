@@ -36,7 +36,9 @@ export function collectStarLabels(stars, opts = {}) {
     out.push({
       id: s.id, text, x: s.x, y: s.y, degree, major,
       matched: !!s.matched, current: !!s.current,
-      priority: (s.matched ? 100 : 0) + degree,
+      // 2026-12-25 星名灰度分级（群星）：已殖民 → 白字；未殖民 → 灰字小一号
+      developed: !!s.developed,
+      priority: (s.matched ? 100 : 0) + (s.developed ? 10 : 0) + degree,
     });
   }
   out.sort((a, b) => b.priority - a.priority || String(a.text).localeCompare(String(b.text), 'zh'));
@@ -87,24 +89,28 @@ export function paintStarLabels(ctx, labels, opts = {}) {
   const scale = opts.scale || 1;
   const fontPx = opts.fontPx || 12;
   const isDark = opts.isDark !== false;
-  const fs = fontPx / scale;  // 世界字号 = 屏幕字号 / scale
   const gap = 6 / scale;
 
   ctx.save();
-  ctx.font = `${fs}px "Segoe UI", system-ui, "Microsoft YaHei", sans-serif`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
   for (const l of labels) {
     const rawName = l.text;
     const x = l.x + gap;
+    // 2026-12-25 星名灰度分级（群星）：已殖民 → 白字；未殖民 → 灰色**小一号**（`星系视图2~4`）
+    const lit = l.matched || l.developed;
+    const px = lit ? fontPx : Math.max(10, fontPx - 1);
+    ctx.font = `${px / scale}px "Segoe UI", system-ui, "Microsoft YaHei", sans-serif`;
     // 描边（深色底 → 深描边 + 亮字；浅色底反过来）
     ctx.strokeStyle = isDark ? 'rgba(4,7,14,0.85)' : 'rgba(255,255,255,0.9)';
     ctx.lineWidth = 3 / scale;
     ctx.strokeText(rawName, x, l.y);
     ctx.fillStyle = l.matched
       ? (l.current ? '#ffd766' : '#ffb648')
-      : (isDark ? (l.major ? 'rgba(255,255,255,0.96)' : 'rgba(214,227,250,0.86)') : 'rgba(28,32,38,0.92)');
+      : (lit
+        ? (isDark ? 'rgba(255,255,255,0.96)' : 'rgba(28,32,38,0.92)')
+        : (isDark ? 'rgba(146,158,176,0.78)' : 'rgba(96,106,118,0.8)'));
     ctx.fillText(rawName, x, l.y);
   }
   ctx.restore();

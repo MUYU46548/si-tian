@@ -632,6 +632,7 @@ const hyperlaneTypes = [
   { value: 'local', label: '域内' },
   { value: 'cross_domain', label: '跨域' },
   { value: 'hyperjump', label: '跳跃' },
+  { value: 'trade', label: '贸易路线' },
 ];
 const hyperlaneTypeLabels = Object.fromEntries(hyperlaneTypes.map(t => [t.value, t.label]));
 
