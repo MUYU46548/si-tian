@@ -116,7 +116,7 @@ export const useGeodataStore = defineStore('geodata', () => {
   const provinceGridOps = {};
   const scenarioEditingModule = createScenarioEditingModule({
     execute, scheduleAutoSave, saveScenarios, scheduleAutoSaveScenarios, mapData, scheduleAutoSaveMap,
-    provinceGridOps,
+    provinceGridOps, nodes,
   });
   // Phase 3：省份“归属标签网格”（笔刷/套索/自动省界）。省份定义表就是 baseMaps[key].terrain，
   // 所以这里只借用 scenarioEditing 的 baseMaps ref，不另建第二套表。

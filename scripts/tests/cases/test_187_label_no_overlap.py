@@ -215,6 +215,13 @@ MEASURE_JS = r"""(() => {
     const KEY = 'cells夹心底图';
     const scId = KEY + '/cells时代';
     if (s && s.scenarios[scId]) s.removeScenario(scId);
+    // 2026-12-25：生成器现在默认产出多时代（autoHistory 的 续/续 2）；本用例只造一档省名，
+    // 顺手把多出来的时代也清掉，别把别的用例的画布时序带歪。
+    if (s) {
+      for (const k of Object.keys(s.scenarios || {})) {
+        if (k.startsWith(KEY + '/') && s.scenarios[k] && s.scenarios[k].autoHistory) s.removeScenario(k);
+      }
+    }
   } catch (e) { /* 清理失败不影响判定 */ }
   return JSON.stringify({ fails, notes });
 })()"""

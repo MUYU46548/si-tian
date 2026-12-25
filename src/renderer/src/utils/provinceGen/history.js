@@ -1,0 +1,401 @@
+// utils/provinceGen/history.js — cells 世界生成器的**历史层**（2026-12-25）
+//
+// 依据：方寸问卷 `sitian-history-gen-20261225`（用户已答、已批准）
+//   S1=A 默认 3 个时代（每段 200 年：100–300 / 300–500 / 500–700；eras 可改 1–6）
+//   S2=B 势力兴衰生灭（会灭亡、也会新建；不写死户口簿，跨代谱系交给既有
+//             `utils/scenarioTimeline.js#computeLineage` 按省份重叠度自动匹配）
+//   S3=A 战争驱动 + 显式事件（war 结束日割地 → `changeEvents[省id] = [{y,m,d,owner}]`；
+//             另生成少量 alliance / friendship，进 `timelineEvents`）
+//
+// 本模块是**纯函数 + 确定性**（显式 rng），不碰 DOM / store：
+//   · 易主日期形状 = `utils/scenarioDates.js` 的口径（m/d 可空，这里统一落到 1 日）；
+//   · 事件形状 = `utils/scenarioEventLedger.js` 的 `{ id, type, actors, from, to, title, note, data }`；
+//   · 新势力只从大国割 ≤ 一半的省（保证“留下的 ≥ 割走的”→ 自动谱系不会把新国认成旧国延续）。
+// 输入只有三样几何/归属产物：省邻接、每省初主（势力下标）、势力表；不重新算地形/省界。
+
+import { cmpDate, normalizeDate } from '../scenarioDates.js';
+
+export const HISTORY_DEFAULTS = Object.freeze({
+  eras: 3,
+  eraStart: 100,
+  eraSpan: 200,
+  newPolitiesPerEra: 1,
+  maxWarsPerEra: 12,
+  warsRatio: 0.15,
+  maxCessionsPerWar: 3,
+});
+
+export const HISTORY_ROMANS = Object.freeze(['I', 'II', 'III', 'IV', 'V', 'VI']);
+export const HISTORY_LABELS = Object.freeze(['初', '中', '末', '远', '古', '终']);
+
+const clampInt = (v, a, b) => Math.max(a, Math.min(b, Math.trunc(v)));
+const randIndex = (rng, n) => Math.min(n - 1, Math.max(0, Math.floor(rng.next() * n)));
+
+function dateOf(y, m) {
+  const yy = Math.trunc(Number(y) || 0);
+  const mm = Number.isFinite(Number(m)) ? Number(m) : 1;
+  return { y: yy, m: Math.max(1, Math.min(12, Math.trunc(mm))), d: 1 };
+}
+
+function cmpDateSafe(a, b) {
+  const na = normalizeDate(a) || { y: 0, m: null, d: null };
+  const nb = normalizeDate(b) || { y: 0, m: null, d: null };
+  return cmpDate(na, nb);
+}
+
+/** 挑 n 个不重复元素（不改原数组） */
+function takeRandom(list, n, rng) {
+  const pool = list.slice();
+  const out = [];
+  while (out.length < n && pool.length) {
+    out.push(pool.splice(randIndex(rng, pool.length), 1)[0]);
+  }
+  return out;
+}
+
+function makeEvent(type, actors, from, to, title) {
+  return { id: '', type, actors: actors.slice(), from: from || null, to: to || null, title, note: '', data: {} };
+}
+
+/**
+ * 生成多时代历史骨架。
+ *
+ * @param {object} o
+ * @param {number} o.provinceCount 省总数（= owner0.length / adjacency.length）
+ * @param {Array<Set<number>>} o.adjacency 省邻接表（下标 = 省号）
+ * @param {Int32Array} o.owner0 每省初始势力下标；-1 = 无主 / 不导出
+ * @param {Array<{id:string,name:string,color:string,lineage?:string}>} o.polities 势力表（下标 = owner0 的值）
+ * @param {(p:number)=>string} o.provIdOf 省号 → 省 id（返回空串 = 该省不导出/不参与）
+ * @param {number} [o.eras=3] 时代数（1–6）
+ * @param {number} [o.eraStart=100] 第一个时代的起始年（未给 era0Start 时用）
+ * @param {number} [o.eraSpan=200] 每个时代的跨度（年）
+ * @param {number} [o.era0Start] 第一个时代起年（已有剧本年代；不改用户已填的起点）
+ * @param {number} [o.era0End] 第一个时代终年
+ * @param {number} [o.seed=7]
+ * @param {{next:()=>number}} [o.rng]
+ * @param {string[]} [o.newPolityNames] 新势力名字池（按序取；不够时回落“新势力 N”）
+ * @param {(i:number)=>string} [o.newPolityColor] 新势力颜色
+ * @returns {{eras:Array<{start:number,end:number,roman:string,label:string,polities:Array,
+ *   ownership:Record<string,string>,changeEvents?:Record<string,Array>,
+ *   timelineEvents:Array,stats:object}>, stats:object}}
+ */
+export function buildHistoryEras(o = {}) {
+  const P = Math.max(0, Math.trunc(Number(o.provinceCount) || 0));
+  const adj = Array.isArray(o.adjacency) ? o.adjacency : [];
+  const owner = new Int32Array(P).fill(-1);
+  const provIds = new Array(P);
+  for (let p = 0; p < P; p++) {
+    const id = typeof o.provIdOf === 'function' ? o.provIdOf(p) : '';
+    provIds[p] = id || '';
+    const ow = o.owner0 ? Number(o.owner0[p]) : -1;
+    if (provIds[p] && Number.isFinite(ow) && ow >= 0) owner[p] = Math.trunc(ow);
+  }
+  if (P === 0) return { eras: [], stats: { eras: 0 } };
+
+  const N = clampInt(Number(o.eras) === undefined ? HISTORY_DEFAULTS.eras : Number(o.eras), 1, 6);
+  const span = Math.max(1, Math.trunc(Number(o.eraSpan) || HISTORY_DEFAULTS.eraSpan));
+  const start0 = Number.isFinite(Number(o.era0Start)) ? Number(o.era0Start) : HISTORY_DEFAULTS.eraStart;
+  const end0raw = Number.isFinite(Number(o.era0End)) ? Number(o.era0End) : start0 + span;
+  const end0 = end0raw > start0 ? end0raw : start0 + span;
+  const metas = [];
+  let cursor = end0;
+  for (let i = 0; i < N; i++) {
+    if (i === 0) {
+      metas.push({ start: start0, end: end0, roman: HISTORY_ROMANS[0], label: HISTORY_LABELS[0] });
+    } else {
+      const s = cursor;
+      const e = s + span;
+      metas.push({ start: s, end: e, roman: HISTORY_ROMANS[i], label: HISTORY_LABELS[i] });
+      cursor = e;
+    }
+  }
+
+  // 与 growPolities / growProvinces 同一口径：必须给显式 rng（`{ next() }`），不在模块里偷偷造随机数
+  const rng = o.rng;
+  if (!rng || typeof rng.next !== 'function') throw new Error('buildHistoryEras: 需要显式 rng');
+  const pols = (Array.isArray(o.polities) ? o.polities : []).map((p, i) => ({
+    id: String(p && p.id !== undefined ? p.id : `cellpol_${i}`),
+    name: String((p && p.name) || `势力 ${i + 1}`),
+    color: (p && p.color) || '#8f8470',
+  }));
+  const alive = new Array(pols.length).fill(true);
+  const sizes = new Array(pols.length).fill(0);
+  for (let p = 0; p < P; p++) if (owner[p] >= 0 && owner[p] < pols.length) sizes[owner[p]] += 1;
+  for (let i = 0; i < pols.length; i++) if (sizes[i] <= 0) alive[i] = false;
+
+  const newNames = Array.isArray(o.newPolityNames) ? o.newPolityNames.slice() : [];
+  let newNameAt = 0;
+  let nextNewId = 0;
+
+  const nameOf = (i) => (pols[i] ? pols[i].name : String(i));
+  const idOf = (i) => (pols[i] ? pols[i].id : String(i));
+
+  const exportedCount = (() => {
+    let n = 0;
+    for (let p = 0; p < P; p++) if (provIds[p]) n += 1;
+    return n;
+  })();
+
+  const eraOut = [];
+  const perEraStats = [];
+
+  for (let k = 0; k < N; k++) {
+    const meta = metas[k];
+    // 本代“登场过的势力”集合：代初在世的 + 本代新建的。
+    // 代中被吞并的势力仍留在本代 polities 里（否则它在被吞并前的易主事件会查不到颜色）。
+    const eraPolitySet = new Set();
+    for (let i = 0; i < pols.length; i++) if (alive[i] && sizes[i] > 0) eraPolitySet.add(i);
+    const changeMap = new Map(); // p → [{y,m,d,owner}]
+    const addChange = (p, d, ownerIdx) => {
+      if (!changeMap.has(p)) changeMap.set(p, []);
+      changeMap.get(p).push({ y: d.y, m: d.m, d: d.d, owner: idOf(ownerIdx) });
+    };
+    const timeline = [];
+    let warCount = 0;
+    let cededCount = 0;
+    let annexedCount = 0;
+    let newCount = 0;
+    const warPairs = new Set();
+    let evSeq = 0;
+    const pushEvent = (type, actors, from, to, title) => {
+      evSeq += 1;
+      const ev = makeEvent(type, actors, from, to, title);
+      ev.id = `ev${evSeq}`;
+      timeline.push(ev);
+      return ev;
+    };
+
+    const liveIdxs = () => {
+      const out = [];
+      for (let i = 0; i < pols.length; i++) if (alive[i] && sizes[i] > 0) out.push(i);
+      return out;
+    };
+
+    // 势力邻接（按当前归属现算；每场战争后归属会变）
+    const polityEdges = () => {
+      const seen = new Set();
+      const edges = [];
+      for (let p = 0; p < P; p++) {
+        const a = owner[p];
+        if (a < 0) continue;
+        for (const q of adj[p]) {
+          const b = owner[q];
+          if (b < 0 || b === a) continue;
+          const lo = a < b ? a : b;
+          const hi = a < b ? b : a;
+          const key = `${lo}|${hi}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          edges.push([lo, hi]);
+        }
+      }
+      return edges;
+    };
+
+    const borderProvincesOf = (loser, winner) => {
+      const out = [];
+      for (let p = 0; p < P; p++) {
+        if (owner[p] !== loser) continue;
+        const nbs = adj[p];
+        for (const q of nbs) {
+          if (owner[q] === winner) { out.push(p); break; }
+        }
+      }
+      return out;
+    };
+
+    // 本代最后一场战争的结束年（新势力诞生要排在其后，否则同省事件按日期排序会倒挂）
+    let lastWarEndYear = meta.start - 1;
+    // ── 战争（非首代）：战争结束日割地，易主日期 = 战争结束日 ──────────────
+    if (k >= 1) {
+      const live0 = liveIdxs();
+      const wantWars = Math.max(1, Math.min(HISTORY_DEFAULTS.maxWarsPerEra,
+        Math.round(live0.length * HISTORY_DEFAULTS.warsRatio)));
+      const spanYears = Math.max(1, meta.end - meta.start);
+      let lastEventYear = meta.start - 1;
+      for (let w = 0; w < wantWars; w++) {
+        const edges = polityEdges();
+        // 至少败方要有省（两边都有省）
+        const usable = edges.filter(([a, b]) => alive[a] && alive[b] && sizes[a] > 0 && sizes[b] > 0);
+        if (!usable.length) break;
+        const [pa, pb] = usable[randIndex(rng, usable.length)];
+        // 大国略占优（6 成），也允许小国翻盘；不写死谁打谁
+        let winner = pa, loser = pb;
+        if (sizes[pa] < sizes[pb]) {
+          if (rng.next() < 0.6) { winner = pb; loser = pa; }
+        } else if (rng.next() < 0.6) {
+          winner = pa; loser = pb;
+        } else {
+          winner = pb; loser = pa;
+        }
+        const border = borderProvincesOf(loser, winner);
+        if (!border.length) continue;
+        // 战争日期：按场次排在本代内，保证先后有序（不与前一场倒挂）
+        const frac = 0.12 + 0.62 * ((w + 0.5) / Math.max(1, wantWars));
+        let sy = meta.start + Math.floor(spanYears * frac);
+        sy = Math.max(sy, lastEventYear);
+        sy = clampInt(sy, meta.start, Math.max(meta.start, meta.end - 1));
+        let ey = clampInt(sy + Math.max(1, Math.floor(spanYears * 0.08)), sy + 1, meta.end);
+        if (ey <= sy) { sy = Math.max(meta.start, meta.end - 1); ey = meta.end; }
+        const sameYear = ey === sy;
+        const fromDate = dateOf(sy, sameYear ? 1 + randIndex(rng, 11) : 1 + randIndex(rng, 12));
+        const toDate = dateOf(ey, sameYear ? 12 : 1 + randIndex(rng, 12));
+        lastEventYear = ey;
+        lastWarEndYear = Math.max(lastWarEndYear, ey);
+        const loserSize = sizes[loser];
+        const cedeWant = 1 + randIndex(rng, HISTORY_DEFAULTS.maxCessionsPerWar);
+        const annex = loserSize <= cedeWant || (loserSize <= 4 && rng.next() < 0.5);
+        const cedeProvinces = annex
+          ? (() => {
+            const all = [];
+            for (let p = 0; p < P; p++) if (owner[p] === loser && provIds[p]) all.push(p);
+            return all;
+          })()
+          : takeRandom(border.filter((p) => provIds[p]), cedeWant, rng);
+        if (!cedeProvinces.length) continue;
+        for (const p of cedeProvinces) {
+          owner[p] = winner;
+          sizes[loser] -= 1;
+          sizes[winner] += 1;
+          addChange(p, toDate, winner);
+        }
+        cededCount += cedeProvinces.length;
+        warCount += 1;
+        warPairs.add(`${Math.min(winner, loser)}|${Math.max(winner, loser)}`);
+        pushEvent('war', [idOf(winner), idOf(loser)], fromDate, toDate,
+          `${nameOf(winner)} × ${nameOf(loser)}：战争`);
+        if (sizes[loser] <= 0) {
+          alive[loser] = false;
+          annexedCount += 1;
+        }
+      }
+    }
+
+    // ── 新势力诞生（非首代、每代至多 newPolitiesPerEra）：从大国割出一小块──
+    //   首代是“世界初态”，不做分裂（否则初态就没有可回放的基线事件了）。
+    if (k >= 1) for (let n = 0; n < HISTORY_DEFAULTS.newPolitiesPerEra; n++) {
+      const donors = [];
+      for (let i = 0; i < pols.length; i++) if (alive[i] && sizes[i] >= 4) donors.push(i);
+      if (!donors.length) break;
+      const donor = donors[randIndex(rng, donors.length)];
+      const donorProvs = [];
+      for (let p = 0; p < P; p++) if (owner[p] === donor && provIds[p]) donorProvs.push(p);
+      if (donorProvs.length < 3) continue;
+      // 割出后“留给自己的一半 ≥ 割出去的那块”——否则跨代谱系按重叠度贪心会把新势力误认成旧国延续
+      const wantTake = Math.min(2 + randIndex(rng, 2), Math.floor(sizes[donor] / 2));
+      if (wantTake < 1) continue;
+      const startP = donorProvs[randIndex(rng, donorProvs.length)];
+      const picked = [];
+      const seen = new Set([startP]);
+      const queue = [startP];
+      for (let head = 0; head < queue.length && picked.length < wantTake; head++) {
+        const p = queue[head];
+        picked.push(p);
+        for (const q of adj[p]) {
+          if (seen.has(q) || owner[q] !== donor || !provIds[q]) continue;
+          seen.add(q);
+          queue.push(q);
+        }
+      }
+      if (!picked.length) continue;
+      const idx = pols.length;
+      const id = `cellpol_new_${nextNewId++}`;
+      const name = newNameAt < newNames.length ? newNames[newNameAt++] : `新势力 ${nextNewId}`;
+      const color = typeof o.newPolityColor === 'function' ? o.newPolityColor(idx) : '#8f8470';
+      pols.push({ id, name, color });
+      alive.push(true);
+      sizes.push(0);
+      eraPolitySet.add(idx);
+      // 新势力诞生排在所有战争之后（否则“先被征服、后独立”的日期会倒挂）
+      let ry = Math.max(meta.start + Math.floor(Math.max(1, meta.end - meta.start) * 0.9), lastWarEndYear);
+      ry = clampInt(ry, meta.start, meta.end);
+      const rd = dateOf(ry, ry === lastWarEndYear ? 12 : 1 + randIndex(rng, 12));
+      for (const p of picked) {
+        owner[p] = idx;
+        sizes[donor] -= 1;
+        sizes[idx] += 1;
+        addChange(p, rd, idx);
+      }
+      newCount += 1;
+    }
+
+    // ── 少量同盟 / 友好（不改疆域；不动归属）──────────────────────────────
+    const liveNow = liveIdxs();
+    const dipWant = Math.max(1, Math.round(liveNow.length * 0.05));
+    const dipUsed = new Set(warPairs);
+    for (let d = 0; d < dipWant; d++) {
+      let made = null;
+      for (let guard = 0; guard < 40; guard++) {
+        if (liveNow.length < 2) break;
+        const a = liveNow[randIndex(rng, liveNow.length)];
+        const b = liveNow[randIndex(rng, liveNow.length)];
+        if (a === b) continue;
+        const key = `${Math.min(a, b)}|${Math.max(a, b)}`;
+        if (dipUsed.has(key)) continue;
+        dipUsed.add(key);
+        made = [a, b];
+        break;
+      }
+      if (!made) continue;
+      const [a, b] = made;
+      const type = d % 2 === 0 ? 'alliance' : 'friendship';
+      const spanY = Math.max(1, meta.end - meta.start);
+      const y = clampInt(meta.start + randIndex(rng, spanY), meta.start, Math.max(meta.start, meta.end - 1) || meta.end);
+      const from = dateOf(y, 1 + randIndex(rng, 12));
+      const label = type === 'alliance' ? '同盟' : '友好';
+      pushEvent(type, [idOf(a), idOf(b)], from, null, `${nameOf(a)} × ${nameOf(b)}：${label}`);
+    }
+
+    // ── 导出本代 ────────────────────────────────────────────────────────
+    const ownership = {};
+    for (let p = 0; p < P; p++) {
+      if (!provIds[p]) continue;
+      const ow = owner[p];
+      if (ow >= 0 && pols[ow]) ownership[provIds[p]] = idOf(ow);
+    }
+    const outPolities = [];
+    for (let i = 0; i < pols.length; i++) {
+      if (!eraPolitySet.has(i)) continue;
+      outPolities.push({ id: pols[i].id, name: pols[i].name, color: pols[i].color });
+    }
+    const changeEvents = {};
+    for (const [p, list] of changeMap) {
+      if (!provIds[p] || !list.length) continue;
+      list.sort(cmpDateSafe);
+      changeEvents[provIds[p]] = list;
+    }
+    timeline.sort((a, b) => cmpDateSafe(a.from, b.from) || String(a.id).localeCompare(String(b.id)));
+    const out = {
+      start: meta.start,
+      end: meta.end,
+      roman: meta.roman,
+      label: meta.label,
+      polities: outPolities,
+      ownership,
+      timelineEvents: timeline,
+      stats: {
+        wars: warCount,
+        alliances: timeline.filter((e) => e.type === 'alliance').length,
+        friendships: timeline.filter((e) => e.type === 'friendship').length,
+        cededProvinces: cededCount,
+        annexedPolities: annexedCount,
+        newPolities: newCount,
+        polities: outPolities.length,
+        changedProvinces: changeMap.size,
+      },
+    };
+    if (k >= 1 && Object.keys(changeEvents).length) out.changeEvents = changeEvents;
+    eraOut.push(out);
+    perEraStats.push({ era: k, start: meta.start, end: meta.end, ...out.stats });
+  }
+
+  return {
+    eras: eraOut,
+    stats: {
+      eras: N,
+      exportedProvinces: exportedCount,
+      polities: pols.length,
+      perEra: perEraStats,
+    },
+  };
+}

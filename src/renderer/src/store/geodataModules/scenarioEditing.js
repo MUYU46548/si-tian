@@ -108,6 +108,12 @@ import { synthesizeTerrain } from '../../utils/terrainPipeline';
 import { buildRiverNetwork, toStoredRivers, MIN_FLUX_TO_FORM_RIVER } from '../../utils/fmg/rivers';
 // 生成阶段顺带把地形注记（山系/海域/平原名）做出来（只补空；见 synthesizeTerrainInto）
 import { buildAutoTerrainLabels, mergeAutoTerrainLabels } from '../../utils/terrainLabels';
+// 2026-12-25：cells 世界生成器的历史层（多时代 / 兴衰生灭 / 战争驱动易主 + 事件；纯函数）
+import {
+  buildHistoryEras, HISTORY_DEFAULTS, HISTORY_ROMANS, HISTORY_LABELS,
+} from '../../utils/provinceGen/history';
+// 2026-12-25（问卷 S4=B）：生成的聚落自动建草稿节点并绑定（唯一形状在 burgBinding.js）
+import { nodeDraftForBurg, nodeIdForBurg } from '../../utils/burgBinding';
 // ── 地形生成参数（P0-1，2026-10-25）──────────────────────────────────────────
 // 🔴 参数的字段/范围/默认值/夹取/中文摘要**只有 `utils/terrainParams.js` 一份**。
 //    本模块只做“归一化 → 映射成推演 opts → 走 undo 落库”，绝不在这里另抄一组数字
@@ -173,6 +179,8 @@ export function createScenarioEditingModule(ctx) {
     // 省份网格联动的**延迟注入槽**（geodata.js 在 provinceEditing 造好之后填进来 ——
     // 两个模块的创建顺序是 scenario 先、province 后，不能直接互相 import，否则就是循环依赖）
     provinceGridOps,
+    // 2026-12-25：实体节点表（geodata.js 的 ref）—— 生成世界时自动给聚落建节点并绑定
+    nodes,
   } = ctx;
 
   const baseMaps = ref({});
@@ -5688,6 +5696,196 @@ export function createScenarioEditingModule(ctx) {
     const now = new Date().toISOString();
     const beforeBm = bm;
     const beforeSc = sc;
+
+    // ══════════════════════════════════════════════════════════════════════
+    // 历史层（2026-12-25，问卷 sitian-history-gen-20261225：S1=A / S2=B / S3=A）
+    //   · 默认 3 个时代（100–300 / 300–500 / 500–700；`eras` 可改 1–6，`eraSpan` 可改跨度）
+    //   · 势力兴衰生灭（灭亡会从 polities 消失；新势力从大国割出，lineage 显式保谱系）
+    //   · 战争结束日割地 → 显式 `changeEvents[省id] = [{y,m,d,owner}]`；另生成 alliance/friendship
+    //   · 多出来的时代剧本与 baseMap 在同一条 undo 里写/撤（beforeScMap/afterScMap）
+    // ══════════════════════════════════════════════════════════════════════
+    const eraCount = (() => {
+      const raw = (opts.eras === undefined || opts.eras === null || opts.eras === '')
+        ? HISTORY_DEFAULTS.eras : Number(opts.eras);
+      return Math.max(1, Math.min(6, Math.floor(Number.isFinite(raw) ? raw : HISTORY_DEFAULTS.eras)));
+    })();
+    const eraSpan = (() => {
+      const n = Number(opts.eraSpan);
+      return Number.isFinite(n) && n > 0 ? Math.floor(n) : HISTORY_DEFAULTS.eraSpan;
+    })();
+    const era0Start = Number(sc && sc.era && sc.era.startYear);
+    const era0End = Number(sc && sc.era && sc.era.endYear);
+    const aliveIndex = new Array(polities.count).fill(-1);
+    const historyPolities = [];
+    for (let k = 0; k < polities.count; k++) {
+      if (!(polities.sizes && polities.sizes[k] > 0)) continue;
+      aliveIndex[k] = historyPolities.length;
+      historyPolities.push({
+        id: `cellpol_${k}`,
+        name: polityNames[k] || `势力 ${k + 1}`,
+        color: POL_COLORS[k % POL_COLORS.length],
+      });
+    }
+    const provIdByIndex = new Array(provinces.count).fill('');
+    for (const prov of payload.terrain) {
+      const pid = String(prov && prov.id);
+      if (!pid.startsWith('cellprov_')) continue;
+      const idx = Number(pid.slice('cellprov_'.length));
+      if (Number.isInteger(idx) && idx >= 0 && idx < provinces.count) provIdByIndex[idx] = pid;
+    }
+    const owner0 = new Int32Array(provinces.count).fill(-1);
+    for (let p = 0; p < provinces.count; p++) {
+      if (!provIdByIndex[p]) continue;
+      const k = polities.polityOf[p];
+      if (k >= 0 && aliveIndex[k] >= 0) owner0[p] = aliveIndex[k];
+    }
+    let history = null;
+    try {
+      history = buildHistoryEras({
+        provinceCount: provinces.count,
+        adjacency: padj,
+        owner0,
+        polities: historyPolities,
+        provIdOf: (p) => provIdByIndex[p] || '',
+        eras: eraCount,
+        eraSpan,
+        ...(Number.isFinite(era0Start) ? { era0Start } : {}),
+        ...(Number.isFinite(era0End) ? { era0End } : {}),
+        rng: createFmgRandom(seed + 13),
+        newPolityNames: generateNames({
+          count: Math.max(4, eraCount * 2 + 2), seed: seed + 4, kind: 'polity', exclude: polityNames,
+        }),
+        newPolityColor: (i) => POL_COLORS[(historyPolities.length + i) % POL_COLORS.length],
+      });
+    } catch (e) {
+      history = null;
+    }
+    if (!history || !Array.isArray(history.eras) || !history.eras.length) {
+      // 历史层失败的兜底：至少别丢地形/省——退回单时代（payload 原样的势力与归属）
+      history = {
+        eras: [{
+          start: Number.isFinite(era0Start) ? era0Start : HISTORY_DEFAULTS.eraStart,
+          end: Number.isFinite(era0End) ? era0End : HISTORY_DEFAULTS.eraStart + eraSpan,
+          polities: payload.polities, ownership: payload.ownership,
+          timelineEvents: [], stats: {},
+        }],
+        stats: { fallback: true },
+      };
+    }
+
+    // 时代剧本命名：`示例时代一` → `示例时代二/三`；没有中文尾号 → `<名> 续` / `<名> 续 2`
+    const CN_NUMS = ['一', '二', '三', '四', '五', '六'];
+    const nextEraName = (baseName, step) => {
+      const name = String(baseName || '示例时代');
+      const m = name.match(/^(.*?)([一二三四五六])$/);
+      if (m) {
+        const cur = Math.max(0, CN_NUMS.indexOf(m[2]));
+        return `${m[1]}${CN_NUMS[Math.min(CN_NUMS.length - 1, cur + step)]}`;
+      }
+      return step === 1 ? `${name} 续` : `${name} 续 ${step}`;
+    };
+    const landProvinceCount = payload.meta.provinces - ((payload.meta.seaZones && payload.meta.seaZones.total) || 0);
+    const autoHookOf = (era, i) => {
+      const st = era.stats || {};
+      if (i === 0) return `${st.polities || (era.polities || []).length} 个势力割据 ${landProvinceCount} 个省。`;
+      return `${st.wars || 0} 场战争、${st.newPolities || 0} 个新势力，${st.changedProvinces || 0} 个省易主。`;
+    };
+    const autoDescOf = (era, i) => {
+      const start = Number.isFinite(era.start) ? era.start : '';
+      const end = Number.isFinite(era.end) ? era.end : '';
+      return `由 cells 生成器生成的多时代历史第 ${i + 1} 段（${start}–${end} 年）。`;
+    };
+    const baseGroup = scenarioGroupIdOf(sc);
+    const baseOrder = Number.isFinite(Number(sc.order)) ? Number(sc.order) : 1;
+    const eraScenarios = [];
+    const era0 = history.eras[0];
+    const afterSc0 = {
+      ...sc,
+      polities: era0.polities,
+      ownership: era0.ownership,
+      // 用户已有事件账本时不覆盖（别一生成就抹掉手录的历史）；空则写入本代生出来的同盟/友好
+      ...(Array.isArray(sc.timelineEvents) && sc.timelineEvents.length
+        ? {} : ((era0.timelineEvents && era0.timelineEvents.length) ? { timelineEvents: era0.timelineEvents } : {})),
+      ...(sc.hook ? {} : { hook: autoHookOf(era0, 0) }),
+      ...(sc.description ? {} : { description: autoDescOf(era0, 0) }),
+      updatedAt: now,
+    };
+    eraScenarios.push({ id: scenarioId, before: sc, after: afterSc0 });
+    {
+      const known = { ...(scenarios.value || {}) };
+      for (let i = 1; i < history.eras.length; i++) {
+        const era = history.eras[i];
+        let name = nextEraName(sc.name, i);
+        let id = `${baseMapKey}/${name}`;
+        let bump = 2;
+        while (known[id] && known[id].autoHistory !== true && bump < 20) {
+          name = `${nextEraName(sc.name, i)} ${bump++}`;
+          id = `${baseMapKey}/${name}`;
+        }
+        const prev = known[id] || null;
+        const after = {
+          id,
+          ownerKey: baseMapKey,
+          name,
+          era: {
+            roman: HISTORY_ROMANS[i] || '',
+            label: HISTORY_LABELS[i] || '',
+            startYear: String(Number.isFinite(era.start) ? era.start : ''),
+            endYear: String(Number.isFinite(era.end) ? era.end : ''),
+          },
+          order: baseOrder + i,
+          group: baseGroup,
+          description: (prev && prev.description) || autoDescOf(era, i),
+          hook: (prev && prev.hook) || autoHookOf(era, i),
+          sourceNote: (prev && prev.sourceNote) || '',
+          polities: era.polities,
+          ownership: era.ownership,
+          ...(era.changeEvents && Object.keys(era.changeEvents).length ? { changeEvents: era.changeEvents } : {}),
+          timelineEvents: era.timelineEvents || [],
+          labels: (prev && prev.labels) || [],
+          markers: (prev && prev.markers) || [],
+          autoHistory: true,
+          createdAt: (prev && prev.createdAt) || now,
+          updatedAt: now,
+        };
+        eraScenarios.push({ id, before: prev, after });
+        known[id] = after;
+      }
+    }
+
+    // ── 聚落 → 实体节点（2026-12-25，问卷 S4=B：全部聚落自动建草稿节点并绑定）──
+    // 复用 12-24 的 `nodeDraftForBurg` / `nodeIdForBurg`（唯一形状）；节点与 burg.nodeId
+    // 写进同一条 undo/redo。同 id 的旧节点（重生成）复用，不造 `-2` 副本。
+    const nodesRef = nodes && Array.isArray(nodes.value) ? nodes : null;
+    const existingNodeIds = new Set(nodesRef ? nodesRef.value.map((n) => String(n && n.id)) : []);
+    const claimedNodeIds = new Set();
+    const newNodes = [];
+    const burgsWithNodes = [];
+    for (const b of (settlementBurgs || [])) {
+      if (!b) { burgsWithNodes.push(b); continue; }
+      const boundId = b.nodeId ? String(b.nodeId) : '';
+      if (boundId && existingNodeIds.has(boundId) && !claimedNodeIds.has(boundId)) {
+        claimedNodeIds.add(boundId);
+        burgsWithNodes.push(b);
+        continue;
+      }
+      if (!nodesRef) { burgsWithNodes.push(b); continue; }
+      const baseId = `burg-${String(baseMapKey)}-${String(b.id)}`;
+      let nodeId = '';
+      if (existingNodeIds.has(baseId) && !claimedNodeIds.has(baseId)) {
+        nodeId = baseId;   // 复用上次生成留下的同 id 节点（不重复造）
+      } else {
+        nodeId = nodeIdForBurg(baseMapKey, b.id, nodesRef.value.concat(newNodes));
+      }
+      claimedNodeIds.add(nodeId);
+      if (!existingNodeIds.has(nodeId)) {
+        const draft = nodeDraftForBurg(b, { id: nodeId, parentId: bm.planetId || null });
+        newNodes.push(draft);
+        existingNodeIds.add(nodeId);
+      }
+      burgsWithNodes.push({ ...b, nodeId });
+    }
+    const settledBurgs = burgsWithNodes.length ? burgsWithNodes : settlementBurgs;
     // ── 浮雕底图：**画完就存**（2026-12-03 用户："底图画完就直接存了吗？"）──────────
     // 高度图/省界/河都在项目里，唯独"由高度图算出来的那张浮雕"没存 → 每次开图重算 0.9s。
     // 这里在**生成世界这一笔**里把那张图烘好（1152 宽，与渲染层同一份取色/掩膜口径），
@@ -5707,24 +5905,48 @@ export function createScenarioEditingModule(ctx) {
       //    「一张图套了好几种渲染」。城镇坐标同理，按新地形重算（不再留旧世界的坐标）。
       //    新海岸环来自同一批 cell 边（与省界同源），不再用高度图等值线。
       landFeatures: payload.landFeatures,
-      burgs: settlementBurgs,
+      burgs: settledBurgs,
       routes: settlementRoutes,
       updatedAt: now,
     };
-    const afterSc = { ...sc, polities: payload.polities, ownership: payload.ownership, updatedAt: now };
+    const beforeScMap = {};
+    const afterScMap = {};
+    for (const es of eraScenarios) {
+      beforeScMap[es.id] = es.before || null;
+      afterScMap[es.id] = es.after;
+    }
+    const applyScenarioMap = (map) => {
+      const next = { ...scenarios.value };
+      for (const es of eraScenarios) {
+        const v = map[es.id];
+        if (v) next[es.id] = v;
+        else delete next[es.id];
+      }
+      scenarios.value = next;
+    };
     execute({
       type: 'generate-cells-provinces',
-      label: `生成省（cells）：${payload.meta.provinces} 省 / ${payload.meta.polities} 势力`,
+      label: `生成省（cells）：${payload.meta.provinces} 省 / ${payload.meta.polities} 势力`
+        + (eraScenarios.length > 1 ? ` / ${eraScenarios.length} 个时代` : ''),
       undo: () => {
         baseMaps.value = { ...baseMaps.value, [baseMapKey]: beforeBm };
-        scenarios.value = { ...scenarios.value, [scenarioId]: beforeSc };
+        applyScenarioMap(beforeScMap);
+        if (nodesRef && newNodes.length) {
+          const drop = new Set(newNodes.map((n) => String(n.id)));
+          nodesRef.value = nodesRef.value.filter((n) => !n || !drop.has(String(n.id)));
+        }
       },
       redo: () => {
         baseMaps.value = { ...baseMaps.value, [baseMapKey]: afterBm };
-        scenarios.value = { ...scenarios.value, [scenarioId]: afterSc };
+        applyScenarioMap(afterScMap);
+        if (nodesRef && newNodes.length) {
+          const add = new Set(newNodes.map((n) => String(n.id)));
+          nodesRef.value = [...nodesRef.value.filter((n) => !n || !add.has(String(n.id))), ...newNodes];
+        }
       },
     });
     saveScenarios();
+    if (typeof scheduleAutoSave === 'function' && newNodes.length) scheduleAutoSave();
     // 新地图换了图幅/省数：通知画布重新适屏（ScenarioMap 里监听；省数变化本身不再自动适屏）
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
       window.dispatchEvent(new CustomEvent('sitian:map-generated', { detail: { baseMapKey } }));
@@ -5738,10 +5960,15 @@ export function createScenarioEditingModule(ctx) {
         settlements: settlementStats,
         roads: roadStats,
         terrainLabels: terrainLabelsAfter.length,
+        eras: eraScenarios.length,
+        history: history.stats || null,
+        autoNodes: newNodes.length,
       },
       message: `已生成 ${payload.meta.provinces - ((payload.meta.seaZones && payload.meta.seaZones.total) || 0)} 省`
         + `${payload.meta.seaZones && payload.meta.seaZones.total ? ` + ${payload.meta.seaZones.total} 海区（近海 ${payload.meta.seaZones.coastal} / 内海 ${payload.meta.seaZones.inland} / 远海 ${payload.meta.seaZones.open}）` : ''}`
         + ` / ${payload.meta.polities} 势力`
+        + `${eraScenarios.length > 1 ? ` / ${eraScenarios.length} 个时代（多时代易主与事件已写入）` : ''}`
+        + `${newNodes.length ? ` / 聚落节点 ${newNodes.length} 个` : ''}`
         + `${terrainLabelsAfter.length ? ` / 地形注记 ${terrainLabelsAfter.length} 条` : ''}`
         + `（一条 Ctrl+Z 可撤回）`,
     };
