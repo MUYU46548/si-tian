@@ -88,7 +88,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 208 | `scripts/tests/diag_river_dup.py` | （待补） |
 | 277 | `scripts/tests/diag_river_scan.py` | （待补） |
 | 364 | `scripts/tests/diag_t2_save.py` | （待补） |
-| 315 | `scripts/tests/drill_area_city_base.py` | （待补） |
+| 406 | `scripts/tests/drill_area_city_base.py` | （待补） |
 | 540 | `scripts/tests/drill_area_edit_basics.py` | （待补） |
 | 414 | `scripts/tests/drill_area_landscape_3d.py` | （待补） |
 | 183 | `scripts/tests/drill_area_symbol.py` | （待补） |
@@ -316,6 +316,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 133 | `scripts/tests/unit/test_area_edit_wiring.js` | （待补） |
 | 138 | `scripts/tests/unit/test_area_hit.js` | （待补） |
 | 102 | `scripts/tests/unit/test_area_landscape_form.js` | （待补） |
+| 141 | `scripts/tests/unit/test_area_points_io.js` | （待补） |
 | 71 | `scripts/tests/unit/test_area_terrain_draw.js` | （待补） |
 | 301 | `scripts/tests/unit/test_axo_props.js` | （待补） |
 | 149 | `scripts/tests/unit/test_axonometric.js` | （待补） |
@@ -334,12 +335,14 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 279 | `scripts/tests/unit/test_cells.js` | （待补） |
 | 70 | `scripts/tests/unit/test_cells_density.js` | （待补） |
 | 156 | `scripts/tests/unit/test_cells_erosion.js` | （待补） |
+| 191 | `scripts/tests/unit/test_change_event_note.js` | （待补） |
 | 98 | `scripts/tests/unit/test_city_anchor_proof.js` | （待补） |
-| 149 | `scripts/tests/unit/test_city_base_layer.js` | （待补） |
+| 192 | `scripts/tests/unit/test_city_base_layer.js` | （待补） |
 | 198 | `scripts/tests/unit/test_city_doc.js` | （待补） |
 | 105 | `scripts/tests/unit/test_city_doc_render.js` | （待补） |
 | 132 | `scripts/tests/unit/test_city_doc_to_area.js` | （待补） |
 | 295 | `scripts/tests/unit/test_city_parcels.js` | （待补） |
+| 123 | `scripts/tests/unit/test_city_places.js` | （待补） |
 | 251 | `scripts/tests/unit/test_city_plan.js` | （待补） |
 | 179 | `scripts/tests/unit/test_city_variant_set.js` | （待补） |
 | 246 | `scripts/tests/unit/test_climate_biomes.js` | （待补） |
@@ -366,7 +369,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 221 | `scripts/tests/unit/test_era_transition.js` | （待补） |
 | 171 | `scripts/tests/unit/test_event_target_guard.js` | （待补） |
 | 233 | `scripts/tests/unit/test_export_frames.js` | （待补） |
-| 188 | `scripts/tests/unit/test_first_frame_chunks.js` | （待补） |
+| 189 | `scripts/tests/unit/test_first_frame_chunks.js` | （待补） |
 | 282 | `scripts/tests/unit/test_first_frame_progress.js` | （待补） |
 | 190 | `scripts/tests/unit/test_floor_holes.js` | （待补） |
 | 156 | `scripts/tests/unit/test_floor_view.js` | （待补） |
@@ -378,8 +381,9 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 246 | `scripts/tests/unit/test_furniture_sizes.js` | （待补） |
 | 237 | `scripts/tests/unit/test_furniture_symbols.js` | （待补） |
 | 176 | `scripts/tests/unit/test_galaxy_generator.js` | （待补） |
-| 368 | `scripts/tests/unit/test_galaxy_layout.js` | （待补） |
-| 108 | `scripts/tests/unit/test_galaxy_sky_seed.js` | （待补） |
+| 410 | `scripts/tests/unit/test_galaxy_layout.js` | （待补） |
+| 147 | `scripts/tests/unit/test_galaxy_lod_art.js` | （待补） |
+| 132 | `scripts/tests/unit/test_galaxy_sky_seed.js` | （待补） |
 | 111 | `scripts/tests/unit/test_gen_params.js` | （待补） |
 | 120 | `scripts/tests/unit/test_gen_params_ui.js` | （待补） |
 | 427 | `scripts/tests/unit/test_gen_provenance.js` | （待补） |
@@ -390,6 +394,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 293 | `scripts/tests/unit/test_heightmap_access.js` | （待补） |
 | 206 | `scripts/tests/unit/test_heightmap_channels.js` | （待补） |
 | 433 | `scripts/tests/unit/test_heightmap_resample.js` | （待补） |
+| 322 | `scripts/tests/unit/test_history_eras.js` | （待补） |
 | 205 | `scripts/tests/unit/test_icon_buttons.js` | （待补） |
 | 189 | `scripts/tests/unit/test_import_preflight.js` | （待补） |
 | 101 | `scripts/tests/unit/test_installer_license_encoding.js` | （待补） |
@@ -403,7 +408,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 97 | `scripts/tests/unit/test_label_one_pass.js` | （待补） |
 | 129 | `scripts/tests/unit/test_label_overlap.js` | （待补） |
 | 176 | `scripts/tests/unit/test_label_proto_bands.js` | （待补） |
-| 166 | `scripts/tests/unit/test_label_zoom.js` | （待补） |
+| 185 | `scripts/tests/unit/test_label_zoom.js` | （待补） |
 | 337 | `scripts/tests/unit/test_lake_climate.js` | （待补） |
 | 364 | `scripts/tests/unit/test_landmass.js` | （待补） |
 | 116 | `scripts/tests/unit/test_landscape_brush.js` | （待补） |
@@ -432,7 +437,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 263 | `scripts/tests/unit/test_planet_map_bundle.js` | （待补） |
 | 171 | `scripts/tests/unit/test_planet_props_2d.js` | （待补） |
 | 75 | `scripts/tests/unit/test_planet_terminology.js` | （待补） |
-| 117 | `scripts/tests/unit/test_planet_terrain_crop.js` | （待补） |
+| 165 | `scripts/tests/unit/test_planet_terrain_crop.js` | （待补） |
 | 179 | `scripts/tests/unit/test_plate_tectonics.js` | （待补） |
 | 116 | `scripts/tests/unit/test_polities_weight.js` | （待补） |
 | 244 | `scripts/tests/unit/test_polity_border_bands.js` | （待补） |
@@ -505,7 +510,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 346 | `scripts/tests/unit/test_scenario_relief.js` | （待补） |
 | 462 | `scripts/tests/unit/test_scenario_slices.js` | （待补） |
 | 124 | `scripts/tests/unit/test_scenario_text_placement.js` | （待补） |
-| 444 | `scripts/tests/unit/test_sea_border_gate.js` | （待补） |
+| 487 | `scripts/tests/unit/test_sea_border_gate.js` | （待补） |
 | 188 | `scripts/tests/unit/test_sea_depth.js` | （待补） |
 | 412 | `scripts/tests/unit/test_sea_zones.js` | （待补） |
 | 283 | `scripts/tests/unit/test_settlement.js` | （待补） |
@@ -521,10 +526,13 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 55 | `scripts/tests/unit/test_stroke_base_paint.js` | （待补） |
 | 93 | `scripts/tests/unit/test_stroke_math.js` | （待补） |
 | 607 | `scripts/tests/unit/test_system3d_scene.js` | （待补） |
+| 76 | `scripts/tests/unit/test_system_3d_look.js` | （待补） |
+| 112 | `scripts/tests/unit/test_system_detail_look.js` | （待补） |
+| 78 | `scripts/tests/unit/test_system_view_look.js` | （待补） |
 | 256 | `scripts/tests/unit/test_terrain_drainage.js` | （待补） |
 | 284 | `scripts/tests/unit/test_terrain_erosion.js` | （待补） |
 | 199 | `scripts/tests/unit/test_terrain_height_distribution.js` | （待补） |
-| 272 | `scripts/tests/unit/test_terrain_labels.js` | （待补） |
+| 293 | `scripts/tests/unit/test_terrain_labels.js` | （待补） |
 | 510 | `scripts/tests/unit/test_terrain_params.js` | （待补） |
 | 200 | `scripts/tests/unit/test_terrain_representation.js` | Node 单测：地形表示判定 13 条（空/损坏高度图、覆盖物开合、编辑与笔刷强制显示、**无高度图 → 多边形照旧不透明**＝兼容底线、与 `heightmapAccess.hasGrid` 的口径蕴含关系） |
 | 464 | `scripts/tests/unit/test_terrain_structure.js` | （待补） |
@@ -566,10 +574,10 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 642 | `src/main/vaultIndex.js` | 全库只读索引（D1/D2 + 第二刀归类）：walkMarkdown/增量指纹、条目带 classification（整份 frontmatter 启发归类）、discoverCandidates/classifyReport、containment 读笔记/附件、搜索/解析链接 |
 | 79 | `src/main/vaultIndexWatcher.js` | 知识库索引 watcher：文件变更 → 250ms 防抖 → 增量重建索引并通知渲染层 |
 | 258 | `src/preload/index.js` | contextBridge 暴露 sitianAPI（版本号读 asar 内 package.json） |
-| 3056 | `src/renderer/src/App.vue` | 全局布局 + 七层视图路由 + 面包屑 + 20 个低频面板异步挂载 + 只读徽标（决策 1 终态：世界视图也能看到“只读 · 未打开项目”并可点达项目面板） |
+| 3063 | `src/renderer/src/App.vue` | 全局布局 + 七层视图路由 + 面包屑 + 20 个低频面板异步挂载 + 只读徽标（决策 1 终态：世界视图也能看到“只读 · 未打开项目”并可点达项目面板） |
 | 802 | `src/renderer/src/components/AboutPanel.vue` | 关于面板 + 检查更新 + 卸载入口 |
 | 813 | `src/renderer/src/components/AreaLandscape3D.vue` | （待补） |
-| 3640 | `src/renderer/src/components/AreaMap.vue` | 区域地图（行星下钻）：区域多边形/道路/标记/文本/建筑内部入口 |
+| 3944 | `src/renderer/src/components/AreaMap.vue` | 区域地图（行星下钻）：区域多边形/道路/标记/文本/建筑内部入口 |
 | 271 | `src/renderer/src/components/BatchImportPanel.vue` | 批量导入面板 |
 | 173 | `src/renderer/src/components/BookmarkPanel.vue` | 书签面板 |
 | 29 | `src/renderer/src/components/BrandMark.vue` | 品牌标志（土星环系剪影 SVG，几何与 build/icon.svg 同源，fill 走 currentColor 跟随父级） |
@@ -584,7 +592,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 535 | `src/renderer/src/components/EntityCreator.vue` | 实体创建向导（C 方案分派式）：表单“名称/层级/父级”+ 层级按父级过滤（CHILD_LAYERS）+ 创建后结果卡片（分派步骤 + “前往编辑”） |
 | 845 | `src/renderer/src/components/ExteriorView.vue` | （待补） |
 | 390 | `src/renderer/src/components/FmgPanel.vue` | （待补） |
-| 2023 | `src/renderer/src/components/GalaxyMap.vue` | 星域地图：深空风格背景 + 星系聚簇 + 跨星域航道 |
+| 2036 | `src/renderer/src/components/GalaxyMap.vue` | 星域地图：深空风格背景 + 星系聚簇 + 跨星域航道 |
 | 552 | `src/renderer/src/components/GitSyncPanel.vue` | （待补） |
 | 247 | `src/renderer/src/components/GuidePanel.vue` | （待补） |
 | 231 | `src/renderer/src/components/HistoryPanel.vue` | undo 历史面板 |
@@ -593,7 +601,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 269 | `src/renderer/src/components/KeyboardShortcuts.vue` | 快捷键说明面板 |
 | 403 | `src/renderer/src/components/LandmassPanel.vue` | （待补） |
 | 123 | `src/renderer/src/components/LayerPanel.vue` | 图层可见性面板 |
-| 2524 | `src/renderer/src/components/NodeDetailPanel.vue` | 节点详情（正文/层级迁移/定位；含 space_marker、fleet_card 伪节点适配） |
+| 2525 | `src/renderer/src/components/NodeDetailPanel.vue` | 节点详情（正文/层级迁移/定位；含 space_marker、fleet_card 伪节点适配） |
 | 147 | `src/renderer/src/components/NotePicker.vue` | （待补） |
 | 242 | `src/renderer/src/components/NoteReader.vue` | （待补） |
 | 171 | `src/renderer/src/components/NoteSearchPanel.vue` | （待补） |
@@ -608,7 +616,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 195 | `src/renderer/src/components/ReimportDialog.vue` | （待补） |
 | 41 | `src/renderer/src/components/RichText.vue` | （待补） |
 | 141 | `src/renderer/src/components/ScenarioGroupOverview.vue` | （待补） |
-| 499 | `src/renderer/src/components/ScenarioLineagePanel.vue` | P2 势力谱系管理面板：可视化纠正 polity.successorOf / lineage 与显式易主年份（纯展示 + emit，写入交给父级） |
+| 502 | `src/renderer/src/components/ScenarioLineagePanel.vue` | P2 势力谱系管理面板：可视化纠正 polity.successorOf / lineage 与显式易主年份（纯展示 + emit，写入交给父级） |
 | 5761 | `src/renderer/src/components/ScenarioMap.vue` | 剧本地图全屏工作台：底图省份绘制/拆分合并/顶点编辑（贝塞尔切线手柄 + 海岸线吸附 + 网格吸附）、剧本时间轴与势力染色、FMG .map 数据图层（陆海底色/地形高度/温度/降水栅格 + 河流/道路 + 文化/宗教着色与图例）、城镇图层与右键属性面板、PNG 导出 |
 | 409 | `src/renderer/src/components/ScenarioPicker.vue` | （待补） |
 | 289 | `src/renderer/src/components/ScenarioSliceExport.vue` | （待补） |
@@ -618,9 +626,9 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 554 | `src/renderer/src/components/SimpleMode.vue` | （待补） |
 | 147 | `src/renderer/src/components/SnapshotPanel.vue` | 版本快照面板 |
 | 106 | `src/renderer/src/components/StatusBar.vue` | 状态栏 |
-| 1715 | `src/renderer/src/components/System3DView.vue` | （待补） |
-| 1697 | `src/renderer/src/components/SystemDetailView.vue` | 单恒星系地图：恒星居中 + 轨道 + 邻系箭头 + 太空标记/部队卡片 |
-| 917 | `src/renderer/src/components/SystemView.vue` | 域内恒星系总览（真 hyperlanes） |
+| 1742 | `src/renderer/src/components/System3DView.vue` | （待补） |
+| 1724 | `src/renderer/src/components/SystemDetailView.vue` | 单恒星系地图：恒星居中 + 轨道 + 邻系箭头 + 太空标记/部队卡片 |
+| 1002 | `src/renderer/src/components/SystemView.vue` | 域内恒星系总览（真 hyperlanes） |
 | 422 | `src/renderer/src/components/TerrainGenPanel.vue` | （待补） |
 | 270 | `src/renderer/src/components/TerrainLabelsPanel.vue` | （待补） |
 | 128 | `src/renderer/src/components/TreeItem.vue` | 树形导航节点项 |
@@ -651,7 +659,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 223 | `src/renderer/src/composables/planetHitTest.js` | 行星图命中检测 |
 | 751 | `src/renderer/src/composables/planetInteractions.js` | 行星图交互回调（createPlanetInteractions getState 工厂） |
 | 56 | `src/renderer/src/composables/spaceBackground.js` | 深空背景绘制（GalaxyMap 专用） |
-| 113 | `src/renderer/src/composables/systemOrbit.js` | 恒星轨道布局计算 |
+| 118 | `src/renderer/src/composables/systemOrbit.js` | 恒星轨道布局计算 |
 | 154 | `src/renderer/src/composables/useAutoRegions.js` | 基于 region 子地点凸包自动生成区域边界 + 迷雾 |
 | 187 | `src/renderer/src/composables/useBatchArrange.js` | 批量排列（网格/圆形/对齐/分布/移入区域） |
 | 120 | `src/renderer/src/composables/useBatchSelection.js` | 多选/框选 + 批量属性应用 |
@@ -688,11 +696,11 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 38 | `src/renderer/src/composables/useZoomControls.js` | 缩放百分比联动 |
 | 118 | `src/renderer/src/dev-standalone.js` | DEV-only 浏览器兜底：无 Electron preload 时从 `/dev-data/*.json` 只读装载，写操作一律返回失败（绝不制造“已保存”假象）；生产构建被摇掉 |
 | 258 | `src/renderer/src/galaxy/domain3dScene.js` | （待补） |
-| 218 | `src/renderer/src/galaxy/domainPaint.js` | （待补） |
+| 230 | `src/renderer/src/galaxy/domainPaint.js` | （待补） |
 | 772 | `src/renderer/src/galaxy/generator.js` | （待补） |
-| 112 | `src/renderer/src/galaxy/labels.js` | （待补） |
-| 277 | `src/renderer/src/galaxy/sky.js` | （待补） |
-| 206 | `src/renderer/src/galaxy/starArt.js` | （待补） |
+| 118 | `src/renderer/src/galaxy/labels.js` | （待补） |
+| 352 | `src/renderer/src/galaxy/sky.js` | （待补） |
+| 215 | `src/renderer/src/galaxy/starArt.js` | （待补） |
 | 405 | `src/renderer/src/galaxy/territory.js` | （待补） |
 | 156 | `src/renderer/src/interior/alignment.js` | （待补） |
 | 426 | `src/renderer/src/interior/axoProps.js` | （待补） |
@@ -758,10 +766,10 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 153 | `src/renderer/src/scenario/layers/coast.js` | （待补） |
 | 226 | `src/renderer/src/scenario/layers/editing.js` | （待补） |
 | 746 | `src/renderer/src/scenario/layers/features.js` | （待补） |
-| 3310 | `src/renderer/src/scenario/layers/labels.js` | （待补） |
+| 3318 | `src/renderer/src/scenario/layers/labels.js` | （待补） |
 | 389 | `src/renderer/src/scenario/layers/overlays.js` | （待补） |
 | 309 | `src/renderer/src/scenario/layers/preview.js` | （待补） |
-| 1299 | `src/renderer/src/scenario/layers/provinces.js` | （待补） |
+| 1304 | `src/renderer/src/scenario/layers/provinces.js` | （待补） |
 | 33 | `src/renderer/src/scenario/minimapPref.js` | （待补） |
 | 72 | `src/renderer/src/scenario/openFast.js` | （待补） |
 | 132 | `src/renderer/src/scenario/p0Drag.js` | （待补） |
@@ -774,7 +782,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 532 | `src/renderer/src/scenario/panels/ScenarioManagerDialog.vue` | （待补） |
 | 74 | `src/renderer/src/scenario/panels/toolbar/BasemapRow.vue` | （待补） |
 | 182 | `src/renderer/src/scenario/panels/toolbar/BrushRow.vue` | （待补） |
-| 100 | `src/renderer/src/scenario/panels/toolbar/LayerColorRow.vue` | （待补） |
+| 104 | `src/renderer/src/scenario/panels/toolbar/LayerColorRow.vue` | （待补） |
 | 78 | `src/renderer/src/scenario/panels/toolbar/PrimaryRow.vue` | （待补） |
 | 42 | `src/renderer/src/scenario/panels/toolbar/ProvinceOpsRow.vue` | （待补） |
 | 58 | `src/renderer/src/scenario/panels/toolbar/RiverEditRow.vue` | （待补） |
@@ -811,13 +819,13 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 121 | `src/renderer/src/scenario/worldFrame.js` | （待补） |
 | 151 | `src/renderer/src/store/canvasBridge.js` | 画布↔项目文件**唯一接线点**（Phase 2.4）：双向注册表 —— geodata 注册画布适配器（applyProject/releaseProject/refreshEntities/exportCanvas），projectStore 注册入水口（syncFromCanvas）。两个 store 不互相 import（防循环依赖与两套事实源） |
 | 2530 | `src/renderer/src/store/geodata.js` | store 壳：defineStore + 装配 6 个 geodataModules + 视图导航 + 项目↔画布接线（画布适配器注册；项目模式下行星图不回退知识库缓存） |
-| 297 | `src/renderer/src/store/geodataModules/areaEditing.js` | areaZones/areaReferenceImages 增删改（走 undo） |
+| 325 | `src/renderer/src/store/geodataModules/areaEditing.js` | areaZones/areaReferenceImages 增删改（走 undo） |
 | 289 | `src/renderer/src/store/geodataModules/channelBrush.js` | （待补） |
 | 1157 | `src/renderer/src/store/geodataModules/interior.js` | interiorData 楼层/家具管理 |
 | 142 | `src/renderer/src/store/geodataModules/loreBinding.js` | （待补） |
 | 1111 | `src/renderer/src/store/geodataModules/mapDataEditing.js` | mapData：地形/标记/路线/文本/快照编辑（最大模块） |
 | 2790 | `src/renderer/src/store/geodataModules/provinceEditing.js` | 省份“归属标签网格”store 模块（Phase 3）：笔刷/套索一笔一条 undo、删除省份重编号安全（整表快照）、每个写操作先过 guardWrite（只读态零副作用） |
-| 5916 | `src/renderer/src/store/geodataModules/scenarioEditing.js` | 剧本数据模块：baseMaps（省份/参考图）与 scenarios（polities/ownership/labels/markers）CRUD + 继承拷贝，全部经 execute 走 undo |
+| 6143 | `src/renderer/src/store/geodataModules/scenarioEditing.js` | 剧本数据模块：baseMaps（省份/参考图）与 scenarios（polities/ownership/labels/markers）CRUD + 继承拷贝，全部经 execute 走 undo |
 | 186 | `src/renderer/src/store/geodataModules/search.js` | matchNode 搜索匹配 |
 | 159 | `src/renderer/src/store/geodataModules/spaceEditing.js` | spaceMarkers/fleetCards/hyperlanes 编辑 |
 | 185 | `src/renderer/src/store/layers.js` | 图层可见性栈 |
@@ -829,6 +837,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 295 | `src/renderer/src/store/writeGate.js` | 单一写闸门：世界观数据落盘写的唯一判定（guardWrite/isReadOnly，三模式 project|legacy|readonly）+ 11 条落盘入口清单 |
 | 63 | `src/renderer/src/utils/align.js` | 对齐/分布纯函数 |
 | 90 | `src/renderer/src/utils/areaHit.js` | （待补） |
+| 228 | `src/renderer/src/utils/areaPointsIo.js` | （待补） |
 | 616 | `src/renderer/src/utils/azgaar-parser.js` | Azgaar FMG .map 解析器：按内容嗅探定位各数据段（不写死行号）、grid 级高度/温度/降水数组、provincesBody/河流/道路 SVG 几何、文化/宗教/势力/城镇定义与 province→burg→culture 映射 |
 | 371 | `src/renderer/src/utils/basemapIdentity.js` | （待补） |
 | 33 | `src/renderer/src/utils/biomeColors.js` | （待补） |
@@ -838,11 +847,12 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 25 | `src/renderer/src/utils/burgStyles.js` | （待补） |
 | 322 | `src/renderer/src/utils/canvasIcon.js` | Canvas 端矢量图标（Path2D 复刻 Icon.vue 几何 + 旧 emoji 数据回退） |
 | 33 | `src/renderer/src/utils/cellsDensity.js` | （待补） |
-| 293 | `src/renderer/src/utils/cityDoc.js` | （待补） |
-| 281 | `src/renderer/src/utils/cityDocRender.js` | （待补） |
-| 122 | `src/renderer/src/utils/cityDocToArea.js` | （待补） |
-| 371 | `src/renderer/src/utils/cityParcels.js` | （待补） |
-| 690 | `src/renderer/src/utils/cityPlan.js` | （待补） |
+| 311 | `src/renderer/src/utils/cityDoc.js` | （待补） |
+| 282 | `src/renderer/src/utils/cityDocRender.js` | （待补） |
+| 132 | `src/renderer/src/utils/cityDocToArea.js` | （待补） |
+| 378 | `src/renderer/src/utils/cityParcels.js` | （待补） |
+| 234 | `src/renderer/src/utils/cityPlaces.js` | （待补） |
+| 822 | `src/renderer/src/utils/cityPlan.js` | （待补） |
 | 175 | `src/renderer/src/utils/cityVariantSet.js` | （待补） |
 | 44 | `src/renderer/src/utils/clipboard.js` | 复制/粘贴/克隆 |
 | 419 | `src/renderer/src/utils/coastline.js` | （待补） |
@@ -868,7 +878,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 71 | `src/renderer/src/utils/fmg/rng.js` | （待补） |
 | 258 | `src/renderer/src/utils/fmg/templates.js` | （待补） |
 | 195 | `src/renderer/src/utils/freehandRing.js` | 自由绘制闭环净化（第三刀）：自交检测、在自交点切环只留最大一块、面积/填充比闸门；拒绝原因给人话（不造怪多边形、不引布尔库） |
-| 607 | `src/renderer/src/utils/galaxyLayout.js` | （待补） |
+| 648 | `src/renderer/src/utils/galaxyLayout.js` | （待补） |
 | 362 | `src/renderer/src/utils/genProvenance.js` | （待补） |
 | 56 | `src/renderer/src/utils/genProvenanceReplay.js` | （待补） |
 | 162 | `src/renderer/src/utils/geojson.js` | GeoJSON 导入导出 |
@@ -891,7 +901,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 472 | `src/renderer/src/utils/labelOrient.js` | （待补） |
 | 96 | `src/renderer/src/utils/labelProtoTiers.js` | （待补） |
 | 570 | `src/renderer/src/utils/labelStyles.js` | 标签样式预设系统：6 种内置预设 + 落盘/导入导出，改动后广播 sitian:label-styles-changed |
-| 124 | `src/renderer/src/utils/labelZoom.js` | （待补） |
+| 141 | `src/renderer/src/utils/labelZoom.js` | （待补） |
 | 183 | `src/renderer/src/utils/lakes.js` | （待补） |
 | 1061 | `src/renderer/src/utils/landmass.js` | （待补） |
 | 492 | `src/renderer/src/utils/landmassField.js` | （待补） |
@@ -909,7 +919,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 90 | `src/renderer/src/utils/mapContent.js` | （待补） |
 | 24 | `src/renderer/src/utils/mapFont.js` | （待补） |
 | 71 | `src/renderer/src/utils/mapImportSource.js` | （待补） |
-| 219 | `src/renderer/src/utils/mapTextStyles.js` | （待补） |
+| 229 | `src/renderer/src/utils/mapTextStyles.js` | （待补） |
 | 82 | `src/renderer/src/utils/markerHitTest.js` | （待补） |
 | 238 | `src/renderer/src/utils/markerTypes.js` | 标记类型注册表（图标+颜色+中文名，可增删/排序/落盘）；旧 5 种类型保留为内置以兼容老地图 |
 | 42 | `src/renderer/src/utils/normalizeId.js` | 节点 id 规范化纯函数：scripts/extract-data.js 的**逐字符副本**（三处一致由 test_40 读盘比对） |
@@ -923,8 +933,8 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 243 | `src/renderer/src/utils/planetClasses.js` | （待补） |
 | 252 | `src/renderer/src/utils/planetMapBundle.js` | （待补） |
 | 105 | `src/renderer/src/utils/planetPalettes.js` | （待补） |
-| 73 | `src/renderer/src/utils/planetTerrainCrop.js` | （待补） |
-| 368 | `src/renderer/src/utils/polityLabels.js` | **历史剧本势力标注（A8）＝分级判定的唯一实现**（纯函数，Node 可测）：`polityLabelTier(视口可见宽度÷地图宽度)` 三档 province/polity/abbr、`ringAreaCentroid`（鞋带公式，退化环返回有限形心）、`aggregateTerritories`（面积加权质心）、`labelTextFor`（abbr 无则回落全名）、`labelFitsOnScreen` + 两个与用户预设解耦的本地样式；渲染（ScenarioMap）与导出两处共用 |
+| 181 | `src/renderer/src/utils/planetTerrainCrop.js` | （待补） |
+| 369 | `src/renderer/src/utils/polityLabels.js` | **历史剧本势力标注（A8）＝分级判定的唯一实现**（纯函数，Node 可测）：`polityLabelTier(视口可见宽度÷地图宽度)` 三档 province/polity/abbr、`ringAreaCentroid`（鞋带公式，退化环返回有限形心）、`aggregateTerritories`（面积加权质心）、`labelTextFor`（abbr 无则回落全名）、`labelFitsOnScreen` + 两个与用户预设解耦的本地样式；渲染（ScenarioMap）与导出两处共用 |
 | 604 | `src/renderer/src/utils/polygonBool.js` | （待补） |
 | 197 | `src/renderer/src/utils/polylineSmooth.js` | （待补） |
 | 63 | `src/renderer/src/utils/popThemeDefs.js` | （待补） |
@@ -935,6 +945,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 312 | `src/renderer/src/utils/provinceGen/coupledErosion.js` | （待补） |
 | 204 | `src/renderer/src/utils/provinceGen/genDefaults.js` | （待补） |
 | 77 | `src/renderer/src/utils/provinceGen/heap.js` | （待补） |
+| 405 | `src/renderer/src/utils/provinceGen/history.js` | （待补） |
 | 118 | `src/renderer/src/utils/provinceGen/names.js` | （待补） |
 | 55 | `src/renderer/src/utils/provinceGen/noise.js` | （待补） |
 | 188 | `src/renderer/src/utils/provinceGen/plates.js` | （待补） |
@@ -971,18 +982,18 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 44 | `src/renderer/src/utils/sampleData.js` | 示例数据 |
 | 122 | `src/renderer/src/utils/saveStatusText.js` | （待补） |
 | 130 | `src/renderer/src/utils/scenarioCards.js` | （待补） |
-| 409 | `src/renderer/src/utils/scenarioDates.js` | （待补） |
+| 413 | `src/renderer/src/utils/scenarioDates.js` | （待补） |
 | 814 | `src/renderer/src/utils/scenarioEventLedger.js` | 事件账本纯函数层：事件类型表/关系词表、makeEvent 录入校验、sortEvents、[from,to) 生效窗口、relationBetween/relationsAt/describeRelation、findConflicts（重叠相反关系按无序对去重） |
 | 180 | `src/renderer/src/utils/scenarioGroups.js` | （待补） |
 | 236 | `src/renderer/src/utils/scenarioLabels.js` | （待补） |
 | 124 | `src/renderer/src/utils/scenarioLayerRegistry.js` | （待补） |
-| 212 | `src/renderer/src/utils/scenarioLedgerV2.js` | （待补） |
+| 213 | `src/renderer/src/utils/scenarioLedgerV2.js` | （待补） |
 | 42 | `src/renderer/src/utils/scenarioNextEra.js` | （待补） |
 | 88 | `src/renderer/src/utils/scenarioPalette.js` | （待补） |
 | 348 | `src/renderer/src/utils/scenarioSlices.js` | （待补） |
 | 151 | `src/renderer/src/utils/scenarioTextPlacement.js` | （待补） |
 | 361 | `src/renderer/src/utils/scenarioThumb.js` | （待补） |
-| 693 | `src/renderer/src/utils/scenarioTimeline.js` | 剧本时间轴纯函数层（无 DOM/store 依赖）：势力谱系按省份重叠度贪心匹配、逐省易主年份、年份↔轨道轴向映射、EU4 斜线占领判定 |
+| 694 | `src/renderer/src/utils/scenarioTimeline.js` | 剧本时间轴纯函数层（无 DOM/store 依赖）：势力谱系按省份重叠度贪心匹配、逐省易主年份、年份↔轨道轴向映射、EU4 斜线占领判定 |
 | 412 | `src/renderer/src/utils/seaDepth.js` | （待补） |
 | 69 | `src/renderer/src/utils/selectionHandles.js` | 选择框手柄 |
 | 104 | `src/renderer/src/utils/settlement.js` | 聚落规模/人口/文化归属：人口对数滑块（100~1e6）+ 分级阈值 + 图标尺寸派生 |

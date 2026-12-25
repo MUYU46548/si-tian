@@ -125,7 +125,7 @@ import { useLayersStore } from '../store/layers';
 import { fadedAlpha } from '../utils/entityStatus';
 import { useCanvasRenderer } from '../composables/useCanvasRenderer';
 import { useContextMenu } from '../composables/useContextMenu';
-import { planetOrbitLayout, ORBIT_RING_START, ORBIT_RING_STEP, getPlanetColor, getPlanetRadius, getStarRadius, getStarColor, sortPlanetsByOrbit } from '../composables/systemOrbit';
+import { planetOrbitLayout, ORBIT_RING_START, ORBIT_RING_STEP, ORBIT_PERSPECTIVE, getPlanetColor, getPlanetRadius, getStarRadius, getStarColor, sortPlanetsByOrbit } from '../composables/systemOrbit';
 import { drawDeepSpaceBackground } from '../composables/spaceBackground';
 import { drawCanvasIcon } from '../utils/canvasIcon';
 import { SPACE_MARKER_TYPES, FLEET_KINDS } from '../store/geodataModules/spaceEditing';
@@ -316,11 +316,16 @@ const planetLayouts = computed(() => {
     // 手动坐标 → 相对恒星偏移（保留用户在域地图上的相对布局意图）；否则用公式位
     const saved = planet.userMoved && planet.coordinate?.x != null && sysCoord?.x != null;
     const dragging = dragPlanet.value && dragPlanet.value.nodeId === planet.id;
+    // 2026-12-25 ③：轨道改**椭圆透视**（群星 `星系视图1`：同心椭圆，不是正圆）——
+    // 公式位 y 乘 ORBIT_PERSPECTIVE（与 SystemView 同一常量）；拖拽/手动坐标原样画（用户意图）。
+    const px = dragging ? dragPlanet.value.x : saved ? planet.coordinate.x - sysCoord.x : Math.cos(angle) * orbitRadius;
+    const py = dragging ? dragPlanet.value.y : saved ? planet.coordinate.y - sysCoord.y : Math.sin(angle) * orbitRadius * ORBIT_PERSPECTIVE;
     return {
       ...planet,
-      x: dragging ? dragPlanet.value.x : saved ? planet.coordinate.x - sysCoord.x : Math.cos(angle) * orbitRadius,
-      y: dragging ? dragPlanet.value.y : saved ? planet.coordinate.y - sysCoord.y : Math.sin(angle) * orbitRadius,
-      orbitRadius,
+      x: px,
+      y: py,
+      // 椭圆下“第几圈”= 把 y 还原回未压扁时的半径（拖拽吸附 / occupied 判据 / 箭头环共用）
+      orbitRadius: saved || dragging ? Math.hypot(px, py / ORBIT_PERSPECTIVE) : orbitRadius,
       angle,
       isMoon: false,
     };
@@ -380,17 +385,29 @@ const maxOrbitRadius = computed(() =>
 // ===== 3D 观景数据（2026-10-27）=====
 // 只传行星：`planetLayouts` 里的卫星是 `isMoon: true` 的展开副本（自带 x/y，没有轨道半径），
 // 传进去会被当成额外行星；卫星走 `systemBodies.moons` 由适配层按 parentId 挂到母行星上。
-const spec3d = computed(() => buildSystem3dScene({
-  starName: starName.value || props.system?.displayName || props.system?.name || '恒星',
-  starTint: getStarColor(systemBodies.value.primaryStar?.starType).mid,
-  planets: planetLayouts.value.filter((p) => !p.isMoon),
-  moons: systemBodies.value.moons,
-  // E3（2026-10-29）：双星/伴星一起进 3D（`parentStar` 指向主星的那些），各按自己的 starType 取色
-  companions: systemBodies.value.binaryStars.map((s) => ({
-    id: s.id,
-    name: s.displayName || s.name,
-    tint: getStarColor(s.starType).mid,
-  })),
+// 2026-12-25 ④：所属星域名（= 群星“星区名”）—— 沿 parentId 找 star_domain；
+// 3D 底部名标副行显示（斜体/宽字距/低饱和），与 GalaxyMap 的星区名口径一致。
+const systemSectorName = computed(() => {
+  const sys = props.system;
+  if (!sys) return '';
+  const d = (store.nodes || []).find((n) => n.id === sys.parentId && n.layer === 'star_domain')
+    || store.currentDomain;
+  return (d && (d.displayName || d.name)) || '';
+});
+const spec3d = computed(() => ({
+  ...buildSystem3dScene({
+    starName: starName.value || props.system?.displayName || props.system?.name || '恒星',
+    starTint: getStarColor(systemBodies.value.primaryStar?.starType).mid,
+    planets: planetLayouts.value.filter((p) => !p.isMoon),
+    moons: systemBodies.value.moons,
+    // E3（2026-10-29）：双星/伴星一起进 3D（`parentStar` 指向主星的那些），各按自己的 starType 取色
+    companions: systemBodies.value.binaryStars.map((s) => ({
+      id: s.id,
+      name: s.displayName || s.name,
+      tint: getStarColor(s.starType).mid,
+    })),
+  }),
+  sectorName: systemSectorName.value,
 }));
 const hasPlanets3d = computed(() => (spec3d.value?.counts?.planets || 0) > 0);
 function openSystem3d() {
@@ -674,7 +691,7 @@ function createBody() {
   if (!props.system) return null;
   const sorted = sortPlanetsByOrbit(store.currentSystemPlanets);
   const { angle, orbitRadius } = planetOrbitLayout(sorted.length);
-  return createBodyAt(Math.cos(angle) * orbitRadius, Math.sin(angle) * orbitRadius);
+  return createBodyAt(Math.cos(angle) * orbitRadius, Math.sin(angle) * orbitRadius * ORBIT_PERSPECTIVE);
 }
 
 function deleteBodyById(nodeId) {
@@ -883,7 +900,7 @@ function hitTest(wx, wy) {
     for (let i = 0; i < bodies.binaryStars.length; i++) {
       const a = (i / bodies.binaryStars.length) * Math.PI * 2 + 0.5;
       const bx = Math.cos(a) * 30;
-      const by = Math.sin(a) * 30;
+      const by = Math.sin(a) * 30 * ORBIT_PERSPECTIVE;
       const dxB = wx - bx;
       const dyB = wy - by;
       if (dxB * dxB + dyB * dyB < 12 * 12) {
@@ -953,7 +970,9 @@ function snapOrbitRadius(r) {
  * @returns {{x:number, y:number, snapped:boolean}}
  */
 function applyOrbitSnap(wx, wy) {
-  const dist = Math.sqrt(wx * wx + wy * wy);
+  // 2026-12-25 ③：轨道是椭圆透视（y 压 ×ORBIT_PERSPECTIVE）→ 先把 y 还原回未压扁的半径再比槽位；
+  // 吸附时 x/y 同乘 ratio（= 保持椭圆参数角，落点必在新椭圆上）。
+  const dist = Math.sqrt(wx * wx + (wy / ORBIT_PERSPECTIVE) * (wy / ORBIT_PERSPECTIVE));
   const snapped = snapOrbitRadius(dist);
   if (dist > 0 && Math.abs(dist - snapped) < ORBIT_SNAP_THRESHOLD) {
     const ratio = snapped / dist;             // 吸附：保持角度，半径换标准槽
@@ -966,7 +985,7 @@ function drawOrbitDragPreview(ctx) {
   if (!dragPlanet.value) return;
   const px = dragPlanet.value.x;
   const py = dragPlanet.value.y;
-  const dist = Math.sqrt(px * px + py * py);
+  const dist = Math.sqrt(px * px + (py / ORBIT_PERSPECTIVE) * (py / ORBIT_PERSPECTIVE));
   const snapped = snapOrbitRadius(dist);
   const scale = renderer.getViewTransform().scale;
 
@@ -974,7 +993,7 @@ function drawOrbitDragPreview(ctx) {
   ctx.lineWidth = 1.5;
   ctx.setLineDash([4, 4]);
   ctx.beginPath();
-  ctx.arc(0, 0, snapped, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, snapped, snapped * ORBIT_PERSPECTIVE, 0, 0, Math.PI * 2);
   ctx.stroke();
   ctx.setLineDash([]);
 
@@ -992,10 +1011,20 @@ function drawOrbitDragPreview(ctx) {
   ctx.fillText(`r=${snapped}`, px, py - 8);
 }
 
+// 轨道环三档透明度（2026-12-25 ③ 校准；有行星 / 空槽）：
+//   群星 `星系视图1/2` 的轨道是**细虚线同心椭圆**，且近景轨道**更淡**（几乎看不见，靠行星本身读）——
+//   老口径近档 0.30 反而比中档亮，与参照图相反 → 近档下调到 0.15/0.055 并随 scale 继续淡。
+const ORBIT_RING_ALPHA = {
+  far: { has: 0.26, empty: 0.10 },
+  mid: { has: 0.30, empty: 0.13 },
+  near: { has: 0.15, empty: 0.055 },
+};
+
 // 轨道分级（2026-11-02，吸收 `refs/MANIFEST.md` 里“恒星系 2D”那条待吸收项：远景细线 / 近景带刻度）：
 //   远景（scale<0.55）：只留极淡的实线细环 —— 十条虚线在远景会糊成一圈"参考线"；
 //   中景：虚线，且**有行星的轨道**比空槽亮一档（用户关心的是"我摆了几条轨道"，不是网格）；
-//   近景（scale>1.1）：实线细环 + 沿环的短刻度（12 格），像仪表盘而不是网格纸。
+//   近景（scale>1.1）：实线细环 + 沿环的短刻度（12 格）——但整条环**更淡**（见 ORBIT_RING_ALPHA.near）。
+// 2026-12-25 ③：轨道改**椭圆透视**（`ctx.ellipse`，y 压 ×ORBIT_PERSPECTIVE，与行星落点同一常量）。
 function drawOrbitRings(ctx) {
   const scale = renderer.getViewTransform().scale;
   const unit = 1 / Math.max(0.05, scale);
@@ -1007,33 +1036,29 @@ function drawOrbitRings(ctx) {
     const has = occupied.has(Math.round(r));
     const far = scale < 0.55;
     const near = scale > 1.1;
+    const band = far ? ORBIT_RING_ALPHA.far : near ? ORBIT_RING_ALPHA.near : ORBIT_RING_ALPHA.mid;
+    // 近档再随 scale 淡一档（1.1 → ×1，3.5 → ×0.45）：贴近群星近景“几乎看不见轨道”
+    const fade = near ? Math.max(0.45, 1 - (scale - 1.1) * 0.22) : 1;
     ctx.save();
     ctx.lineWidth = (has ? 1.1 : 0.8) * unit;
-    if (far) {
-      ctx.strokeStyle = has ? 'rgba(120, 176, 232, 0.26)' : 'rgba(110, 150, 200, 0.10)';
-      ctx.setLineDash([]);
-    } else if (near) {
-      ctx.strokeStyle = has ? 'rgba(132, 186, 240, 0.30)' : 'rgba(110, 150, 200, 0.14)';
-      ctx.setLineDash([]);
-    } else {
-      ctx.strokeStyle = has ? 'rgba(120, 176, 232, 0.30)' : 'rgba(110, 150, 200, 0.13)';
-      ctx.setLineDash([3 * unit, 4 * unit]);
-    }
+    const rgb = has ? '120, 176, 232' : '110, 150, 200';
+    ctx.strokeStyle = `rgba(${rgb}, ${(has ? band.has : band.empty) * fade})`;
+    ctx.setLineDash(far || near ? [] : [3 * unit, 4 * unit]);
     ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, r, r * ORBIT_PERSPECTIVE, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
 
     if (near && has) {
-      // 刻度：沿环 12 格，长短交替 —— 让"这条轨道是摆过行星的"一眼可辨
-      ctx.strokeStyle = 'rgba(150, 200, 245, 0.34)';
+      // 刻度：沿椭圆 12 格，长短交替 —— 让"这条轨道是摆过行星的"一眼可辨
+      ctx.strokeStyle = `rgba(150, 200, 245, ${0.24 * fade})`;
       ctx.lineWidth = 1 * unit;
       for (let k = 0; k < 12; k++) {
         const a = (k / 12) * Math.PI * 2;
         const len = (k % 3 === 0 ? 5 : 2.6) * unit;
         ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-        ctx.lineTo(Math.cos(a) * (r - len), Math.sin(a) * (r - len));
+        ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r * ORBIT_PERSPECTIVE);
+        ctx.lineTo(Math.cos(a) * (r - len), Math.sin(a) * (r - len) * ORBIT_PERSPECTIVE);
         ctx.stroke();
       }
     }
@@ -1057,12 +1082,12 @@ function drawStar(ctx) {
   // B3：双星系统 — 主恒星居中，子恒星绕行（预留：仅渲染子恒星标记，暂不实现质心轨道）
   const binaryStars = bodies.binaryStars;
   if (binaryStars.length > 0) {
-    // 子恒星小轨道（虚线环，提示双星系统存在）
+    // 子恒星小轨道（虚线椭圆，提示双星系统存在；与主轨道同一透视系数）
     ctx.strokeStyle = 'rgba(255, 170, 50, 0.25)';
     ctx.lineWidth = 0.8;
     ctx.setLineDash([2, 3]);
     ctx.beginPath();
-    ctx.arc(0, 0, 30, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, 30, 30 * ORBIT_PERSPECTIVE, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
 
@@ -1070,7 +1095,7 @@ function drawStar(ctx) {
     binaryStars.forEach((bs, i) => {
       const a = (i / binaryStars.length) * Math.PI * 2 + 0.5;
       const bx = Math.cos(a) * 30;
-      const by = Math.sin(a) * 30;
+      const by = Math.sin(a) * 30 * ORBIT_PERSPECTIVE;
       const bsColor = getStarColor(bs.starType);
       ctx.shadowColor = bsColor.glow;
       ctx.shadowBlur = 10;
@@ -1242,8 +1267,10 @@ function drawPlanets(ctx) {
         // 行星名**沿轨道切向排字**（2026-11-02，吸收参照图“行星名沿轨道”那条）：
         // 旧写法是往行星正下方横着糊一行字，行星一多就互相压；切向排字天然沿环散开。
         // 角度翻转过 0/π 时把文字翻正，否则左半边行星的名字会倒着显示。
+        // 椭圆透视下的切向：先用未压扁的 y（y / P）还原参数角，再按椭圆导数求切线方向
+        const pa = Math.atan2(planet.y / ORBIT_PERSPECTIVE, planet.x);
         const ang = Math.atan2(planet.y, planet.x);
-        const tangent = ang + Math.PI / 2;
+        const tangent = Math.atan2(Math.cos(pa) * ORBIT_PERSPECTIVE, -Math.sin(pa));
         const flip = Math.cos(tangent) < 0;
         // 往外推够远（球面视觉半径 1.45×r，再加一个字高），否则字压在球上读不出来
         const out = r * 1.45 + pFont * 1.05;

@@ -61,7 +61,7 @@ import { useLayersStore } from '../store/layers';
 import { fadedAlpha } from '../utils/entityStatus';
 import { useCanvasRenderer } from '../composables/useCanvasRenderer';
 import { useContextMenu } from '../composables/useContextMenu';
-import { planetOrbitLayout, getPlanetColor, getPlanetRadius, sortPlanetsByOrbit } from '../composables/systemOrbit';
+import { planetOrbitLayout, ORBIT_PERSPECTIVE, getPlanetColor, getPlanetRadius, sortPlanetsByOrbit } from '../composables/systemOrbit';
 import { hyperlaneColor, hyperlaneStroke } from '../utils/galaxyLayout';
 import { drawDeepSpaceBackground as drawSpaceBg } from '../composables/spaceBackground';
 import EagleEye from './EagleEye.vue';
@@ -82,8 +82,7 @@ const emit = defineEmits(['back', 'select-node', 'dirty']);
 const canvas = ref(null);
 let systemLayouts = [];
 // 2026-12-25 ②：轨道改**椭圆透视**（群星 `星系视图1`：同心椭圆，不是正圆）——
-// 屏幕 y 方向压扁 0.42；轨道环与行星位置吃同一个常量（画在哪就命中在哪）。
-const ORBIT_PERSPECTIVE = 0.42;
+// 透视系数 `ORBIT_PERSPECTIVE` 从 systemOrbit.js 共享（③ SystemDetailView 同源）。
 let hoveredNode = null;
 const editMode = ref(false);
 // 浏览模式交互：'pan' 拖手（默认，防误触）| 'move' 移动工具（拖拽节点调整坐标）

@@ -30,8 +30,11 @@ function assert(cond, msg) { if (!cond) throw new Error(msg); }
 
 const src = fs.readFileSync(SV, 'utf8');
 
-check('s1 椭圆透视：轨道环与行星位置吃同一个 ORBIT_PERSPECTIVE 常量', () => {
-  assert(/const ORBIT_PERSPECTIVE = 0\.\d+;/.test(src), '缺 ORBIT_PERSPECTIVE 常量');
+check('s1 椭圆透视：轨道环与行星位置吃同一个共享 ORBIT_PERSPECTIVE 常量', () => {
+  const orbitSrc = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'composables', 'systemOrbit.js'), 'utf8');
+  assert(/export const ORBIT_PERSPECTIVE = 0\.\d+;/.test(orbitSrc), 'systemOrbit.js 缺 ORBIT_PERSPECTIVE（唯一来源）');
+  assert(/import \{[^}]*ORBIT_PERSPECTIVE[^}]*\} from '\.\.\/composables\/systemOrbit'/.test(src), 'SystemView 没从 systemOrbit 引共享透视常量');
+  assert(!/const ORBIT_PERSPECTIVE = 0\.\d+;/.test(src), 'SystemView 自己又写了一份 ORBIT_PERSPECTIVE（第二份实现，③ 会漂）');
   assert(/ctx\.ellipse\(system\.x, system\.y, r, r \* ORBIT_PERSPECTIVE/.test(src), '轨道环没用椭圆（仍是正圆 arc）');
   assert(/Math\.sin\(angle\) \* orbitRadius \* ORBIT_PERSPECTIVE/.test(src), '行星布局 y 没乘透视系数（环是椭圆、星是正圆 → 星不在环上）');
   assert((src.match(/orbitRadius \* ORBIT_PERSPECTIVE/g) || []).length >= 2, 'applyLayout 与 createPlanet 两处都要乘透视');

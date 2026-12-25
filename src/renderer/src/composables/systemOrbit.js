@@ -22,6 +22,11 @@ export function planetOrbitLayout(pIdx) {
 export const ORBIT_RING_START = 40;
 export const ORBIT_RING_STEP = 35;
 
+// 轨道透视压缩系数（y 方向 ×0.42）：`星系视图1` 的轨道是**同心椭圆**不是正圆。
+// 2026-12-25 ③ 抽到这里做**唯一来源**：域内 SystemsView 与单系 SystemDetailView 共用同一常量——
+// 轨道环、行星落点、拖拽吸附、行星名切向全吃这一个值（画在哪就命中在哪；不许两边各写一份）。
+export const ORBIT_PERSPECTIVE = 0.42;
+
 // 行星配色/半径（与原 SystemView 本地常量一致，抽取共享避免两视图漂移）
 const PLANET_COLORS = { planet: '#5cb85c', city: '#f0ad4e', town: '#d9853b', location: '#888888' };
 const PLANET_RADII = { planet: 7, city: 5, town: 4, location: 3 };

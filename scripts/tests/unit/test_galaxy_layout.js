@@ -320,6 +320,24 @@ async function main() {
     return JSON.stringify({ auto, trade });
   });
 
+  check('e1c 阻断航道更暗（星链接线2/3）：blocked 使 alpha 压到 0.38×；悬停不压暗；编辑入口在右键', () => {
+    const alpha = (s) => { const m = /rgba\([^)]*,\s*([0-9.]+)\)/.exec(String(s)); return m ? Number(m[1]) : NaN; };
+    const base = G.hyperlaneColor({ id: 'auto_1', type: 'local' }, {});
+    const blk = G.hyperlaneColor({ id: 'auto_1', type: 'local', blocked: true }, {});
+    assert(alpha(blk) < alpha(base) * 0.5, `阻断后应明显更暗：${base} → ${blk}`);
+    const hovered = G.hyperlaneColor({ id: 'auto_1', type: 'local', blocked: true }, { hovered: true });
+    assert(alpha(hovered) > alpha(blk), '悬停时不能压暗（编辑时要点得清）');
+    for (const h of [{ id: 'h2', type: 'cross_domain' }, { id: 'auto_3', type: 'trade' }, { id: 'h4', type: 'hyperjump' }, { id: 'h5', type: 'local' }]) {
+      const a0 = G.hyperlaneColor(h, {});
+      const a1 = G.hyperlaneColor({ ...h, blocked: true }, {});
+      assert(alpha(a1) < alpha(a0), `阻断应对 ${h.type} 生效：${a0} → ${a1}`);
+    }
+    const gm = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'GalaxyMap.vue'), 'utf8');
+    assert(/ctxToggleHyperlaneBlocked/.test(gm) && /store\.updateHyperlane\(hl\.id, \{ blocked:/.test(gm), 'GalaxyMap 缺阻断的右键入口/写口');
+    assert(/标记为阻断/.test(gm), '右键菜单缺“标记为阻断”文案');
+    return `${alpha(base)} → ${alpha(blk)}`;
+  });
+
   check('i1 远景整批不画航道（群星全景没有线）；编辑态 / 悬停例外，画与命中同一份', () => {
     assert(typeof G.lanesVisibleAt === 'function', '缺 lanesVisibleAt（唯一实现）');
     assert(G.lanesVisibleAt(0.1, {}) === false, '远景应不画');

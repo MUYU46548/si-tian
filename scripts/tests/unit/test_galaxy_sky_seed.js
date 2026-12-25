@@ -99,6 +99,30 @@ async function main() {
     return `构图长度 ${a.length} 字节，两世界不同 / 同世界一致`;
   });
 
+  await check('s7 银河亮核 + 螺旋臂（星域视图1 ①）：spec 有 core/arms、确定性、绘制端消费', () => {
+    const sp = sky.galaxySkySpec(sky.skySeedFor('world_A'));
+    assert(sp.core && sp.core.x === 0.5 && sp.core.y === 0.5, '缺中心亮核 core（应在资产正中 = 世界原点）');
+    assert(sp.core.radius > 0 && sp.core.rx > sp.core.ry, 'core 半径 / 压扁盘应合法');
+    assert(Array.isArray(sp.arms) && sp.arms.length >= 2 && sp.arms.length <= 3, `应有 2~3 条螺旋臂，实测 ${sp.arms && sp.arms.length}`);
+    for (const arm of sp.arms) {
+      assert(Array.isArray(arm.blobs) && arm.blobs.length >= 25, '旋臂柔团太少（画不出螺旋臂）');
+      // 臂要真的绕：角度跨度够大（对数螺线）
+      let minA = 9, maxA = -9;
+      for (const b of arm.blobs) {
+        const a = Math.atan2((b.y - 0.5) / 0.58, b.x - 0.5);
+        minA = Math.min(minA, a); maxA = Math.max(maxA, a);
+      }
+      assert(maxA - minA > 1.2, `旋臂角度跨度只有 ${(maxA - minA).toFixed(2)} rad，不像螺旋`);
+      for (const b of arm.blobs) {
+        assert(b.alpha > 0 && b.alpha < 0.2, '柔团 alpha 应在低档（不抢星点）');
+      }
+    }
+    const src = readText(SKY);
+    assert(/spec\.core && Array\.isArray\(spec\.arms\)/.test(src), 'paintSkyAsset 没消费 spec.core/spec.arms');
+    assert(/const cg = ctx\.createRadialGradient\(0, 0, 0, 0, 0, gc\.radius \* S\)/.test(src), '缺亮核径向渐变');
+    return `${sp.core.radius} 核 / ${sp.arms.length} 臂 × ${sp.arms[0].blobs.length} 团`;
+  });
+
   const failed = results.filter(r => !r.ok);
   for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.name}${r.detail ? '  —— ' + r.detail : ''}`);
   console.log(`\n=== 星域背景种子 ${results.length - failed.length}/${results.length} 通过 ===`);

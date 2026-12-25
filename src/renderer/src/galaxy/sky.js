@@ -123,7 +123,39 @@ export function galaxySkySpec(seed = DEFAULT_SKY_SEED) {
       width: range(0.012, 0.05), alpha: range(0.05, 0.15),
     });
   }
-  return { stars, nebulas, galaxies, dust };
+
+  // 2026-12-25 ① 尾巴：**银河亮核 + 螺旋臂**（群星 `星域视图1` ①：银河是盘 + 螺旋臂，中心有亮核）。
+  // 背景资产是正方形铺到 GALAXY_SKY_RECT（中心 = 世界原点）→ 核放正中，旋臂从核外绕到 ~0.34
+  // 归一化半径（≈1088 世界单位，比 4 星域的环半径 630 更外，远景才看得出"盘"）。
+  // 每个世界的旋臂朝向/条数由 seed 决定（确定性，同世界同一片天）。
+  const armCount = 2 + int(2);                       // 2~3 条臂
+  const armPhase0 = range(0, Math.PI * 2);
+  const arms = [];
+  for (let a = 0; a < armCount; a++) {
+    const phase = armPhase0 + (a * Math.PI * 2) / armCount;
+    const blobs = [];
+    const n = 30 + int(8);
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n;                       // 0..1：从内核到外缘
+      const rr = 0.05 + 0.29 * Math.pow(t, 0.85);
+      const ang = phase + 3.0 * Math.log(1 + 5.0 * t) + (r() - 0.5) * 0.10;
+      blobs.push({
+        x: 0.5 + Math.cos(ang) * rr,
+        y: 0.5 + Math.sin(ang) * rr * 0.58,          // 压扁 0.58 = 斜看的盘
+        r: 0.018 + 0.042 * t + (r() - 0.5) * 0.006,
+        alpha: 0.055 + 0.05 * (1 - t),
+      });
+    }
+    arms.push({ phase, blobs });
+  }
+  const core = {
+    x: 0.5, y: 0.5,
+    radius: 0.052,                                   // 亮核半径（≈166 世界单位）
+    rx: 0.20, ry: 0.115,                             // 盘光晕（椭圆，压扁 0.575）
+    halo: '#6f86c9', tint: '#ffe6b8',
+  };
+
+  return { stars, nebulas, galaxies, dust, core, arms };
 }
 
 /** 资产缓存：key = 像素边长 + 种子 */
@@ -172,6 +204,49 @@ export function paintSkyAsset(px = 1024, seed = DEFAULT_SKY_SEED) {
       ctx.fillStyle = g;
       ctx.fillRect(bx - br, by - br, br * 2, br * 2);
     }
+  }
+
+  // 2b) 银河亮核 + 螺旋臂（2026-12-25 ① 尾巴；群星 星域视图1 ①）
+  //     顺序：压扁的盘光晕（冷蓝）→ 沿对数螺线叠的柔团旋臂 → 中心暖白亮核。
+  if (spec.core && Array.isArray(spec.arms)) {
+    const gc = spec.core;
+    ctx.save();
+    ctx.translate(gc.x * S, gc.y * S);
+    // 盘光晕（压扁椭圆）
+    ctx.save();
+    ctx.scale(1, gc.ry / gc.rx);
+    const dg = ctx.createRadialGradient(0, 0, 0, 0, 0, gc.rx * S);
+    dg.addColorStop(0, hexAlpha(gc.halo, 0.30));
+    dg.addColorStop(0.45, hexAlpha(gc.halo, 0.14));
+    dg.addColorStop(1, hexAlpha(gc.halo, 0));
+    ctx.fillStyle = dg;
+    ctx.beginPath();
+    ctx.arc(0, 0, gc.rx * S, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    // 旋臂柔团
+    for (const arm of spec.arms) {
+      for (const b of arm.blobs) {
+        const bx = (b.x - gc.x) * S, by = (b.y - gc.y) * S, br = b.r * S;
+        const g = ctx.createRadialGradient(bx, by, 0, bx, by, br);
+        g.addColorStop(0, hexAlpha('#bcd2ff', b.alpha));
+        g.addColorStop(0.55, hexAlpha('#9db8f0', b.alpha * 0.45));
+        g.addColorStop(1, hexAlpha('#9db8f0', 0));
+        ctx.fillStyle = g;
+        ctx.fillRect(bx - br, by - br, br * 2, br * 2);
+      }
+    }
+    // 亮核（暖白）
+    const cg = ctx.createRadialGradient(0, 0, 0, 0, 0, gc.radius * S);
+    cg.addColorStop(0, hexAlpha('#fff4d8', 0.92));
+    cg.addColorStop(0.22, hexAlpha(gc.tint, 0.55));
+    cg.addColorStop(0.55, hexAlpha('#ffcf90', 0.16));
+    cg.addColorStop(1, hexAlpha('#ffcf90', 0));
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.arc(0, 0, gc.radius * S, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   // 3) 深远星系抹痕（极淡的斜椭圆光斑）

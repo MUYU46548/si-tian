@@ -75,11 +75,18 @@
     </div>
 
     <div class="sys3d-hud">
-      <div class="sys3d-title">{{ spec.star.name }} 恒星系 · 3D 观景</div>
+      <div class="sys3d-title">3D 观景</div>
       <div class="sys3d-sub">
         拖拽旋转 · 滚轮缩放（0.5x–6x） · P 暂停公转 · Esc 返回 2D
         <span class="sys3d-count">{{ countsText }}</span>
       </div>
+    </div>
+
+    <!-- 2026-12-25 ④：星系名移到底部横幅（群星 `星系视图1` ④：系统名在底部）；
+         星区名（司天=所属星域名）在名下一行：斜体 + 字距大 + 低饱和（群星 `星系视图2~4`）。 -->
+    <div class="sys3d-nameplate" data-testid="sys3d-nameplate">
+      <div class="sys3d-nameplate-name">{{ spec.star.name }} 恒星系</div>
+      <div v-if="spec.sectorName" class="sys3d-nameplate-sector">{{ spec.sectorName }}</div>
     </div>
 
     <div ref="fpsEl" class="sys3d-fps">-- fps</div>
@@ -922,19 +929,22 @@ function buildScene() {
   }
 
   for (const body of spec.bodies) {
-    // 轨道环（128 段折线，比圆环更省）
+    // 轨道环（128 段折线，比圆环更省）—— 2026-12-25 ④：改**多圈细虚线**（群星 `星系视图1` ①）。
+    // 闭合（k<=128，首尾同点）后用 Line + computeLineDistances()：LineDashedMaterial 靠
+    // lineDistance 属性切段，不调 computeLineDistances 会退化成实线（LineLoop 也不补末尾段）。
     const pts = [];
-    for (let k = 0; k < 128; k++) {
+    for (let k = 0; k <= 128; k++) {
       const a = (k / 128) * Math.PI * 2;
       pts.push(new THREE.Vector3(Math.cos(a) * body.orbit, 0, Math.sin(a) * body.orbit));
     }
     const orbitGeo = new THREE.BufferGeometry().setFromPoints(pts);
-    // 🔴 2026-11-25 提亮（0.32 → 0.5 + 换更亮的蓝）：
-    //    1px 的线在暗背景上 opacity 0.32 时，抗锯齿后的边缘像素只有 ~0.1 亮度，
-    //    肉眼读起来是"断断续续的脏线"而不是"细轨道"—— 用户说的"模糊"有一半是这条。
-    //    参考图 `星系视图1.png` 里轨道是**能看清是哪一圈**的淡线，不是几乎看不见。
-    const orbitMat = new THREE.LineBasicMaterial({ color: 0x6d84a8, transparent: true, opacity: 0.5 });
-    scene.add(new THREE.LineLoop(track(orbitGeo), track(orbitMat)));
+    const orbitMat = new THREE.LineDashedMaterial({
+      color: 0x6d84a8, transparent: true, opacity: 0.5,
+      dashSize: 0.34, gapSize: 0.3, scale: 1,
+    });
+    const orbitLine = new THREE.Line(track(orbitGeo), track(orbitMat));
+    orbitLine.computeLineDistances();
+    scene.add(orbitLine);
 
     const pivot = new THREE.Object3D();
     pivot.rotation.y = body.phase;
@@ -1056,13 +1066,18 @@ function buildScene() {
       }
 
       const mPts = [];
-      for (let k = 0; k < 48; k++) {
+      for (let k = 0; k <= 48; k++) {
         const a = (k / 48) * Math.PI * 2;
         mPts.push(new THREE.Vector3(Math.cos(a) * moon.orbit, 0, Math.sin(a) * moon.orbit));
       }
       const mOrbitGeo = new THREE.BufferGeometry().setFromPoints(mPts);
-      const mOrbitMat = new THREE.LineBasicMaterial({ color: 0x8b949e, transparent: true, opacity: 0.18 });
-      holder.add(new THREE.LineLoop(track(mOrbitGeo), track(mOrbitMat)));
+      const mOrbitMat = new THREE.LineDashedMaterial({
+        color: 0x8b949e, transparent: true, opacity: 0.22,
+        dashSize: 0.12, gapSize: 0.12, scale: 1,
+      });
+      const mOrbitLine = new THREE.Line(track(mOrbitGeo), track(mOrbitMat));
+      mOrbitLine.computeLineDistances();
+      holder.add(mOrbitLine);
       moonPivots.push({ pivot: mp, speed: moon.speed, mesh: mMesh, spin: moon.spin || 0.3 });
     }
 
@@ -1579,6 +1594,18 @@ defineExpose({
 .sys3d-title { font-size: 15px; font-weight: 600; letter-spacing: 0.04em; }
 .sys3d-sub { margin-top: 4px; font-size: 11px; color: #8b98b3; }
 .sys3d-count { margin-left: 8px; color: #6f7d99; }
+.sys3d-nameplate {
+  position: absolute; left: 50%; bottom: 18px;
+  transform: translateX(-50%);
+  text-align: center;
+  pointer-events: none;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.95);
+}
+.sys3d-nameplate-name { font-size: 18px; font-weight: 600; letter-spacing: 0.14em; color: #e6edf9; }
+.sys3d-nameplate-sector {
+  margin-top: 3px; font-size: 12px; font-style: italic;
+  letter-spacing: 0.22em; color: #8b98b3;
+}
 .sys3d-fps {
   position: absolute; top: 14px; right: 16px;
   font: 11px/1 ui-monospace, monospace;
@@ -1598,7 +1625,7 @@ defineExpose({
 }
 .sys3d-close:hover { background: rgba(30, 42, 64, 0.92); }
 .sys3d-status {
-  position: absolute; left: 50%; bottom: 22px;
+  position: absolute; left: 50%; bottom: 68px;
   transform: translateX(-50%);
   font-size: 12px; color: #8b98b3;
   pointer-events: none;

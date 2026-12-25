@@ -440,29 +440,43 @@ export function factionBorders({ domainNodes, galaxyNodes, overrides } = {}) {
  * ⚠️ 判据（`unit/test_galaxy_layout.js` e1）跟着改：不再要求"四色互不相同"，
  *    改守"自动与跨域同族青、跳跃紫、用户绿，且四者两两可区分（同族靠明暗+虚线区分）"。
  */
+/** rgba() 字符串按比例压 alpha（阻断航道用；解析不了就原样返回） */
+function dimRgba(rgba, k) {
+  const m = /^rgba?\(([^)]+)\)$/i.exec(String(rgba || '').trim());
+  if (!m) return rgba;
+  const p = m[1].split(',').map((s) => s.trim());
+  if (p.length < 4) return rgba;
+  const a = Number(p[3]);
+  if (!Number.isFinite(a)) return rgba;
+  return `rgba(${p[0]}, ${p[1]}, ${p[2]}, ${Math.max(0.05, a * k).toFixed(3)})`;
+}
+
 export function hyperlaneColor(h, opts = {}) {
   const isDark = opts.isDark !== false;
   const hovered = !!opts.hovered;
   const isUserCreated = !String(h && h.id || '').startsWith('auto_');
+  let out;
   if (h && h.type === 'trade') {
     // 贸易路线（2026-12-25）：与航道同族青，靠**细虚线**区分（线型在 `hyperlaneStroke`）
-    return hovered ? 'rgba(170, 240, 250, 0.95)'
+    out = hovered ? 'rgba(170, 240, 250, 0.95)'
       : (isDark ? 'rgba(110, 205, 225, 0.70)' : 'rgba(40, 110, 125, 0.5)');
-  }
-  if (h && h.type === 'cross_domain') {
-    return hovered ? 'rgba(160, 235, 245, 0.95)'
+  } else if (h && h.type === 'cross_domain') {
+    out = hovered ? 'rgba(160, 235, 245, 0.95)'
       : (isDark ? 'rgba(96, 190, 205, 0.42)' : 'rgba(40, 110, 125, 0.45)');
-  }
-  if (h && h.type === 'hyperjump') {
-    return hovered ? 'rgba(214, 175, 255, 1.0)'
+  } else if (h && h.type === 'hyperjump') {
+    out = hovered ? 'rgba(214, 175, 255, 1.0)'
       : (isDark ? 'rgba(178, 136, 235, 0.8)' : 'rgba(110, 70, 190, 0.5)');
-  }
-  if (isUserCreated) {
-    return hovered ? 'rgba(120, 255, 210, 1.0)'
+  } else if (isUserCreated) {
+    out = hovered ? 'rgba(120, 255, 210, 1.0)'
       : (isDark ? 'rgba(100, 240, 180, 0.85)' : 'rgba(40, 170, 130, 0.55)');
+  } else {
+    out = hovered ? 'rgba(190, 250, 255, 1.0)'
+      : (isDark ? 'rgba(120, 214, 232, 0.62)' : 'rgba(50, 130, 150, 0.5)');
   }
-  return hovered ? 'rgba(190, 250, 255, 1.0)'
-    : (isDark ? 'rgba(120, 214, 232, 0.62)' : 'rgba(50, 130, 150, 0.5)');
+  // 2026-12-25 ① 尾巴：**被阻断/未探索的线更暗**（群星 `星链接线2/3`）—— 数据字段 `h.blocked`。
+  // 悬停时不压暗（编辑时要能看清点的是哪条）；画布/单系视图/导出共用这一份口径。
+  if (h && h.blocked && !hovered) return dimRgba(out, 0.38);
+  return out;
 }
 
 /**

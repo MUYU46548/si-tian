@@ -8,7 +8,7 @@
         </div>
         <p class="hint">
           <span v-if="!editMode">点击恒星进入 · 滚动缩放 · 拖拽空白处平移 · <b>“移动”工具下拖拽恒星或星域编辑坐标</b>（默认拖手模式防误触）</span>
-          <span v-else class="edit-hint">编辑模式：拖拽恒星间创建航道 · 右键航道删除 · 拖拽边界顶点编辑势力范围 · 点击空白取消</span>
+          <span v-else class="edit-hint">编辑模式：拖拽恒星间创建航道 · 右键航道可标阻断/删除 · 拖拽边界顶点编辑势力范围 · 点击空白取消</span>
         </p>
       </div>
       <div class="header-actions">
@@ -223,6 +223,12 @@ function openContextMenu(wx, wy, target) {
     items.push({ key: 'delete-node', label: '删除该节点', icon: 'trash', danger: true, action: ctxDeleteNode });
   }
   if (target?.type === 'hyperlane') {
+    items.push({
+      key: 'toggle-blocked',
+      label: target.hyperlane.blocked ? '恢复通行（取消阻断）' : '标记为阻断（线压暗）',
+      icon: target.hyperlane.blocked ? 'unlock' : 'lock',
+      action: ctxToggleHyperlaneBlocked,
+    });
     items.push({ key: 'delete-cp', label: '删除控制点', icon: 'scissors', action: ctxDeleteControlPoint });
     items.push({ key: 'delete-lane', label: '删除航道', icon: 'trash', danger: true, action: ctxDeleteHyperlane });
   }
@@ -251,6 +257,18 @@ function ctxDeleteHyperlane() {
   const hl = ctxTarget.value?.hyperlane;
   if (hl) {
     store.removeHyperlane(hl.id);
+    emit('dirty', true);
+    renderer.requestRender();
+  }
+  closeCtxMenu();
+}
+
+// 2026-12-25 ① 尾巴：航道“阻断”标记（编辑入口 = 右键航道；唯一写口仍是 store.updateHyperlane → 一条 undo）。
+// 取消时写 undefined（JSON 不落该键，守“空值不落盘”），不是 false。
+function ctxToggleHyperlaneBlocked() {
+  const hl = ctxTarget.value?.hyperlane;
+  if (hl) {
+    store.updateHyperlane(hl.id, { blocked: hl.blocked ? undefined : true });
     emit('dirty', true);
     renderer.requestRender();
   }
