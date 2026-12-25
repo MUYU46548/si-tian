@@ -5589,6 +5589,26 @@ export function createScenarioEditingModule(ctx) {
       colorOfPolity: (k) => POL_COLORS[k % POL_COLORS.length],
     });
 
+    // ── 地形注记（2026-12-25）：cells 这条世界生成路径原来写死 `terrainLabels: []`，
+    // 而地形推演那条路（synthesizeTerrainInto）早已在同一笔里用 `buildAutoTerrainLabels` 生成
+    // 山系 / 海域 / 平原注记 —— 于是真正在用的生成器产出的世界永远没有地名注记。
+    // 这里复用**同一份实现**、同一份“只补空”口径（`mergeAutoTerrainLabels`）：
+    // 用户认过的注记原样保留并占住那一种，旧地形留下的自动注记让位给这一版地形。
+    // 写进下面的 `afterBm` → 与地形/省/河同一条 undo 一起回退；`labels:false` = 旧行为空表。
+    let terrainLabelsAfter = [];
+    if (opts.labels !== false) {
+      try {
+        const beforeLabels = Array.isArray(bm.terrainLabels) ? bm.terrainLabels : [];
+        const gen = buildAutoTerrainLabels(payload.heightmap, {
+          seed,
+          seaLevel: Number(payload.heightmap.shoreline) || SEA_LEVEL,
+        });
+        terrainLabelsAfter = mergeAutoTerrainLabels(beforeLabels, gen.labels);
+      } catch (e) {
+        terrainLabelsAfter = [];
+      }
+    }
+
     // ── 河网（2026-12-03，用户："把 cells 作为唯一生成器" 的第一步）────────────────
     // 旧代码这里写 `rivers: []`，注释是"河网从 cells 地形重生成是后续一刀"—— 那一刀一直没落地，
     // 于是 cells 世界**一条河都没有**（示例实测：0 条，而 Voronoi 世界 949 条）。
@@ -5681,8 +5701,8 @@ export function createScenarioEditingModule(ctx) {
       // 河与地形同一笔：撤销时一起回退（`buildRiverNetwork` 的输入就是上面那份高度图）
       rivers: riversAfter,
       reliefCache: reliefCache || null,
-      // 旧地形注记同理：山系/海域/平原名还指着旧地形的坐标
-      terrainLabels: [],
+      // 地形注记与地形同一笔（山系/海域/平原；只补空，旧 auto 注记随地形一起换）
+      terrainLabels: terrainLabelsAfter,
       // 🔴 旧海岸环（landFeatures）是"高精度海岸"的唯一来源，新地图上叠着旧海岸 =
       //    「一张图套了好几种渲染」。城镇坐标同理，按新地形重算（不再留旧世界的坐标）。
       //    新海岸环来自同一批 cell 边（与省界同源），不再用高度图等值线。
@@ -5713,10 +5733,17 @@ export function createScenarioEditingModule(ctx) {
       ok: true,
       baseMapKey,
       scenarioId,
-      stats: { ...payload.meta, settlements: settlementStats, roads: roadStats },
+      stats: {
+        ...payload.meta,
+        settlements: settlementStats,
+        roads: roadStats,
+        terrainLabels: terrainLabelsAfter.length,
+      },
       message: `已生成 ${payload.meta.provinces - ((payload.meta.seaZones && payload.meta.seaZones.total) || 0)} 省`
         + `${payload.meta.seaZones && payload.meta.seaZones.total ? ` + ${payload.meta.seaZones.total} 海区（近海 ${payload.meta.seaZones.coastal} / 内海 ${payload.meta.seaZones.inland} / 远海 ${payload.meta.seaZones.open}）` : ''}`
-        + ` / ${payload.meta.polities} 势力（一条 Ctrl+Z 可撤回）`,
+        + ` / ${payload.meta.polities} 势力`
+        + `${terrainLabelsAfter.length ? ` / 地形注记 ${terrainLabelsAfter.length} 条` : ''}`
+        + `（一条 Ctrl+Z 可撤回）`,
     };
   }
 

@@ -241,6 +241,24 @@ function makeHm() {
     return 'detectRidges / smoothPolyline 同一份';
   });
 
+  // 2026-12-25：cells 这条真正的世界生成入口一直写死 terrainLabels: []，
+  // 只有旧的地形推演（synthesizeTerrainInto）会出注记 —— 生成出来的世界山系/海域/平原全没名字。
+  check('g5 cells 生成器：generateCellsProvinces 也出地形注记（同一份实现 + 同一条 undo）', () => {
+    const src = fs.readFileSync(path2('store/geodataModules/scenarioEditing.js'), 'utf8').replace(/\r\n/g, '\n');
+    const fnAt = src.indexOf('function generateCellsProvinces(');
+    assert(fnAt >= 0, '找不到 generateCellsProvinces（唯一世界生成器被改名了？）');
+    const rest = src.slice(fnAt);
+    const nextAt = rest.indexOf('\n  function ', 2);
+    const seg = nextAt > 0 ? rest.slice(0, nextAt) : rest;
+    assert(!/^\s*terrainLabels:\s*\[\],?\s*$/m.test(seg), 'cells 生成仍写死 terrainLabels: []（注记永远是空）');
+    assert(/buildAutoTerrainLabels\(payload\.heightmap/.test(seg), 'cells 生成没从本次高度图生注记（可能另写了一套）');
+    assert(/mergeAutoTerrainLabels\(beforeLabels,\s*gen\.labels\)/.test(seg), '没用 mergeAutoTerrainLabels 做“只补空”合并');
+    assert(/terrainLabels:\s*terrainLabelsAfter/.test(seg), 'afterBm 没把注记写进去（落盘/撤销都拿不到）');
+    assert(/undo:[\s\S]*?beforeBm[\s\S]*?redo:[\s\S]*?afterBm/.test(seg), 'undo/redo 没走 beforeBm/afterBm（注记不在同一条 undo 里）');
+    assert(/opts\.labels\s*!==\s*false/.test(seg), '没有 labels:false 旧行为开关');
+    return 'buildAutoTerrainLabels + mergeAutoTerrainLabels + afterBm（一条 undo）';
+  });
+
   // ── 汇总 ────────────────────────────────────────────────────────────────
   const pass = results.filter((r) => r.ok).length;
   for (const r of results) {

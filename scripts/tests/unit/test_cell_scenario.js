@@ -72,7 +72,8 @@ async function main() {
   const fixSpec = (src) => src.replace(/from '(\.{1,2}\/[^']+)'/g,
     (all, spec) => (spec.endsWith('.js') ? all : `from '${spec}.js'`));
   // 2026-12-23：terrain.js 现在 import '../terrainErosion.js'（可选侵蚀层）——它的传递依赖也要搬
-  const queue = ['heightMath.js', 'lakes.js', 'cultureDerive.js', 'terrainErosion.js', 'popThemeDefs.js'];
+  const queue = ['heightMath.js', 'lakes.js', 'cultureDerive.js', 'terrainErosion.js', 'popThemeDefs.js',
+    'terrainLabels.js'];
   const done = new Set();
   while (queue.length) {
     const f = queue.pop().replace(/\\/g, '/');
@@ -96,6 +97,7 @@ async function main() {
   const { buildProvinceBorders, buildProvinceRings, buildCoastRings } = await import(pathToFileURL(path.join(TMP, 'provinceGen', 'borders.js')).href);
   const { provinceAdjacency, growPolities } = await import(pathToFileURL(path.join(TMP, 'provinceGen', 'polities.js')).href);
   const { buildScenarioPayload } = await import(pathToFileURL(path.join(TMP, 'provinceGen', 'scenario.js')).href);
+  const { buildAutoTerrainLabels } = await import(pathToFileURL(path.join(TMP, 'terrainLabels.js')).href);
 
   const cells = buildCells({ width: 320, height: 200, spacing: 8, jitter: 0.9, rng: mulberry32(7) });
   const terrain = buildTerrain(cells, { seed: 7, landRatio: 0.45 });
@@ -303,6 +305,21 @@ async function main() {
     assert(withCulture === payload.terrain.length,
       `只有 ${withCulture}/${payload.terrain.length} 个省拿到文化 —— 形心落海的省没有被兜住`);
     return `${withCulture}/${payload.terrain.length} 省有文化`;
+  });
+
+  // 2026-12-25：cells 生成器的地形注记（store 接线那一侧由 test_terrain_labels g5 守；
+  // 这里验 cells 真实产出的 heightmap 喂给 buildAutoTerrainLabels 真能出注记，不是空转）。
+  check('s13 地形注记：cells 高度图能出注记（山系/海域/平原，名字/几何齐全）', () => {
+    const auto = buildAutoTerrainLabels(payload.heightmap, { seed: 7, seaLevel: payload.heightmap.shoreline });
+    assert(Array.isArray(auto.labels) && auto.labels.length > 0,
+      `cells 高度图生不出注记：0 条（stats=${JSON.stringify(auto.stats)}）`);
+    assert(auto.stats.seas > 0, '没有海域注记（图边水域连通块应出 sea 条）');
+    for (const lb of auto.labels) {
+      assert(['range', 'sea', 'plain'].includes(lb.kind), `注记 kind 非法：${lb.kind}`);
+      assert(typeof lb.name === 'string' && lb.name.length > 0, '注记没有名字');
+      assert(Array.isArray(lb.points) && lb.points.length >= (lb.kind === 'plain' ? 1 : 2), `${lb.kind} 注记几何不足`);
+    }
+    return `${auto.labels.length} 条（山 ${auto.stats.ranges} / 海 ${auto.stats.seas} / 原 ${auto.stats.plains}）`;
   });
 
   const failed = results.filter((r) => !r.ok);
