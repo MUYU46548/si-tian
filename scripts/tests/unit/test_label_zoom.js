@@ -31,7 +31,7 @@ async function main() {
     + Buffer.from(fs.readFileSync(SRC, 'utf8'), 'utf8').toString('base64'));
   const {
     ZOOM_DETAILS, ZOOM_DETAIL_THRESHOLDS, DETAIL_CAPS,
-    rawZoomDetail, zoomDetail, detailCaps, burgCapFor, labelFontScale,
+    rawZoomDetail, zoomDetail, detailCaps, burgCapFor, capitalStarVisible, labelFontScale,
   } = mod;
   // C5（2026-10-29）：道路分级渐显与标签**同一套档位**（routeDensity 无 import → data: URL 可直接载）
   const rd = await import('data:text/javascript;base64,'
@@ -174,6 +174,32 @@ async function main() {
     // 缺 tier（旧调用/测试夹具）→ 不画，不把首都漏回全图
     eq(burgCapFor('mid', undefined), -1, '缺 tier 保守回 -1');
     return 'polity/abbr=-1；province: mid 0 / near 1 / close 2';
+  });
+
+  check('z8 首都星标：auto 远档/整图隐、近档显；always/never 可覆盖（2026-12-25 用户口径）', () => {
+    eq(capitalStarVisible('auto', 'far'), false, 'auto far');
+    eq(capitalStarVisible('auto', 'mid'), false, 'auto mid（整图）');
+    eq(capitalStarVisible('auto', 'near'), true, 'auto near');
+    eq(capitalStarVisible('auto', 'close'), true, 'auto close');
+    eq(capitalStarVisible('always', 'far'), true, 'always far');
+    eq(capitalStarVisible('never', 'close'), false, 'never close');
+    eq(capitalStarVisible(undefined, 'far'), false, '缺 mode 当 auto');
+    return 'auto: far/mid 隐、near/close 显；always/never 覆盖';
+  });
+
+  check('z9 接线：设置里有“首都星标”、画布读设置并传给星标绘制、桥标记不再画', () => {
+    const map = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'ScenarioMap.vue'), 'utf8');
+    const panel = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'SettingsPanel.vue'), 'utf8');
+    const feat = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'layers', 'features.js'), 'utf8');
+    assert(/data-testid="setting-capital-stars"/.test(panel) && /capitalStars:\s*'auto'/.test(panel),
+      '设置面板缺“首都星标”选项或默认不是 auto');
+    assert(/notifySettingsChanged\(\);/.test(panel.slice(panel.indexOf('function saveSettings()'), panel.indexOf('function saveSettings()') + 600)),
+      'saveSettings 没通知订阅方（设置切换不立刻生效）');
+    assert(/useCapitalStarsMode\(\)/.test(map) && /hideCapitalStars:/.test(map) && /capitalStarVisible\(/.test(map),
+      'ScenarioMap 没接首都星标设置/判定');
+    assert(/view\.hideCapitalStars === true/.test(feat), 'features.js 星标绘制没接 hideCapitalStars');
+    assert(!/r\.bridges/.test(feat), 'features.js 还在画桥标记（白色筷子）');
+    return '设置项 + 画布接线 + 桥标记停画';
   });
 
   for (const r of results) console.log(`${r.ok ? '✅' : '❌'} ${r.name}${r.detail ? ' — ' + r.detail : ''}`);

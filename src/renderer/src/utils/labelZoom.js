@@ -127,6 +127,19 @@ export function burgCapFor(detail, tier) {
 }
 
 /**
+ * 首都**星标**（图标，不是名字）在画布上是否显示（2026-12-25 用户：远档默认隐藏，设置中可调整）。
+ *   · mode = 'auto'（默认）：远档/整图（far / mid）隐藏，缩到 near / close 才显示；
+ *   · mode = 'always'：任何缩放都显示；
+ *   · mode = 'never'：一律不显示。
+ * 只有画布交互视图走这个判定；导出/快照（`view.hideCapitalStars` 未设）保持原样全画。
+ */
+export function capitalStarVisible(mode, detail) {
+  if (mode === 'always') return true;
+  if (mode === 'never') return false;
+  return detail === 'near' || detail === 'close';
+}
+
+/**
  * 字号系数：放大时**小幅**变大（不是按比例放大 —— 那会把画布撑爆）。
  *
  * 基准 ratio=0.6（near 上沿）→ 1.00；ratio=0.1（放大 6 倍）→ ≈1.38；ratio=0.02 → 上限 1.75。

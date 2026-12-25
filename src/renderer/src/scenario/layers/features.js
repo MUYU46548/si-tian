@@ -85,22 +85,6 @@ export function drawRoutesLayer(c, view) {
   // 档位节流（C5）：496 条路/航路整图可见时会糊成一张网 —— 判据在 `utils/routeDensity.js`
   const detail = view.labelDetail();
   const arterialLen = view.arterialLengthThreshold(list, detail);
-  // 桥标记要沿道路方向转：取道路折线上离桥最近的线段方向（世界坐标）
-  const tangentAt = (pts, x, y) => {
-    let best = Infinity, tx = 1, ty = 0;
-    for (let i = 1; i < pts.length; i++) {
-      const ax = pts[i - 1].x, ay = pts[i - 1].y, bx = pts[i].x, by = pts[i].y;
-      const dx = bx - ax, dy = by - ay;
-      const l2 = dx * dx + dy * dy;
-      let t = l2 > 0 ? ((x - ax) * dx + (y - ay) * dy) / l2 : 0;
-      t = t < 0 ? 0 : (t > 1 ? 1 : t);
-      const qx = ax + dx * t, qy = ay + dy * t;
-      const d2 = (x - qx) * (x - qx) + (y - qy) * (y - qy);
-      if (d2 < best) { best = d2; const ln = Math.hypot(dx, dy) || 1; tx = dx / ln; ty = dy / ln; }
-    }
-    return [tx, ty];
-  };
-
   c.save();
   c.lineCap = 'round';
   c.lineJoin = 'round';
@@ -158,37 +142,9 @@ export function drawRoutesLayer(c, view) {
       }
       c.stroke();
     }
-    // ── 桥 / 渡口标记（2026-12-23）────────────────────────────────────────────
-    // 桥：道路过河处（roads.js 记下 terrain.river 连续格中点）两条垂直于道路的短横杠；
-    // 渡口：海路两端岸格画锚标（`anchor` 图标，canvasIcon 矢量）。尺寸走 view.px = 屏幕恒定。
-    if (r.bridges && r.bridges.length) {
-      const half = view.px(3.4), gap = view.px(1.4), lw = view.px(1.6);
-      c.save();
-      c.setLineDash([]);
-      c.lineCap = 'round';
-      for (const b of r.bridges) {
-        if (b.x < minX || b.x > maxX || b.y < minY || b.y > maxY) continue;
-        const [tx, ty] = tangentAt(pts, b.x, b.y);
-        const nx = -ty, ny = tx;
-        for (const off of [-gap, gap]) {
-          const cx = b.x + tx * off, cy = b.y + ty * off;
-          // 深色底衬再画奶油白：蓝河面上也读得出来
-          c.strokeStyle = 'rgba(38, 22, 10, 0.55)';
-          c.lineWidth = lw * 2.4;
-          c.beginPath();
-          c.moveTo(cx - nx * half, cy - ny * half);
-          c.lineTo(cx + nx * half, cy + ny * half);
-          c.stroke();
-          c.strokeStyle = 'rgba(255, 246, 218, 0.96)';
-          c.lineWidth = lw;
-          c.beginPath();
-          c.moveTo(cx - nx * half, cy - ny * half);
-          c.lineTo(cx + nx * half, cy + ny * half);
-          c.stroke();
-        }
-      }
-      c.restore();
-    }
+    // 2026-12-25（用户：“那些白色筷子是桥吗？丑爆了，哪怕不画出来都比画出来好”）：
+    // 桥标记（道路过河处两条白色短横杠）不再绘制；`route.bridges` 数据保留不动，
+    // 等以后有更好画法再说。渡口（锚标）照旧。
     if (r.ferries && r.ferries.length && typeof view.drawIconOrEmoji === 'function') {
       c.save();
       c.setLineDash([]);
@@ -712,6 +668,8 @@ export function drawBurgsLayer(c, view) {
   const starR = view.px(4.6);
   const hoverId = view.hoveredBurg ? view.hoveredBurg.id : null;
   const selectedId = view.selectedBurg ? view.selectedBurg.id : null;
+  // 2026-12-25：远档/整图默认隐藏首都星标（`view.hideCapitalStars`；快照/导出不传 → 照旧画）
+  const hideCapitalStars = view.hideCapitalStars === true;
 
   // 两趟绘制（普通城镇在下、首都在上）；不新建数组，避免渲染循环内分配
   for (let pass = 0; pass <= 1; pass++) {
@@ -719,6 +677,7 @@ export function drawBurgsLayer(c, view) {
       if ((b.capital ? 1 : 0) !== pass) continue;
       if (b.x < minX || b.x > maxX || b.y < minY || b.y > maxY) continue;
       if (pass === 1) {
+        if (hideCapitalStars) continue;
         drawCapitalStar(c, view, b.x, b.y, starR);
       } else {
         // 档位节流：far/mid 只留首都；near 只留人口 ≥20 的；close 全出

@@ -35,6 +35,7 @@ export function baseFrameArgsFrom(d) {
     selectedPolity: d.selectedPolity.value && d.selectedPolity.value.id,
     burgs: d.showBurgs.value,
     selectedBurg: d.selectedBurg.value && d.selectedBurg.value.id,
+    capitalStars: d.capitalStars ? d.capitalStars.value : '',
     // selectedProvince 不进基帧：选中高亮已拆到 `drawProvinceSelectionLayer`，每帧画在材质之上。
     // 留在键里会让“点一下省”重建基帧（2× 材质 + 首贴），用户体感每次选中卡五秒。
   };

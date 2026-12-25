@@ -259,7 +259,7 @@ const read = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
     return `searoutes ${seas.length}（同陆块沿海 ${same} / 跨陆块 ${seas.length - same}）`;
   });
 
-  check('r10 桥/渡口标记：桥在过河格、渡口在海路两端岸格、渲染层真的画了', () => {
+  check('r10 桥/渡口标记：桥数据在过河格、渡口在海路两端岸格；桥不再绘制、渡口照画', () => {
     assert(res.stats.bridges > 0, `小图没有桥标记（bridges=${res.stats.bridges}）`);
     const seas = routes.filter((r) => r.group === 'searoutes');
     assert(res.stats.ferries === seas.length * 2,
@@ -282,8 +282,10 @@ const read = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
       }
     }
     const feat = read(path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'layers', 'features.js'));
-    assert(/r\.bridges/.test(feat) && /r\.ferries/.test(feat) && /tangentAt\(/.test(feat),
-      'features.js drawRoutesLayer 没画桥/渡口标记');
+    assert(/r\.ferries/.test(feat), 'features.js drawRoutesLayer 没画渡口标记');
+    // 2026-12-25（用户：“那些白色筷子是桥吗？丑爆了，哪怕不画出来都比画出来好”）：桥标记不再绘制
+    assert(!/r\.bridges/.test(feat) && !/tangentAt\(/.test(feat),
+      'features.js 还在画桥标记（白色筷子）；用户口径是不画');
     return `bridges ${res.stats.bridges} / ferries ${res.stats.ferries}（海路 ${seas.length}）`;
   });
 

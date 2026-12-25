@@ -104,6 +104,18 @@
 
           <div class="setting-item">
             <div class="setting-info">
+              <span class="setting-name">首都星标</span>
+              <span class="setting-desc">地图上首都的星标：自动 = 缩到整图/远档时隐藏，放大到近档才显示</span>
+            </div>
+            <select class="setting-input" v-model="settings.capitalStars" data-testid="setting-capital-stars" @change="saveSettings">
+              <option value="auto">自动（近档才显示）</option>
+              <option value="always">始终显示</option>
+              <option value="never">始终隐藏</option>
+            </select>
+          </div>
+
+          <div class="setting-item">
+            <div class="setting-info">
               <span class="setting-name">纹理填充</span>
               <span class="setting-desc">省份使用纹理而非纯色填充</span>
             </div>
@@ -912,6 +924,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   useTextures: true,
   vaultWatcher: true,
   autoSaveDelay: 800,
+  capitalStars: 'auto',
 });
 
 const settings = ref({ ...DEFAULT_SETTINGS });
@@ -1005,6 +1018,8 @@ function saveSettings() {
   } catch (e) {
     console.warn('Failed to save settings:', e);
   }
+  // 2026-12-25：通知画布等订阅方重读设置（如“首都星标”切换要立刻生效）
+  notifySettingsChanged();
 }
 
 async function loadWindowMode() {

@@ -1183,7 +1183,7 @@ import { createEraFade } from '../scenario/interaction/eraFade';
 // 颜色混合（唯一实现）：A2 的过渡色与“无主省 = 纸面底色 + 群系淡调”共用
 import { useScenarioExport } from '../composables/useScenarioExport';
 import { usePromptDialog } from '../composables/usePromptDialog';
-import { useProvinceBrush } from '../composables/useProvinceBrush';
+import { useProvinceBrush } from '../composables/useProvinceBrush'; import { useCapitalStarsMode } from '../composables/capitalStarsPref';
 import { simplifyClosedTrace } from '../utils/regionTrace';
 // 自由绘制闭环净化（2026-10-22，第三刀）：自交/碎屑/一条线 不再原样落库
 import { sanitizeFreehandRing, explainFreehandRejection, selfIntersectionCount } from '../utils/freehandRing';
@@ -1201,7 +1201,7 @@ import { layoutTextAlongPath, slicePathAroundPoint, pathLength } from '../utils/
 // 文字避让（2026-10-26）：四档标签（势力/省/城镇/河）共用一次排布 —— 纯函数，画布与导出同源
 import { layoutLabels, AREA_LABEL_PLACEMENTS } from '../utils/labelLayout';
 // 缩放 → 详略档位 / 字号（2026-10-27）：Paradox 式“缩小只看势力名、放大出省名”的唯一判定
-import { zoomDetail, detailCaps, labelFontScale } from '../utils/labelZoom';
+import { zoomDetail, detailCaps, labelFontScale, capitalStarVisible } from '../utils/labelZoom';
 // 文字层样式单源（用户地名 / 标记名 / 城镇名 / 河流名）—— 画布与 SVG 导出共用同一份
 import {
   scenarioLabelTextStyle, markerLabelTextStyle, burgLabelTextStyle, riverLabelTextStyle,
@@ -1569,7 +1569,7 @@ const fmgOpen = ref(false);
 // 落库走 store 的 `applyTerrainLabels`（整表一条 undo）。
 const terrainLabelsOpen = ref(false);
 /** 与“自动地名”分开：FMG 的英文城镇名可以关，山系名是自己的数据、默认开 */
-const showTerrainNames = ref(true); const showSeaBorders = ref(true);
+const showTerrainNames = ref(true); const showSeaBorders = ref(true); const capitalStarsMode = useCapitalStarsMode();
 
 // ── D3 手绘（2026-10-27）：山系/海域拖一条线、平原点一个点 ──────────────────
 // 为什么几何采集放这里而不是面板里：只有画布知道相机与屏幕→世界的换算，
@@ -4152,7 +4152,7 @@ function buildLayerView(opts) {
     showProvinceNames: showProvinceNames.value,
     showBurgs: showBurgs.value,
     showNamedProvincesOnly: showNamedProvincesOnly.value,
-    showTerrainNames: showTerrainNames.value, showSeaBorders: showSeaBorders.value,
+    showTerrainNames: showTerrainNames.value, showSeaBorders: showSeaBorders.value, hideCapitalStars: !(opts && opts.snapshot) && !capitalStarVisible(capitalStarsMode.value, labelDetailNow()),
     showRiverBase: showRiverBase.value,
     GRID_STEP,
     SEA_EDGE,
@@ -4296,7 +4296,7 @@ scenarioRenderLayers.register({
 /** 基帧的数据键 + 相机（`ensureStrokeBaseFrame` 的唯一入口参数；拼装见 `scenario/p0Drag.js`） */
 const baseDeps = {
   base: null, build: buildStrokeBase, end: endStrokeBase, blit: blitStrokeBase, cameraX, cameraY, cameraScale, baseMapKey, baseMap, rawTerrain: () => rawTerrain(), selectedScenario, tlEra, tlDate,
-  rasterLayer, reliefOn: () => reliefOn(), showBiomes, showBorders, showRiverBase, showRiverAuto, tlDiffMode, colorMode, showRoutes, showPlaceNames, autoRivers, riverSmooth, riverSmoothRadius, riverSmoothPasses, selectedPolity, showBurgs, selectedBurg, selectedProvince,
+  rasterLayer, reliefOn: () => reliefOn(), showBiomes, showBorders, showRiverBase, showRiverAuto, tlDiffMode, colorMode, showRoutes, showPlaceNames, autoRivers, riverSmooth, riverSmoothRadius, riverSmoothPasses, selectedPolity, showBurgs, selectedBurg, selectedProvince, capitalStars: capitalStarsMode,
 };
 function baseFrameArgs() {
   baseDeps.base = strokeBase;
@@ -4794,7 +4794,7 @@ onUnmounted(() => {
   rasterCache.clear();
 });
 // ⚠️ `riverSource` / `terrainShade` / `terrainShadeStrength` / `terrainRelief` 必须在这里 —— 漏了就是"下拉改了画布没反应"（test_69 抓到过 `diffPixels: 0`）。
-watch([rasterLayer, showRivers, riverSource, showRoutes, colorMode, showBiomes, showBorders, showLabels, showPlaceNames, showPolityLabels, showProvinceNames, showTerrainNames, showSeaBorders, terrainShade, terrainShadeStrength, terrainRelief], () => render());
+watch([rasterLayer, showRivers, riverSource, showRoutes, colorMode, showBiomes, showBorders, showLabels, showPlaceNames, showPolityLabels, showProvinceNames, showTerrainNames, showSeaBorders, capitalStarsMode, terrainShade, terrainShadeStrength, terrainRelief], () => render());
 // 数据/剧本/图层一变就解冻 plan（只平移才冻结；见 scenario/p0Drag.js）。
 watch([baseMap, selectedScenario, tlEra, tlDate, showPolityLabels, showProvinceNames, showLabels], () => {
   cameraSettle.unfreeze();
