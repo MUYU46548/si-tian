@@ -259,6 +259,27 @@ function makeHm() {
     return 'buildAutoTerrainLabels + mergeAutoTerrainLabels + afterBm（一条 undo）';
   });
 
+  // 2026-12-25（用户：地形名太喧宾夺主；这个缩放级别除了海洋都不显示）
+  // mid（整图档）只留海名；山系/平原只在 near/close 画；占位框也只占“会画”的那类
+  check('g6 档位闸门：drawTerrain 按 kind 过滤（mid 只海名）+ 占位框同档', () => {
+    const labels = fs.readFileSync(path2('scenario/layers/labels.js'), 'utf8').replace(/\r\n/g, '\n');
+    const fnAt = labels.indexOf('function drawTerrain(c, view)');
+    assert(fnAt >= 0, '找不到 drawTerrain');
+    const seg = labels.slice(fnAt, fnAt + 1800);
+    assert(/const caps = detailCaps\(view\.labelDetail\(\)\)/.test(seg), 'drawTerrain 没按档位取 caps');
+    assert(/kind === 'sea' \? !caps\.seaNames : !caps\.terrainNames/.test(seg),
+      'drawTerrain 没按 kind 过滤（mid 会把山系/平原一起画出来）');
+    assert(/caps\.terrainNames \|\| caps\.seaNames/.test(labels), '占位框条件没放宽到 seaNames');
+    assert(/terrainReserveBoxes\(view, scaleStyle\(terrainLabelTextStyle\(\), fontScale\), toScreen, caps\)/.test(labels),
+      '占位框没按 caps 过滤（隐藏的陆地形名仍占位）');
+    const zoom = fs.readFileSync(path2('utils/labelZoom.js'), 'utf8').replace(/\r\n/g, '\n');
+    assert(/mid: Object\.freeze\(\{ burgs: 0, rivers: -1, terrainNames: false, seaNames: true \}\)/.test(zoom),
+      'labelZoom mid 档不是“只留海名”');
+    assert(/far: Object\.freeze\(\{ burgs: -1, rivers: -1, terrainNames: false, seaNames: false \}\)/.test(zoom),
+      'labelZoom far 档应一个地形名都不画');
+    return 'mid=只海名 / near+close=全画 / far=不画';
+  });
+
   // ── 汇总 ────────────────────────────────────────────────────────────────
   const pass = results.filter((r) => r.ok).length;
   for (const r of results) {

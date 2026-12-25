@@ -55,20 +55,25 @@ async function main() {
     return 'close/near/mid/far 边界正确（含 1.62 → mid），脏输入回落 mid';
   });
 
-  check('z2 档位表：far 只剩势力名（城镇/河流/地形注记全隐）', () => {
+  check('z2 档位表：far 只剩势力名；mid 只留海名（陆地形名不画）；near/close 才全画', () => {
     assert(DETAIL_CAPS.far.burgs === -1, 'far 城镇应为 -1');
     assert(DETAIL_CAPS.far.rivers === -1, 'far 河流应为 -1');
     eq(DETAIL_CAPS.far.terrainNames, false, 'far 地形注记');
-    // mid：整图可见 → 首都 + 地形注记，但不出河名
+    eq(DETAIL_CAPS.far.seaNames, false, 'far 海名');
+    // mid：整图可见 → 只留海名；山系/平原不画（2026-12-25 用户：这个缩放级别除了海洋都不显示）
     eq(DETAIL_CAPS.mid.burgs, 0, 'mid 只首都');
     eq(DETAIL_CAPS.mid.rivers, -1, 'mid 不出河名');
-    eq(DETAIL_CAPS.mid.terrainNames, true, 'mid 地形注记在');
+    eq(DETAIL_CAPS.mid.terrainNames, false, 'mid 陆地形注记不画');
+    eq(DETAIL_CAPS.mid.seaNames, true, 'mid 海名保留');
     // near / close 逐级放开（单调：放大只会更多，不会更少）
     assert(DETAIL_CAPS.near.burgs >= DETAIL_CAPS.mid.burgs, 'near 城镇不少于 mid');
     assert(DETAIL_CAPS.close.burgs >= DETAIL_CAPS.near.burgs, 'close 城镇不少于 near');
     assert(DETAIL_CAPS.near.rivers >= DETAIL_CAPS.mid.rivers, 'near 河流不少于 mid');
     assert(DETAIL_CAPS.close.rivers >= DETAIL_CAPS.near.rivers, 'close 河流不少于 near');
     eq(DETAIL_CAPS.close.terrainNames, true, 'close 地形注记');
+    eq(DETAIL_CAPS.close.seaNames, true, 'close 海名');
+    eq(DETAIL_CAPS.near.terrainNames, true, 'near 陆地形注记');
+    eq(DETAIL_CAPS.near.seaNames, true, 'near 海名');
     return `far={${DETAIL_CAPS.far.burgs},${DETAIL_CAPS.far.rivers},${DETAIL_CAPS.far.terrainNames}} `
       + `close={${DETAIL_CAPS.close.burgs},${DETAIL_CAPS.close.rivers}}`;
   });

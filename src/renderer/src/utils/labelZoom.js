@@ -52,13 +52,18 @@ export const ZOOM_DETAIL_THRESHOLDS = Object.freeze({
  * 档位 → 各文字层的上限。
  *   · `burgs`：BURG_TIERS 数值（0=只首都 / 1=首都+人口前 40 / 2=全部）；**-1 = 不标**
  *   · `rivers`：河名档（0=出版档前 12 / 1=前 30 / 2=全部）；**-1 = 不标**
- *   · `terrainNames`：地形注记（山系/海域/平原）是否显示
+ *   · `terrainNames`：**陆地**地形注记（山系/平原）是否显示
+ *   · `seaNames`：**海名**是否显示
+ *   ⚠️ 2026-12-25（用户：“地形名会不会太喧宾夺主了？这个缩放级别应该除了海洋都不显示”）：
+ *      mid（整图档）只留海名，山系/平原不画；near/close 才全画；far 一个都不画。
+ *      对齐 refs 参考：`refs/src/20261129-03-eu4-远档国名.png`（只剩国名）、
+ *      `refs/src/20261129-01-eu4-近档省名.png`（近档才见大号海域名）。
  */
 export const DETAIL_CAPS = Object.freeze({
-  close: Object.freeze({ burgs: 2, rivers: 2, terrainNames: true }),
-  near: Object.freeze({ burgs: 1, rivers: 1, terrainNames: true }),
-  mid: Object.freeze({ burgs: 0, rivers: -1, terrainNames: true }),
-  far: Object.freeze({ burgs: -1, rivers: -1, terrainNames: false }),
+  close: Object.freeze({ burgs: 2, rivers: 2, terrainNames: true, seaNames: true }),
+  near: Object.freeze({ burgs: 1, rivers: 1, terrainNames: true, seaNames: true }),
+  mid: Object.freeze({ burgs: 0, rivers: -1, terrainNames: false, seaNames: true }),
+  far: Object.freeze({ burgs: -1, rivers: -1, terrainNames: false, seaNames: false }),
 });
 
 const DETAIL_INDEX = Object.freeze(

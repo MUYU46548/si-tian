@@ -14,7 +14,7 @@
 
 判据（读真实排布结论 + 真实像素）：
   1. far（ratio≈3）：只剩势力名 —— 没有省名/城镇名/河名；地形注记也不画（开关前后 0 像素差）；
-  2. mid（ratio≈1）：整图可见 —— 势力名 + 地形注记，仍没有城镇/河名；
+  2. mid（ratio≈1）：整图可见 —— 势力名 + 海名（陆地形注记不画，2026-12-25 用户口径），仍没有城镇/河名；
   3. near（ratio≈0.5，势力名档）：出河名，不出首都名（2026-12-25 用户：首都到省名档才出）；
   4. close（ratio≈0.25，省名档）：出省名 + 首都名 + 全部城镇名；
   5. 字号系数随放大变大：close 档的同一个标签 style.fontSize > far 档；且 far 档不小于 0.95 倍；
@@ -79,6 +79,9 @@ def run(cdp):
       const res = s.applyTerrainLabels(KEY, [{
         id: 'tl159', kind: 'range', name: '测试山脉',
         points: [{x:255,y:262},{x:330,y:268},{x:405,y:262}], origin: 'user',
+      }, {
+        id: 'tl159b', kind: 'sea', name: '测试海',
+        points: [{x:250,y:330},{x:330,y:335},{x:410,y:330}], origin: 'user',
       }]);
       await tick(150);
       return JSON.stringify({ ok: !!(res && res.ok), w: 580, cw: SM.cw(), ch: SM.ch() });
@@ -211,7 +214,7 @@ def run(cdp):
     if int(mid.get('nRiver') or 0) != 0:
         fails.append(f"mid 档（整图可见）不该标河名：{mid.get('kinds')}")
     if int(mid.get('terrainPx') or 0) < 20:
-        fails.append(f"mid 档应画地形注记（差 {mid.get('terrainPx')} 像素）")
+        fails.append(f"mid 档应画海名（2026-12-25：陆地形注记不画；差 {mid.get('terrainPx')} 像素）")
 
     # ③ near：出河名；**不出首都名**（2026-12-25 用户：首都建议到省名缩放挡位再显示，防混乱）
     if near.get('detail') != 'near':
@@ -306,7 +309,7 @@ def run(cdp):
             except Exception:
                 pass
 
-    return True, (f"far(3.0)={far.get('kinds')}（仅势力名，地形注记 0 px）→ mid(1.0) 地形注记 "
+    return True, (f"far(3.0)={far.get('kinds')}（仅势力名，地形注记 0 px）→ mid(1.0) 只留海名 "
                   f"{mid.get('terrainPx')} px → near(0.5) 出河名、不出首都 → close(0.25) 出省名+首都+城镇名；"
                   f"字号系数 {k_far:.2f} → {k_close:.2f}；"
                   f"滞回：near 内 0.62 不掉档、0.68 才 mid；mid 内 0.58 不换档、0.5 才 near")

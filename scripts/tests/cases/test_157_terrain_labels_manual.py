@@ -142,9 +142,9 @@ def run(cdp):
         const pt = ((((s.baseMaps[__KEY__] || {}).terrainLabels) || [])[0] || {}).points?.[0];
         const el0 = cv();
         const W = SM.cw(), H = SM.ch();
-        SM.cameraScale = 1.6;
-        SM.cameraX = W / 2 - (pt ? pt.x : 0) * 1.6;
-        SM.cameraY = H / 2 - (pt ? pt.y : 0) * 1.6;
+SM.cameraScale = 8;
+SM.cameraX = W / 2 - (pt ? pt.x : 0) * 8;
+SM.cameraY = H / 2 - (pt ? pt.y : 0) * 8;
         void el0;
         if (SM.render) SM.render();
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));

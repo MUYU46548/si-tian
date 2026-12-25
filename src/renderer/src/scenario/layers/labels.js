@@ -793,7 +793,7 @@ export function createLabelLayers() {
     return out;
   }
 
-  function terrainReserveBoxes(view, style, toScreen) {
+  function terrainReserveBoxes(view, style, toScreen, caps) {
     const out = [];
     const labels = (view.baseMap && view.baseMap.terrainLabels) || [];
     if (!labels.length) return out;
@@ -803,6 +803,9 @@ export function createLabelLayers() {
       const name = String((lb && lb.name) || '').trim();
       const pts = (lb && lb.points) || [];
       if (!name || !pts.length) continue;
+      // 2026-12-25: only reserve boxes that will actually draw (mid = sea names only)
+      const rkind = lb && lb.kind === 'sea' ? 'sea' : (lb && lb.kind === 'plain' ? 'plain' : 'range');
+      if (caps && (rkind === 'sea' ? !caps.seaNames : !caps.terrainNames)) continue;
       const scr = pts.map((p) => toScreen(p.x, p.y));
       if (lb.kind === 'plain' || scr.length < 2) {
         const sp = scr[0];
@@ -1374,8 +1377,8 @@ export function createLabelLayers() {
     // 2026-12-15（回归红 test_159/73）：地形注记走廊对大标签是**软**保留区 ——
     // 国名/省名（`ignoreSoftObstacles`）可以压过山系名（国名优先级最高，EU4 里国名压在一切上面）；
     // 城镇名/河名照旧让开。面板（uiOccluders）仍是硬保留区，不会被压（12-07 修过的“字排在面板下”）。
-    const reserve = (view.showTerrainNames && caps.terrainNames)
-      ? terrainReserveBoxes(view, scaleStyle(terrainLabelTextStyle(), fontScale), toScreen)
+    const reserve = (view.showTerrainNames && (caps.terrainNames || caps.seaNames))
+      ? terrainReserveBoxes(view, scaleStyle(terrainLabelTextStyle(), fontScale), toScreen, caps)
         .map((b) => ({ ...b, softForArea: true }))
       : [];
     // 馃敶 2026-12-07锛堢敤鎴凤細銆屽乏鏍忔尅浣忎簡涓€澶х墖锛屾牴鏈涓嶆竻銆嶏級锛?
@@ -3194,7 +3197,9 @@ export function createLabelLayers() {
   function drawTerrain(c, view) {
     if (!view.showTerrainNames) return;
     // 妗ｄ綅闂搁棬锛氭渶绮楃殑 far 妗ｄ笉鐢诲湴褰㈡敞璁帮紙涓庡煄闀?娌冲悕鍚屼竴鏉♀€滅缉灏忓彧鍓╁娍鍔涘悕鈥濈殑绾緥锛?
-    if (!detailCaps(view.labelDetail()).terrainNames) return;
+    // 2026-12-25 (user: at this zoom only sea names should show): far none; mid sea only; near/close all
+    const caps = detailCaps(view.labelDetail());
+    if (!caps.terrainNames && !caps.seaNames) return;
     const labels = (view.baseMap && view.baseMap.terrainLabels) || [];
     if (!labels.length) return;
     const scale = view.cameraScale;
@@ -3209,6 +3214,7 @@ export function createLabelLayers() {
       const kind = lb && lb.kind === 'sea' ? 'sea' : (lb && lb.kind === 'plain' ? 'plain' : 'range');
       const pts = (lb && lb.points) || [];
       if (!name || pts.length < (kind === 'plain' ? 1 : 2)) continue;
+      if (kind === 'sea' ? !caps.seaNames : !caps.terrainNames) continue;
       // 馃敶 2026-12-03锛堢敤鎴凤細"娴锋磱鏍囨敞鏍规湰鐪嬩笉娓咃紝鐧借竟杩囨祿"锛夛細娴峰悕涓嶈兘娌跨敤闄嗗湴鐨?娣卞瓧 + 娴呮弿杈?銆?
       //    娣辨瀛楀帇鍦ㄦ繁钃濇捣闈笂瀵规瘮鍙湁 ~1.5:1锛岃鍑烘潵鐨勫叾瀹炴槸閭ｅ湀濂剁櫧鎻忚竟 鈥斺€?杩滅湅灏辨槸涓€鍥㈢櫧杈广€?
       //    娴峰悕鏀规垚**娴呴潚瀛?+ 娣辫壊缁嗘弿杈?*锛堜笌闄嗗湴娉ㄨ鐩稿弽锛夛紝鎻忚竟鍙ˉ涓€鐐硅疆寤撱€?
