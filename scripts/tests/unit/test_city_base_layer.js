@@ -156,9 +156,11 @@ async function main() {
       byBlock.get(p.blockId).push(p);
     }
     let total = 0, sliced = 0, dropped = 0, overlap = 0, maxSkew = 0;
+    const roofPolys = [];
     const angleOf = (poly, le) => Math.atan2(poly[(le.i + 1) % poly.length][1] - poly[le.i][1], poly[(le.i + 1) % poly.length][0] - poly[le.i][0]);
     const countRoof = (raw) => {
       total++;
+      roofPolys.push(raw);
       if (P.corridorOverlap(raw, cor) > 0.03) overlap++;
       const c = P.clipRoofOfRoads(raw, cor, 8 * S * S);
       if (!c) dropped++;
@@ -196,7 +198,51 @@ async function main() {
     assert(dropped === 0, `渲染层不应再丢弃任何屋顶，实际 ${dropped} 栋`);
     assert(maxSkew < 5, `屋顶朝向应与街区对齐（不盖歪），最大偏离 ${maxSkew.toFixed(1)}°`);
     assert(estates >= 40, `真实城市大院应达到 40+ 座（非原型 5%/12% 的十几座），实际 ${estates}`);
-    return `屋顶 ${total} 栋全部完整（不切 0 / 不丢 0 / 压路廊 0 / 最大歪斜 ${maxSkew.toFixed(1)}°）· 大院 ${estates} 座`;
+    // 屋顶不许压到主街/主干的人行道带（drawCurbs 在屋顶之后画，会盖掉贴路房子一条边）
+    const curbs = [];
+    for (const g of ['main', 'arterial']) {
+      const RG = R.CITY_DOC_PALETTE.road[g];
+      const band = Math.max(0.9, RG.w * 0.55) * S;
+      const wSpec = { [g]: { w: RG.w * S, case: RG.case * S } };
+      const roadsG = doc.layers.roads.filter((r) => r.grade === g);
+      curbs.push(P.buildRoofCorridor(roadsG, wSpec, 24, 2 * band));
+    }
+    let curbHit = 0;
+    for (const raw of roofPolys) if (curbs.some((c) => P.corridorOverlap(raw, c) > 0.03)) curbHit++;
+    assert(curbHit === 0, `屋顶不应压到人行道带（会被铺装盖边），实际 ${curbHit} 栋`);
+    // 屋顶之间不许互相压叠
+    const cell = 24, grid = new Map();
+    const bbs = roofPolys.map((poly) => {
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (const p of poly) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+      return [x0, y0, x1, y1];
+    });
+    bbs.forEach((bb, i) => {
+      for (let gx = Math.floor(bb[0] / cell); gx <= Math.floor(bb[2] / cell); gx++) for (let gy = Math.floor(bb[1] / cell); gy <= Math.floor(bb[3] / cell); gy++) {
+        const k = gx * 100003 + gy; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i);
+      }
+    });
+    const pairSeen = new Set();
+    let roofOverlap = 0;
+    const satOverlap = (A, B) => {
+      for (const poly of [A, B]) for (let i = 0; i < poly.length; i++) {
+        const a = poly[i], b = poly[(i + 1) % poly.length];
+        const nx = -(b[1] - a[1]), ny = b[0] - a[0];
+        let amin = 1e9, amax = -1e9, bmin = 1e9, bmax = -1e9;
+        for (const q of A) { const v = q[0] * nx + q[1] * ny; if (v < amin) amin = v; if (v > amax) amax = v; }
+        for (const q of B) { const v = q[0] * nx + q[1] * ny; if (v < bmin) bmin = v; if (v > bmax) bmax = v; }
+        if (Math.min(amax, bmax) - Math.max(amin, bmin) < 0.25) return false;
+      }
+      return true;
+    };
+    for (const arr of grid.values()) for (let i = 0; i < arr.length; i++) for (let j = i + 1; j < arr.length; j++) {
+      const a = arr[i], b = arr[j];
+      const key = a < b ? a + ',' + b : b + ',' + a;
+      if (pairSeen.has(key)) continue; pairSeen.add(key);
+      if (satOverlap(roofPolys[a], roofPolys[b])) roofOverlap++;
+    }
+    assert(roofOverlap === 0, `屋顶不应互相压叠，实际 ${roofOverlap} 对`);
+    return `屋顶 ${total} 栋全部完整（不切 0 / 不丢 0 / 压路廊 0 / 压人行道 0 / 互压 0 / 最大歪斜 ${maxSkew.toFixed(1)}°）· 大院 ${estates} 座`;
   });
 
   const pass = results.filter((r) => r.ok).length;

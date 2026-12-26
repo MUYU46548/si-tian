@@ -2355,8 +2355,10 @@ export function generateProtoCity(input = {}) {
   emitRoads('river', city.riverside);
   emitRoads('highway', city.highways.map((h) => h.pts));
   emitRoads('outer', city.country.lanes);
-  // 路廊（原型 px，与渲染 corridorOf 同口径：CITY_DOC_PALETTE.roadWidth 描边宽 + 2.5px 净空，半宽 = (w+2.5)/2）
-  const ROAD_W_PX = { arterial: 5.8, main: 4.0, lane: 1.15, river: 3.2, outer: 2.7, highway: 5.3 };
+  // 房屋避让路廊（原型 px；半宽 = (w+2.5)/2）：除路面+净空外，main/arterial 还要算上两侧人行道带
+  // band=max(0.9, 路宽*0.55)：main 半宽 3.8（路面2.0+带1.54+余量）、arterial 半宽 5.35（2.9+2.2+余量），
+  // 否则 drawRoads 的人行道带（后画）会盖掉贴路房子一条边（实测 189 栋被子行道压边）。
+  const ROAD_W_PX = { arterial: 8.2, main: 5.1, lane: 1.15, river: 3.2, outer: 2.7, highway: 5.3 };
   const corridorPx = buildRoofCorridor(
     roadRunsPx,
     Object.fromEntries(Object.entries(ROAD_W_PX).map(([g, w]) => [g, { w }])),
@@ -2366,6 +2368,7 @@ export function generateProtoCity(input = {}) {
 
   // 街区 + 宗地（原型 drawBlocks 口径：tone/court/gap/estate 与原型逐项一致）
   const blocks = [], parcels = [];
+  const roofAudit = [];
   const roofBoxesPx = [];
   const pushRoofBox = (poly) => {
     if (!poly || poly.length < 3) return;
@@ -2406,18 +2409,20 @@ export function generateProtoCity(input = {}) {
           for (let inset = 3.4; inset <= 13; inset += 1.6) {
             if (!estateFitsPx(ecell, inset, cellP)) break;
             const cand = estatePlanPx(ecell, inset, cellP);
-            if (cand.roofs.every((r) => clipPolyOutOfCorridor(r, corridorPx, { passes: 8, eps: 0.04 }) === r)) { ep = cand; break; }
+            if (cand.roofs.every((r) => corridorOverlap(r, corridorPx) <= 0.02)) { ep = cand; break; }
           }
         }
         if (ep) {
+          const estRoofsPx = ep.roofs.filter((r) => !wetPoly(r));
           blk.estate = true;
-          for (const r of ep.roofs) pushRoofBox(r);
+          for (const r of estRoofsPx) pushRoofBox(r);
           blk.estatePlan = {
             yardFill: ep.yardFill,
             yard: TP(ep.yard),
-            roofs: ep.roofs.filter((r) => !wetPoly(r)).map(TP),
+            roofs: estRoofsPx.map(TP),
             trees: ep.trees.filter(([x, y]) => !isWetPx(x, y)).map(([x, y, r]) => [T([x, y])[0], T([x, y])[1], r * S]),
           };
+          for (let ri = 0; ri < estRoofsPx.length; ri++) roofAudit.push({ kind: 'estate', blk, idx: ri, poly: estRoofsPx[ri], dropped: false });
         }
       }
     }
@@ -2484,8 +2489,98 @@ export function generateProtoCity(input = {}) {
         item.courtGreen = ihash(Math.round(lx * 3), Math.round(ly * 3), 1151) < 0.42;
       }
       parcels.push(item);
+      roofAudit.push({ kind: 'lot', item, lotPx: lotP, gapPx, poly: roof0, dropped: false });
     }
   });
+
+  // 屋顶互压清理（2026-12-26）：矩形化街区会和相邻街区的矩形叠边 → 少数房子互相压叠（实测 58 对）。
+  // 逐户检查已接受的屋顶；压叠时把后一户等比内收（保持朝向）直到完全让开，收不进就整栋不出。
+  {
+    const CELL = 24;
+    const accepted = [];
+    const grid = new Map();
+    const gkey = (gx, gy) => gx * 100003 + gy;
+    const bboxOfP = (poly) => {
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (const p of poly) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+      return [x0, y0, x1, y1];
+    };
+    const overlapConvex = (A, B) => {
+      for (const P of [A, B]) {
+        for (let i = 0; i < P.length; i++) {
+          const a = P[i], b = P[(i + 1) % P.length];
+          const nx = -(b[1] - a[1]), ny = b[0] - a[0];
+          let amin = 1e9, amax = -1e9, bmin = 1e9, bmax = -1e9;
+          for (const q of A) { const v = q[0] * nx + q[1] * ny; if (v < amin) amin = v; if (v > amax) amax = v; }
+          for (const q of B) { const v = q[0] * nx + q[1] * ny; if (v < bmin) bmin = v; if (v > bmax) bmax = v; }
+          if (Math.min(amax, bmax) - Math.max(amin, bmin) < 0.25) return false;
+        }
+      }
+      return true;
+    };
+    const nearAccepted = (poly) => {
+      const bb = bboxOfP(poly);
+      const seen = new Set();
+      for (let gx = Math.floor(bb[0] / CELL); gx <= Math.floor(bb[2] / CELL); gx++) {
+        for (let gy = Math.floor(bb[1] / CELL); gy <= Math.floor(bb[3] / CELL); gy++) {
+          for (const i of grid.get(gkey(gx, gy)) || []) seen.add(i);
+        }
+      }
+      return seen;
+    };
+    const tryAccept = (poly) => {
+      for (const i of nearAccepted(poly)) if (overlapConvex(poly, accepted[i])) return false;
+      return true;
+    };
+    const addAccepted = (poly) => {
+      const i = accepted.length;
+      accepted.push(poly);
+      const bb = bboxOfP(poly);
+      for (let gx = Math.floor(bb[0] / CELL); gx <= Math.floor(bb[2] / CELL); gx++) {
+        for (let gy = Math.floor(bb[1] / CELL); gy <= Math.floor(bb[3] / CELL); gy++) {
+          const k = gkey(gx, gy); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(i);
+        }
+      }
+    };
+    const shrinkPoly = (poly, f) => {
+      let cx = 0, cy = 0;
+      for (const p of poly) { cx += p[0] / poly.length; cy += p[1] / poly.length; }
+      return poly.map((p) => [cx + (p[0] - cx) * f, cy + (p[1] - cy) * f]);
+    };
+    for (const e of roofAudit) {
+      let poly = e.poly;
+      if (!tryAccept(poly)) {
+        let ok = false;
+        if (e.kind === 'estate') {
+          for (let k = 0; k < 10; k++) {
+            poly = shrinkPoly(poly, 0.86);
+            if (polyArea(poly) < 12) break;
+            if (corridorOverlap(poly, corridorPx) > 0.03) continue;
+            if (tryAccept(poly)) { ok = true; break; }
+          }
+        } else {
+          let lp = e.lotPx;
+          for (let k = 0; k < 10; k++) {
+            lp = shrinkPoly(lp, 0.86);
+            const r = lotRoofRect(lp, e.gapPx);
+            if (!r || polyArea(r) < 8) break;
+            if (corridorOverlap(r, corridorPx) > 0.03) continue;
+            if (tryAccept(r)) { e.lotPx = lp; poly = r; ok = true; break; }
+          }
+        }
+        if (!ok) { e.dropped = true; continue; }
+        e.poly = poly;
+      }
+      addAccepted(poly);
+      if (e.kind === 'lot' && e.lotPx) e.item.poly = TP(e.lotPx);
+    }
+    const estGroups = new Map();
+    for (const e of roofAudit) if (e.kind === 'estate') { let a = estGroups.get(e.blk); if (!a) estGroups.set(e.blk, a = []); a.push(e); }
+    for (const [blk, arr] of estGroups) blk.estatePlan.roofs = arr.filter((e) => !e.dropped).map((e) => TP(e.poly));
+    const dropItems = new Set();
+    for (const e of roofAudit) if (e.kind === 'lot' && e.dropped) dropItems.add(e.item);
+    if (dropItems.size) for (let i = parcels.length - 1; i >= 0; i--) if (dropItems.has(parcels[i])) parcels.splice(i, 1);
+  }
 
   // 过水桥（2026-12-26 重做）：直接扫「输出后的每一条道路 × 渲染水面」找湿段，按路段等级出桥。
   // 修掉旧 findWaterCrossings 的三个洞：① placed 9px 去重把 trunk(arterial)/major 的桥吞掉；
