@@ -40,6 +40,21 @@ function pointInLoop(loop, x, y) {
   return inside;
 }
 
+/** 点到闭合折线的最近距离（世界单位）—— 判“相邻两家共用边界是否逐点重合” */
+function distToLoop(loop, x, y) {
+  let best = Infinity;
+  for (let i = 0; i < loop.length; i++) {
+    const a = loop[i], b = loop[(i + 1) % loop.length];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const l2 = dx * dx + dy * dy;
+    let t = l2 < 1e-9 ? 0 : ((x - a.x) * dx + (y - a.y) * dy) / l2;
+    t = Math.max(0, Math.min(1, t));
+    const d = Math.hypot(x - (a.x + dx * t), y - (a.y + dy * t));
+    if (d < best) best = d;
+  }
+  return best;
+}
+
 async function main() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sitian-glayout-'));
   // ⚠️ 2026-11-02：`galaxyLayout.js` 现在 import `../galaxy/territory`（所有权场 φ）。
@@ -287,6 +302,37 @@ async function main() {
     const sig = (bs) => JSON.stringify(bs.map(b => b.loops.map(l => l.map(p => [Math.round(p.x * 1000), Math.round(p.y * 1000)]))));
     assert(sig(one) === sig(two), '同一布局两次算出的边界不一致');
     return 'ok';
+  });
+
+  check('d1d 相邻星域的共用边界逐点重合（近景窄线不露双线）', () => {
+    // 2026-12-26 P2：旧写法“非本方格 = -1 哨兵”→ 边 (φA,-1) 的零点 φA/(φA+1) 与对侧
+    // φB/(φB+1) 不相等 → 共用边界错开半格（8 星域 fixture 实测中位 7.47 世界单位），
+    // 近景线宽 ~1.6px 就看得出两条平行线。改成“非本方取负的对方 φ”后两侧零点都是 φA/(φA+φB)。
+    const counts = [3, 2, 2, 3, 2, 2, 2, 2];
+    const domains = G.layoutDomains(counts.map((_, i) => dom('d' + i)), {});
+    const gs = [];
+    let si = 0;
+    counts.forEach((k, i) => { for (let t = 0; t < k; t++) gs.push(gal('g' + (si++), 'd' + i)); });
+    const galaxies = G.layoutGalaxies(gs, domains, {});
+    const borders = G.factionBorders({ domainNodes: domains, galaxyNodes: galaxies, overrides: {} });
+    const near = [];
+    for (const b of borders) {
+      for (const p of b.loops[0]) {
+        let m = Infinity;
+        for (const o of borders) {
+          if (o.domainId === b.domainId) continue;
+          m = Math.min(m, distToLoop(o.loops[0], p.x, p.y));
+        }
+        if (m < 25) near.push(m); // 只有“贴到别家 25 世界单位内”的点才算共用边界候选
+      }
+    }
+    near.sort((a, b) => a - b);
+    assert(near.length > 2000, `共用边界候选点太少（${near.length}）`);
+    const med = near[Math.floor(near.length / 2)];
+    const close = near.filter(d => d < 0.5).length / near.length;
+    assert(med <= 1, `共用边界中位错位 ${med.toFixed(2)} 世界单位（应 ≤1；旧写法实测 7.47 → 近景双线）`);
+    assert(close >= 0.9, `共用边界贴合率 ${(close * 100).toFixed(1)}% < 90%（应逐点重合）`);
+    return `共用边界候选 ${near.length} 点：中位错位 ${med.toFixed(3)} / <0.5 占 ${(close * 100).toFixed(1)}%`;
   });
 
   check('d2 凸包外扩是**同一个 pad**（原先画布 50 / 导出 25）', () => {

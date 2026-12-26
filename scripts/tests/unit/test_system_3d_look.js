@@ -72,6 +72,12 @@ check('t4 SystemDetailView 把所属星域名（parentId → star_domain）塞�
   return 'ok';
 });
 
+check('t5 3D 名标取星系名：主恒星节点接入后 starName 变“XX主星”，名标不能跟着走', () => {
+  assert(/starName:\s*props\.system\?\.displayName \|\| props\.system\?\.name \|\| starName\.value/.test(src2d),
+    'spec3d.starName 应先取星系节点名（props.system.displayName / name），再回退 starName（2026-12-26 P2）');
+  return 'ok';
+});
+
 const failed = results.filter(r => !r.ok);
 for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.name}${r.detail ? '  —— ' + r.detail : ''}`);
 console.log(`\n=== 单系 3D 观感 ${results.length - failed.length}/${results.length} 通过 ===`);

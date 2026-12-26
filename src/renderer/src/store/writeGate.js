@@ -155,6 +155,7 @@ export const MEMORY_WRITE_CALLSITES = [
     what: '所有走 undo 栈的编辑（内存写总闸门）' },
   { id: 2, file: 'src/renderer/src/store/geodata.js',
     fns: ['updateNode', 'removeNode', 'updateNodePosition', 'toggleNodeLock', 'updateAllCoordinates', 'changeNodeId',
+          'applyNodePositionsBatch', 'reparentNodesBatch',
           'reextract'],
     what: '节点 CRUD / 坐标 / 锁定 / id 变更（先改内存后 execute → 必须守函数首行）+ 重新提取' },
   { id: 3, file: 'src/renderer/src/store/geodata.js',

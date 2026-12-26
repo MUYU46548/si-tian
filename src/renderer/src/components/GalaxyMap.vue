@@ -8,7 +8,7 @@
         </div>
         <p class="hint">
           <span v-if="!editMode">点击恒星进入 · 滚动缩放 · 拖拽空白处平移 · <b>“移动”工具下拖拽恒星或星域编辑坐标</b>（默认拖手模式防误触）</span>
-          <span v-else class="edit-hint">编辑模式：拖拽恒星间创建航道 · 右键航道可标阻断/删除 · 拖拽边界顶点编辑势力范围 · 点击空白取消</span>
+          <span v-else class="edit-hint">编辑模式：拖拽恒星间创建航道 · 右键航道可标阻断/删除 · 拖拽边界顶点编辑势力范围 · Shift+拖动框选后可批量旋转/镜像/松弛/改归属 · 点击空白取消</span>
         </p>
       </div>
       <div class="header-actions">
@@ -38,6 +38,21 @@
           <option value="hyperjump">超空间跳跃</option>
           <option value="trade">贸易路线</option>
         </select>
+        <!-- 2026-12-26 P1：编辑态独立撤销/重做（原来只能靠全局 Ctrl+Z / 顶栏） -->
+        <template v-if="editMode">
+          <button
+            data-testid="galaxy-undo"
+            :disabled="!store.canUndo"
+            :title="undoTitle"
+            @click="doUndo"
+          ><Icon name="undo" :size="14"/> 撤销</button>
+          <button
+            data-testid="galaxy-redo"
+            :disabled="!store.canRedo"
+            title="重做 (Ctrl+Y)"
+            @click="doRedo"
+          ><Icon name="redo" :size="14"/> 重做</button>
+        </template>
         <button 
           :class="{ active: filterPanelOpen }" 
           @click="filterPanelOpen = !filterPanelOpen"
@@ -210,7 +225,15 @@
           <div class="workshop-domain-list">
             <div v-for="d in domains" :key="d.id" class="workshop-domain-row">
               <span class="workshop-swatch" :style="{ background: resolveDomainColor(d) }"></span>
-              <span class="workshop-domain-name">{{ d.name }}</span>
+              <!-- 2026-12-26 P1：星域内联改名（原先只能去节点详情面板改）；change 才落库 = 一条 undo -->
+              <input
+                class="workshop-domain-name-input"
+                :value="d.name"
+                :disabled="store.isReadOnly"
+                title="直接改星域名称（回车或失焦生效）"
+                :data-testid="'galaxy-domain-rename-' + d.id"
+                @change="renameDomain(d, $event)"
+              />
               <span class="workshop-domain-count">{{ domainStarCount(d.id) }}</span>
               <button
                 type="button"
@@ -232,6 +255,24 @@
             </select>
           </label>
           <div v-else class="workshop-note">点选一颗恒星后可改它的所属星域（拖动仍改坐标）。</div>
+          <!-- 2026-12-26 P1 批量操作：Shift+拖动框选 ≥2 颗恒星后出现（旋转 / 镜像 / 间距松弛 / 批量归属） -->
+          <template v-if="selectedGalaxyNodes.length >= 2">
+            <div class="workshop-section">批量操作（已选 {{ selectedGalaxyNodes.length }} 颗）</div>
+            <div class="workshop-batch" data-testid="galaxy-batch-ops">
+              <button type="button" class="workshop-mini" data-testid="batch-rotate-90" @click="rotateSelection(90)">旋转 90°</button>
+              <button type="button" class="workshop-mini" @click="rotateSelection(-90)">旋转 -90°</button>
+              <button type="button" class="workshop-mini" data-testid="batch-mirror-x" @click="mirrorSelection('x')">左右镜像</button>
+              <button type="button" class="workshop-mini" @click="mirrorSelection('y')">上下镜像</button>
+              <button type="button" class="workshop-mini" data-testid="batch-relax" title="把彼此距离 < 90 世界单位的恒星推开（质心不变）" @click="relaxSelection()">间距松弛</button>
+            </div>
+            <label class="workshop-row">
+              <span>批量归属</span>
+              <select data-testid="galaxy-batch-reassign" :disabled="store.isReadOnly" @change="reassignSelection($event)">
+                <option value="">改到…</option>
+                <option v-for="d in domains" :key="d.id" :value="d.id">{{ d.name }}</option>
+              </select>
+            </label>
+          </template>
         </template>
         <div v-else class="workshop-note">切换到“编辑地图”后可新建/移除星域、调整恒星归属。</div>
       </div>
@@ -263,6 +304,7 @@ import { distanceToLoop } from '../galaxy/territory';
 import { paintStar, starTypeBySystemMap } from '../galaxy/starArt';
 import { paintStarIcons } from '../galaxy/starIcons';
 import { presetParams as galaxyGenPreset } from '../galaxy/generator';
+import { rotatePoints, mirrorPoints, relaxPoints } from '../utils/galaxyBatchOps';
 import { FLEET_KINDS } from '../store/geodataModules/spaceEditing';
 import { collectStarLabels, cullStarLabels, paintStarLabels, labelLodFor } from '../galaxy/labels';
 import { useCanvasRenderer } from '../composables/useCanvasRenderer';
@@ -319,6 +361,16 @@ function openContextMenu(wx, wy, target) {
     items.push({ key: 'create-galaxy', label: '在此创建恒星', icon: 'plus', action: () => ctxCreateGalaxyHere(wx, wy) });
   }
   if (target?.type === 'galaxy' || target?.type === 'domain') {
+    // 2026-12-26 P1：把 `node.locked` 接进右键（原先只防拖动、且只有节点详情面板能切）；
+    // 现在同时防重生成（generateSampleGalaxy 的 replace 会保留 locked 节点及其子树）。
+    const raw = (store.nodes || []).find(n => n.id === target.node.id);
+    const lockedNow = !!(raw && raw.locked);
+    items.push({
+      key: 'toggle-node-lock',
+      label: lockedNow ? '解锁节点（允许拖动/重生成可替换）' : '锁定节点（防拖动、重生成时保留）',
+      icon: lockedNow ? 'unlock' : 'lock',
+      action: ctxToggleNodeLock,
+    });
     items.push({ key: 'delete-node', label: '删除该节点', icon: 'trash', danger: true, action: ctxDeleteNode });
   }
   if (target?.type === 'hyperlane') {
@@ -348,6 +400,22 @@ function ctxDeleteNode() {
     if (selectedNodeIds.value.has(node.id)) selectedNodeIds.value.delete(node.id);
     emit('dirty', true);
     renderer.requestRender();
+  }
+  closeCtxMenu();
+}
+
+// 2026-12-26 P1：锁定/解锁节点（走 store.toggleNodeLock；locked 同时被 generateSampleGalaxy replace 认）
+function ctxToggleNodeLock() {
+  const node = ctxTarget.value?.node;
+  if (node) {
+    store.toggleNodeLock(node.id);
+    const raw = (store.nodes || []).find(n => n.id === node.id);
+    applyStableLayout();
+    renderer.requestRender();
+    emit('dirty', true);
+    setStatus(raw && raw.locked
+      ? `已锁定“${node.name}”：不能拖动，重生成星图时会保留`
+      : `已解锁“${node.name}”`, 'info');
   }
   closeCtxMenu();
 }
@@ -1328,8 +1396,8 @@ const renderer = useCanvasRenderer(canvas, {
     
     const hit = hitTest(wx, wy);
     if (!hit) {
-      // Shift+拖动触发框选，默认空白处拖动为平移
-      if (shiftKey && !editMode.value) {
+      // Shift+拖动触发框选，默认空白处拖动为平移（2026-12-26 P1：编辑态也可 Shift 框选 → 批量操作）
+      if (shiftKey) {
         isBoxSelecting = true;
         boxSelectStart = { x: wx, y: wy };
         boxSelectEnd = { x: wx, y: wy };
@@ -1821,6 +1889,7 @@ function generateSample() {
   setStatus(
     `已生成示例星系：${r.domains} 星域 / ${r.stars} 恒星 / ${r.planets || 0} 行星 / ${r.lanes} 条航道`
     + `（跨域 ${r.crossDomainLanes}；重叠对 ${m.overlapPairs ?? '?'} · 最大度 ${m.maxDegree ?? '?'} · 分量 ${m.components ?? '?'}）`
+    + (r.keptLocked ? `（锁定保留 ${r.keptLocked} 个）` : '')
     + ` —— 一次 Ctrl+Z 可整体撤回`,
     'info',
   );
@@ -1859,6 +1928,7 @@ function runGenerator() {
   setStatus(
     `已生成星图：${r.domains} 星域 / ${r.stars} 恒星 / ${r.planets || 0} 行星 / ${r.lanes} 条航道`
     + `（重叠对 ${m.overlapPairs ?? '?'} · 最大度 ${m.maxDegree ?? '?'} · 分量 ${m.components ?? '?'}）`
+    + (r.keptLocked ? `（锁定保留 ${r.keptLocked} 个）` : '')
     + ' —— 一次 Ctrl+Z 可整体撤回',
     'info',
   );
@@ -1870,6 +1940,86 @@ const selectedGalaxyForEdit = computed(() => {
   const id = [...selectedNodeIds.value][0];
   return galaxyNodes.value.find(g => g.id === id) || null;
 });
+
+// ===== 2026-12-26 P1：编辑态批量操作 + 撤销/重做 + 内联改名 =====
+/** 框选（Shift+拖动）出来的 ≥2 颗恒星（批量操作区的输入） */
+const selectedGalaxyNodes = computed(() => {
+  if (!editMode.value || selectedNodeIds.value.size < 2) return [];
+  return galaxyNodes.value.filter(g => selectedNodeIds.value.has(g.id));
+});
+
+const undoTitle = computed(() => {
+  const label = store.undoLabel;
+  return label ? `撤销: ${label} (Ctrl+Z)` : '撤销 (Ctrl+Z)';
+});
+
+// undo/redo 是**就地回填**（store 的节点/坐标不换数组引用）→ 组件自己重排 + 重绘
+function doUndo() {
+  store.undo();
+  applyStableLayout();
+  renderer.requestRender();
+}
+function doRedo() {
+  store.redo();
+  applyStableLayout();
+  renderer.requestRender();
+}
+
+/** 星域内联改名（工坊列表的 input）；走 store.updateNode = 一条 undo */
+function renameDomain(domain, ev) {
+  if (!domain) return;
+  const input = ev && ev.target;
+  const next = String(input ? input.value : '').trim();
+  if (!next) { if (input) input.value = domain.name; setStatus('星域名称不能为空', 'warn'); return; }
+  if (next === domain.name) return;
+  if (store.isReadOnly) { if (input) input.value = domain.name; setStatus('只读：打开项目后才能改名', 'warn'); return; }
+  const r = store.updateNode(domain.id, { name: next });
+  if (!r) { if (input) input.value = domain.name; setStatus('改名没生效：只读态或节点不存在', 'warn'); return; }
+  applyStableLayout();
+  renderer.requestRender();
+  emit('dirty', true);
+  setStatus(`星域已改名为“${next}”（一次 Ctrl+Z 可撤销）`, 'info');
+}
+
+/** 批量变换的公共骨架：纯函数算 after → store.applyNodePositionsBatch（一条 undo） */
+function applyBatchMoves(label, compute) {
+  if (store.isReadOnly) { setStatus('只读：打开项目后才能批量调整', 'warn'); return; }
+  const pts = selectedGalaxyNodes.value.map(g => ({ id: g.id, x: g.x, y: g.y }));
+  if (pts.length < 2) return;
+  const next = compute(pts);
+  const n = store.applyNodePositionsBatch(next, label);
+  if (!n) { setStatus('批量调整没生效（只读或没有可改的节点）', 'warn'); return; }
+  applyStableLayout();
+  renderer.requestRender();
+  emit('dirty', true);
+  setStatus(`已${label}：${n} 颗恒星（一次 Ctrl+Z 可撤销）`, 'info');
+}
+
+function rotateSelection(deg) {
+  applyBatchMoves(`旋转 ${deg}°`, pts => rotatePoints(pts, deg));
+}
+function mirrorSelection(axis) {
+  applyBatchMoves(axis === 'x' ? '左右镜像' : '上下镜像', pts => mirrorPoints(pts, axis));
+}
+function relaxSelection() {
+  applyBatchMoves('间距松弛', pts => relaxPoints(pts, { minDist: 90, iterations: 40 }));
+}
+/** 批量改归属（一条 undo）；select 处理完清回“改到…”占位 */
+function reassignSelection(ev) {
+  const sel = ev && ev.target;
+  const targetId = sel ? sel.value : '';
+  if (sel) sel.value = '';
+  if (!targetId) return;
+  const ids = selectedGalaxyNodes.value.map(g => g.id);
+  if (ids.length < 2) return;
+  const res = store.reparentNodesBatch(ids, targetId);
+  if (!res || !res.ok) { setStatus((res && res.reason) || '批量改归属失败', 'warn'); return; }
+  applyStableLayout();
+  renderer.requestRender();
+  emit('dirty', true);
+  const d = (props.domains || []).find(x => x.id === targetId);
+  setStatus(`已把 ${res.moved} 颗恒星划入${d ? d.name : '所选星域'}（一次 Ctrl+Z 可撤销）`, 'info');
+}
 
 function domainStarCount(domainId) {
   return (props.galaxies || []).filter(g => g && g.parentId === domainId).length;
@@ -2336,6 +2486,31 @@ defineExpose({ canvas, renderer });
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 11px;
+}
+/* 2026-12-26 P1：星域内联改名输入框（与工坊其它输入同款，透明底不抢眼） */
+.workshop-domain-name-input {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 4px;
+  font-size: 11px;
+  font-family: inherit;
+  color: var(--map-btn-text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+}
+.workshop-domain-name-input:hover,
+.workshop-domain-name-input:focus {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.25);
+  outline: none;
+}
+/* 2026-12-26 P1：批量操作按钮组 */
+.workshop-batch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 6px;
 }
 .workshop-domain-count {
   font-size: 11px;

@@ -507,9 +507,15 @@ export function computeDomainShapes(fieldInputs, opts = {}) {
   const out = [];
   const grid = new Float32Array(nx * ny);
   for (let f = 0; f < domains.length; f++) {
-    grid.fill(-1);
+    // 2026-12-26 P2：相邻两家的共用边界必须是**同一条**零等值线。
+    // 旧写法是本方格 = φ、其余一律 -1 哨兵 → 边 (φA, -1) 的零点 = φA/(φA+1)，
+    // 对侧 (φB, -1) 的零点 = φB/(φB+1) —— φ 是 ~5~13 世界单位（不是 1），
+    // 两侧交点错开将近一格，8 星域 fixture 近景（线宽窄到 1.6px）就露成双线。
+    // 改成**负的对方 φ**：A 侧 (φA, -φB) 与 B 侧 (-φA, φB) 的零点都是 φA/(φA+φB)，逐点重合。
+    // φ ≤ 0 的格（盘外 / 亮核洞）原样保留负值：对谁都是“外面”，不制造假内区。
     for (let k = 0; k < grid.length; k++) {
-      if (bestIdx[k] === f) grid[k] = bestPhi[k];
+      const ph = bestPhi[k];
+      grid[k] = bestIdx[k] === f ? ph : (ph > 0 ? -ph : ph);
     }
     const raw = marchingSquares(grid, nx, ny, minX, minY, step, 0);
     const loops = [];

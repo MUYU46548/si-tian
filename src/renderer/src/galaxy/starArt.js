@@ -58,6 +58,24 @@ export function starTintForStar(star) {
 }
 
 /**
+ * 2026-12-26 P2：**中景降饱和**（用户反馈“部分光谱星在中景偏饱和”）。
+ * 中景（`lod < 0.85` 且非导出）把色温向**同亮度灰**收 35%（M 型 #ff6666 → 约 rgb(213,123,123)）——
+ * 群星中景的星点以白/淡蓝/淡黄为主，饱和红点扎眼；近景与导出**保留原色**（光谱仍可辨）。
+ * 只改银河/星域图层（`paintStar`）取色，不动 `STAR_COLORS` 真源（单系 2D/3D 共用那张表）。
+ */
+export const GALAXY_MID_TINT_DESAT = 0.35;
+export function softenStarTint(tint, lod, exportMode = false) {
+  if (exportMode || !(lod < 0.85)) return tint;
+  const s = String(tint || '');
+  if (!/^#[0-9a-fA-F]{6}$/.test(s)) return tint;
+  const r = parseInt(s.slice(1, 3), 16), g = parseInt(s.slice(3, 5), 16), b = parseInt(s.slice(5, 7), 16);
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const k = GALAXY_MID_TINT_DESAT;
+  const mix = (c) => Math.round(c + (lum - c) * k);
+  return `rgb(${mix(r)},${mix(g)},${mix(b)})`;
+}
+
+/**
  * 星系 → 主恒星光谱型 的查找表（子节点 layer==='star' 且显式有 starType）。
  * 画布（GalaxyMap）与导出（App.vue）共用这一份（同一实现只许一份）。
  */
@@ -116,7 +134,7 @@ export function paintStar(ctx, star, o) {
   const major = !!star.major || (star.degree || 0) >= 4 || star.matched;
   const rPx = starScreenRadius(lod, { major, exportMode, uiScale: o.uiScale || 1 });
   const r = rPx / scale;            // 屏幕恒定 → 世界半径
-  const tint = starTintForStar(star);
+  const tint = softenStarTint(starTintForStar(star), lod, exportMode);
   const owner = star.factionColor || null;
   const showHalo = exportMode || lod >= STAR_HALO_MIN_LOD;
 

@@ -953,6 +953,106 @@ export const useGeodataStore = defineStore('geodata', () => {
     scheduleAutoSave();
   }
 
+  /**
+   * 2026-12-26 P1 编辑器：**批量坐标写口**（旋转 / 镜像 / 间距松弛 / 批量微调 = 一条 undo）。
+   * 调用方（GalaxyMap 批量操作区）先拿纯函数算好 after 坐标，再一次性交进来；
+   * 这里留 before 快照 → execute 一条命令。与拖拽捕获（begin/endMultiNodePositionCapture）不同：
+   * 那个依赖拖拽流程的 start/end 时序，这里是一次性提交。
+   * 节点原先没有 coordinate 的（没落过坐标的生成星）也能写：redo 时新建 coordinate 对象。
+   * @param {Array<{id:string,x:number,y:number}>} moves
+   * @param {string} [label] undo 栈里的名字
+   * @returns {number|null} 实际写入的节点数；只读态/空输入返回 null
+   */
+  function applyNodePositionsBatch(moves, label) {
+    if (!guardWrite(label || '批量调整节点坐标').ok) return null;
+    const list = Array.isArray(moves) ? moves : [];
+    const before = new Map();
+    const after = new Map();
+    for (const mv of list) {
+      if (!mv || !mv.id || !Number.isFinite(mv.x) || !Number.isFinite(mv.y)) continue;
+      const node = nodes.value.find(n => n.id === mv.id);
+      if (!node) continue;
+      before.set(mv.id, {
+        coord: node.coordinate ? { x: node.coordinate.x, y: node.coordinate.y } : null,
+        userMoved: !!node.userMoved,
+      });
+      after.set(mv.id, { x: mv.x, y: mv.y });
+    }
+    if (!before.size) return null;
+    execute({
+      type: 'batch-node-positions',
+      label: label || `批量调整 ${before.size} 个节点`,
+      category: 'property',
+      undo: () => {
+        for (const [id, b] of before) {
+          const n = nodes.value.find(nn => nn.id === id);
+          if (!n) continue;
+          if (b.coord) n.coordinate = { ...b.coord }; else delete n.coordinate;
+          n.userMoved = b.userMoved;
+        }
+      },
+      redo: () => {
+        for (const [id, a] of after) {
+          const n = nodes.value.find(nn => nn.id === id);
+          if (!n) continue;
+          n.coordinate = { x: a.x, y: a.y };
+          n.userMoved = true;
+        }
+      },
+    });
+    scheduleAutoSave();
+    return before.size;
+  }
+
+  /**
+   * 2026-12-26 P1 编辑器：**批量改归属 = 一条 undo**（原先逐 node reparentNode = 每颗一条 undo）。
+   * 只接受叶子星系换星域这种一层改动（不改 id、不动子节点：子节点按 parentId 跟着走，天然随父）。
+   * 校验：目标父节点存在；不能改到自己；不能在目标子树里（循环检测，和 reparentNode 同口径）。
+   * @returns {{ ok:boolean, moved?:number, reason?:string }}
+   */
+  function reparentNodesBatch(nodeIds, newParentId) {
+    if (!guardWrite('批量调整归属').ok) return { ok: false, reason: '只读态（打开项目后可编辑）' };
+    const ids = Array.isArray(nodeIds) ? [...new Set(nodeIds.filter(Boolean))] : [];
+    if (!ids.length) return { ok: false, reason: '没有选中节点' };
+    const newParent = nodes.value.find(n => n.id === newParentId);
+    if (!newParent) return { ok: false, reason: '目标父节点不存在' };
+    const moved = [];
+    for (const id of ids) {
+      if (id === newParentId) continue;
+      const node = nodes.value.find(n => n.id === id);
+      if (!node || node.parentId === newParentId) continue;
+      // 循环检测：目标不能是当前节点的后代
+      let cursor = newParent;
+      let cyclic = false;
+      while (cursor) {
+        if (cursor.id === id) { cyclic = true; break; }
+        cursor = cursor.parentId ? nodes.value.find(n => n.id === cursor.parentId) : null;
+      }
+      if (cyclic) continue;
+      moved.push({ id, from: node.parentId === undefined ? null : node.parentId });
+    }
+    if (!moved.length) return { ok: false, reason: '没有可改归属的节点（已在目标星域或非法）' };
+    execute({
+      type: 'batch-reparent',
+      label: `调整 ${moved.length} 个节点的归属`,
+      category: 'property',
+      undo: () => {
+        for (const m of moved) {
+          const n = nodes.value.find(nn => nn.id === m.id);
+          if (n) n.parentId = m.from;
+        }
+      },
+      redo: () => {
+        for (const m of moved) {
+          const n = nodes.value.find(nn => nn.id === m.id);
+          if (n) n.parentId = newParentId;
+        }
+      },
+    });
+    scheduleAutoSave();
+    return { ok: true, moved: moved.length };
+  }
+
   // ===== 工具函数 =====
   function generateUUID() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
@@ -1601,11 +1701,25 @@ export const useGeodataStore = defineStore('geodata', () => {
     const replacing = !!opts.replace;
     const prevNodes = replacing ? nodes.value.slice() : null;
     const prevLanes = replacing ? hyperlanes.value.slice() : null;
+    // 2026-12-26 P1：replace **保留锁定节点**（locked 的子树一起留）—— `node.locked` 原先只防拖动，
+    // 这里把它接成“防重生成”的同一把锁：用户锁了的星域/恒星，重生成不会把它抹掉。
+    const keptIds = new Set();
+    if (replacing) {
+      for (const n of nodes.value) if (n && n.locked === true) keptIds.add(n.id);
+      let grew = keptIds.size > 0;
+      while (grew) {
+        grew = false;
+        for (const n of nodes.value) {
+          if (n && n.parentId && keptIds.has(n.parentId) && !keptIds.has(n.id)) { keptIds.add(n.id); grew = true; }
+        }
+      }
+    }
     const nextNodes = replacing
-      ? [...nodes.value.filter(n => !(Array.isArray(n.tags) && n.tags.includes('sample'))), ...newNodes]
+      ? [...nodes.value.filter(n => !(Array.isArray(n.tags) && n.tags.includes('sample')) || keptIds.has(n.id)), ...newNodes]
       : null;
     const nextLanes = replacing
-      ? [...hyperlanes.value.filter(h => !String(h.id || '').startsWith('auto_')), ...ent.lanes]
+      ? [...hyperlanes.value.filter(h => !String(h.id || '').startsWith('auto_')
+          || (keptIds.has(h.fromId) && keptIds.has(h.toId))), ...ent.lanes]
       : null;
     execute({
       type: 'generate-sample-galaxy',
@@ -1623,7 +1737,7 @@ export const useGeodataStore = defineStore('geodata', () => {
       },
     });
     scheduleAutoSave();
-    return { ok: true, worldId, ...ent.summary };
+    return { ok: true, worldId, ...ent.summary, keptLocked: keptIds.size };
   }
 
   function addHyperlane(fromId, toId, type = 'local') {
@@ -2511,7 +2625,7 @@ export const useGeodataStore = defineStore('geodata', () => {
     lastSaveError,
     statusRevision,
     FACTION_COLORS, getFactionColor,
-      updateNodePosition, updateAllCoordinates,
+      updateNodePosition, updateAllCoordinates, applyNodePositionsBatch, reparentNodesBatch,
       addNode, removeNode, updateNode, changeNodeId, reparentNode, reparentNodes,
       // 聚落 ↔ 场景节点绑定（2026-12-24）：一条 undo；写口登记在 writeGate#MEMORY_WRITE_CALLSITES
       bindBaseMapBurgToNode, createNodeForBurg,

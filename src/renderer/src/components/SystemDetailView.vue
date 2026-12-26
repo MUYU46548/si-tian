@@ -402,7 +402,10 @@ const systemSectorName = computed(() => {
 });
 const spec3d = computed(() => ({
   ...buildSystem3dScene({
-    starName: starName.value || props.system?.displayName || props.system?.name || '恒星',
+    // 2026-12-26 P2：3D 底部名标是“<星系名> 恒星系”——优先取星系节点自己的名字。
+    // 12-26 把主恒星节点接进 currentSystemPlanets 之后 starName 变成“曜都主星”→ 名标成了
+    // “曜都主星 恒星系”；对手写数据（无 star 子节点）starName 本来就是空，回退口径不变。
+    starName: props.system?.displayName || props.system?.name || starName.value || '恒星',
     starTint: getStarColor(systemBodies.value.primaryStar?.starType).mid,
     planets: planetLayouts.value.filter((p) => !p.isMoon),
     moons: systemBodies.value.moons,

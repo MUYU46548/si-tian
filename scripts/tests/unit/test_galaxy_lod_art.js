@@ -165,6 +165,34 @@ async function main() {
     return 'ok';
   });
 
+  check('e2 中景降饱和：M 型中景色温向同亮度灰收 35%，近景/导出保留原色', () => {
+    assert(typeof S.softenStarTint === 'function', '缺 softenStarTint');
+    const mid = S.softenStarTint('#ff6666', 0.6, false);
+    const m = /^rgb\((\d+),(\d+),(\d+)\)$/.exec(mid);
+    assert(!!m, `中景应返回 rgb(...)：${mid}`);
+    const [r, g, b] = [+m[1], +m[2], +m[3]];
+    const sat0 = (255 - 102) / 255, sat1 = (Math.max(r, g, b) - Math.min(r, g, b)) / Math.max(r, g, b);
+    assert(sat1 <= sat0 * 0.85, `中景饱和度应明显下降（≤ 原 85%）：${sat0.toFixed(2)} → ${sat1.toFixed(2)}`);
+    const lum1 = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    assert(Math.abs(lum1 - 0.2126 * 255 - 0.7152 * 102 - 0.0722 * 102) < 1.5, `亮度应基本保持：${lum1.toFixed(1)}`);
+    assert(S.softenStarTint('#ff6666', 0.85, false) === '#ff6666', '近景（lod≥0.85）应保留原色');
+    assert(S.softenStarTint('#ff6666', 0.5, true) === '#ff6666', '导出模式应保留原色');
+
+    const midShots = [];
+    const ctx = fakeCtx();
+    const origFill = ctx.fill;
+    ctx.fill = function () { midShots.push(this.fillStyle); origFill.call(this); };
+    S.paintStar(ctx, { id: 's_mid', x: 0, y: 0, starType: 'M', degree: 1 }, { scale: 1, lod: 0.6, time: 0 });
+    assert(midShots.includes(mid), `中景 paintStar 主星体应使用降饱和色（应有 ${mid}）`);
+    const nearShots = [];
+    const ctx2 = fakeCtx();
+    const orig2 = ctx2.fill;
+    ctx2.fill = function () { nearShots.push(this.fillStyle); orig2.call(this); };
+    S.paintStar(ctx2, { id: 's_mid', x: 0, y: 0, starType: 'M', degree: 1 }, { scale: 1, lod: 1, time: 0 });
+    assert(nearShots.includes('#ff6666'), '近景主星体应保留原色 #ff6666');
+    return `M 中景 ${mid}（sat ${sat0.toFixed(2)}→${sat1.toFixed(2)}）`;
+  });
+
   check('f1 图标层：首府/殖民地/空间站/星门按数据判型；远景不画、中近景画；画布与导出同源', () => {
     assert(typeof I.starIconKind === 'function' && typeof I.paintStarIcons === 'function', '缺 starIcons 导出');
     assert(I.starIconKind({ tags: ['capital'], developed: true }) === 'capital', 'capital 应优先');

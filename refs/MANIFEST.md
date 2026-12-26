@@ -344,3 +344,10 @@
 | 布局：区域份额均衡 + 手动摆过的坐标保留 | 星域中心改加权 Voronoi + 归一化进银河盘；`layoutGalaxies` 对 `userMoved` 不再按“≤ 星域半径”打回环形簇 | `test_galaxy_layout.js` 23/23 |
 
 **联动（同轮 · 生成器）**：`galaxy/generator.js` 每颗恒星生成主恒星（按 O/B/A/F/G/K/M 加权光谱型）+ 0~6 颗行星（宜居带分带）；`geodata.js#generateSampleGalaxy` 一条 undo 覆盖 star_domain / star（主恒星）/ planet / 航道（含 `replace` 整份替换示例）；`GalaxyMap.vue` 星图生成器面板（预设 A/B/C、种子、恒星数、星域数、形态、旋臂数、连接规则、度上限、替换/追加 + 指标回显）。判据：`test_galaxy_generator.js` 11/11；真机 `build/round-1226-galaxy-redo/r10-workshop-generated.png`。
+
+**追加（同日晚 · P2 观感三修 + P1 编辑器补齐）**：
+- 相邻星域双线：`galaxy/territory.js#computeDomainShapes` 未命中星域的格点哨兵由 `-1` 改为负对方场（`-bestPhi`），两侧零点同为 φA/(φA+φB)。`test_galaxy_layout.js` 新增 `d1d`（8 星域共用边界逐点重合：中位 ≤1、<0.5 占 ≥90%；反例改回 -1 时红）。近景对照 `r8-fixture8-mid.png` → `r11-fixture8-mid.png`。
+- 中景光谱星偏饱和：`galaxy/starArt.js#softenStarTint`（`GALAXY_MID_TINT_DESAT = 0.35`，仅 `paintStar` 且 `lod < 0.85` 非导出时向同亮度灰收 35%）；`test_galaxy_lod_art.js` e2。
+- 生成星系 3D 名标：`SystemDetailView.vue` 的 `spec3d.starName` 先取星系名（`system.displayName || system.name`）再退回主星名；`test_system_3d_look.js` t5。
+- 编辑器补齐：工坊星域列表内联改名（`galaxy-domain-rename-<id>`，change 落一条 undo）；编辑态顶部撤销/重做（`galaxy-undo` / `galaxy-redo`）；编辑态空白处 Shift 拖动框选 ≥2 颗后出现批量区（旋转 ±90° / 左右·上下镜像 / 间距松弛 / 批量归属）；右键菜单 `toggle-node-lock` 锁定恒星，`generateSampleGalaxy` 的 replace 保留 locked 节点、其子树及二者间 `auto_` 航道（返回 `keptLocked`）。纯函数在 `utils/galaxyBatchOps.js`；写口 `store.applyNodePositionsBatch` / `reparentNodesBatch`（各一条 undo，已登记 `writeGate.js`）。
+- 判据：`test_galaxy_batch_ops.js` 8/8、`test_galaxy_layout.js` 24/24、`test_galaxy_lod_art.js` 10/10、`test_system_3d_look.js` 5/5；真机 `build/round-1226-galaxy-redo/r12-editor-{workshop,batch,locked}.png`（改名 第一星域→内联改名星域；批量旋转 90° 后撤销还原；锁定 1 颗后重生成 keptLocked 4、节点保留）；定向 CDP `test_10_system_detail / test_11_system_edit / test_116_galaxy_bugs / test_117_galaxy_export_same_source / test_163_system_3d` 全绿。
