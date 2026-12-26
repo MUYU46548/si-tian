@@ -399,7 +399,10 @@ function drawRelief(ctx, S, seed, origin) {
     g.putImageData(img, 0, 0);
     ctx.save();
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(c, 0, 0, W, H, tx, ty - 1100 * S, 1600 * S, 1100 * S);
+    // y 向上坐标系：先平移到原型 (0,0) 对应的文档坐标，再翻转 y，把图顶行(proto y=0)放到文档上方
+    ctx.translate(tx, ty);
+    ctx.scale(1, -1);
+    ctx.drawImage(c, 0, 0, W, H, 0, 0, 1600 * S, 1100 * S);
     ctx.restore();
   } catch (e) {
     // 探针/无 document 环境跳过（不影响门禁像素）
@@ -632,6 +635,31 @@ function drawBlocksAndRoofs(ctx, doc, S, seed, origin) {
 function drawRoads(ctx, doc, S) {
   const P = CITY_DOC_PALETTE;
   const roads = Array.isArray(doc.layers.roads) ? doc.layers.roads : [];
+  // 路缘石 + 人行道带（原型 buildStreetDetail.drawCurbs → 只给有 case 的主干/主街，官道/巷不画）
+  ctx.save();
+  ctx.lineCap = 'butt';
+  for (const r of roads) {
+    if (!r || (r.grade !== 'main' && r.grade !== 'arterial')) continue;
+    const R = P.road[r.grade];
+    if (!R || !R.case || !Array.isArray(r.pts)) continue;
+    const half = R.w / 2, band = Math.max(0.9, R.w * 0.55);
+    const off = (half + band / 2) * S;
+    ctx.strokeStyle = '#dcd6c6';
+    ctx.lineWidth = Math.max(1e-5, band * S);
+    for (let i = 0; i + 1 < r.pts.length; i++) {
+      const a = r.pts[i], b = r.pts[i + 1];
+      const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
+      if (L < 1e-9) continue;
+      const nx = -dy / L, ny = dx / L;
+      for (const side of [1, -1]) {
+        ctx.beginPath();
+        ctx.moveTo(a[0] + nx * off * side, a[1] + ny * off * side);
+        ctx.lineTo(b[0] + nx * off * side, b[1] + ny * off * side);
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
   ctx.lineCap = 'butt';
   ctx.lineJoin = 'round';
   for (const g of ROAD_ORDER) {
@@ -648,6 +676,54 @@ function drawRoads(ctx, doc, S) {
     ctx.lineWidth = Math.max(1e-5, spec.w * S);
     for (const r of list) if (pathPoly(ctx, r.pts, false)) ctx.stroke();
   }
+  // 街道细节（原型 drawStreets 渲染层）：行道树 → 斑马线 → 路口渠化（进口展宽 + 导流岛）
+  const ST = doc.layers && doc.layers.street;
+  if (!ST) return;
+  ctx.save();
+  for (const t of ST.trees || []) {
+    ctx.beginPath(); ctx.arc(t.x + 0.5 * S, t.y + 0.7 * S, t.r * 0.92, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(90,100,78,0.20)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(126,160,96,0.82)'; ctx.fill();
+  }
+  for (const x of ST.crosswalks || []) {
+    const nx = -Math.sin(x.ang || 0), ny = Math.cos(x.ang || 0);
+    ctx.beginPath();
+    ctx.moveTo(x.x - nx * x.half, x.y - ny * x.half);
+    ctx.lineTo(x.x + nx * x.half, x.y + ny * x.half);
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = Math.max(1e-5, 1.05 * S); ctx.stroke();
+  }
+  const CH = ST.channel || {};
+  // 进口臂展宽：渐变喇叭口（先描边后路面两遍）
+  ctx.lineCap = 'butt';
+  for (const a of CH.flares || []) {
+    const R = P.road[a.cls] || P.road.main;
+    const L = a.flare * 1.4 * S, extra = R.w * 0.22 * S, seg = 1.5 * S;
+    const ux = a.dx, uy = a.dy;
+    for (const pass of [0, 1]) {
+      for (let t = 0; t < L; t += seg) {
+        const e = extra * Math.pow(1 - t / L, 1.15);
+        ctx.strokeStyle = pass === 0 ? R.edge : R.fill;
+        ctx.lineWidth = pass === 0 ? (R.w + 2 * e / S + (R.case - R.w) * 0.9) * S : R.w * S + 2 * e;
+        ctx.beginPath();
+        ctx.moveTo(a.x + ux * t, a.y + uy * t);
+        ctx.lineTo(a.x + ux * Math.min(L, t + seg), a.y + uy * Math.min(L, t + seg));
+        ctx.stroke();
+      }
+    }
+  }
+  // 导流岛：浅绿小三角
+  for (const isl of CH.islands || []) {
+    const hw = 1.35 * S, nx = -Math.sin(isl.ang || 0), ny = Math.cos(isl.ang || 0);
+    ctx.beginPath();
+    ctx.moveTo(isl.tip[0], isl.tip[1]);
+    ctx.lineTo(isl.x - nx * hw, isl.y - ny * hw);
+    ctx.lineTo(isl.x + nx * hw, isl.y + ny * hw);
+    ctx.closePath();
+    ctx.fillStyle = '#e6ecd9'; ctx.fill();
+    ctx.strokeStyle = '#b9c3ae'; ctx.lineWidth = Math.max(1e-5, 0.6 * S); ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawLandmarks(ctx, doc, S) {
@@ -780,12 +856,15 @@ function drawWater(ctx, doc, S, seed, opts) {
       strokePoly(ctx, lk.ring, '#ece5d0', 1.9 * S, true);
       strokePoly(ctx, lk.ring, '#c7bb9c', 0.6 * S, true);
     }
+    const ring = lk.ring || lk.belt, belt = lk.belt;
+    const rN = Array.isArray(ring) && ring.length ? ring.length : 0;
+    const bN = Array.isArray(belt) && belt.length ? belt.length : 0;
+    if (!rN || !bN) continue;
     const n = Math.max(8, Math.round(lk.r / S * 0.5));
     const cpx = [Math.round(ox + lk.cx / S), Math.round(oy - lk.cy / S)];
     for (let k = 0; k < n; k++) {
-      const i = Math.round((k / n) * 30) % 30;
-      const ring = lk.ring || lk.belt, belt = lk.belt;
-      const x = ring[i][0] * 0.45 + belt[i][0] * 0.55, y = ring[i][1] * 0.45 + belt[i][1] * 0.55;
+      const i = Math.floor((k / n) * rN) % rN, bi = Math.floor((k / n) * bN) % bN;
+      const x = ring[i][0] * 0.45 + belt[bi][0] * 0.55, y = ring[i][1] * 0.45 + belt[bi][1] * 0.55;
       ctx.beginPath(); ctx.arc(x, y, (1.3 + ihash(seed, k, cpx[0], 1132) * 0.9) * S, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(130,164,100,0.72)'; ctx.fill();
     }
@@ -962,6 +1041,44 @@ function drawWall(ctx, doc, S) {
       rectAt(ctx, mid[0], mid[1], ang, pw - 2.6 * S, ph * 0.6, pal.roof, pal.case, 0.8 * S);
     }
   }
+  // 瓮城（月城）：门外跨壕背水的 D 形/方形小城 + 错位外门（闭合边 B→A 贴壕岸不画；原型 drawWall P3）
+  for (const bc of W.barbicans || []) {
+    const o = bc.loop || [], m = o.length;
+    const gb = bc.gate && [bc.gate.x, bc.gate.y];
+    if (!gb || m < 2) continue;
+    const wt = thick * 0.85;
+    const kCut = Math.max(0, Math.min(m - 2, bc.gate.k || 0));
+    const gapH = Math.min(5.2 * S, Math.hypot(o[kCut + 1][0] - o[kCut][0], o[kCut + 1][1] - o[kCut][1]) * 0.5);
+    const dAng = bc.gate.ang || 0;
+    const dir = Array.isArray(bc.gate.dir) ? bc.gate.dir : [Math.cos(dAng), Math.sin(dAng)];
+    const pa = [gb[0] - dir[0] * gapH, gb[1] - dir[1] * gapH];
+    const pb = [gb[0] + dir[0] * gapH, gb[1] + dir[1] * gapH];
+    const runA = [], runB = [];
+    for (let k = 0; k <= kCut; k++) runA.push(o[k]);
+    runA.push(pa);
+    for (let k = kCut + 1; k < m; k++) runB.push(o[k]);
+    runB.unshift(pb);
+    for (const run of [runA, runB]) {
+      if (run.length < 2) continue;
+      strokeOne(ctx, run, pal.case, wt + 1.3 * S);
+      strokeOne(ctx, run, pal.face, Math.max(1e-5, wt - 0.4 * S));
+    }
+    const gtx = -dir[1], gty = dir[0];
+    for (const s of [-1, 1]) {
+      rectAt(ctx, gb[0] + gtx * (gapH + 2.6 * S) * s, gb[1] + gty * (gapH + 2.6 * S) * s, dAng, 5.4 * S, 4.6 * S, pal.post, pal.case, 1 * S);
+    }
+    const pA = [gb[0] - dir[0] * 30 * S, gb[1] - dir[1] * 30 * S];
+    const pB = [gb[0] + dir[0] * 10 * S, gb[1] + dir[1] * 10 * S];
+    strokeOne(ctx, [pA, pB], P.road.arterial.edge, 3.9 * S);
+    strokeOne(ctx, [pA, pB], P.road.arterial.fill, 2.7 * S);
+    if (bc.gate.pav) {
+      const pw = bc.gate.pav.w, ph = bc.gate.pav.h, ang2 = dAng + Math.PI / 2;
+      rectAt(ctx, gb[0], gb[1], ang2, pw, ph, pal.tower, pal.case, 1 * S);
+      rectAt(ctx, gb[0], gb[1], ang2, Math.max(1e-5, pw - 2.8 * S), ph * 0.6, pal.roof, pal.case, 0.8 * S);
+      const ptx = -dir[1], pty = dir[0];
+      strokeOne(ctx, [[gb[0] - ptx * (pw / 2 - 2.6 * S), gb[1] - pty * (pw / 2 - 2.6 * S)], [gb[0] + ptx * (pw / 2 - 2.6 * S), gb[1] + pty * (pw / 2 - 2.6 * S)]], pal.case, 0.8 * S);
+    }
+  }
   ctx.lineCap = 'round';
   for (const g of gates) {
     const ux = Math.cos(g.ang), uy = Math.sin(g.ang);
@@ -1041,7 +1158,7 @@ export function paintCity(ctx, doc, opts = {}) {
   drawTerrain(ctx, S, seed, origin);
   drawCountry(ctx, doc, S, seed, origin);
   drawSuburb(ctx, doc, S, seed);
-  drawRelief(ctx, doc, S, seed, origin);
+  drawRelief(ctx, S, seed, origin);
   drawBlocksAndRoofs(ctx, doc, S, seed, origin);
   drawRoads(ctx, doc, S);
   drawLandmarks(ctx, doc, S);

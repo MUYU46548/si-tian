@@ -77,9 +77,12 @@ async function main() {
       assert(Array.isArray(t.pts) && t.pts.length > 30 && t.w1 > t.w0, '支流应为渐宽折线');
     }
     assert(L.water.lakes.length === 8, `应有 8 个湖，实际 ${L.water.lakes.length}`);
+    let withBelt = 0;
     for (const lk of L.water.lakes) {
-      assert(lk.poly.length >= 24 && lk.belt.length === lk.poly.length && lk.ring.length === lk.poly.length, '湖应有水面 + 绿带 + 步道环');
+      assert(lk.poly.length >= 24 && lk.ring.length === lk.poly.length, '湖应有水面多边形 + 步道环');
+      if (lk.belt) { assert(lk.belt.length === lk.poly.length, '湖岸绿带应与湖面同点数'); withBelt++; }
     }
+    assert(withBelt >= 1, '城区湖（urbanAt>0.18）应带湖岸绿带');
     assert(D.validateCityDoc(doc).ok, '带水系的文档应通过 schema 校验');
     const same = JSON.stringify(D.generateCityDoc(base).layers.water) === JSON.stringify(L.water);
     assert(same, '同参数水系应逐字节一致');
@@ -113,13 +116,20 @@ async function main() {
       const nr = rd([m.x, m.y]);
       assert(nr.d > nr.half, `地标大院 ${m.name} 落进江面`);
     }
-    assert(L.bridges.length >= 3, `应有 ≥3 座跨江桥，实际 ${L.bridges.length}`);
-    for (const b of L.bridges) {
+    const pair = L.bridges.filter((b) => b.kind === 'pair');
+    const cross = L.bridges.filter((b) => b.kind === 'cross');
+    assert(pair.length >= 3, `应有 ≥3 座跨江配对桥，实际 ${pair.length}`);
+    for (const b of pair) {
       const a = rd(b.a), bb = rd(b.b), mid = rd([(b.a[0] + b.b[0]) / 2, (b.a[1] + b.b[1]) / 2]);
       assert(a.d > a.half && bb.d > bb.half, '桥两端应在岸上');
       assert(mid.d < mid.half + 4 * S, '桥中点应压在江面上');
     }
-    return `街区质心落水 0 · 桥 ${L.bridges.length} 座（指向江心）`;
+    assert(cross.length >= 10, `应有 ≥10 座过水桥（支流/湖/护城河/主江），实际 ${cross.length}`);
+    for (const b of cross) {
+      assert(Array.isArray(b.pts) && b.pts.length >= 2, '过水桥应有 ≥2 点中线');
+      assert(['lane', 'main', 'arterial', 'river', 'outer', 'highway'].includes(b.grade), '过水桥应有合法道路等级，实际 ' + b.grade);
+    }
+    return `街区质心落水 0 · 跨江桥 ${pair.length} 座 · 过水桥 ${cross.length} 座`;
   });
 
   check('城郭：闭合城墙（实/断段）+ 城门 + 敌台 + 护城河 + 水门；全在 frame 内', () => {
@@ -146,7 +156,23 @@ async function main() {
     assert(W.towers.length >= 8, `敌台应 ≥8 座，实际 ${W.towers.length}`);
     assert(W.moat.length >= 2, `护城河应分 ≥2 段（随墙断口），实际 ${W.moat.length}`);
     assert(W.thick > 0.5 && W.moatW > 1, '墙厚/壕宽应为正米数');
-    return `环 ${W.loop.length} 点（实 ${nSolid}）· 门 ${W.gates.length} · 敌台 ${W.towers.length} · 壕 ${W.moat.length} 段 · 墙厚 ${W.thick.toFixed(1)}m`;
+    assert(Array.isArray(W.barbicans) && W.barbicans.length >= 1, `砖石城应有 ≥1 座瓮城（月城），实际 ${(W.barbicans || []).length}`);
+    for (const bc of W.barbicans) {
+      assert(Array.isArray(bc.loop) && bc.loop.length >= 4, '瓮城应有外圈多边形');
+      assert(bc.gate && Number.isFinite(bc.gate.x) && Number.isFinite(bc.gate.y) && Array.isArray(bc.gate.dir), '瓮城应有错位外门与朝向');
+    }
+    return `环 ${W.loop.length} 点（实 ${nSolid}）· 门 ${W.gates.length} · 敌台 ${W.towers.length} · 瓮城 ${W.barbicans.length} · 壕 ${W.moat.length} 段 · 墙厚 ${W.thick.toFixed(1)}m`;
+  });
+
+  check('街道细节层：行道树 / 斑马线 / 路口渠化（进口展宽 + 导流岛）', () => {
+    const ST = L.street;
+    assert(ST && Array.isArray(ST.trees) && ST.trees.length >= 30, `行道树应 ≥30 棵，实际 ${ST && ST.trees ? ST.trees.length : '缺层'}`);
+    assert(ST.trees.every((t) => Number.isFinite(t.x) && Number.isFinite(t.y) && t.r > 0), '行道树坐标/半径应为有限正数');
+    assert(Array.isArray(ST.crosswalks) && ST.crosswalks.length >= 20, `斑马线应 ≥20 条，实际 ${ST.crosswalks ? ST.crosswalks.length : 0}`);
+    assert(ST.channel && Array.isArray(ST.channel.flares) && ST.channel.flares.length >= 20, '路口进口展宽应成规模');
+    assert(Array.isArray(ST.channel.islands) && ST.channel.islands.length >= 1, '尖角路口应有导流岛');
+    assert(Number.isFinite(doc.meta.stats.junctions) && doc.meta.stats.junctions > 0, '统计应记录路口数');
+    return `行道树 ${ST.trees.length} · 斑马线 ${ST.crosswalks.length} · 展宽臂 ${ST.channel.flares.length} · 导流岛 ${ST.channel.islands.length} · 路口 ${doc.meta.stats.junctions}`;
   });
 
   check('地标大院 + 地点层：4 座主地标带院落 plan（院墙/屋顶/树）；POI/地名成规模且在框内', () => {

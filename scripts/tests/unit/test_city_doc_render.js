@@ -94,6 +94,9 @@ async function main() {
     assert(styles.includes('#f2e9d4'), '应画城墙');
     assert(styles.includes('#f0e8d4'), '应画地标院落地面');
     assert(styles.includes('#ecefd3') || styles.includes('#bcd4a4') || styles.includes('#d8e5c1') || styles.includes('#e2ecc8'), '应画郊野田块');
+    assert(styles.includes('rgba(126,160,96,0.82)'), '应画行道树');
+    assert(styles.includes('#dcd6c6'), '应画路缘石/人行道带');
+    assert(styles.includes('#a88f73'), '应画城楼/水门屋顶');
   });
 
   check('drawCityDoc：y 翻转（世界上方 → 屏幕上方，由 setTransform 负 y 实现）', () => {
@@ -116,6 +119,9 @@ async function main() {
   });
 
   check('drawCityDoc：水系层 —— 湖（绿带/水/岸线）+ 主江（河面+岸线）都画', () => {
+    const empty = D.emptyCityDoc({ frame: { w: 400, h: 400, origin: 'center' } });
+    const ctx0 = fakeCtx();
+    R.drawCityDoc(ctx0, empty, { k: 1, ox: 200, oy: 200 });
     const ctx = fakeCtx();
     const mini = D.emptyCityDoc({ frame: { w: 400, h: 400, origin: 'center' } });
     mini.layers.water = {
@@ -125,12 +131,13 @@ async function main() {
     };
     R.drawCityDoc(ctx, mini, { k: 1, ox: 200, oy: 200 });
     const log = ctx.__log;
-    // 湖：腰带 fill + 环 stroke + 水面 fill + 岸线 stroke；江：河面 fill + 岸线 stroke
-    assert(log.fill === 3, '湖(腰带+水面)+江面应 3 次 fill，实际 ' + log.fill);
-    assert(log.stroke === 4, '湖(腰带+环+岸线)+江岸线应 4 次 stroke，实际 ' + log.stroke);
+    // 湖：腰带 fill + 环 stroke×2 + 水面 fill + 岸线 stroke；江：河面 fill + 岸线 stroke
+    assert(log.fill - ctx0.__log.fill >= 3, '湖(腰带+水面)+江面应新增 ≥3 次 fill（含绿带树点），实际 ' + (log.fill - ctx0.__log.fill));
+    assert(log.stroke - ctx0.__log.stroke >= 5, '湖(腰带+环+岸线)+江岸线应新增 ≥5 次 stroke，实际 ' + (log.stroke - ctx0.__log.stroke));
     const styles = log.styles.map((s) => s[1]);
-    assert(styles.includes('#9dc8de') && styles.includes('#9dc8de'), '应画水色');
+    assert(styles.includes('#9dc8de'), '应画水色');
     assert(styles.includes('#83b4c9'), '应画岸线色');
+    assert(styles.includes('#d4e5c0'), '应画湖岸绿带');
   });
 
   check('drawCityDoc：地标院落按 plan 执行（translate/rotate + rect/roof/tree）', () => {

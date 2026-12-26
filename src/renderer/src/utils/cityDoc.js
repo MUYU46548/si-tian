@@ -119,6 +119,7 @@ export function normalizeCityDoc(raw) {
   }
   if (isObj(layers.palace)) out.layers.palace = clone(layers.palace);
   if (isObj(layers.suburb)) out.layers.suburb = clone(layers.suburb);
+  if (isObj(layers.street)) out.layers.street = clone(layers.street);
   return out;
 }
 
@@ -339,6 +340,7 @@ export function generateCityDoc(input = {}) {
       bridges: L.bridges,
       ...(L.palace ? { palace: L.palace } : {}),
       ...(L.suburb ? { suburb: L.suburb } : {}),
+      ...(L.street ? { street: L.street } : {}),
     },
     meta: {
       ...proto.meta,

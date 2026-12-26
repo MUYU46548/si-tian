@@ -969,6 +969,58 @@ function wallWaterGates(loop, solid) {
   }
   return out;
 }
+/** 瓮城（月城）：原型 makeBarbican 整段移植（城门外、护城河外岸上围 D 形/方形小城，外门沿干道错位） */
+function makeBarbican(g, gi, loop, solid, moatD, moatW, thick) {
+  const nx = g.n[0], ny = g.n[1];
+  const ux0 = Math.cos(g.ang), uy0 = Math.sin(g.ang);
+  let ux = ux0, uy = uy0;
+  if (ux * nx + uy * ny < 0) { ux = -ux; uy = -uy; }
+  const align = Math.abs(ux * nx + uy * ny);
+  if (align < 0.79) return null;
+  const sx = -uy, sy = ux;
+  const at = (u, v) => [g.p[0] + sx * u + ux * v, g.p[1] + sy * u + uy * v];
+  const moatOut = moatD + moatW / 2;
+  const hw = 11 + ihash(gi, 21, 961) * 4;
+  const d = 8.5 + ihash(gi, 22, 962) * 3.5;
+  const sinA = Math.sqrt(Math.max(0, 1 - align * align));
+  const v0 = moatOut + 6 + hw * 1.5 * sinA;
+  const shift = (ihash(gi, 23, 963) < 0.5 ? -1 : 1) * hw * 0.30;
+  const round = ihash(gi, 24, 964) < 0.5;
+  const outline = [];
+  if (round) {
+    for (let k = 0; k <= 10; k++) {
+      const th = Math.PI * (1 - k / 10);
+      outline.push(at(shift + Math.cos(th) * hw, v0 + Math.sin(th) * d));
+    }
+  } else {
+    outline.push(at(shift - hw, v0), at(shift - hw, v0 + d), at(shift + hw, v0 + d), at(shift + hw, v0));
+  }
+  for (const q of outline) {
+    if (q[0] < 12 || q[0] > PROTO.W - 12 || q[1] < 12 || q[1] > PROTO.H - 12) return null;
+    if (waterDist(q) < 1.5 || heightAt(q[0], q[1]) > 0.32) return null;
+    if (pointInPoly(loop, q[0], q[1])) return null;
+    if ((q[0] - g.p[0]) * nx + (q[1] - g.p[1]) * ny < moatOut + 0.6) return null;
+  }
+  const m = outline.length;
+  let best = null, bd = 1e9;
+  for (let s = 6; s <= v0 + d + 6 && !best; s += 0.6) {
+    const q = [g.p[0] + ux * s, g.p[1] + uy * s];
+    for (let k = 0; k + 1 < m; k++) {
+      const hit = segDist(q, outline[k], outline[k + 1]);
+      if (hit.d < 0.7 && s < bd && D2(outline[0], q) > 4.5 && D2(outline[m - 1], q) > 4.5) {
+        bd = s; best = { p: q, k };
+      }
+    }
+  }
+  if (!best) return null;
+  const off = Math.abs((best.p[0] - g.p[0]) * sx + (best.p[1] - g.p[1]) * sy - shift);
+  if (off < 2.2) return null;
+  const gateAng = Math.atan2(uy, ux);
+  return {
+    loop: outline, gate: { p: best.p, ang: gateAng, dir: [ux, uy], k: best.k, pav: { w: 12, h: 7.2 } },
+    inner: gi, hw, d, round, off, v0, shift, center: at(shift, v0 + d * 0.5),
+  };
+}
 function buildWall(arterials) {
   const base = offsetLoop(simplifyLoop(urbanWallLoop(0.115), 12), 2.5);
   const tidy = tidyLoop(base, 22);
@@ -1021,8 +1073,19 @@ function buildWall(arterials) {
     g.bridge = [-9, 9].every((s) => moat.some((r) => r.some((q) =>
       D2(q, [g.p[0] + nx * moatD + tx * s, g.p[1] + ny * moatD + ty * s]) < 4.5)));
   }
+  // 瓮城（砖石城最多 2 座，优先官道门；原型 P3 城郭细项）
+  const barbicans = [];
+  {
+    const order = gates.map((g, i) => [g, i]).sort((a, b) => a[0].prio - b[0].prio);
+    for (const [g, gi] of order) {
+      if (barbicans.length >= 2) break;
+      if (barbicans.some((b) => D2(b.center, g.p) < 70)) continue;
+      const b = makeBarbican(g, gi, loop, solid, moatD, WALL.moat, WALL.thick);
+      if (b) barbicans.push(b);
+    }
+  }
   const waterGates = wallWaterGates(loop, solid);
-  return { loop, solid, gates, gateIdx, towers, moat, moatD, thick: WALL.thick, moatW: WALL.moat, moatKind: 'water', era: 'stone', waterGates };
+  return { loop, solid, gates, gateIdx, towers, moat, moatD, thick: WALL.thick, moatW: WALL.moat, moatKind: 'water', era: 'stone', barbicans, waterGates };
 }
 
 // ── 地标大院（原型 buildLandmarks + 东方院落计划）──
@@ -1932,6 +1995,197 @@ function convertPlan(plan, S, side) {
   return plan.map(conv);
 }
 
+// ═══ 街道细节（原型 P3 渠化 + 观感四轮路缘石/行道树/斑马线，整段移植；原型 px 坐标）═══════════
+/** 路口检出（原型 findJunctions）：线段相交 + 端点贴靠 ≤2.6px，按 5px 并簇 → 路口中心 + 方向臂 */
+function findJunctionsPx(groups) {
+  const runs = [];
+  groups.forEach((g) => g.runs.forEach((r) => runs.push({ r, cls: g.cls })));
+  const segs = [];
+  runs.forEach((ru, ri) => { for (let k = 0; k + 1 < ru.r.length; k++) segs.push({ ri, a: ru.r[k], b: ru.r[k + 1] }); });
+  const CELL = 16, grid = new Map();
+  const keyOf = (gx, gy) => gx * 100003 + gy;
+  const cellsOf = (a, b) => {
+    const x0 = Math.floor(Math.min(a[0], b[0]) / CELL), x1 = Math.floor(Math.max(a[0], b[0]) / CELL);
+    const y0 = Math.floor(Math.min(a[1], b[1]) / CELL), y1 = Math.floor(Math.max(a[1], b[1]) / CELL);
+    const out = [];
+    for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) out.push(keyOf(gx, gy));
+    return out;
+  };
+  segs.forEach((s, idx) => { for (const kk of cellsOf(s.a, s.b)) { let a = grid.get(kk); if (!a) grid.set(kk, (a = [])); a.push(idx); } });
+  const contacts = [];
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i], cand = new Set();
+    for (const kk of cellsOf(s.a, s.b)) for (const j of grid.get(kk) || []) if (j > i && segs[j].ri !== s.ri) cand.add(j);
+    if (!cand.size) continue;
+    const rx = s.b[0] - s.a[0], ry = s.b[1] - s.a[1];
+    for (const j of cand) {
+      const t = segs[j], sx = t.b[0] - t.a[0], sy = t.b[1] - t.a[1];
+      const den = rx * sy - ry * sx;
+      if (Math.abs(den) < 1e-9) continue;
+      const qx = t.a[0] - s.a[0], qy = t.a[1] - s.a[1];
+      const u = (qx * sy - qy * sx) / den, v = (qx * ry - qy * rx) / den;
+      if (u < -1e-6 || u > 1 + 1e-6 || v < -1e-6 || v > 1 + 1e-6) continue;
+      contacts.push({ x: s.a[0] + rx * u, y: s.a[1] + ry * u, r: [s.ri, t.ri] });
+    }
+  }
+  for (let ri = 0; ri < runs.length; ri++) {
+    const r = runs[ri].r;
+    for (const p of [r[0], r[r.length - 1]]) {
+      const gx = Math.floor(p[0] / CELL), gy = Math.floor(p[1] / CELL);
+      let hit = null, bd = 2.6;
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        for (const idx of grid.get(keyOf(gx + dx, gy + dy)) || []) {
+          const s = segs[idx]; if (s.ri === ri) continue;
+          const dd = segDist(p, s.a, s.b);
+          if (dd.d < bd) { bd = dd.d; hit = s; }
+        }
+      }
+      if (hit) {
+        const rx = hit.b[0] - hit.a[0], ry = hit.b[1] - hit.a[1];
+        const L2 = rx * rx + ry * ry || 1;
+        let t = ((p[0] - hit.a[0]) * rx + (p[1] - hit.a[1]) * ry) / L2;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        contacts.push({ x: hit.a[0] + rx * t, y: hit.a[1] + ry * t, r: [ri, hit.ri] });
+      }
+    }
+  }
+  const used = new Array(contacts.length).fill(false), nodes = [];
+  for (let i = 0; i < contacts.length; i++) {
+    if (used[i]) continue;
+    const q = [contacts[i]]; used[i] = true;
+    for (let h = 0; h < q.length; h++) for (let j = 0; j < contacts.length; j++) {
+      if (!used[j] && (q[h].x - contacts[j].x) ** 2 + (q[h].y - contacts[j].y) ** 2 <= 25) { used[j] = true; q.push(contacts[j]); }
+    }
+    let cx = 0, cy = 0; const rs = new Set();
+    for (const c of q) { cx += c.x; cy += c.y; c.r.forEach((ri) => rs.add(ri)); }
+    nodes.push({ x: cx / q.length, y: cy / q.length, rs: [...rs] });
+  }
+  const rank = (c) => (c === 'trunk' ? 3 : c === 'major' ? 2 : c === 'minor' ? 1 : 0);
+  const out = [];
+  for (const nd of nodes) {
+    const arms = [];
+    for (const ri of nd.rs) {
+      const r = runs[ri].r;
+      let i0 = -1, i1 = -1;
+      for (let i = 0; i < r.length; i++) {
+        if ((r[i][0] - nd.x) ** 2 + (r[i][1] - nd.y) ** 2 <= 72.25) { if (i0 < 0) i0 = i; i1 = i; }
+      }
+      if (i0 < 0) continue;
+      const dirAt = (from, step) => {
+        for (let i = from, c = 0; i >= 0 && i < r.length && c < 8; i += step, c++) {
+          const dx = r[i][0] - nd.x, dy = r[i][1] - nd.y;
+          if (Math.hypot(dx, dy) >= 9) return [dx, dy];
+        }
+        return null;
+      };
+      for (const v of [dirAt(i0 - 1, -1), dirAt(i1 + 1, 1)]) {
+        if (!v) continue;
+        const L = Math.hypot(v[0], v[1]) || 1;
+        arms.push({ ang: Math.atan2(v[1], v[0]), ux: v[0] / L, uy: v[1] / L, cls: runs[ri].cls, ri });
+      }
+    }
+    const merged = [];
+    for (const a of arms) {
+      const hit = merged.find((m) => Math.abs(Math.atan2(Math.sin(a.ang - m.ang), Math.cos(a.ang - m.ang))) < 0.4);
+      if (hit) { if (rank(a.cls) > rank(hit.cls)) { hit.cls = a.cls; hit.ux = a.ux; hit.uy = a.uy; hit.ang = a.ang; } }
+      else merged.push({ ...a });
+    }
+    if (merged.length < 3) continue;
+    merged.sort((a, b) => a.ang - b.ang);
+    out.push({ x: nd.x, y: nd.y, deg: merged.length, arms: merged, main: merged.some((a) => rank(a.cls) >= 2) });
+  }
+  return out;
+}
+/** 路口渠化（原型 channelize）：主/主干进口臂加宽 flare + 相邻臂尖角 (<56°) 导流岛 */
+function channelizePx(groups) {
+  const nodes = findJunctionsPx(groups);
+  const islands = [];
+  let flaredJ = 0, armsFlared = 0;
+  for (const nd of nodes) {
+    if (!nd.main) continue;
+    let any = false;
+    for (const a of nd.arms) {
+      if (a.cls === 'trunk' || a.cls === 'major') { a.flare = a.cls === 'trunk' ? 9 : 7; armsFlared++; any = true; }
+    }
+    if (any) flaredJ++;
+    const m = nd.arms.length;
+    for (let i = 0; i < m; i++) {
+      const a = nd.arms[i], b = nd.arms[(i + 1) % m];
+      let gap = b.ang - a.ang; if (i === m - 1) gap += Math.PI * 2;
+      if (gap < 0.3 || gap > 0.98) continue;
+      const mid = a.ang + gap / 2;
+      const r0 = 6.2, len = Math.min(4.6, Math.max(2.2, gap * 5.2));
+      const tip = [nd.x + Math.cos(mid) * r0, nd.y + Math.sin(mid) * r0];
+      const bx = nd.x + Math.cos(mid) * (r0 + len), by = nd.y + Math.sin(mid) * (r0 + len);
+      islands.push({ jx: nd.x, jy: nd.y, x: bx, y: by, tip, ang: mid, gap, len });
+    }
+  }
+  return { junctions: nodes.length, flaredJ, armsFlared, islands, nodes };
+}
+/** 路缘/行道树数据（原型 buildStreetDetail）：curbs 由渲染器按道路直接画；这里出行道树点（避水/避地标/避屋顶） */
+function buildStreetDetailPx(groups, roofBoxes, landmarks) {
+  const detail = { curbs: [], trees: [], crosswalks: [], stats: {} };
+  const LM = (landmarks && landmarks.items) || [];
+  const inLandmark = (x, y) => LM.some((it) => it.poly && pointInPoly(it.poly, x, y));
+  const landOk = (x, y) => {
+    if (x < 4 || x > PROTO.W - 4 || y < 4 || y > PROTO.H - 4) return false;
+    if (urbanAt(x, y) < 0.14) return false;
+    const nr = nearRiver(x, y);
+    if (nr.d < nr.half + 2) return false;
+    if (inTribPx(x, y) || inLakePx(x, y)) return false;
+    return !inLandmark(x, y);
+  };
+  const blockedByRoof = (x, y, pad = 1.6) => roofBoxes.some(([x0, y0, x1, y1]) => x > x0 - pad && x < x1 + pad && y > y0 - pad && y < y1 + pad);
+  const treeGroups = groups.filter((g) => g.cls === 'trunk');
+  const step = 13;
+  const RW = { trunk: { w: 4.0 }, major: { w: 2.8 } };
+  for (const g of treeGroups) {
+    const R = RW[g.cls]; if (!R) continue;
+    const off = R.w / 2 + Math.max(0.9, R.w * 0.55) + 1.9;
+    for (const run of g.runs) {
+      let carry = ihash(Math.round(run[0][0]), Math.round(run[0][1]), 1701) * step;
+      for (let i = 0; i + 1 < run.length; i++) {
+        const a = run[i], b = run[i + 1];
+        const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
+        if (L < 0.01) continue;
+        const nx = -dy / L, ny = dx / L;
+        for (let s = step - carry; s < L; s += step) {
+          const t = s / L, px = a[0] + dx * t, py = a[1] + dy * t;
+          for (const side of [1, -1]) {
+            const jx = (ihash(Math.round(px), Math.round(py), side > 0 ? 1702 : 1703) - 0.5) * 1.2;
+            const x = px + nx * (off + jx) * side, y = py + ny * (off + jx) * side;
+            const r = 1.5 + ihash(Math.round(x), Math.round(y), 1705) * 0.8;
+            if (!landOk(x, y) || blockedByRoof(x, y, r * 0.5)) continue;
+            detail.trees.push({ x, y, r });
+          }
+        }
+        carry = (carry + L) % step;
+      }
+    }
+  }
+  detail.stats = { trees: detail.trees.length };
+  return detail;
+}
+/** 斑马线（原型 buildCrosswalks）：只有主干经过的路口，在两条最高级臂上各画 2 条 */
+function buildCrosswalksPx(channel) {
+  const out = [];
+  if (!channel || !channel.nodes) return out;
+  const rank = (c) => (c === 'trunk' ? 2 : c === 'major' ? 1 : 0);
+  const RW = { trunk: { w: 4.0 }, major: { w: 2.8 } };
+  for (const nd of channel.nodes) {
+    if (!nd.main || !nd.arms.some((a) => a.cls === 'trunk')) continue;
+    const arms = nd.arms.filter((a) => rank(a.cls) >= 1).sort((a, b) => rank(b.cls) - rank(a.cls)).slice(0, 2);
+    for (const arm of arms) {
+      const R = RW[arm.cls];
+      for (let k = 0; k < 2; k++) {
+        const d = R.w / 2 + 2.2 + k * 2.6;
+        out.push({ x: nd.x + arm.ux * d, y: nd.y + arm.uy * d, ang: arm.ang, half: R.w / 2 + 0.7, cls: arm.cls });
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * 原型整城生成 + 转产品文档层。
  * @param {{seed?:string, extent?:number, roadSep?:number}} input
@@ -1948,8 +2202,66 @@ export function generateProtoCity(input = {}) {
   const [CX, CY] = PROTO.CITY;
 
   // 水面判定（原型 px）：宗地落水的直接不出（原型水压在上面盖住；这里不出=同一画面且“水不穿房”）
-  const lakeBeltsPx = (city.waterMorph.lakes || []).filter((l) => l.belt).map((l) => l.belt);
-  const lakePolysPx = (city.waterMorph.lakes || []).map((l) => l.poly);
+  // 2026-12-26：水面形状与渲染/对拍水掩膜同源（主江近岸线 + 真实湖多边形 + 支流 e0/e1 边宽 + 护城河），
+  // 屋顶/宗地改为沿边采样 + 内部网格采样（带 1.2px 余量），端点/中点抽查漏掉的边角不再漏。
+  const lakeRecs = (city.waterMorph.lakes || []);
+  const lakePolysPx = lakeRecs.map((l) => l.poly);
+  const lakeBeltsPx = lakeRecs.filter((l) => l.belt).map((l) => l.belt);
+  const lakeBoxesPx = lakePolysPx.map((poly) => {
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const p of poly) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+    return { x0, y0, x1, y1 };
+  });
+  // 空间网格索引（24px 格）：naive 逐段扫描会让湿地判定吃掉几秒；索引进点命中后只测同格几段。
+  const makeSegGrid = (segs, cell, extra) => {
+    const g = new Map();
+    segs.forEach((sg, i) => {
+      const h = sg.half + extra;
+      const gx0 = Math.floor((Math.min(sg.a[0], sg.b[0]) - h) / cell), gx1 = Math.floor((Math.max(sg.a[0], sg.b[0]) + h) / cell);
+      const gy0 = Math.floor((Math.min(sg.a[1], sg.b[1]) - h) / cell), gy1 = Math.floor((Math.max(sg.a[1], sg.b[1]) + h) / cell);
+      for (let gx = gx0; gx <= gx1; gx++) for (let gy = gy0; gy <= gy1; gy++) {
+        const k = gx * 100003 + gy; let arr = g.get(k); if (!arr) g.set(k, (arr = [])); arr.push(i);
+      }
+    });
+    return { g, cell, segs };
+  };
+  const gridHit = (gr, x, y, pad) => {
+    const arr = gr.g.get(Math.floor(x / gr.cell) * 100003 + Math.floor(y / gr.cell));
+    if (!arr) return false;
+    for (const i of arr) {
+      const sg = gr.segs[i];
+      if (segDist([x, y], sg.a, sg.b).d < sg.half + pad) return true;
+    }
+    return false;
+  };
+  const wMoatSegs = [];
+  {
+    const hw = ((city.wall && city.wall.moatW) || 0) / 2;
+    for (const run of ((city.wall && city.wall.moat) || [])) {
+      for (let i = 0; i + 1 < run.length; i++) wMoatSegs.push({ a: run[i], b: run[i + 1], half: hw });
+    }
+  }
+  const wMoatGrid = wMoatSegs.length ? makeSegGrid(wMoatSegs, 24, 8) : null;
+  // 支流精确宽度（与对拍水掩膜 / 渲染岸线同口径：e0=2.2 → e1=7.5 px，逐段 k=i/n）
+  const wTribSegs = [];
+  for (const line of tribSmooth()) {
+    const n = line.length - 1;
+    for (let i = 0; i < n; i++) wTribSegs.push({ a: line[i], b: line[i + 1], half: (2.2 + 5.3 * (i / n)) / 2 });
+  }
+  const wTribGrid = wTribSegs.length ? makeSegGrid(wTribSegs, 24, 8) : null;
+  // 主江采样点索引（按河宽+余量挂格，避免每次 nearRiver 扫 261 点）
+  const wRiverPts = [];
+  for (let i = 0; i < RIVER_SAMPLES.length; i++) wRiverPts.push({ p: RIVER_SAMPLES[i], half: riverWidth(i) / 2 });
+  const wRiverGrid = makeSegGrid(wRiverPts.map((q) => ({ a: q.p, b: q.p, half: q.half })), 32, 8);
+  const riverHit = (x, y, pad) => {
+    const arr = wRiverGrid.g.get(Math.floor(x / 32) * 100003 + Math.floor(y / 32));
+    if (!arr) return false;
+    for (const i of arr) {
+      const q = wRiverPts[i];
+      if (Math.hypot(q.p[0] - x, q.p[1] - y) < q.half + pad) return true;
+    }
+    return false;
+  };
   const isWetPx = (x, y) => {
     const nr = nearRiver(x, y);
     if (nr.d < nr.half) return true;
@@ -1959,24 +2271,61 @@ export function generateProtoCity(input = {}) {
     for (const belt of lakeBeltsPx) if (pointInPoly(belt, x, y)) return true;
     return false;
   };
-  /** 屋顶避水（带 1.5px 余量）：屋基四角/宗地顶点/边中点碰水面/湖带/支流 → 这块宅基不出 */
+  /** 渲染水面判定（pad=余量，px）：主江 / 湖多边形 / 支流 e 边宽 / 护城河；不含湖岸绿带 */
+  const wetPad = (x, y, pad) => {
+    if (riverHit(x, y, pad)) return true;
+    for (let li = 0; li < lakePolysPx.length; li++) {
+      const bx = lakeBoxesPx[li];
+      if (x < bx.x0 - pad || x > bx.x1 + pad || y < bx.y0 - pad || y > bx.y1 + pad) continue;
+      const lp = lakePolysPx[li];
+      if (pointInPoly(lp, x, y)) return true;
+      if (pad > 0) {
+        for (let i = 0; i < lp.length; i++) {
+          if (segDist([x, y], lp[i], lp[(i + 1) % lp.length]).d < pad) return true;
+        }
+      }
+    }
+    if (wMoatGrid && gridHit(wMoatGrid, x, y, pad)) return true;
+    if (wTribGrid && gridHit(wTribGrid, x, y, pad)) return true;
+    return false;
+  };
+  /** 屋顶/宗地避水（1.2px 余量）：顶点 + 沿边每 1.5px + 内部 1.5px 网格，任一点落入水面 → 不出 */
   const wetPoly = (poly) => {
     if (!poly || poly.length < 3) return true;
-    let cx = 0, cy = 0;
-    for (const p of poly) { cx += p[0]; cy += p[1]; }
-    const pts = [[cx / poly.length, cy / poly.length]];
+    const PAD = 1.2;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const p of poly) {
+      if (wetPad(p[0], p[1], PAD)) return true;
+      x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]);
+      x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]);
+    }
     for (let i = 0; i < poly.length; i++) {
       const a = poly[i], b = poly[(i + 1) % poly.length];
-      pts.push(a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const n = Math.max(1, Math.ceil(L / 1.5));
+      for (let k = 1; k < n; k++) {
+        const t = k / n;
+        if (wetPad(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, PAD)) return true;
+      }
     }
-    for (const [x, y] of pts) {
-      if (isWetPx(x, y) || isWetPx(x + 1.5, y) || isWetPx(x - 1.5, y) || isWetPx(x, y + 1.5) || isWetPx(x, y - 1.5)) return true;
+    const step = 1.5;
+    for (let x = x0 + step * 0.5; x < x1; x += step) {
+      for (let y = y0 + step * 0.5; y < y1; y += step) {
+        if (pointInPoly(poly, x, y) && wetPad(x, y, PAD)) return true;
+      }
     }
     return false;
   };
 
   // 街区 + 宗地（原型 drawBlocks 口径：tone/court/gap/estate 与原型逐项一致）
   const blocks = [], parcels = [];
+  const roofBoxesPx = [];
+  const pushRoofBox = (poly) => {
+    if (!poly || poly.length < 3) return;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const p of poly) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+    roofBoxesPx.push([x0, y0, x1, y1]);
+  };
   city.cells.forEach((cell, ci) => {
     if (cell.length < 3) return;
     const cover = cell.cover;
@@ -1996,6 +2345,7 @@ export function generateProtoCity(input = {}) {
       if (ihash(Math.round(cx) * 7, Math.round(cy) * 5, 1161) < estateRate && estateFitsPx(cell)) {
         blk.estate = true;
         const ep = estatePlanPx(cell);
+        for (const r of ep.roofs) pushRoofBox(r);
         blk.estatePlan = {
           yardFill: ep.yardFill,
           yard: TP(ep.yard),
@@ -2015,6 +2365,7 @@ export function generateProtoCity(input = {}) {
       if (isWetPx(lx, ly) || wetPoly(lot.poly)) continue;
       const roof0 = lotRoofRect(lot.poly, gapPx);
       if (!roof0 || wetPoly(roof0)) continue;
+      pushRoofBox(lotRoofRect(lot.poly, 1.0));
       const item = {
         id: `p-${ci}-${seq++}`, blockId: id, poly: TP(lot.poly),
         tone: (ihash(Math.round(lx * 2), Math.round(ly * 2), 1152) * 3) | 0,
@@ -2031,11 +2382,15 @@ export function generateProtoCity(input = {}) {
   // 输出框 = 原型 px 方窗 [CITY±HALF]；越框的路段裁到框边（文档坐标严格落在 ±extent 内）
   const box = [CX - PROTO.HALF, CY - PROTO.HALF, CX + PROTO.HALF, CY + PROTO.HALF];
   const roads = [];
+  const roadRunsPx = [];
   const emitRoads = (grade, lines) => {
     let seq = 0;
     for (const run of lines) {
       for (const piece of clipPolylineToBox(run, box)) {
-        if (piece.length >= 2) roads.push({ id: `${grade}-${seq++}`, grade, pts: TP(piece) });
+        if (piece.length >= 2) {
+          roads.push({ id: `${grade}-${seq++}`, grade, pts: TP(piece) });
+          roadRunsPx.push({ grade, pts: piece });
+        }
       }
     }
   };
@@ -2057,6 +2412,44 @@ export function generateProtoCity(input = {}) {
   emitRoads('river', city.riverside);
   emitRoads('highway', city.highways.map((h) => h.pts));
   emitRoads('outer', city.country.lanes);
+
+  // 过水桥（2026-12-26 重做）：直接扫「输出后的每一条道路 × 渲染水面」找湿段，按路段等级出桥。
+  // 修掉旧 findWaterCrossings 的三个洞：① placed 9px 去重把 trunk(arterial)/major 的桥吞掉；
+  // ② 湖只用 0.86r 椭圆、收不进真实湖岸多边形；③ 只看支流/湖/官道跨江，完全没算护城河（城门/郊野路/官道跨壕无桥）。
+  const crossings = [];
+  {
+    // 路廊半宽（px，与渲染 CITY_DOC_PALETTE.roadWidth 同源）：按「路面压到水」判跨水，不只按中心线落水判
+    // → 切线擦过湖岸/壕边的残余像素也被桥面盖住（否则肉眼可见水压路未补桥）。
+    const ROAD_HALF_PX = { arterial: 2.9, main: 2.0, lane: 0.575, river: 1.6, outer: 1.35, highway: 2.65 };
+    const extendEnd = (p, q, d) => {
+      const dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy) || 1;
+      return [p[0] + (dx / L) * d, p[1] + (dy / L) * d];
+    };
+    for (const rr of roadRunsPx) {
+      const pts = densifyLine(rr.pts, 1.2);
+      if (pts.length < 2) continue;
+      const pad = (ROAD_HALF_PX[rr.grade] || 1.0) + 0.4;
+      const wetRoad = (p) => wetPad(p[0], p[1], pad);
+      let i = 0;
+      while (i < pts.length) {
+        if (!wetRoad(pts[i])) { i++; continue; }
+        let j = i;
+        while (j + 1 < pts.length && wetRoad(pts[j + 1])) j++;
+        const a0 = i > 0 ? i - 1 : i;
+        const b0 = j + 1 < pts.length ? j + 1 : j;
+        let seg = pts.slice(a0, b0 + 1);
+        if (seg.length >= 2) {
+          seg[0] = extendEnd(seg[1], seg[0], 2.0);
+          seg[seg.length - 1] = extendEnd(seg[seg.length - 2], seg[seg.length - 1], 2.0);
+          crossings.push({ pts: seg, cls: rr.grade, kind: 'water' });
+        } else if (seg.length === 1) {
+          const p = seg[0];
+          crossings.push({ pts: [[p[0] - 1.5, p[1]], [p[0] + 1.5, p[1]]], cls: rr.grade, kind: 'water' });
+        }
+        i = j + 1;
+      }
+    }
+  }
 
   // 水系：主江（变宽）、支流（原型 tribSmooth 同源）、湖（原型 waterMorph.lakes：城区湖才带绿带）、形态层
   const riverPts = [];
@@ -2107,6 +2500,15 @@ export function generateProtoCity(input = {}) {
       x: T([t[0], t[1]])[0], y: T([t[0], t[1]])[1], nx: t[2], ny: -t[3], ang: -t[4], protrude: !!t[5],
     })),
     moat: W.moat.map(TP),
+    barbicans: (W.barbicans || []).map((bc) => ({
+      loop: TP(bc.loop), inner: bc.inner, round: !!bc.round, hw: bc.hw * S, d: bc.d * S,
+      center: T(bc.center), off: bc.off * S,
+      gate: {
+        x: T(bc.gate.p)[0], y: T(bc.gate.p)[1], ang: -bc.gate.ang,
+        dir: [bc.gate.dir[0], -bc.gate.dir[1]], k: bc.gate.k,
+        pav: bc.gate.pav ? { w: bc.gate.pav.w * S, h: bc.gate.pav.h * S } : null,
+      },
+    })),
     waterGates: W.waterGates.map((wg) => ({
       ax: T(wg.a)[0], ay: T(wg.a)[1], bx: T(wg.b)[0], by: T(wg.b)[1],
       mx: T(wg.mid)[0], my: T(wg.mid)[1], span: wg.span * S,
@@ -2152,11 +2554,11 @@ export function generateProtoCity(input = {}) {
     steles: SUB.steles.map((st) => ({ x: T([st.x, st.y])[0], y: T([st.x, st.y])[1] })),
   };
 
-  // 桥：跨江配对桥（streetGroups 断头街配对）+ 过水桥（findWaterCrossings：支流/湖/官道跨江）
-  const clsGrade = { minor: 'lane', major: 'main', trunk: 'arterial', highway: 'highway', river: 'river', outer: 'outer' };
+  // 桥：跨江配对桥（streetGroups 断头街配对）+ 过水桥（扫输出道路 × 渲染水面）
+  const clsGrade = { minor: 'lane', major: 'main', trunk: 'arterial', highway: 'highway', river: 'river', outer: 'outer', lane: 'lane', main: 'main', arterial: 'arterial' };
   const bridges = [];
   city.bridges.forEach(([a, b], i) => bridges.push({ id: `bridge-${i}`, kind: 'pair', a: T(a), b: T(b) }));
-  city.crossings.forEach((c, i) => {
+  crossings.forEach((c, i) => {
     bridges.push({
       id: `cross-${i}`, kind: 'cross', grade: clsGrade[c.cls] || 'lane', water: c.kind,
       pts: TP(c.pts),
@@ -2172,6 +2574,24 @@ export function generateProtoCity(input = {}) {
     }
     : null;
 
+  // 街道细节层（原型 drawStreets 渲染层）：行道树 / 斑马线 / 路口渠化（展宽 + 导流岛）
+  const channelPx = channelizePx(city.groups);
+  const streetPx = buildStreetDetailPx(city.groups, roofBoxesPx, city.landmarks);
+  const crossPx = buildCrosswalksPx(channelPx);
+  const gradeOfCls = { minor: 'lane', major: 'main', trunk: 'arterial' };
+  const street = {
+    trees: streetPx.trees.map((t) => { const q = T([t.x, t.y]); return { x: q[0], y: q[1], r: t.r * S }; }),
+    crosswalks: crossPx.map((c) => { const q = T([c.x, c.y]); return { x: q[0], y: q[1], ang: -c.ang, half: c.half * S, cls: gradeOfCls[c.cls] || 'main' }; }),
+    channel: {
+      flares: channelPx.nodes.flatMap((nd) => {
+        if (!nd.main) return [];
+        const q = T([nd.x, nd.y]);
+        return nd.arms.filter((a) => a.flare).map((a) => ({ x: q[0], y: q[1], dx: a.ux, dy: -a.uy, cls: gradeOfCls[a.cls] || 'main', flare: a.flare }));
+      }),
+      islands: channelPx.islands.map((isl) => { const q = T([isl.x, isl.y]), tp = T([isl.tip[0], isl.tip[1]]); return { x: q[0], y: q[1], tip: tp, ang: -isl.ang, len: isl.len * S }; }),
+    },
+  };
+
   const stats = {
     roads: roads.length,
     roadByGrade: roads.reduce((m, r) => { m[r.grade] = (m[r.grade] || 0) + 1; return m; }, {}),
@@ -2184,14 +2604,19 @@ export function generateProtoCity(input = {}) {
     towers: walls[0].towers.length,
     landmarks: landmarks.length,
     bridges: bridges.length,
-    crossings: city.crossings.length,
+    crossings: crossings.length,
     riverW: Math.round(avgW),
     suburbLanes: suburb.lanes.length,
     suburbLots: suburb.lots.length,
     suburbBlocks: suburb.blocks.length,
+    streetTrees: street.trees.length,
+    crosswalks: street.crosswalks.length,
+    junctions: channelPx.junctions,
+    islands: street.channel.islands.length,
+    barbicans: (W.barbicans || []).length,
   };
   return {
-    layers: { water, roads, blocks, parcels, country, suburb, walls, landmarks, bridges, ...(palace ? { palace } : {}) },
+    layers: { water, roads, blocks, parcels, country, suburb, walls, landmarks, bridges, street, ...(palace ? { palace } : {}) },
     meta: {
       proto: { halfPx: PROTO.HALF, origin: [CX, CY], scale: S },
       seedInt: SEED,
