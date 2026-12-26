@@ -2189,6 +2189,195 @@ function buildCrosswalksPx(channel) {
   return out;
 }
 
+// ═══ 路由围合街区（架构重做 2026-12-26）════════════════════════════════════════
+// 旧架构：Voronoi → 矩形化街区 → 切宗地 → 屋顶压路再裁/缩/让（补丁永远修不完）。
+// 新架构：先有路网（含城墙闭合边界）→ 平面图节点/边 → 半边遍历取面 = 不规则街区；
+// 街区天然由路网围合、互不重叠；建筑只在街区内网格化摆放并留出路廊净空。
+function simplifyFacePx(pts, eps = 0.4) {
+  let out = pts.slice();
+  for (let pass = 0; pass < 8 && out.length > 4; pass++) {
+    const res = [];
+    let removed = 0;
+    const n = out.length;
+    for (let i = 0; i < n; i++) {
+      const a = out[(i - 1 + n) % n], b = out[i], c = out[(i + 1) % n];
+      const dd = segDist(b, a, c);
+      if (dd.t > 0.02 && dd.t < 0.98 && dd.d < eps) { removed++; continue; }
+      res.push(b);
+    }
+    out = res;
+    if (!removed) break;
+  }
+  return out;
+}
+function buildRoadFacesPx(groups, loop, extraLines = []) {
+  const lines = [];
+  for (const g of groups) for (const run of g.runs) if (run && run.length >= 2) lines.push(run);
+  for (const ln of extraLines) if (ln && ln.length >= 2) lines.push(ln);
+  if (loop && loop.length >= 3) lines.push(loop.concat([loop[0]]));
+  const dense = lines.map((ln) => densifyLine(ln, 3.0));
+  const segs = [];
+  for (const ln of dense) {
+    for (let i = 0; i + 1 < ln.length; i++) {
+      const a = ln[i], b = ln[i + 1];
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.08) continue;
+      segs.push({ a, b, ts: [0, 1] });
+    }
+  }
+  const N = segs.length;
+  const CELL = 20;
+  const gkey = (gx, gy) => gx * 100003 + gy;
+  const grid = new Map();
+  segs.forEach((s, i) => {
+    const x0 = Math.floor((Math.min(s.a[0], s.b[0]) - 2) / CELL), x1 = Math.floor((Math.max(s.a[0], s.b[0]) + 2) / CELL);
+    const y0 = Math.floor((Math.min(s.a[1], s.b[1]) - 2) / CELL), y1 = Math.floor((Math.max(s.a[1], s.b[1]) + 2) / CELL);
+    for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) {
+      const k = gkey(gx, gy); let arr = grid.get(k); if (!arr) grid.set(k, (arr = [])); arr.push(i);
+    }
+  });
+  // 线段两两真交点 → 记参数 t
+  for (let i = 0; i < N; i++) {
+    const s = segs[i], rx = s.b[0] - s.a[0], ry = s.b[1] - s.a[1];
+    const x0 = Math.floor((Math.min(s.a[0], s.b[0]) - 2) / CELL), x1 = Math.floor((Math.max(s.a[0], s.b[0]) + 2) / CELL);
+    const y0 = Math.floor((Math.min(s.a[1], s.b[1]) - 2) / CELL), y1 = Math.floor((Math.max(s.a[1], s.b[1]) + 2) / CELL);
+    const cand = new Set();
+    for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) {
+      for (const j of grid.get(gkey(gx, gy)) || []) if (j > i) cand.add(j);
+    }
+    for (const j of cand) {
+      const t = segs[j], sx = t.b[0] - t.a[0], sy = t.b[1] - t.a[1];
+      const den = rx * sy - ry * sx;
+      if (Math.abs(den) < 1e-9) continue;
+      const qx = t.a[0] - s.a[0], qy = t.a[1] - s.a[1];
+      const u = (qx * sy - qy * sx) / den, v = (qx * ry - qy * rx) / den;
+      if (u >= -0.01 && u <= 1.01 && v >= -0.01 && v <= 1.01) {
+        s.ts.push(Math.max(0, Math.min(1, u)));
+        t.ts.push(Math.max(0, Math.min(1, v)));
+      }
+    }
+  }
+  // 端点贴靠到别的线段（T 字口）：给那条线段切一刀
+  for (let i = 0; i < N; i++) {
+    for (const p of [segs[i].a, segs[i].b]) {
+      const gx = Math.floor(p[0] / CELL), gy = Math.floor(p[1] / CELL);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        for (const j of grid.get(gkey(gx + dx, gy + dy)) || []) {
+          if (j === i) continue;
+          const t = segs[j];
+          const dd = segDist(p, t.a, t.b);
+          if (dd.d < 1.3) t.ts.push(Math.max(0, Math.min(1, dd.t)));
+        }
+      }
+    }
+  }
+  // 节点合并（1.35px 内视为同点）
+  const nodes = [], nodeGrid = new Map(), NG = 2.0, NTOL2 = 1.35 * 1.35;
+  const getNode = (x, y) => {
+    const gx = Math.floor(x / NG), gy = Math.floor(y / NG);
+    let best = -1, bd = NTOL2;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      for (const i of nodeGrid.get(gkey(gx + dx, gy + dy)) || []) {
+        const q = nodes[i], d = (q[0] - x) * (q[0] - x) + (q[1] - y) * (q[1] - y);
+        if (d < bd) { bd = d; best = i; }
+      }
+    }
+    if (best >= 0) return best;
+    const id = nodes.length; nodes.push([x, y]);
+    const k = gkey(gx, gy); let arr = nodeGrid.get(k); if (!arr) nodeGrid.set(k, (arr = [])); arr.push(id);
+    return id;
+  };
+  const edges = [], edgeSeen = new Set();
+  for (const s of segs) {
+    s.ts.sort((a, b) => a - b);
+    let prev = -1;
+    for (let k = 0; k < s.ts.length; k++) {
+      const t = s.ts[k];
+      if (k > 0 && t - s.ts[k - 1] < 1e-6) continue;
+      const id = getNode(s.a[0] + (s.b[0] - s.a[0]) * t, s.a[1] + (s.b[1] - s.a[1]) * t);
+      if (prev >= 0 && id !== prev) {
+        const key = prev < id ? prev + ',' + id : id + ',' + prev;
+        if (!edgeSeen.has(key)) { edgeSeen.add(key); edges.push([prev, id]); }
+      }
+      prev = id;
+    }
+  }
+  const adj = nodes.map(() => []);
+  for (const [u, v] of edges) { adj[u].push(v); adj[v].push(u); }
+  const edgeAngle = (u, v) => Math.atan2(nodes[v][1] - nodes[u][1], nodes[v][0] - nodes[u][0]);
+  const pos = adj.map((list, u) => {
+    list.sort((a, b) => edgeAngle(u, a) - edgeAngle(u, b));
+    const m = new Map();
+    list.forEach((v, i) => m.set(v, i));
+    return m;
+  });
+  const visited = new Set();
+  const faces = [];
+  for (let u0 = 0; u0 < nodes.length; u0++) {
+    for (const v0 of adj[u0]) {
+      if (visited.has(u0 + '>' + v0)) continue;
+      const poly = [];
+      let a = u0, b = v0, ok = true, guard = 0;
+      while (true) {
+        const key = a + '>' + b;
+        if (visited.has(key)) { if (a === u0 && b === v0) break; ok = false; break; }
+        visited.add(key);
+        poly.push(nodes[a]);
+        const list = adj[b];
+        const idx = pos[b].get(a);
+        if (idx === undefined || !list.length) { ok = false; break; }
+        const nxt = list[(idx - 1 + list.length) % list.length];
+        a = b; b = nxt;
+        if (++guard > 300000) { ok = false; break; }
+        if (a === u0 && b === v0) break;
+      }
+      if (!ok || poly.length < 3) continue;
+      let sa = 0;
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i], q = poly[(i + 1) % poly.length];
+        sa += p[0] * q[1] - q[0] * p[1];
+      }
+      // 约定里 idx-1（顺时针取下一臂）得到的是有界面正面积；反的是外包围面/细缝
+      if (sa <= 50) continue;
+      const simp = simplifyFacePx(poly, 0.42);
+      if (simp.length < 3) continue;
+      const ar = polyArea(simp);
+      if (ar < 70) continue;
+      // 面积质心（比顶点平均稳，凹街区也不会算出界）
+      let crossSum = 0, cx = 0, cy = 0;
+      for (let i = 0; i < simp.length; i++) {
+        const p = simp[i], q = simp[(i + 1) % simp.length];
+        const cr = p[0] * q[1] - q[0] * p[1];
+        crossSum += cr; cx += (p[0] + q[0]) * cr; cy += (p[1] + q[1]) * cr;
+      }
+      if (Math.abs(crossSum) < 1e-6) continue;
+      cx /= 3 * crossSum; cy /= 3 * crossSum;
+      // 凹多边形面积质心可能落在面外（或被死胡同裂缝切开）：用水平扫描线找最宽内部区间中点兜底
+      if (!pointInPoly(simp, cx, cy)) {
+        let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+        for (const p of simp) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+        let best = null, bw = -1;
+        for (let k = 1; k <= 9; k++) {
+          const yy = y0 + (y1 - y0) * (k / 10);
+          const xs = [];
+          for (let i = 0; i < simp.length; i++) {
+            const a = simp[i], b = simp[(i + 1) % simp.length];
+            if ((a[1] > yy) !== (b[1] > yy)) xs.push(a[0] + (b[0] - a[0]) * ((yy - a[1]) / (b[1] - a[1])));
+          }
+          xs.sort((a, b) => a - b);
+          for (let i = 0; i + 1 < xs.length; i += 2) {
+            const xm = (xs[i] + xs[i + 1]) / 2;
+            if (pointInPoly(simp, xm, yy) && xs[i + 1] - xs[i] > bw) { bw = xs[i + 1] - xs[i]; best = [xm, yy]; }
+          }
+        }
+        if (best) { cx = best[0]; cy = best[1]; }
+      }
+      if (loop && loop.length > 3 && !pointInPoly(loop, cx, cy)) continue;
+      faces.push({ poly: simp, area: ar, cx, cy });
+    }
+  }
+  return faces;
+}
+
 /**
  * 原型整城生成 + 转产品文档层。
  * @param {{seed?:string, extent?:number, roadSep?:number}} input
@@ -2376,120 +2565,177 @@ export function generateProtoCity(input = {}) {
     for (const p of poly) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
     roofBoxesPx.push([x0, y0, x1, y1]);
   };
-  city.cells.forEach((cell, ci) => {
-    if (cell.length < 3) return;
-    const cover = cell.cover;
-    if (!['built', 'park', 'orchard', 'belt'].includes(cover)) return;
-    const poly = TP(cell);
-    const center = T([cell.cx, cell.cy]);
-    const area = polyArea(poly);
-    const id = `ward-${ci}`;
-    const cx = cell.cx, cy = cell.cy;
+  // ═══ 街区 = 路网围合面（2026-12-26 架构重做）════════════════════════════════════
+  // 先有路网（含城墙闭合圈）→ 平面图/半边遍历取面 = 不规则街区；街区天然由路围合、互不相交；
+  // 建筑只在街区内按街区朝向网格摆放，离路廊/墙/地标/水面留空 → 不压路、不切、不歪、不互压。
+  const faces = buildRoadFacesPx(city.groups, city.wall && city.wall.loop ? city.wall.loop : null, [RIVER_SAMPLES]);
+  const cellBoxes = city.cells.map((cell) => {
+    if (!cell || cell.length < 3) return null;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const p of cell) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+    return [x0, y0, x1, y1];
+  });
+  // 街区用地性质（建成/园圃/绿带/宫城/地标）借用原 classifyCells 的定性结果，只做「面质心落点」采样
+  const findSrcCell = (x, y) => {
+    let near = null, nd = 1e18;
+    for (let i = 0; i < city.cells.length; i++) {
+      const cell = city.cells[i], b = cellBoxes[i];
+      if (!b) continue;
+      const dx = x < b[0] ? b[0] - x : x > b[2] ? x - b[2] : 0;
+      const dy = y < b[1] ? b[1] - y : y > b[3] ? y - b[3] : 0;
+      const d2 = dx * dx + dy * dy;
+      if (d2 === 0 && pointInPoly(cell, x, y)) return cell;
+      if (d2 < nd) { nd = d2; near = cell; }
+    }
+    return nd <= 400 ? near : null;
+  };
+  const lmPolysPx = ((city.landmarks && city.landmarks.items) || []).filter((it) => Array.isArray(it.poly) && it.poly.length >= 3);
+  const wallLoopPx = city.wall && city.wall.loop && city.wall.loop.length > 3 ? city.wall.loop : null;
+  const wallClr = wallLoopPx ? (city.wall.thick || 4) * 0.5 + 1.4 : 0;
+  const polySamples = (poly) => {
+    const out = [];
+    let cx = 0, cy = 0;
+    for (const p of poly) { cx += p[0] / poly.length; cy += p[1] / poly.length; }
+    out.push([cx, cy]);
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      out.push(a);
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const n = Math.max(1, Math.ceil(L / 3.5));
+      for (let k = 1; k < n; k++) out.push([a[0] + (b[0] - a[0]) * (k / n), a[1] + (b[1] - a[1]) * (k / n)]);
+    }
+    return out;
+  };
+  const rectSamples = (rect) => {
+    let cx = 0, cy = 0;
+    for (const p of rect) { cx += p[0] / rect.length; cy += p[1] / rect.length; }
+    const out = [[cx, cy], ...rect];
+    for (let i = 0; i < rect.length; i++) {
+      const a = rect[i], b = rect[(i + 1) % rect.length];
+      out.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+    }
+    return out;
+  };
+  const clearOfWall = (poly) => {
+    if (!wallLoopPx) return true;
+    for (const p of rectSamples(poly)) if (loopDistTo(p, wallLoopPx) < wallClr) return false;
+    return true;
+  };
+  const hitsLm = (poly) => {
+    if (!lmPolysPx.length) return false;
+    const pts = rectSamples(poly);
+    let bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9;
+    for (const q of poly) { bx0 = Math.min(bx0, q[0]); by0 = Math.min(by0, q[1]); bx1 = Math.max(bx1, q[0]); by1 = Math.max(by1, q[1]); }
+    for (const lm of lmPolysPx) {
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (const q of lm.poly) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
+      if (bx1 < x0 || bx0 > x1 || by1 < y0 || by0 > y1) continue;
+      if (pts.some((p) => pointInPoly(lm.poly, p[0], p[1]))) return true;
+    }
+    return false;
+  };
+  const expandRect = (rect, m) => {
+    let cx = 0, cy = 0;
+    for (const p of rect) { cx += p[0] / rect.length; cy += p[1] / rect.length; }
+    const n = rect.length, out = [];
+    const outNormal = (a, b) => {
+      const ex = b[0] - a[0], ey = b[1] - a[1], L = Math.hypot(ex, ey) || 1;
+      let nx = -ey / L, ny = ex / L;
+      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      if ((cx - mx) * nx + (cy - my) * ny > 0) { nx = -nx; ny = -ny; }
+      return [nx, ny];
+    };
+    for (let i = 0; i < n; i++) {
+      const p = rect[i], prev = rect[(i - 1 + n) % n], next = rect[(i + 1) % n];
+      const n1 = outNormal(prev, p), n2 = outNormal(p, next);
+      out.push([p[0] + (n1[0] + n2[0]) * m, p[1] + (n1[1] + n2[1]) * m]);
+    }
+    return out;
+  };
+  const faceAllowsRoof = (face, rect) => {
+    if (!rect || rect.length < 3 || polyArea(rect) < 8) return false;
+    if (corridorOverlap(rect, corridorPx) > 0.02) return false;
+    // 外扩 1.1px 仍全在街区内 → 反推宗地（屋顶四边 +gap≤0.9px）也不会越出街区
+    if (!sampleInPoly(face.poly, rectSamples(expandRect(rect, 1.1)))) return false;
+    if (!clearOfWall(rect)) return false;
+    if (hitsLm(rect)) return false;
+    if (wetPoly(rect)) return false;
+    return true;
+  };
+  function sampleInPoly(poly, pts) { for (const p of pts) if (!pointInPoly(poly, p[0], p[1])) return false; return true; }
+
+  faces.forEach((face, fi) => {
+    const cell = findSrcCell(face.cx, face.cy);
+    const srcCover = cell ? cell.cover : 'built';
+    let blkCover = 'built';
+    if (srcCover === 'park' || srcCover === 'orchard') blkCover = srcCover;
+    else if (srcCover === 'belt' || srcCover === 'out' || srcCover === 'edge' || srcCover === 'river') blkCover = 'green';
+    const cx = face.cx, cy = face.cy;
     const wi = ((Math.round(cx * 3) * 73856093) ^ (Math.round(cy * 5) * 19349663)) >>> 0;
-    const dens = clamp(1 - (cell.ring == null ? 0.6 : cell.ring) / 0.95, 0, 1);
-    const blk = { id, poly, center, area, cover: cover === 'belt' ? 'green' : cover, tone: wi % 4, dens };
-    // 治本（2026-12-26）：房子不再靠绘制层 clipRoofOfRoads 裁屋顶。
-    // 街区整体沿路廊裁太狠（矩形街区普遍伸到路上，面积会少一半、房子稀疏）→ 改为保留街区原样，
-    // 逐块宗地在切屋顶之前先裁/收进路廊外：只有真压在路面的宗地被修边，其余宗地/屋顶完全不动。
-    const cellP = cell;
-    if (cover === 'built' && cell.palace) {
+    const dens = clamp(1 - ((cell && cell.ring != null) ? cell.ring : 0.6) / 0.95, 0, 1);
+    const polyDoc = TP(face.poly);
+    const blk = { id: `ward-${fi}`, poly: polyDoc, center: T([cx, cy]), area: polyArea(polyDoc), cover: blkCover, tone: wi % 4, dens };
+    if (blkCover === 'built' && cell && cell.palace) {
       blk.palace = true;
-    } else if (cover === 'built') {
-      // 真实城市的大院（衙署/寺观/宗族大宅/仓场）远不止原型 5%/12%：实测一座城 60~70 处也不稀奇
-      // → 核心 24% / 外肩 46% 候选（再经「路廊裁地块 + 大屋完整」几何过滤后，成片约 60~70 座）
+    } else if (blkCover === 'built') {
+      // 真实城市的大院（衙署/寺观/宗族大宅/仓场）60~70 座量级；只摆能完整落在街区内的布点
       const estateRate = dens > 0.55 ? 0.24 : 0.46;
       if (ihash(Math.round(cx) * 7, Math.round(cy) * 5, 1161) < estateRate) {
-        // 大院不切屋：大院街区先沿路廊裁掉压路部分（普通宗地不受影响），再在剩余地块里摆完整大屋；
-        // 找不到一套大屋都不压路廊的布点就退回普通宗地（不让大屋被绘制层裁成碎块）。
         let ep = null;
-        const estClip = clipPolyOutOfCorridor(cellP, corridorPx, { passes: 32, eps: 0.04 });
-        if (estClip && estClip.length >= 3 && polyArea(estClip) >= 20) {
-          const ecell = estClip.slice();
-          ecell.cx = cx; ecell.cy = cy;
-          for (let inset = 3.4; inset <= 13; inset += 1.6) {
-            if (!estateFitsPx(ecell, inset, cellP)) break;
-            const cand = estatePlanPx(ecell, inset, cellP);
-            if (cand.roofs.every((r) => corridorOverlap(r, corridorPx) <= 0.02)) { ep = cand; break; }
-          }
+        for (let inset = 2.6; inset <= 14; inset += 1.4) {
+          if (!estateFitsPx(face.poly, inset, face.poly)) break;
+          const cand = estatePlanPx(face.poly, inset, face.poly);
+          if (cand.roofs.every((r) => faceAllowsRoof(face, r))) { ep = cand; break; }
         }
         if (ep) {
-          const estRoofsPx = ep.roofs.filter((r) => !wetPoly(r));
-          blk.estate = true;
-          for (const r of estRoofsPx) pushRoofBox(r);
-          blk.estatePlan = {
-            yardFill: ep.yardFill,
-            yard: TP(ep.yard),
-            roofs: estRoofsPx.map(TP),
-            trees: ep.trees.filter(([x, y]) => !isWetPx(x, y)).map(([x, y, r]) => [T([x, y])[0], T([x, y])[1], r * S]),
-          };
-          for (let ri = 0; ri < estRoofsPx.length; ri++) roofAudit.push({ kind: 'estate', blk, idx: ri, poly: estRoofsPx[ri], dropped: false });
+          const estRoofsPx = ep.roofs.filter((r) => faceAllowsRoof(face, r));
+          if (estRoofsPx.length) {
+            blk.estate = true;
+            for (const r of estRoofsPx) pushRoofBox(r);
+            blk.estatePlan = {
+              yardFill: ep.yardFill,
+              yard: TP(ep.yard),
+              roofs: estRoofsPx.map(TP),
+              trees: ep.trees.filter(([x, y]) => !isWetPx(x, y) && pointInPoly(face.poly, x, y) && clearOfWall([[x - 0.01, y - 0.01], [x + 0.01, y - 0.01], [x + 0.01, y + 0.01], [x - 0.01, y + 0.01]])).map(([x, y, r]) => [T([x, y])[0], T([x, y])[1], r * S]),
+            };
+            for (let ri = 0; ri < estRoofsPx.length; ri++) roofAudit.push({ kind: 'estate', blk, idx: ri, poly: estRoofsPx[ri], dropped: false });
+          }
         }
       }
     }
     blocks.push(blk);
-    if (cover !== 'built' || blk.estate || blk.palace) return;
-    let acx = 0, acy = 0;
-    for (const p of cellP) { acx += p[0] / cellP.length; acy += p[1] / cellP.length; }
-    const lots = parcelsOf(cellP, acx, acy, parcelSeedOf(cx, cy), dens, 1);
+    if (blkCover !== 'built' || blk.estate || blk.palace) return;
+    // 普通民居：街区 OBB 网格里成排摆屋顶（朝向取街区最长边；只在街区内、离路廊/墙/地标/水留空）
+    const o = cellOBB(face.poly, 0, face.poly);
     const gapPx = dens > 0.62 ? 0.7 : dens > 0.32 ? 0.8 : 0.9;
+    const s = 6.4 + (1 - dens) * 3.8;
+    const Puv = (u, v) => [u * o.ux + v * o.nx, u * o.uy + v * o.ny];
     let seq = 0;
-    for (const lot of lots) {
-      // 房子不歪也不切：默认宗地/屋顶原样保留；压到路廊的宗地，在「原屋顶朝向」的坐标系里把
-      // 原屋顶裁出路面后的剩余块取外接矩形、等比收到完全离开路廊，再把这块矩形反推成宗地存盘。
-      // 这样屋顶仍沿街对齐（不会因斜切边被转歪），且每个宗地都能留下完整的矩形屋顶。
-      let lotP = lot.poly;
-      let roof0 = lotRoofRect(lotP, gapPx);
-      if (!roof0) continue;
-      if (corridorOverlap(roof0, corridorPx) > 0.03) {
-        const le = longestEdgePx(roof0);
-        const pa = roof0[le.i], pb = roof0[(le.i + 1) % 4];
-        let ux = pb[0] - pa[0], uy = pb[1] - pa[1];
-        const vL = Math.hypot(ux, uy) || 1; ux /= vL; uy /= vL;
-        const nx = -uy, ny = ux;
-        const clearRoof = clipPolyOutOfCorridor(roof0, corridorPx, { passes: 12, eps: 0.04 });
-        if (!clearRoof || clearRoof.length < 3) continue;
-        let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
-        for (const q of clearRoof) {
-          const du = q[0] * ux + q[1] * uy, dv = q[0] * nx + q[1] * ny;
-          if (du < u0) u0 = du; if (du > u1) u1 = du;
-          if (dv < v0) v0 = dv; if (dv > v1) v1 = dv;
-        }
-        let cu = (u0 + u1) / 2, cv = (v0 + v1) / 2, hu = (u1 - u0) / 2, hv = (v1 - v0) / 2;
-        let fitted = null;
-        for (let k = 0; k < 8; k++) {
-          if (hu * 2 < 2.0 || hv * 2 < 2.0) break;
-          const Puv = (u, v) => [u * ux + v * nx, u * uy + v * ny];
-          const rect = [Puv(cu - hu, cv - hv), Puv(cu + hu, cv - hv), Puv(cu + hu, cv + hv), Puv(cu - hu, cv + hv)];
-          if (corridorOverlap(rect, corridorPx) <= 0.03 && polyArea(rect) >= 8) { fitted = { rect, cu, cv, hu, hv }; break; }
-          hu *= 0.88; hv *= 0.88;
-        }
-        if (!fitted) continue;
-        // 反推宗地矩形：renderer 用 lotRoofRect(宗地, gap) 现算屋顶，四边各加回 gap 即还原成 fitted.rect
-        const lu = fitted.hu + gapPx, lv = fitted.hv + gapPx;
-        const Puv = (u, v) => [u * ux + v * nx, u * uy + v * ny];
-        lotP = [
-          Puv(fitted.cu - lu, fitted.cv - lv), Puv(fitted.cu + lu, fitted.cv - lv),
-          Puv(fitted.cu + lu, fitted.cv + lv), Puv(fitted.cu - lu, fitted.cv + lv),
-        ];
-        roof0 = lotRoofRect(lotP, gapPx);
-        if (!roof0 || corridorOverlap(roof0, corridorPx) > 0.03 || polyArea(roof0) < 8) continue;
+    const rowOff = ihash(fi + 7, 11, 1182) * s * 0.5;
+    for (let u = o.u0 + s * 0.5 + rowOff; u < o.u1; u += s) {
+      for (let v = o.v0 + s * 0.5; v < o.v1; v += s) {
+        const h1 = ihash(Math.round(u * 2) + fi * 13, Math.round(v * 2), 1181);
+        if (h1 < 0.05) continue;
+        const h2 = ihash(Math.round(u * 2) + fi * 17, Math.round(v * 3), 1183);
+        const h3 = ihash(Math.round(u * 3), Math.round(v * 2) + fi * 19, 1184);
+        const cu = u + (h2 - 0.5) * s * 0.08, cv = v + (h3 - 0.5) * s * 0.08;
+        const su = s * (0.68 + 0.15 * h2), sv = s * (0.52 + 0.13 * h3);
+        const hu = su / 2, hv = sv / 2;
+        const rect = [Puv(cu - hu, cv - hv), Puv(cu + hu, cv - hv), Puv(cu + hu, cv + hv), Puv(cu - hu, cv + hv)];
+        if (!faceAllowsRoof(face, rect)) continue;
+        const lu = hu + gapPx, lv = hv + gapPx;
+        const lotPx = [Puv(cu - lu, cv - lv), Puv(cu + lu, cv - lv), Puv(cu + lu, cv + lv), Puv(cu - lu, cv + lv)];
+        const roof0 = lotRoofRect(lotPx, gapPx);
+        if (!roof0 || corridorOverlap(roof0, corridorPx) > 0.02 || !sampleInPoly(face.poly, rectSamples(roof0)) || wetPoly(roof0)) continue;
+        pushRoofBox(lotRoofRect(lotPx, 1.0));
+        const item = {
+          id: `p-${fi}-${seq++}`, blockId: blk.id, poly: TP(lotPx),
+          tone: (ihash(Math.round(cu * 2), Math.round(cv * 2), 1152) * 3) | 0,
+        };
+        if (h1 > 0.90) { item.court = true; item.courtGreen = ihash(Math.round(cu * 3), Math.round(cv * 3), 1151) < 0.42; }
+        parcels.push(item);
+        roofAudit.push({ kind: 'lot', item, lotPx, gapPx, poly: roof0, dropped: false });
       }
-      if (polyArea(roof0) < 8) continue;
-      let lx = 0, ly = 0;
-      for (const p of lotP) { lx += p[0] / lotP.length; ly += p[1] / lotP.length; }
-      if (isWetPx(lx, ly) || wetPoly(lotP)) continue;
-      if (wetPoly(roof0)) continue;
-      pushRoofBox(lotRoofRect(lotP, 1.0));
-      const item = {
-        id: `p-${ci}-${seq++}`, blockId: id, poly: TP(lotP),
-        tone: (ihash(Math.round(lx * 2), Math.round(ly * 2), 1152) * 3) | 0,
-      };
-      if (lot.court) {
-        item.court = true;
-        item.courtGreen = ihash(Math.round(lx * 3), Math.round(ly * 3), 1151) < 0.42;
-      }
-      parcels.push(item);
-      roofAudit.push({ kind: 'lot', item, lotPx: lotP, gapPx, poly: roof0, dropped: false });
     }
   });
 

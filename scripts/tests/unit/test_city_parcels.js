@@ -6,8 +6,8 @@
  *   - rectifyBlockPoly：Voronoi 单元 → 沿最长边定向的 4 点直角矩形；面积守恒 ×shrink；
  *     确定性；超出 bounds 等比收进框（仍为矩形）；退化小多边形原样返回
  *   - 基础几何（insetConvex / bands / splitByLine）：条带切分数量与面积守恒
- *   - generateCityDoc 落层：街区全矩形、数量与 cityPlan 原块一致、全在 frame 内；
- *     宗地落在所属街区内、面积 > 10、id 唯一、blockId 有效、有内院
+ *   - generateCityDoc 落层：街区=路网围合面（不规则多边形为主）、cover 合法、全在 frame 内；
+ *     宗地落在所属街区内、面积 > 1.5m²、id 唯一、blockId 有效、有内院
  *   - 确定性：同 seed 逐字节一致 / 换 seed 不同
  *   - 疏密梯度：城心 dens 高、外缘 dens 低；城心均宗地面积 < 外缘
  *   - 形态参数：lotW 收窄 / dens 提高都让宗地更密（均面积更小）
@@ -154,26 +154,25 @@ async function main() {
     assert(Math.abs(area(a) + area(b) - area(sq)) < 1e-6, '对半切面积应守恒');
   });
 
-  check('generateCityDoc：街区全为凸多边形、cover 合法、全在 frame 内（原型生成链：沿街矩形化 + 裁窗）', () => {
+  check('generateCityDoc：街区=路网围合面（允许不规则多边形）、cover 合法、全在 frame 内', () => {
     const blocks = doc.layers.blocks;
     assert(blocks.length > 120, '街区应成规模，实际 ' + blocks.length);
     const hw = doc.frame.w / 2, hh = doc.frame.h / 2;
     const covers = new Set();
-    let rects = 0, clipped = 0;
+    let rects = 0, irregular = 0;
     for (const b of blocks) {
-      assert(isConvex(b.poly), `街区 ${b.id} 应为凸多边形`);
       assert(['built', 'park', 'orchard', 'green', 'garden'].includes(b.cover), `街区 ${b.id} cover 非法：${b.cover}`);
       covers.add(b.cover);
-      if (isRectangle(b.poly)) rects++; else clipped++;
+      if (isRectangle(b.poly)) rects++; else irregular++;
       for (const p of b.poly) assert(Math.abs(p[0]) <= hw + 1e-6 && Math.abs(p[1]) <= hh + 1e-6, `街区 ${b.id} 越界`);
       assert(Math.abs(area(b.poly) - b.area) < 1e-6, `街区 ${b.id} area 字段应与多边形一致`);
       assert(pointInPoly(b.poly, b.center[0], b.center[1]), `街区 ${b.id} 质心应在多边形内`);
     }
     assert(covers.has('built') && (covers.has('park') || covers.has('orchard')), '应同时有建成街区与公园/园圃');
-    assert(rects > clipped, `原型街区以矩形为主（矩形 ${rects} / 裁边 ${clipped}）`);
+    assert(irregular > rects, `街区应以路网围合的不规则多边形为主（不规则 ${irregular} / 矩形 ${rects}）`);
     assert(D.validateCityDoc(doc).ok, '文档应合法');
     const st = D.cityDocStats(doc);
-    return `blocks=${blocks.length} (rect=${rects}, 裁边=${clipped}, 宗地=${st.parcels})`;
+    return `blocks=${blocks.length} (不规则=${irregular}, 矩形=${rects}, 宗地=${st.parcels})`;
   });
 
   check('generateCityDoc：宗地全部落在所属街区内、面积 > 1.5m²、id 唯一、含内院；只有建成街区有宗地', () => {
@@ -219,9 +218,9 @@ async function main() {
       if (!byBlock.has(p.blockId)) byBlock.set(p.blockId, []);
       byBlock.get(p.blockId).push(pArea.get(p.id));
     }
-    const rows = doc.layers.blocks.map((b) => ({
+    const rows = doc.layers.blocks.filter((b) => (byBlock.get(b.id) || []).length > 0).map((b) => ({
       d: Math.hypot(b.center[0], b.center[1]) / 300,
-      avg: (byBlock.get(b.id) || [0]).reduce((s, v) => s + v, 0) / Math.max(1, (byBlock.get(b.id) || []).length),
+      avg: byBlock.get(b.id).reduce((s, v) => s + v, 0) / byBlock.get(b.id).length,
     })).sort((x, y) => x.d - y.d);
     const third = Math.floor(rows.length / 3);
     const avg = (list) => list.reduce((s, r) => s + r.avg, 0) / list.length;
