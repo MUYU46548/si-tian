@@ -129,7 +129,7 @@ function onMouseDown(event) {
     if (!clearOwnerMode.value && !selectedPolity.value) {
       // 2026-10-20：没选势力时**不再静默不干活**（用户实测"涂归属什么都涂不了"就是这个态）。
       // 自动落到本剧本第一个势力，并说清"用的是谁、去哪换"——一笔一条撤销，画错了按 Ctrl+Z。
-      const first = (selectedScenario.value?.polities || [])[0] || null;
+      const first = (selectedScenario.value?.polities || []).find((p) => p && !p.hidden && !p.rebel) || null;
       if (!first) {
         statusMsg('涂归属：这个剧本还没有势力 —— 先在地图上方的“势力：”行点“＋ 势力”');
         return;

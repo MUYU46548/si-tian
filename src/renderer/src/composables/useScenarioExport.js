@@ -821,7 +821,7 @@ export function useScenarioExport({
 
     // 图例（右上）：势力色 + 省数
     if (legend) {
-      const rows = (s.polities || []).filter((p) => p && p.id);
+      const rows = (s.polities || []).filter((p) => p && p.id && !p.hidden && !p.rebel);
       const occupied = {};
       for (const prov of terrain) {
         // 图例统计的是**当前实际持有者**（斜线占领态下底色是旧主，但归属已转移）

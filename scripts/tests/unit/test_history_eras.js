@@ -58,7 +58,7 @@ async function main() {
   const fixSpec = (src) => src
     .replace(/from '\.\/scenarioDates'/g, "from './scenarioDates.js'");
   fs.writeFileSync(path.join(TMP, 'package.json'), JSON.stringify({ type: 'module' }));
-  for (const f of ['provinceGen/history.js', 'scenarioDates.js', 'scenarioTimeline.js', 'scenarioEventLedger.js']) {
+  for (const f of ['provinceGen/history.js', 'scenarioDates.js', 'scenarioTimeline.js', 'scenarioEventLedger.js', 'rebelFactions.js']) {
     const dst = path.join(TMP, f);
     fs.mkdirSync(path.dirname(dst), { recursive: true });
     fs.writeFileSync(dst, fixSpec(fs.readFileSync(path.join(UTILS, f), 'utf8').replace(/\r\n/g, '\n')));
@@ -163,7 +163,9 @@ async function main() {
     let newTotal = 0;
     for (let k = 1; k < out.eras.length; k++) {
       const prevIds = new Set(out.eras[k - 1].polities.map((p) => p.id));
-      const born = out.eras[k].polities.filter((p) => !prevIds.has(p.id));
+      // 2026-12-26：隐藏叛军（hidden/rebel）不算“新势力”——新势力诞生 id 仍是 cellpol_new_*；
+      // 叛军有独立命名（cellpol_rebel_*），另有 test_rebel_factions 守。
+      const born = out.eras[k].polities.filter((p) => !p.hidden && !prevIds.has(p.id));
       newTotal += born.length;
       for (const p of born) assert(/^cellpol_new_\d+$/.test(p.id), `新势力 id 形状不对：${p.id}`);
     }

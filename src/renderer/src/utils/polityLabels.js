@@ -16,6 +16,8 @@
 import { axisFromMoments } from './labelOrient.js';
 // 2026-12-25：衬线字体栈收口到 `mapTextStyles.js`（唯一一份；这里再导出给旧 import 用）
 import { MAP_SERIF_FAMILY } from './mapTextStyles.js';
+// 2026-12-26：隐藏叛军（虚空势力）不出地图标签 —— 判据只在 rebelFactions.js 一份
+import { isHiddenPolity } from './rebelFactions.js';
 export { MAP_SERIF_FAMILY };
 
 /**
@@ -266,7 +268,7 @@ export function aggregateTerritories(items, keyOf = (it) => it && it.owner) {
  * @param {'province'|'polity'|'abbr'} tier
  */
 export function labelTextFor(polity, tier) {
-  if (!polity || tier === 'province') return '';
+  if (!polity || tier === 'province' || isHiddenPolity(polity)) return '';
   const name = String(polity.name || '').trim();
   const abbr = String(polity.abbr || '').trim();
   if (tier === 'abbr') return abbr || name;

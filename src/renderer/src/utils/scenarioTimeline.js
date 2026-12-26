@@ -27,6 +27,7 @@ import {
   parseYear, cmpDate, normalizeDate, normalizeScenarioDict,
   lastEventAtOrBefore, daysInMonth,
 } from './scenarioDates';
+import { isHiddenPolity, REBEL_COLOR } from './rebelFactions.js';
 
 export { parseYear };
 
@@ -106,7 +107,7 @@ function explicitLineageValues(scenarios) {
   const out = [];
   for (const s of scenarios) {
     for (const p of (s.polities || [])) {
-      if (p && p.lineage !== undefined && p.lineage !== null && p.lineage !== '') out.push(String(p.lineage));
+      if (p && !isHiddenPolity(p) && p.lineage !== undefined && p.lineage !== null && p.lineage !== '') out.push(String(p.lineage));
     }
   }
   return out;
@@ -128,13 +129,22 @@ export function computeLineage(scenarios) {
     while (explicit.includes(id)) id = String(next++);
     return id;
   };
+  // 2026-12-26：隐藏叛军不进谱系（正常列表/谱系都看不见它们）。
+  // 只过滤“参与匹配的集团”，不改 ownership / changeEvents —— 省的易主事件仍照常回放。
+  const groups = sorted.map((s) => {
+    const g = groupMap(s);
+    const hiddenIds = new Set((s?.polities || []).filter(isHiddenPolity).map((p) => String(p.id)));
+    const out = {};
+    for (const id of Object.keys(g)) if (!hiddenIds.has(id)) out[id] = g[id];
+    return out;
+  });
 
   lineageOf[0] = {};
-  for (const pol of Object.keys(groupMap(sorted[0]))) lineageOf[0][pol] = freshId();
+  for (const pol of Object.keys(groups[0] || {})) lineageOf[0][pol] = freshId();
 
   for (let k = 1; k < sorted.length; k++) {
-    const gk = groupMap(sorted[k]);
-    const gp = groupMap(sorted[k - 1]);
+    const gk = groups[k];
+    const gp = groups[k - 1];
     lineageOf[k] = {};
 
     // ① 人工纠正优先
@@ -625,10 +635,15 @@ export function baseOwnerAt(tl, k, pid, atDate) {
  * 非 eu4 斜线 / 未落定的省直接走 currentOwnerRef。
  */
 export function politicalOwnerRef(tl, k, pid, atDate, diffMode) {
-  if (diffMode === 'eu4' && isStriped(tl, k, pid, atDate)) {
+  const cur = currentOwnerRef(tl, k, pid, atDate);
+  // 2026-12-26（用户口径：叛军控制省黑色显示）：EU4 斜线占领的“底色=旧主”对隐藏叛军不适用，
+  // 否则叛军省只剩黑斜线、底色仍是旧主色。隐藏叛军控制省直接按当前持有者（黑）画；
+  // 斜线装饰仍会画（黑叠黑，肉眼是实心黑），不影响其它变动省的旧口径。
+  if (diffMode === 'eu4' && isStriped(tl, k, pid, atDate)
+      && !isHiddenPolity(polityOf(tl.scenarios[cur.era], cur.owner))) {
     return baseOwnerRef(tl, k, pid, atDate);
   }
-  return currentOwnerRef(tl, k, pid, atDate);
+  return cur;
 }
 
 /** 政治图显示归属的 id（见 `politicalOwnerRef`） */
@@ -685,6 +700,7 @@ export function polityOf(scenario, polityId) {
 
 export function polityColor(scenario, polityId) {
   const p = polityOf(scenario, polityId);
+  if (isHiddenPolity(p)) return REBEL_COLOR;   // 用户口径：叛军颜色是黑色（不信任脏数据）
   return p?.color || '#4a5568';
 }
 

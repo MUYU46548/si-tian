@@ -423,9 +423,7 @@ function provinceColorAt(prov, eraIndex) {
     // 时间轴不可用（剧本缺年份等）时退回选中剧本的静态归属
     if (selectedScenario.value) {
       const owner = selectedScenario.value.ownership?.[prov.id];
-      const polity = selectedScenario.value.polities?.find(p => p.id === owner);
-      if (!polity) return unownedProvinceColor(prov);
-      return polity.color || unownedProvinceColor(prov);
+      return owner ? polityColor(selectedScenario.value, owner) : unownedProvinceColor(prov);
     }
   }
 

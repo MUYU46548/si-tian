@@ -20,6 +20,7 @@ import { generateRoads } from '../../utils/provinceGen/roads';
 import { buildPopThemes } from '../../utils/provinceGen/popThemes';
 import { computeProvinceAttributes } from '../../utils/provinceGen/provinceAttributes';
 import { createFmgRandom } from '../../utils/fmg/rng';
+import { makeRebelPolity, normalizeRebelTypes, rebelTypePool } from '../../utils/rebelFactions';
 // 浮雕底图（2026-12-03，"底图画完就直接存"）：生成/保存世界时顺手把**那张图**烘出来存进项目，
 // 开图直接贴 → 不再是每次打开都花 0.9s 现算。取色与渲染层同一份（`heightmapRaster` + `RELIEF_BAKE_OPTS`），
 // 不另写第二套口径。
@@ -1548,6 +1549,9 @@ export function createScenarioEditingModule(ctx) {
       ...(Array.isArray(base?.timelineEvents) && base.timelineEvents.length
         ? { timelineEvents: JSON.parse(JSON.stringify(base.timelineEvents)) }
         : {}),
+      ...(Array.isArray(base?.rebelTypes) && base.rebelTypes.length
+        ? { rebelTypes: JSON.parse(JSON.stringify(base.rebelTypes)) }
+        : {}),
       createdAt: now,
       updatedAt: now,
       ...overrides,
@@ -2362,6 +2366,102 @@ export function createScenarioEditingModule(ctx) {
 
     saveScenarios();
     return { success: true, id, name: finalName, color: finalColor };
+  }
+
+  // ── 叛军（2026-12-26，R1）────────────────────────────────────────────────
+  // 用户 2026-12-25 口径：叛军是隐藏虚空势力（黑色 / hidden / rebel / rebelType）；
+  // “所属派系”= 叛军类型，类型可注册极多（id + name + branch），不是固定 6 种。
+  // 这两个写口只管数据；军队/围城/战斗（R3）不做。正常 UI 列表统一用 visiblePolities 过滤。
+  /**
+   * 注册一条自定义叛军类型（一条 undo）。重复 id 不覆盖（返回已有）——避免悄悄改历史。
+   */
+  function addRebelType(scenarioId, input = {}) {
+    const scenario = scenarios.value[scenarioId];
+    if (!scenario) return { success: false, reason: 'no-scenario' };
+    const t = normalizeRebelTypes([input])[0];
+    if (!t) return { success: false, reason: 'invalid-rebel-type' };
+    const before = JSON.parse(JSON.stringify(scenario.rebelTypes || []));
+    if (before.some((x) => x && x.id === t.id)) {
+      return { success: true, existing: true, id: t.id, name: t.name, branch: t.branch };
+    }
+    const next = [...before, t];
+    const apply = (types, touch) => {
+      const cur = scenarios.value[scenarioId];
+      if (!cur) return;
+      const nextSc = { ...cur, rebelTypes: types };
+      if (touch) nextSc.updatedAt = new Date().toISOString();
+      scenarios.value = { ...scenarios.value, [scenarioId]: nextSc };
+    };
+    execute({
+      type: 'add-rebel-type',
+      label: `新增叛军类型：${t.name}`,
+      undo: () => apply(before, false),
+      redo: () => apply(next, true),
+    });
+    saveScenarios();
+    return { success: true, existing: false, id: t.id, name: t.name, branch: t.branch };
+  }
+
+  /**
+   * 新建一支隐藏叛军势力（一条 undo）。
+   * @param {string} scenarioId
+   * @param {{ id?: string, name?: string, typeId?: string, type?: object }} opts
+   *   type 可带自定义类型对象；没注册过的类型会一并写进 scenario.rebelTypes。
+   *   只建势力，不改 ownership（归属仍由生成器/账本写口负责）。
+   */
+  function addRebelFaction(scenarioId, opts = {}) {
+    const scenario = scenarios.value[scenarioId];
+    if (!scenario) return { success: false, reason: 'no-scenario' };
+    const existingTypes = normalizeRebelTypes(scenario.rebelTypes || []);
+    const rawType = normalizeRebelTypes([opts.type])[0] || null;
+    const typeId = String(opts.typeId || (rawType && rawType.id) || '').trim();
+    if (!typeId) return { success: false, reason: 'missing-rebel-type' };
+    const typeDef = rebelTypePool([
+      ...existingTypes,
+      ...(rawType ? [rawType] : []),
+    ]).find((x) => x.id === typeId) || null;
+    if (!typeDef) return { success: false, reason: 'unknown-rebel-type' };
+    const typeList = normalizeRebelTypes([
+      ...existingTypes,
+      ...(rawType ? [rawType] : []),
+      typeDef,
+    ]);
+    const list = scenario.polities || [];
+    let finalId = String(opts.id || '').trim();
+    if (!finalId) {
+      let n = 1;
+      do { finalId = `rebel_${typeDef.id}_${n++}`; } while (list.some((p) => p && String(p.id) === finalId));
+    } else if (list.some((p) => p && String(p.id) === finalId)) {
+      return { success: false, reason: 'duplicate-id' };
+    }
+    const polity = makeRebelPolity({ id: finalId, name: opts.name, type: typeDef, typeId: typeDef.id });
+    if (!polity) return { success: false, reason: 'invalid-rebel-faction' };
+    const before = JSON.parse(JSON.stringify(list));
+    const beforeTypes = JSON.parse(JSON.stringify(scenario.rebelTypes || []));
+    const next = [...list, polity];
+    const apply = (arr, types, touch) => {
+      const cur = scenarios.value[scenarioId];
+      if (!cur) return;
+      const nextSc = { ...cur, polities: arr, rebelTypes: types };
+      if (touch) nextSc.updatedAt = new Date().toISOString();
+      scenarios.value = { ...scenarios.value, [scenarioId]: nextSc };
+    };
+    execute({
+      type: 'add-rebel-faction',
+      label: `新建叛军：${polity.name}`,
+      undo: () => apply(before, beforeTypes, false),
+      redo: () => apply(next, typeList, true),
+    });
+    saveScenarios();
+    return {
+      success: true,
+      id: polity.id,
+      name: polity.name,
+      color: polity.color,
+      hidden: true,
+      rebel: true,
+      rebelType: polity.rebelType,
+    };
   }
 
   /**
@@ -5759,6 +5859,11 @@ export function createScenarioEditingModule(ctx) {
           count: Math.max(4, eraCount * 2 + 2), seed: seed + 4, kind: 'polity', exclude: polityNames,
         }),
         newPolityColor: (i) => POL_COLORS[(historyPolities.length + i) % POL_COLORS.length],
+        // 2026-12-26（R2）：叛军类型/种子透传；类型表自定义优先，默认在 history 里兜底
+        rebelTypes: Array.isArray(sc?.rebelTypes) ? sc.rebelTypes : [],
+        rebelSeed: seed + 29,
+        ...(opts.rebelFactionsPerEra !== undefined ? { rebelFactionsPerEra: opts.rebelFactionsPerEra } : {}),
+        ...(opts.rebelCaptureMax !== undefined ? { rebelCaptureMax: opts.rebelCaptureMax } : {}),
       });
     } catch (e) {
       history = null;
@@ -5798,6 +5903,12 @@ export function createScenarioEditingModule(ctx) {
       const end = Number.isFinite(era.end) ? era.end : '';
       return `由 cells 生成器生成的多时代历史第 ${i + 1} 段（${start}–${end} 年）。`;
     };
+    // 2026-12-26：每个时代剧本都带自己的叛军类型表（自定义 + 上一代 + 本代用到的）
+    const rebelTypesOfEra = (era, prev) => normalizeRebelTypes([
+      ...(Array.isArray(sc?.rebelTypes) ? sc.rebelTypes : []),
+      ...(prev && Array.isArray(prev.rebelTypes) ? prev.rebelTypes : []),
+      ...(era && Array.isArray(era.rebelTypes) ? era.rebelTypes : []),
+    ]);
     const baseGroup = scenarioGroupIdOf(sc);
     const baseOrder = Number.isFinite(Number(sc.order)) ? Number(sc.order) : 1;
     const eraScenarios = [];
@@ -5826,6 +5937,7 @@ export function createScenarioEditingModule(ctx) {
           id = `${baseMapKey}/${name}`;
         }
         const prev = known[id] || null;
+        const eraRebelTypes = rebelTypesOfEra(era, prev);
         const after = {
           id,
           ownerKey: baseMapKey,
@@ -5843,6 +5955,7 @@ export function createScenarioEditingModule(ctx) {
           sourceNote: (prev && prev.sourceNote) || '',
           polities: era.polities,
           ownership: era.ownership,
+          ...(eraRebelTypes.length ? { rebelTypes: eraRebelTypes } : {}),
           ...(era.changeEvents && Object.keys(era.changeEvents).length ? { changeEvents: era.changeEvents } : {}),
           timelineEvents: era.timelineEvents || [],
           labels: (prev && prev.labels) || [],
@@ -6105,6 +6218,7 @@ export function createScenarioEditingModule(ctx) {
     // P0-4（2026-10-25）：势力派生（只给无主省铺初始归属；不写 changeEvents，见函数注释）
     applyPolityDerive,
     setPolityLineage, setChangeEvents, setChangeEventsBulk, updatePolity, addPolity, removePolity,
+    addRebelType, addRebelFaction,
     // 事件账本（2026-10-22，三刀序列·第一刀）：外交/战争/同盟的录入、修改、删除与只读查询
     // （全部一条 undo；校验/排序/关系计算在 utils/scenarioEventLedger.js）
     addTimelineEvent, updateTimelineEvent, removeTimelineEvent, setTimelineEvents,

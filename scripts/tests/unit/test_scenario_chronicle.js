@@ -44,7 +44,7 @@ async function main() {
   for (const rel of [
     'utils/scenarioDates.js', 'utils/scenarioEventLedger.js', 'utils/scenarioChronicle.js',
     'utils/scenarioTimeline.js', 'utils/scenarioGroups.js', 'utils/polityLabels.js',
-    'utils/labelOrient.js', 'utils/mapTextStyles.js',
+    'utils/labelOrient.js', 'utils/mapTextStyles.js', 'utils/rebelFactions.js',
     'scenario/worldFrame.js', 'scenario/interaction/timeline.js',
   ]) {
     fs.writeFileSync(path.join(TMP, path.basename(rel)), flat(rel));

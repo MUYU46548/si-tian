@@ -29,7 +29,7 @@ const { pathToFileURL } = require('url');
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const SRC_DIR = path.join(ROOT, 'src', 'renderer', 'src', 'utils');
 const DEPS = ['scenarioCards.js', 'scenarioTimeline.js', 'scenarioDates.js',
-              'provinceShape.js', 'geometry.js', 'gridOutline.js', 'polylineSmooth.js'];
+              'provinceShape.js', 'geometry.js', 'gridOutline.js', 'polylineSmooth.js', 'rebelFactions.js'];
 
 const results = [];
 function check(name, fn) {

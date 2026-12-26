@@ -12,7 +12,9 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const { pathToFileURL } = require('url');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 
@@ -34,9 +36,12 @@ function read(rel) {
 }
 
 async function loadUtil() {
-  const src = read('src/renderer/src/utils/scenarioGroups.js');
-  const url = 'data:text/javascript;charset=utf-8,' + encodeURIComponent(src);
-  return import(url);
+  // 2026-12-26：scenarioGroups.js 现在 import './rebelFactions.js'；data: URL 解析不了相对导入。
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sitian-group-overview-'));
+  fs.writeFileSync(path.join(tmp, 'scenarioGroups.js'), read('src/renderer/src/utils/scenarioGroups.js'));
+  fs.writeFileSync(path.join(tmp, 'rebelFactions.js'), read('src/renderer/src/utils/rebelFactions.js'));
+  fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
+  return import(pathToFileURL(path.join(tmp, 'scenarioGroups.js')).href);
 }
 
 function scen(id, group, extra) {

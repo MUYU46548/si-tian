@@ -288,7 +288,7 @@ function rowsOf(k) {
   const s = tl.scenarios[k];
   const g = groupMap(s);
   return (s.polities || [])
-    .filter((p) => (g[p.id] || []).length > 0)
+    .filter((p) => !p.hidden && !p.rebel && (g[p.id] || []).length > 0)
     .map((p) => ({
       polityId: p.id,
       name: p.name || p.id,
@@ -306,7 +306,7 @@ function prevPolities(k) {
   const tl = props.timeline;
   const g = groupMap(tl.scenarios[k - 1]);
   return (tl.scenarios[k - 1].polities || [])
-    .filter((p) => (g[p.id] || []).length > 0)
+    .filter((p) => !p.hidden && !p.rebel && (g[p.id] || []).length > 0)
     .map((p) => ({ id: p.id, name: p.name || p.id, lineageHint: tl.lineageOf[k - 1][p.id] }));
 }
 

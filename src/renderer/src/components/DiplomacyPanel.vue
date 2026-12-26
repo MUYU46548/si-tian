@@ -54,7 +54,7 @@ const store = useGeodataStore();
 const scenario = computed(() => (props.scenarioId ? store.getScenario(props.scenarioId) : null));
 const events = computed(() => timelineEventsOf(scenario.value));
 /** 势力清单：与 store 内部所有枚举点同源（`scenario.polities`），不做第二份派生 */
-const polities = computed(() => (scenario.value?.polities || []).filter((p) => p && p.id !== undefined && p.id !== null));
+const polities = computed(() => (scenario.value?.polities || []).filter((p) => p && p.id !== undefined && p.id !== null && !p.hidden && !p.rebel));
 
 // ── 年份：父级游标为真源，缺省时回落到剧本起年（只用于显示/查询，不回写）──
 function firstYear(...cands) {

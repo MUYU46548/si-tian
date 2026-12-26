@@ -58,6 +58,7 @@ async function main() {
     fs.writeFileSync(dst, fixExt(src.replace(/\r\n/g, '\n')));
   };
   write('scenarioDates.js', fs.readFileSync(path.join(UTILS, 'scenarioDates.js'), 'utf8'));
+  write('rebelFactions.js', fs.readFileSync(path.join(UTILS, 'rebelFactions.js'), 'utf8'));
   for (const f of ['schema.js', 'replay.js', 'migrate.js']) {
     write(`ledger/${f}`, fs.readFileSync(path.join(LEDGER, f), 'utf8'));
   }

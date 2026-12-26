@@ -577,7 +577,7 @@
     <div v-if="viewMode === 'scenario' && selectedScenario" class="polity-palette">
       <span class="palette-title">势力：</span>
       <div 
-        v-for="polity in selectedScenario.polities" 
+        v-for="polity in (selectedScenario.polities || []).filter((p) => p && !p.hidden && !p.rebel)" 
         :key="polity.id"
         class="polity-swatch"
         :class="{ active: selectedPolity?.id === polity.id }"
@@ -1754,7 +1754,7 @@ watch(() => selectedScenario.value?.polities, (list) => {
   if (!cur) return;
   if (!list) { selectedPolity.value = null; return; }
   // 势力被删 → 清空选中（不留悬空引用）；否则指向同一个 id 的最新对象
-  selectedPolity.value = list.find((p) => p.id === cur.id) || null;
+  selectedPolity.value = list.find((p) => p.id === cur.id && !p.hidden && !p.rebel) || null;
 });
 const ctx = ref(null);
 const showScenarioManager = ref(false);
@@ -2321,7 +2321,7 @@ function pickPolityAt(wx, wy) {
   if (!prov) return { prov: null, polity: null };
   const owner = selectedScenario.value?.ownership?.[prov.id];
   const polity = owner
-    ? (selectedScenario.value?.polities || []).find((p) => p.id === owner) || null
+    ? (selectedScenario.value?.polities || []).find((p) => p.id === owner && !p.hidden && !p.rebel) || null
     : null;
   return { prov, polity };
 }

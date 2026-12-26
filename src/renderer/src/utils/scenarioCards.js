@@ -11,6 +11,7 @@
  */
 import { currentOwnerRef, polityOf } from './scenarioTimeline.js';
 import { provinceNetArea } from './provinceShape.js';
+import { isHiddenPolity } from './rebelFactions.js';
 
 /**
  * 一次性算好“每个省的净面积”（`provId -> area`）。
@@ -92,21 +93,25 @@ export function openingSituation(tl, k, terrain, opts = {}) {
   }
 
   // 跨代查名/色：去 owner 所属的那个剧本里查（polityOf/polityColor 的口径）
+  let visibleProvinces = 0;
   const byPolity = [...agg.values()].map((r) => {
     const p = polityOf(tl.scenarios[r.era], r.owner);
+    // 2026-12-26：隐藏叛军不上“开局态势”卡片（正常势力列表的同一口径）
+    if (isHiddenPolity(p)) return null;
+    visibleProvinces += r.provinces;
     return {
       ...r,
       name: p?.name || r.owner,
       color: p?.color || '#4a5568',
       pct: total > 0 ? r.provinces / total : 0,
     };
-  }).sort((a, b) => b.provinces - a.provinces || b.area - a.area);
+  }).filter(Boolean).sort((a, b) => b.provinces - a.provinces || b.area - a.area);
 
   return {
     total, totalArea,
     byPolity,
     top: byPolity[0] || null,
-    empty: owned === 0,
+    empty: visibleProvinces === 0,
   };
 }
 

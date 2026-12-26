@@ -93,6 +93,8 @@ async function main() {
       .replace(/'\.\.\/\.\.\/utils\/polityLabels\.js'/g, "'./polityLabels.js'"));
   fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'polityLabels.js'),
     path.join(tmp, 'polityLabels.js'));
+  fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'rebelFactions.js'),
+    path.join(tmp, 'rebelFactions.js'));
   fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'mapTextStyles.js'),
     path.join(tmp, 'mapTextStyles.js'));
   fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'labelOrient.js'),

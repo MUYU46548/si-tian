@@ -7,6 +7,8 @@
 //
 // 纯函数：不碰 store / DOM / 响应式，Node 侧可直接测。
 
+import { isHiddenPolity } from './rebelFactions.js';
+
 /** 未分组剧本的归属组（**虚拟组**：不写进 projects 的 groups 表，但永远可选） */
 export const DEFAULT_SCENARIO_GROUP = 'default';
 export const DEFAULT_SCENARIO_GROUP_NAME = '默认';
@@ -56,7 +58,8 @@ export function scenarioGroupNameOf(groups, id) {
 
 /** 剧本列表条目的一句话摘要：势力数 · 真有归属的省数（左栏、总览、卡片墙同一口径） */
 export function scenarioMetaText(scenario) {
-  const polities = (scenario?.polities || []).length;
+  // 2026-12-26：隐藏叛军（虚空势力）不计入“正常势力”数；它们占的省仍算有主省
+  const polities = (scenario?.polities || []).filter((p) => p && !isHiddenPolity(p)).length;
   const own = scenario?.ownership || {};
   const owned = Object.keys(own).filter((pid) => own[pid]).length;
   return `${polities} 势力 · ${owned} 省`;

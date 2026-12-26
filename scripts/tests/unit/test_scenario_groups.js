@@ -17,7 +17,9 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const { pathToFileURL } = require('url');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const SRC = path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'scenarioGroups.js');
@@ -43,7 +45,15 @@ function deepEq(actual, expected, label) {
 }
 
 async function main() {
-  const mod = await import('data:text/javascript;base64,' + Buffer.from(fs.readFileSync(SRC, 'utf8')).toString('base64'));
+  // 2026-12-26：scenarioGroups.js 现在 import './rebelFactions.js'；data: URL 解析不了相对导入，
+  // 改成拷到临时目录再 import（与 test_polity_labels 的多文件加载同一做法）。
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sitian-groups-'));
+  const srcDir = path.dirname(SRC);
+  for (const f of ['scenarioGroups.js', 'rebelFactions.js']) {
+    fs.writeFileSync(path.join(tmp, f), fs.readFileSync(path.join(srcDir, f), 'utf8').replace(/\r\n/g, '\n'));
+  }
+  fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
+  const mod = await import(pathToFileURL(path.join(tmp, 'scenarioGroups.js')).href);
   const {
     DEFAULT_SCENARIO_GROUP, scenarioGroupIdOf, sanitizeScenarioGroups,
     scenarioGroupOptions, scenarioGroupNameOf, filterScenariosByGroup,
