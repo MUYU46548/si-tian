@@ -39,6 +39,13 @@ export const HISTORY_ROMANS = Object.freeze(['I', 'II', 'III', 'IV', 'V', 'VI'])
 export const HISTORY_LABELS = Object.freeze(['初', '中', '末', '远', '古', '终']);
 
 const clampInt = (v, a, b) => Math.max(a, Math.min(b, Math.trunc(v)));
+const clampNum = (v, a, b) => Math.max(a, Math.min(b, v));
+const readOption = (o, key, fallback, lo, hi, integer = false) => {
+  const raw = o[key];
+  const n = (raw === undefined || raw === null || raw === '') ? fallback : Number(raw);
+  const v = Number.isFinite(n) ? n : fallback;
+  return integer ? clampInt(v, lo, hi) : clampNum(v, lo, hi);
+};
 const randIndex = (rng, n) => Math.min(n - 1, Math.max(0, Math.floor(rng.next() * n)));
 
 /** 叛军层独立的确定性 RNG（不消耗主 rng，保证同 seed 的原有历史轨迹不因叛军而漂移） */
@@ -95,6 +102,12 @@ function makeEvent(type, actors, from, to, title) {
  * @param {number} [o.era0Start] 第一个时代起年（已有剧本年代；不改用户已填的起点）
  * @param {number} [o.era0End] 第一个时代终年
  * @param {number} [o.newPolitiesPerEra=1] 每代最多新生几个正常势力（0–8；0 = 不新增）
+ * @param {number} [o.maxWarsPerEra=12] 每代最多几场战争（0 – 80；0 = 不打仗）
+ * @param {number} [o.warsRatio=0.3] 每代参战规模比例（0–1；0 = 不打仗）
+ * @param {number} [o.targetSmallChance=0.5] 专门挑最小邻接势力开战的概率（0–1）
+ * @param {number} [o.maxCessionsPerWar=5] 每场非灭国战最多割几省（1–20）
+ * @param {number} [o.annexSize=6] 败方省份数 ≤ 阈值时可能被整国吞并（0–50）
+ * @param {number} [o.annexChance=0.5] 满足灭国规模阈值时整国吞并的概率（0–1）
  * @param {number} [o.rebelFactionsPerEra=2] 每代最多新爆发几支隐藏叛军（0–12；0 = 关）
  * @param {number} [o.rebelCaptureMax=2] 每支叛军最多占领几省（1–8）
  * @param {number} [o.seed=7]
@@ -120,9 +133,13 @@ export function buildHistoryEras(o = {}) {
 
   const N = clampInt(Number(o.eras) === undefined ? HISTORY_DEFAULTS.eras : Number(o.eras), 1, 6);
   const span = Math.max(1, Math.trunc(Number(o.eraSpan) || HISTORY_DEFAULTS.eraSpan));
-  const newPerEraRaw = (o.newPolitiesPerEra === undefined || o.newPolitiesPerEra === null || o.newPolitiesPerEra === '')
-    ? HISTORY_DEFAULTS.newPolitiesPerEra : Number(o.newPolitiesPerEra);
-  const newPerEra = clampInt(Number.isFinite(newPerEraRaw) ? newPerEraRaw : HISTORY_DEFAULTS.newPolitiesPerEra, 0, 8);
+  const newPerEra = readOption(o, 'newPolitiesPerEra', HISTORY_DEFAULTS.newPolitiesPerEra, 0, 8, true);
+  const maxWarsPerEra = readOption(o, 'maxWarsPerEra', HISTORY_DEFAULTS.maxWarsPerEra, 0, 80, true);
+  const warsRatio = readOption(o, 'warsRatio', HISTORY_DEFAULTS.warsRatio, 0, 1);
+  const targetSmallChance = readOption(o, 'targetSmallChance', HISTORY_DEFAULTS.targetSmallChance, 0, 1);
+  const maxCessionsPerWar = readOption(o, 'maxCessionsPerWar', HISTORY_DEFAULTS.maxCessionsPerWar, 1, 20, true);
+  const annexSize = readOption(o, 'annexSize', HISTORY_DEFAULTS.annexSize, 0, 50, true);
+  const annexChance = readOption(o, 'annexChance', HISTORY_DEFAULTS.annexChance, 0, 1);
   const start0 = Number.isFinite(Number(o.era0Start)) ? Number(o.era0Start) : HISTORY_DEFAULTS.eraStart;
   const end0raw = Number.isFinite(Number(o.era0End)) ? Number(o.era0End) : start0 + span;
   const end0 = end0raw > start0 ? end0raw : start0 + span;
@@ -270,8 +287,8 @@ export function buildHistoryEras(o = {}) {
     // ── 战争（非首代）：战争结束日割地，易主日期 = 战争结束日 ──────────────
     if (k >= 1) {
       const live0 = normalLiveIdxs();
-      const wantWars = Math.max(1, Math.min(HISTORY_DEFAULTS.maxWarsPerEra,
-        Math.round(live0.length * HISTORY_DEFAULTS.warsRatio)));
+      const wantWars = (maxWarsPerEra <= 0 || warsRatio <= 0) ? 0
+        : Math.max(1, Math.min(maxWarsPerEra, Math.round(live0.length * warsRatio)));
       const spanYears = Math.max(1, meta.end - meta.start);
       let lastEventYear = meta.start - 1;
       for (let w = 0; w < wantWars; w++) {
@@ -283,7 +300,7 @@ export function buildHistoryEras(o = {}) {
         // 2026-12-25（300 省/20 势力实测 20→21→22 从无灭亡）：一半的战争专门挑“最小邻接势力”
         // 的边下手 —— 小国才会被反复割到 0；否则每场战争在 20 国里随机滚，谁都不会死。
         let pa, pb;
-        if (rng.next() < HISTORY_DEFAULTS.targetSmallChance) {
+        if (rng.next() < targetSmallChance) {
           let best = usable[0];
           let bestMin = Infinity;
           for (const e of usable) {
@@ -321,9 +338,9 @@ export function buildHistoryEras(o = {}) {
         lastEventYear = ey;
         lastWarEndYear = Math.max(lastWarEndYear, ey);
         const loserSize = sizes[loser];
-        const cedeWant = 1 + randIndex(rng, HISTORY_DEFAULTS.maxCessionsPerWar);
+        const cedeWant = 1 + randIndex(rng, maxCessionsPerWar);
         const annex = loserSize <= cedeWant
-          || (loserSize <= HISTORY_DEFAULTS.annexSize && rng.next() < HISTORY_DEFAULTS.annexChance);
+          || (loserSize <= annexSize && rng.next() < annexChance);
         const cedeProvinces = annex
           ? (() => {
             const all = [];

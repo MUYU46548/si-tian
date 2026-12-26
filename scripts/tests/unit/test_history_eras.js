@@ -347,6 +347,19 @@ async function main() {
     return `默认=${n1} / 2=${n2} / 0=${n0}`;
   });
 
+  check('h11 战争/吞并参数可调：上限 0 或比例 0 关战，上限 1 每代至多 1 场', () => {
+    const wars = (o) => o.eras.reduce((a, e) => a + (Number(e && e.stats && e.stats.wars) || 0), 0);
+    const zeroCap = wars(H.buildHistoryEras({ ...baseArgs(), maxWarsPerEra: 0 }));
+    const zeroRatio = wars(H.buildHistoryEras({ ...baseArgs(), warsRatio: 0 }));
+    const capped = H.buildHistoryEras({ ...baseArgs(), maxWarsPerEra: 1, warsRatio: 1 });
+    const cappedWars = wars(capped);
+    assert(zeroCap === 0, `maxWarsPerEra=0 仍有 ${zeroCap} 场战争`);
+    assert(zeroRatio === 0, `warsRatio=0 仍有 ${zeroRatio} 场战争`);
+    assert(cappedWars >= 1 && cappedWars <= capped.eras.length - 1,
+      `maxWarsPerEra=1 应每代至多 1 场（总 ${cappedWars} / 时代 ${capped.eras.length}）`);
+    return `上限0=${zeroCap} / 比例0=${zeroRatio} / 上限1=${cappedWars}`;
+  });
+
   // ── 源码闸门：store 接线（生成链必须真的调、真的写进同一条 undo）────────────
   const readStore = () => fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'store', 'geodataModules', 'scenarioEditing.js'), 'utf8').replace(/\r\n/g, '\n');
   const genSeg = () => {

@@ -5855,6 +5855,12 @@ export function createScenarioEditingModule(ctx) {
         ...(Number.isFinite(era0Start) ? { era0Start } : {}),
         ...(Number.isFinite(era0End) ? { era0End } : {}),
         ...(opts.newPolitiesPerEra !== undefined ? { newPolitiesPerEra: opts.newPolitiesPerEra } : {}),
+        ...(opts.maxWarsPerEra !== undefined ? { maxWarsPerEra: opts.maxWarsPerEra } : {}),
+        ...(opts.warsRatio !== undefined ? { warsRatio: opts.warsRatio } : {}),
+        ...(opts.targetSmallChance !== undefined ? { targetSmallChance: opts.targetSmallChance } : {}),
+        ...(opts.maxCessionsPerWar !== undefined ? { maxCessionsPerWar: opts.maxCessionsPerWar } : {}),
+        ...(opts.annexSize !== undefined ? { annexSize: opts.annexSize } : {}),
+        ...(opts.annexChance !== undefined ? { annexChance: opts.annexChance } : {}),
         rng: createFmgRandom(seed + 13),
         newPolityNames: generateNames({
           count: Math.max(4, eraCount * 2 + 2), seed: seed + 4, kind: 'polity', exclude: polityNames,

@@ -201,6 +201,12 @@ const HIST_FIELDS = [
   { key: 'eras', label: '时代数', min: 1, max: 6, step: 1, hint: '1–6 个时代；默认 3' },
   { key: 'eraSpan', label: '每代年数', min: 20, max: 2000, step: 10, hint: '每个时代跨度（年）；默认 200' },
   { key: 'newPolitiesPerEra', label: '每代新势力', min: 0, max: 8, step: 1, hint: '每代最多新生几个正常势力；0 = 不新增（默认 1）' },
+  { key: 'maxWarsPerEra', label: '每代战争上限', min: 0, max: 80, step: 1, hint: '每代最多几场战争；0 = 不打仗（默认 12）' },
+  { key: 'warsRatio', label: '战争比例', min: 0, max: 1, step: 0.05, hint: '每代参战规模比例（活势力数 × 比例，受上限约束）；0 = 不打仗（默认 0.3）' },
+  { key: 'targetSmallChance', label: '专挑小国', min: 0, max: 1, step: 0.05, hint: '专门挑最小邻接势力开战的概率（默认 0.5）' },
+  { key: 'maxCessionsPerWar', label: '每战胜割地上限', min: 1, max: 20, step: 1, hint: '每场非灭国战最多割几省（默认 5）' },
+  { key: 'annexSize', label: '灭国规模阈值', min: 0, max: 50, step: 1, hint: '败方省份数不大于此值时，可能被整国吞并（默认 6）' },
+  { key: 'annexChance', label: '灭国概率', min: 0, max: 1, step: 0.05, hint: '满足灭国规模阈值时整国吞并的概率（默认 0.5）' },
   { key: 'rebelFactionsPerEra', label: '每代叛军', min: 0, max: 12, step: 1, hint: '每代最多新爆发几支隐藏叛军；0 = 关（默认 2）' },
   { key: 'rebelCaptureMax', label: '叛军占省上限', min: 1, max: 8, step: 1, hint: '每支叛军最多占领几省（默认 2）' },
 ];

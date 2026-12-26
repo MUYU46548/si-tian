@@ -108,16 +108,18 @@ async function main() {
     return `erodeIterations=${DEF.erodeIterations}, ridgeAmp=${DEF.ridgeAmp}`;
   });
 
-  check('m7 历史层参数暴露：FmgPanel 有历史组 + 5 个字段，generateCells 传 hist', () => {
+  check('m7 历史层参数暴露：FmgPanel 有历史组 + 11 个字段，generateCells 传 hist', () => {
     assert(fmg.includes('data-testid="fmg-history"'), '缺 fmg-history');
     assert(fmg.includes('HISTORY_DEFAULTS'), 'FmgPanel 没用 HISTORY_DEFAULTS 作默认（容易与历史层双源）');
-    for (const k of ['eras', 'eraSpan', 'newPolitiesPerEra', 'rebelFactionsPerEra', 'rebelCaptureMax']) {
+    for (const k of ['eras', 'eraSpan', 'newPolitiesPerEra', 'maxWarsPerEra', 'warsRatio',
+      'targetSmallChance', 'maxCessionsPerWar', 'annexSize', 'annexChance',
+      'rebelFactionsPerEra', 'rebelCaptureMax']) {
       assert(fmg.includes(`key: '${k}'`), `历史字段缺 ${k}`);
     }
     const seg = fmg.slice(fmg.indexOf('function generateCells()'), fmg.indexOf('function apply()'));
     assert(/for \(const f of HIST_FIELDS\)/.test(seg) && /hist\[f\.key\] = n/.test(seg) && /\.\.\.hist/.test(seg),
       'generateCells 没把历史参数装进 hist 并传给 generateCellsProvinces');
-    return '历史组 5 项 → hist → ...hist';
+    return '历史组 11 项 → hist → ...hist';
   });
 
   let fail = 0;
