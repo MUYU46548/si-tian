@@ -22,7 +22,7 @@
  */
 
 import { seedHashOf, clipHalf, dedupe, polyArea } from './cityPlan.js';
-import { rectifyBlockPoly, parcelsOf, parcelSeedOf, bands, lotRoofRect } from './cityParcels.js';
+import { rectifyBlockPoly, parcelsOf, parcelSeedOf, bands, lotRoofRect, buildRoofCorridor, clipPolyOutOfCorridor, corridorOverlap } from './cityParcels.js';
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const D2 = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -1853,12 +1853,12 @@ function obbRect(o, a0, a1, b0, b1) {
   const P = (du, dv) => [du * o.ux + dv * o.nx, du * o.uy + dv * o.ny];
   return [P(a0, b0), P(a1, b0), P(a1, b1), P(a0, b1)];
 }
-function estateFitsPx(cell) {
-  const o = cellOBB(cell, 3.4);
+function estateFitsPx(cell, inset = 3.4) {
+  const o = cellOBB(cell, inset);
   return o.u1 - o.u0 >= 10 && o.v1 - o.v0 >= 6;
 }
-function estatePlanPx(cell) {
-  const o = cellOBB(cell, 3.4);
+function estatePlanPx(cell, inset = 3.4) {
+  const o = cellOBB(cell, inset);
   const len = o.u1 - o.u0, wid = o.v1 - o.v0;
   const yard = obbRect(o, o.u0, o.u1, o.v0, o.v1);
   const along = len >= wid;
@@ -2317,68 +2317,8 @@ export function generateProtoCity(input = {}) {
     return false;
   };
 
-  // 街区 + 宗地（原型 drawBlocks 口径：tone/court/gap/estate 与原型逐项一致）
-  const blocks = [], parcels = [];
-  const roofBoxesPx = [];
-  const pushRoofBox = (poly) => {
-    if (!poly || poly.length < 3) return;
-    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-    for (const p of poly) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
-    roofBoxesPx.push([x0, y0, x1, y1]);
-  };
-  city.cells.forEach((cell, ci) => {
-    if (cell.length < 3) return;
-    const cover = cell.cover;
-    if (!['built', 'park', 'orchard', 'belt'].includes(cover)) return;
-    const poly = TP(cell);
-    const center = T([cell.cx, cell.cy]);
-    const area = polyArea(poly);
-    const id = `ward-${ci}`;
-    const cx = cell.cx, cy = cell.cy;
-    const wi = ((Math.round(cx * 3) * 73856093) ^ (Math.round(cy * 5) * 19349663)) >>> 0;
-    const dens = clamp(1 - (cell.ring == null ? 0.6 : cell.ring) / 0.95, 0, 1);
-    const blk = { id, poly, center, area, cover: cover === 'belt' ? 'green' : cover, tone: wi % 4, dens };
-    if (cover === 'built' && cell.palace) {
-      blk.palace = true;
-    } else if (cover === 'built') {
-      const estateRate = dens > 0.55 ? 0.05 : 0.12;
-      if (ihash(Math.round(cx) * 7, Math.round(cy) * 5, 1161) < estateRate && estateFitsPx(cell)) {
-        blk.estate = true;
-        const ep = estatePlanPx(cell);
-        for (const r of ep.roofs) pushRoofBox(r);
-        blk.estatePlan = {
-          yardFill: ep.yardFill,
-          yard: TP(ep.yard),
-          roofs: ep.roofs.filter((r) => !wetPoly(r)).map(TP),
-          trees: ep.trees.filter(([x, y]) => !isWetPx(x, y)).map(([x, y, r]) => [T([x, y])[0], T([x, y])[1], r * S]),
-        };
-      }
-    }
-    blocks.push(blk);
-    if (cover !== 'built' || blk.estate || blk.palace) return;
-    const lots = parcelsOf(cell, cx, cy, parcelSeedOf(cx, cy), dens, 1);
-    const gapPx = dens > 0.62 ? 0.7 : dens > 0.32 ? 0.8 : 0.9;
-    let seq = 0;
-    for (const lot of lots) {
-      let lx = 0, ly = 0;
-      for (const p of lot.poly) { lx += p[0] / lot.poly.length; ly += p[1] / lot.poly.length; }
-      if (isWetPx(lx, ly) || wetPoly(lot.poly)) continue;
-      const roof0 = lotRoofRect(lot.poly, gapPx);
-      if (!roof0 || wetPoly(roof0)) continue;
-      pushRoofBox(lotRoofRect(lot.poly, 1.0));
-      const item = {
-        id: `p-${ci}-${seq++}`, blockId: id, poly: TP(lot.poly),
-        tone: (ihash(Math.round(lx * 2), Math.round(ly * 2), 1152) * 3) | 0,
-      };
-      if (lot.court) {
-        item.court = true;
-        item.courtGreen = ihash(Math.round(lx * 3), Math.round(ly * 3), 1151) < 0.42;
-      }
-      parcels.push(item);
-    }
-  });
-
   // 道路：lane / main / arterial / river（滨河路）/ highway / outer（郊野路）
+  // 先出道路（在切宗地之前）：街区/宗地必须先让开路面，房子才不会被路裁成碎多边形。
   // 输出框 = 原型 px 方窗 [CITY±HALF]；越框的路段裁到框边（文档坐标严格落在 ±extent 内）
   const box = [CX - PROTO.HALF, CY - PROTO.HALF, CX + PROTO.HALF, CY + PROTO.HALF];
   const roads = [];
@@ -2412,6 +2352,108 @@ export function generateProtoCity(input = {}) {
   emitRoads('river', city.riverside);
   emitRoads('highway', city.highways.map((h) => h.pts));
   emitRoads('outer', city.country.lanes);
+  // 路廊（原型 px，与渲染 corridorOf 同口径：CITY_DOC_PALETTE.roadWidth 描边宽 + 2.5px 净空，半宽 = (w+2.5)/2）
+  const ROAD_W_PX = { arterial: 5.8, main: 4.0, lane: 1.15, river: 3.2, outer: 2.7, highway: 5.3 };
+  const corridorPx = buildRoofCorridor(
+    roadRunsPx,
+    Object.fromEntries(Object.entries(ROAD_W_PX).map(([g, w]) => [g, { w }])),
+    24,
+    2.5,
+  );
+
+  // 街区 + 宗地（原型 drawBlocks 口径：tone/court/gap/estate 与原型逐项一致）
+  const blocks = [], parcels = [];
+  const roofBoxesPx = [];
+  const pushRoofBox = (poly) => {
+    if (!poly || poly.length < 3) return;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const p of poly) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+    roofBoxesPx.push([x0, y0, x1, y1]);
+  };
+  city.cells.forEach((cell, ci) => {
+    if (cell.length < 3) return;
+    const cover = cell.cover;
+    if (!['built', 'park', 'orchard', 'belt'].includes(cover)) return;
+    const poly = TP(cell);
+    const center = T([cell.cx, cell.cy]);
+    const area = polyArea(poly);
+    const id = `ward-${ci}`;
+    const cx = cell.cx, cy = cell.cy;
+    const wi = ((Math.round(cx * 3) * 73856093) ^ (Math.round(cy * 5) * 19349663)) >>> 0;
+    const dens = clamp(1 - (cell.ring == null ? 0.6 : cell.ring) / 0.95, 0, 1);
+    const blk = { id, poly, center, area, cover: cover === 'belt' ? 'green' : cover, tone: wi % 4, dens };
+    // 治本（2026-12-26）：房子不再靠绘制层 clipRoofOfRoads 裁屋顶。
+    // 街区整体沿路廊裁太狠（矩形街区普遍伸到路上，面积会少一半、房子稀疏）→ 改为保留街区原样，
+    // 逐块宗地在切屋顶之前先裁/收进路廊外：只有真压在路面的宗地被修边，其余宗地/屋顶完全不动。
+    const cellP = cell;
+    if (cover === 'built' && cell.palace) {
+      blk.palace = true;
+    } else if (cover === 'built') {
+      const estateRate = dens > 0.55 ? 0.05 : 0.12;
+      if (ihash(Math.round(cx) * 7, Math.round(cy) * 5, 1161) < estateRate) {
+        // 大院不切屋：大院街区先沿路廊裁掉压路部分（普通宗地不受影响），再在剩余地块里摆完整大屋；
+        // 找不到一套大屋都不压路廊的布点就退回普通宗地（不让大屋被绘制层裁成碎块）。
+        let ep = null;
+        const estClip = clipPolyOutOfCorridor(cellP, corridorPx, { passes: 32, eps: 0.04 });
+        if (estClip && estClip.length >= 3 && polyArea(estClip) >= 20) {
+          const ecell = estClip.slice();
+          ecell.cx = cx; ecell.cy = cy;
+          for (let inset = 3.4; inset <= 13; inset += 1.6) {
+            if (!estateFitsPx(ecell, inset)) break;
+            const cand = estatePlanPx(ecell, inset);
+            if (cand.roofs.every((r) => clipPolyOutOfCorridor(r, corridorPx, { passes: 8, eps: 0.04 }) === r)) { ep = cand; break; }
+          }
+        }
+        if (ep) {
+          blk.estate = true;
+          for (const r of ep.roofs) pushRoofBox(r);
+          blk.estatePlan = {
+            yardFill: ep.yardFill,
+            yard: TP(ep.yard),
+            roofs: ep.roofs.filter((r) => !wetPoly(r)).map(TP),
+            trees: ep.trees.filter(([x, y]) => !isWetPx(x, y)).map(([x, y, r]) => [T([x, y])[0], T([x, y])[1], r * S]),
+          };
+        }
+      }
+    }
+    blocks.push(blk);
+    if (cover !== 'built' || blk.estate || blk.palace) return;
+    let acx = 0, acy = 0;
+    for (const p of cellP) { acx += p[0] / cellP.length; acy += p[1] / cellP.length; }
+    const lots = parcelsOf(cellP, acx, acy, parcelSeedOf(cx, cy), dens, 1);
+    const gapPx = dens > 0.62 ? 0.7 : dens > 0.32 ? 0.8 : 0.9;
+    let seq = 0;
+    for (const lot of lots) {
+      // 宗地先让开路面（路廊=路面+2.5px 净空）：未压路的宗地原样保留；压路的宗地裁掉路面内部分。
+      let lotP = lot.poly;
+      const clippedLot = clipPolyOutOfCorridor(lotP, corridorPx, { passes: 16, eps: 0.04 });
+      if (!clippedLot || clippedLot.length < 3 || polyArea(clippedLot) < 12) continue;
+      lotP = clippedLot;
+      // 裁后非矩形宗地的外接屋顶矩形偶有尖角再戳进路廊：把宗地绕中心等比收一点（屋顶始终完整矩形）
+      let roof0 = lotRoofRect(lotP, gapPx);
+      for (let k = 0; k < 6 && roof0 && corridorOverlap(roof0, corridorPx) > 0.03; k++) {
+        let sx = 0, sy = 0;
+        for (const p of lotP) { sx += p[0] / lotP.length; sy += p[1] / lotP.length; }
+        lotP = lotP.map((p) => [sx + (p[0] - sx) * 0.9, sy + (p[1] - sy) * 0.9]);
+        roof0 = lotRoofRect(lotP, gapPx);
+      }
+      if (!roof0 || corridorOverlap(roof0, corridorPx) > 0.03 || polyArea(roof0) < 8) continue;
+      let lx = 0, ly = 0;
+      for (const p of lotP) { lx += p[0] / lotP.length; ly += p[1] / lotP.length; }
+      if (isWetPx(lx, ly) || wetPoly(lotP)) continue;
+      if (wetPoly(roof0)) continue;
+      pushRoofBox(lotRoofRect(lotP, 1.0));
+      const item = {
+        id: `p-${ci}-${seq++}`, blockId: id, poly: TP(lotP),
+        tone: (ihash(Math.round(lx * 2), Math.round(ly * 2), 1152) * 3) | 0,
+      };
+      if (lot.court) {
+        item.court = true;
+        item.courtGreen = ihash(Math.round(lx * 3), Math.round(ly * 3), 1151) < 0.42;
+      }
+      parcels.push(item);
+    }
+  });
 
   // 过水桥（2026-12-26 重做）：直接扫「输出后的每一条道路 × 渲染水面」找湿段，按路段等级出桥。
   // 修掉旧 findWaterCrossings 的三个洞：① placed 9px 去重把 trunk(arterial)/major 的桥吞掉；

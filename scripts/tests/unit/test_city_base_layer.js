@@ -142,7 +142,7 @@ async function main() {
     assert(/if \(cityBaseCheck\) \{ cityBaseCheck = false; validateCityBase\(\); \}/.test(src), 'onRender 应按需核对指纹（不逐帧算）');
   });
 
-  check('路廊半宽与渲染同源（case||w + 净空），屋顶跨路廊精确裁剪后为 0（含巷、保留 ≥88%）', () => {
+  check('路廊半宽与渲染同源（case||w + 净空）；生成期已让开路面 → 渲染层不切/不丢任何屋顶', () => {
     const one = (grade) => P.buildRoofCorridor([{ id: 'x', grade, pts: [[0, 0], [100, 0]] }], R.CITY_DOC_PALETTE.road).segs[0].half;
     assert(Math.abs(one('main') - 2.5) < 1e-9, `主街半宽应 (4.0+1)/2=2.5，实际 ${one('main')}`);
     assert(Math.abs(one('arterial') - 3.4) < 1e-9, `主干半宽应 (5.8+1)/2=3.4，实际 ${one('arterial')}`);
@@ -150,21 +150,35 @@ async function main() {
     const widths = {};
     for (const [g, r] of Object.entries(R.CITY_DOC_PALETTE.road)) widths[g] = { w: r.w * S, case: r.case * S };
     const cor = P.buildRoofCorridor(doc.layers.roads, widths, 24, 2.5 * S);
-    let before = 0, after = 0, kept = 0, total = 0;
+    const byBlock = new Map();
     for (const p of doc.layers.parcels) {
-      const raw = P.lotRoofRect(p.poly, 0.8 * S);
-      if (!raw) continue;
-      total++;
-      if (P.corridorOverlap(raw, cor) > 0.03) before++;
-      const c = P.clipRoofOfRoads(raw, cor, 8 * S * S);
-      if (!c) continue;
-      kept++;
-      if (P.corridorOverlap(c, cor) > 0.03) after++;
+      if (!byBlock.has(p.blockId)) byBlock.set(p.blockId, []);
+      byBlock.get(p.blockId).push(p);
     }
-    assert(before > 0, '样例文档应有跨路屋顶（没跨=测不到）');
-    assert(after === 0, `裁剪后不应再有压路廊的屋顶（含巷），实际 ${after}`);
-    assert(kept >= total * 0.88, `屋顶保留率应 ≥88%，实际 ${(kept / total * 100).toFixed(1)}%`);
-    return `road before=${before}→${after}; kept=${kept}/${total}`;
+    let total = 0, sliced = 0, dropped = 0, overlap = 0;
+    const countRoof = (raw) => {
+      total++;
+      if (P.corridorOverlap(raw, cor) > 0.03) overlap++;
+      const c = P.clipRoofOfRoads(raw, cor, 8 * S * S);
+      if (!c) dropped++;
+      else if (c !== raw) sliced++;
+    };
+    for (const b of doc.layers.blocks || []) {
+      if ((b.cover || 'built') !== 'built') continue;
+      if (b.estate && b.estatePlan) { for (const r0 of b.estatePlan.roofs || []) countRoof(r0); continue; }
+      if (b.palace) continue;
+      const dens = Number.isFinite(b.dens) ? b.dens : 0.6;
+      const gap = (dens > 0.62 ? 0.7 : dens > 0.32 ? 0.8 : 0.9) * S;
+      for (const p of byBlock.get(b.id) || []) {
+        const raw = P.lotRoofRect(p.poly, gap);
+        if (raw) countRoof(raw);
+      }
+    }
+    assert(total > 100, `样例文档应有成规模屋顶，实际 ${total}`);
+    assert(overlap === 0, `生成期屋顶就不应压路廊，实际 ${overlap} 栋`);
+    assert(sliced === 0, `渲染层不应再把任何屋顶切成残缺多边形，实际 ${sliced} 栋`);
+    assert(dropped === 0, `渲染层不应再丢弃任何屋顶，实际 ${dropped} 栋`);
+    return `屋顶 ${total} 栋全部完整（不切 0 / 不丢 0 / 压路廊 0）`;
   });
 
   const pass = results.filter((r) => r.ok).length;
