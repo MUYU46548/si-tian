@@ -695,7 +695,8 @@ async function createBodyAt(wx, wy) {
 // 头部“＋ 天体”：落下一轨道槽公式位（与 planetLayouts 布局公式一致，无随机）
 function createBody() {
   if (!props.system) return null;
-  const sorted = sortPlanetsByOrbit(store.currentSystemPlanets);
+  // 2026-12-26：currentSystemPlanets 现在含主恒星节点（layer 'star'）—— 轨道槽只按行星/地点数落位
+  const sorted = sortPlanetsByOrbit(store.currentSystemPlanets.filter(n => n.layer !== 'star'));
   const { angle, orbitRadius } = planetOrbitLayout(sorted.length);
   return createBodyAt(Math.cos(angle) * orbitRadius, Math.sin(angle) * orbitRadius * ORBIT_PERSPECTIVE);
 }
@@ -1017,9 +1018,10 @@ function drawOrbitDragPreview(ctx) {
 //   群星 `星系视图1/2` 的轨道是**细虚线同心椭圆**，且近景轨道**更淡**（几乎看不见，靠行星本身读）——
 //   老口径近档 0.30 反而比中档亮，与参照图相反 → 近档下调到 0.15/0.055 并随 scale 继续淡。
 const ORBIT_RING_ALPHA = {
-  far: { has: 0.26, empty: 0.10 },
-  mid: { has: 0.30, empty: 0.13 },
-  near: { has: 0.15, empty: 0.055 },
+  far: { has: 0.28, empty: 0.11 },
+  mid: { has: 0.34, empty: 0.14 },
+  // 2026-12-26：近档从 0.15/0.055 抬到 0.22/0.085 —— 仍比中档淡，但近景看得出轨道环与刻度
+  near: { has: 0.22, empty: 0.085 },
 };
 
 // 轨道分级（2026-11-02，吸收 `refs/MANIFEST.md` 里“恒星系 2D”那条待吸收项：远景细线 / 近景带刻度）：

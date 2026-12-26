@@ -121,16 +121,53 @@ async function main() {
     return `${out.length} 个星系有位置`;
   });
 
-  check('c2 星系布局：userMoved 且仍在星域半径内才保留自己的坐标；超出则回落簇内', () => {
+  check('c2 星系布局：userMoved 坐标保留（旋臂/整片银河坐标不再按 350 截断）；遗留坐标仍不采信', () => {
     const domains = G.layoutDomains([dom('a')], {});
     const a = domains[0];
     const inside = gal('in', 'a', { userMoved: true, coordinate: { x: a.x + 30, y: a.y + 20 } });
     const outside = gal('out', 'a', { userMoved: true, coordinate: { x: a.x + 900, y: a.y } });
-    const out = G.layoutGalaxies([inside, outside], domains, {});
-    const gIn = out.find(g => g.id === 'in'), gOut = out.find(g => g.id === 'out');
+    const legacy = gal('legacy', 'a', { coordinate: { x: a.x + 500, y: a.y } });
+    const out = G.layoutGalaxies([inside, outside, legacy], domains, {});
+    const gIn = out.find(g => g.id === 'in');
+    const gOut = out.find(g => g.id === 'out');
+    const gLegacy = out.find(g => g.id === 'legacy');
     assert(Math.abs(gIn.x - (a.x + 30)) < 1e-6, '半径内的 userMoved 坐标应保留');
-    assert(Math.hypot(gOut.x - a.x, gOut.y - a.y) < 200, `半径外的旧坐标应回落簇内，实测 ${gOut.x}`);
+    assert(Math.abs(gOut.x - (a.x + 900)) < 1e-6, `userMoved 的盘面坐标应保留（示例星系沿旋臂铺开），实测 ${gOut.x}`);
+    assert(Math.hypot(gLegacy.x - a.x, gLegacy.y - a.y) < 300, '没 userMoved 的遗留坐标仍应回落簇内');
     return 'ok';
+  });
+
+  check('c3 银河画幅 + 连续版图：包住全部节点 / 盘心留亮核空洞 / 相邻星域共享边界', () => {
+    assert(typeof G.galaxyFrame === 'function', '缺 galaxyFrame（画幅唯一口径）');
+    const domains = G.layoutDomains([dom('a'), dom('b'), dom('c'), dom('d')], {});
+    const galaxies = G.layoutGalaxies(
+      ['a', 'b', 'c', 'd'].flatMap(id => [gal('g1_' + id, id), gal('g2_' + id, id), gal('g3_' + id, id)]),
+      domains, {},
+    );
+    const f = G.galaxyFrame(domains, galaxies);
+    assert(f.radius > 0 && f.discRadius > 0 && f.discRadius < f.radius, `画幅/盘半径不合法：${JSON.stringify(f)}`);
+    for (const n of [...domains, ...galaxies]) {
+      assert(Math.hypot(n.x - f.cx, n.y - f.cy) <= f.radius + 1e-6, `${n.id} 落到画幅外`);
+    }
+    assert(f.coreRadius > 0, '多星域应留亮核空洞（coreRadius > 0）');
+    const borders = G.factionBorders({ domainNodes: domains, galaxyNodes: galaxies, overrides: {} });
+    assert(borders.length === 4, '4 个星域应有 4 条边界');
+    assert(borders.every(b => b.labelPos && Number.isFinite(b.labelPos.x) && Number.isFinite(b.labelPos.y)), '缺 labelPos（徽标/名字应放领土形心）');
+    for (const b of borders) {
+      assert(!pointInLoop(b.loops[0], f.cx, f.cy), `${b.domainId} 压住了亮核（盘心不该在领土内）`);
+      const d = domains.find(x => x.id === b.domainId);
+      assert(pointInLoop(b.loops[0], d.x, d.y), `${b.domainId} 没包住自己的中心`);
+    }
+    // 相邻星域共享边界（连续版图）：沿两家连线采样，几乎每一点都落在某一家领土内
+    const A = domains[0], B = domains[1];
+    let covered = 0, sampled = 0;
+    for (let t = 0.05; t <= 0.95; t += 0.05) {
+      const x = A.x + (B.x - A.x) * t, y = A.y + (B.y - A.y) * t;
+      sampled++;
+      if (borders.some(b => pointInLoop(b.loops[0], x, y))) covered++;
+    }
+    assert(covered >= sampled - 1, `相邻星域之间仍有大片真空（${covered}/${sampled} 被覆盖）—— 领土还是独立气泡`);
+    return `画幅 r=${Math.round(f.radius)} / 盘 r=${Math.round(f.discRadius)} / 亮核空洞 r=${Math.round(f.coreRadius)} / 连线覆盖 ${covered}/${sampled}`;
   });
 
   check('b3 形态自动切换：≤6 仍是环 / 7 盘 / ≥8 螺旋；传 shape 可强制覆盖', () => {

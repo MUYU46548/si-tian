@@ -472,7 +472,7 @@ import { iconSvg } from './utils/iconSvg';
 // 星系/星域视图的布局 + 凸包 + 配色 + 航道色：**与画布共用唯一实现**
 // （§bug 导出与画布不同源，2026-10-18 第十二修：原先 App.vue 自带第二套 convexHull / 配色 / 星云）
 import {
-  layoutDomains, layoutGalaxies, factionBorders, hyperlaneColor, hyperlaneStroke, nodeColor, nodeRadius, STARFIELD, sparsifyHyperlanes,
+  layoutDomains, layoutGalaxies, factionBorders, hyperlaneColor, hyperlaneStroke, nodeColor, nodeRadius, STARFIELD, sparsifyHyperlanes, galaxyFrame,
 } from './utils/galaxyLayout';
 // 星系美术（2026-11-01 吸收 SP-1025 原型）：背景资产 / 恒星色温与归属环 / LOD 标签。
 // 🔴 画布（GalaxyMap.vue）与本导出**调同一份** —— 任何一边自己再画一套，就又回到
@@ -480,6 +480,8 @@ import {
 import { paintGalaxySky, skySeedFor } from './galaxy/sky';
 import { paintDomainBorders } from './galaxy/domainPaint';
 import { paintStar, paintDomainMarker, starTypeBySystemMap } from './galaxy/starArt';
+import { paintStarIcons } from './galaxy/starIcons';
+import { FLEET_KINDS } from './store/geodataModules/spaceEditing';
 import { collectStarLabels, cullStarLabels, paintStarLabels } from './galaxy/labels';
 import { withAlpha } from './utils/colorUtil';
 // 打开知识库本体（用户需求：一键可达的“打开 Obsidian 知识库”入口）
@@ -1100,11 +1102,13 @@ async function handleExportFullPNG() {
   const xs = placed.map(n => (Number.isFinite(n.x) ? n.x : n.coordinate?.x)).filter(x => Number.isFinite(x));
   const ys = placed.map(n => (Number.isFinite(n.y) ? n.y : n.coordinate?.y)).filter(y => Number.isFinite(y));
   if (xs.length === 0 || ys.length === 0) return;
-  
-  const minX = Math.min(...xs) - 150;
-  const minY = Math.min(...ys) - 150;
-  const maxX = Math.max(...xs) + 150;
-  const maxY = Math.max(...ys) + 150;
+
+  // 2026-12-26：图幅取**银河画幅**（含银河盘 + 四周深空余量），与画布适屏 / 背景 / 领土同一份口径。
+  const frame = galaxyFrame(domainNodes, galaxyNodes);
+  const minX = Math.min(Math.min(...xs) - 150, frame.cx - frame.radius);
+  const minY = Math.min(Math.min(...ys) - 150, frame.cy - frame.radius);
+  const maxX = Math.max(Math.max(...xs) + 150, frame.cx + frame.radius);
+  const maxY = Math.max(Math.max(...ys) + 150, frame.cy + frame.radius);
   const width = maxX - minX;
   const height = maxY - minY;
   
@@ -1131,7 +1135,11 @@ async function handleExportFullPNG() {
   //       与画布那片天不是一回事（§bug 导出与画布不同源）。现在两边都调 `paintGalaxySky`。
   if (isDark) {
     // 种子必须与画布同源（按世界 id 派生），否则“导出预览”和画布上天不一样 —— 同源红线。
-    paintGalaxySky(ctx, { x: minX, y: minY, w: width, h: height }, { seed: skySeedFor(store.currentWorld && store.currentWorld.id) });
+    // 2026-12-26：银河盘按共享 `frame` 画（与画布同一份 `paintGalaxySky`）
+    paintGalaxySky(ctx, { x: minX, y: minY, w: width, h: height }, {
+      seed: skySeedFor(store.currentWorld && store.currentWorld.id),
+      frame,
+    });
   } else {
     const bg = ctx.createLinearGradient(0, minY, 0, maxY);
     bg.addColorStop(0, '#f8fafc');
@@ -1148,7 +1156,8 @@ async function handleExportFullPNG() {
     exportMode: true,
     uiScale,
     isDark,
-    lod: 1,
+    // 2026-12-26：导出是全图（远景口径）→ 细亮边 + 徽标 + 白色小字；中景厚软带留给画布中景
+    lod: 0,
     labelAlpha: 1,
   });
   
@@ -1216,10 +1225,24 @@ async function handleExportFullPNG() {
   const planetParents = new Set((store.planets || []).map(p => p.parentId).filter(Boolean));
   // 2026-12-25（Starsector）：星色 ← 主恒星光谱型（与画布同口径，`starTypeBySystemMap` 唯一实现）
   const starTypeBySystem = starTypeBySystemMap(store.nodes);
+  // 2026-12-26 舰队图标：与画布同一口径（store.fleetCards 按 systemId 汇总；颜色取 FLEET_KINDS）
+  const fleetBySystem = new Map();
+  for (const c of store.fleetCards || []) {
+    if (!c || !c.systemId) continue;
+    let rec = fleetBySystem.get(c.systemId);
+    if (!rec) { rec = { total: 0, fleet: 0, army: 0 }; fleetBySystem.set(c.systemId, rec); }
+    rec.total += 1;
+    if (c.kind === 'army') rec.army += 1; else rec.fleet += 1;
+  }
   const starEntries = [];
   for (const g of galaxyNodes) {
     const p = posOf(g);
     if (!p) continue;
+    const tags = g.tags || [];
+    const capital = tags.includes('capital');
+    const fleetRec = fleetBySystem.get(g.id) || null;
+    const kindKey = fleetRec ? (fleetRec.army > fleetRec.fleet ? 'army' : 'fleet') : '';
+    const fleetKind = fleetRec ? (FLEET_KINDS.find(x => x.key === kindKey) || FLEET_KINDS[0]) : null;
     const star = {
       id: g.id,
       x: p.x,
@@ -1231,12 +1254,20 @@ async function handleExportFullPNG() {
       current: false,
       developed: planetParents.has(g.id)
         || (g.tags || []).includes('capital') || (g.tags || []).includes('station'),
+      hasPlanets: planetParents.has(g.id),
+      capital,
+      major: capital,
+      tags,
+      fleetCount: fleetRec ? fleetRec.total : 0,
+      fleetColor: fleetKind ? fleetKind.color : '',
       starType: starTypeBySystem.get(g.id) || '',
       fade: 1,
     };
     paintStar(ctx, star, { scale: 1, lod: 1, exportMode: true, uiScale });
     starEntries.push(star);
   }
+  // 2026-12-26 图标层：与画布同一份（首府星 / 殖民地 / 空间站 / 星门）
+  paintStarIcons(ctx, starEntries, { scale: 1, lod: 1, exportMode: true, uiScale });
   for (const d of domainNodes) {
     const p = posOf(d);
     if (!p) continue;

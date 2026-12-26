@@ -30,11 +30,116 @@ export const TERRITORY = {
   claimGapRatio: 0.62,  // claim 要**超过**与邻居的中点（0.5）才有“两家共享同一条边”的融合感，
                         // 只到 0.47 时四块领土之间永远隔着一条真空带（第一版实测：像四个圆点）
   claimMin: 210,        // 没有恒星时的兜底半径（星域半径 350 的 0.6，比 12 边形好看）
-  claimMax: 900,
+  claimMax: 5200,       // 上限放宽（2026-12-26）：claim 现在按**银河盘**给，领土由 discRadius/coreRadius 截断
   chaikinIters: 2,
   minLoopArea: 900,     // 小于它的环当噪声丢掉（世界单位²）
-  resampleN: 14,        // 可编辑手柄点数（软形状点一下转覆盖点时的点数）
+  resampleN: 14,        // 可编辑手柄点数（软形状点一下转覆盖点时点数）
+  discRatio: 0.86,      // 银河盘半径 = 画幅半径 × 该系数（背景银河 / 领土外缘 / 适屏共用）
+  coreRatio: 0.13,      // 亮核空洞半径 = 画幅半径 × 该系数（且不超过最近星域中心的 55%）
+  discWobble: 0.060,    // 银河盘外缘的有机起伏（相对 discRadius）
+  coreWobble: 0.080,    // 亮核空洞边缘的起伏（相对 coreRadius）
 };
+
+/**
+ * 银河画幅（**唯一口径**：背景银河盘 / 领土外缘 / 画布适屏 / 导出图幅四处共用）。
+ *
+ * 2026-12-26：参考群星 `星域视图1` —— 银河是一个有边界的盘（外面是纯黑深空），
+ * 帝国领土铺满盘面、在中心留出亮核。此前背景盘写死在世界原点 ±1088，而 8 星域的螺旋布局
+ * 能铺到 ±1600，外圈星域直接掉到银河盘外面；这里按实际节点包围盒给出中心 + 半径，
+ * 让「盘」跟着数据走，同一份口径画布与导出都吃。
+ * @param {Array} domainNodes
+ * @param {Array} galaxyNodes
+ * @returns {{cx:number, cy:number, radius:number, discRadius:number, coreRadius:number}}
+ */
+export function galaxyFrame(domainNodes, galaxyNodes) {
+  const gs = [];
+  for (const n of galaxyNodes || []) if (n && Number.isFinite(n.x) && Number.isFinite(n.y)) gs.push(n);
+  const ds = [];
+  for (const n of domainNodes || []) if (n && Number.isFinite(n.x) && Number.isFinite(n.y)) ds.push(n);
+  const pts = gs.concat(ds);
+  if (!pts.length) return { cx: 0, cy: 0, radius: 620, discRadius: 620 * TERRITORY.discRatio, coreRadius: 0 };
+  // 圆心取**星域中心的形心**（不是节点包围盒中心）：8 星域螺旋布局里包围盒中心会贴到某个星域上，
+  // 盘心/L 空洞就会压进那家领土；取星域形心，亮核空洞正好落在各家之间的空档里。
+  const ref = ds.length ? ds : gs;
+  let cx = 0, cy = 0;
+  for (const p of ref) { cx += p.x; cy += p.y; }
+  cx /= ref.length; cy /= ref.length;
+  let maxD = 0;
+  for (const p of pts) maxD = Math.max(maxD, Math.hypot(p.x - cx, p.y - cy));
+  const radius = Math.max(620, maxD * 1.18 + 200);
+  const discRadius = radius * TERRITORY.discRatio;
+  let minDomain = Infinity;
+  for (const d of ds) minDomain = Math.min(minDomain, Math.hypot(d.x - cx, d.y - cy));
+  // 亮核空洞：只多星域时挖；星域就在盘心（单星域落在原点）时不挖，否则领土会凭空缺一块。
+  // 上限取最近星域中心的 80%（必须明显小于它，星域中心才仍在自己的领土里、d1 判据成立）。
+  const coreRadius = Number.isFinite(minDomain) && minDomain > 1
+    ? Math.min(radius * TERRITORY.coreRatio, minDomain * 0.80)
+    : 0;
+  return { cx, cy, radius, discRadius, coreRadius };
+}
+
+/** 银河盘外缘 / 亮核空洞的有机起伏（共用相位，保证各星域被同一条边界截断） */
+function discBoundaryWobble(th, discRadius) {
+  return (0.45 * Math.sin(2 * th + 0.9) + 0.35 * Math.sin(3 * th + 2.1) + 0.20 * Math.sin(5 * th + 4.0))
+    * discRadius * TERRITORY.discWobble;
+}
+function coreBoundaryWobble(th, coreRadius) {
+  return (0.55 * Math.sin(3 * th + 0.7) + 0.45 * Math.sin(2 * th + 2.4))
+    * coreRadius * TERRITORY.coreWobble;
+}
+
+/** 射线法：点是否在闭合环内（边界按内处理） */
+function pointInsideLoop(loop, x, y) {
+  let inside = false;
+  for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+    const xi = loop[i].x, yi = loop[i].y;
+    const xj = loop[j].x, yj = loop[j].y;
+    if (((yi > y) !== (yj > y)) && (x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * 星域名字/徽标的落点（2026-12-26）：**领土内离边界最远的点**（近似 pole of inaccessibility）。
+ * 旧做法直接取环的形心：像“回”字/环抱亮核的领土，形心会落进**亮核空洞**里（8 星域 fixture 实测
+ * 归岚星域的名字压在亮核上）。这里在领土包围盒上撒 18×18 网格，只留环内且避开亮核空洞的点，
+ * 取“离边界距离 + 离亮核余量”最大者 —— 名字/徽标总落在版图腹地。
+ */
+export function labelAnchor(loop, frame) {
+  if (!loop || loop.length < 3) return { x: 0, y: 0 };
+  // 2000+ 点的 Chaikin 轮廓先抽稀到 ~240 点做打分（拖动星域时每帧要重算，不能 300ms/次）；
+  // 最终落点再用完整环验一次“确实在领土内”。
+  const stride = Math.max(1, Math.ceil(loop.length / 240));
+  const simp = stride > 1 ? loop.filter((_, i) => i % stride === 0) : loop;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of simp) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const hasCore = !!(frame && Number.isFinite(frame.coreRadius) && frame.coreRadius > 0);
+  let best = null;
+  let bestScore = -Infinity;
+  const N = 18;
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < N; j++) {
+      const x = minX + ((i + 0.5) / N) * (maxX - minX);
+      const y = minY + ((j + 0.5) / N) * (maxY - minY);
+      if (!pointInsideLoop(simp, x, y)) continue;
+      let coreClear = 9999;
+      if (hasCore) {
+        coreClear = Math.hypot(x - frame.cx, y - frame.cy) - frame.coreRadius;
+        if (coreClear < 24) continue;
+      }
+      const dLoop = distanceToLoop(simp, x, y);
+      const score = dLoop + Math.min(coreClear, 500) * 0.12;
+      if (score > bestScore) { bestScore = score; best = { x, y }; }
+    }
+  }
+  if (best && pointInsideLoop(loop, best.x, best.y)) return best;
+  return loopCentroid(loop);
+}
 
 /** 确定性浮点（场里不许有 Math.random，同输入必须同一边界） */
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -97,7 +202,19 @@ export function ownershipGap(domains, i, p, salt) {
     const eff = effectiveDistance(domains[j], p, salt);
     if (eff < nearestForeign) nearestForeign = eff;
   }
-  return Math.min(claim, nearestForeign - own);
+  let gap = Math.min(claim, nearestForeign - own);
+  const d0 = domains[i];
+  if (Number.isFinite(d0.discRadius)) {
+    const dx = p.x - d0.galaxyCx;
+    const dy = p.y - d0.galaxyCy;
+    const dc = Math.hypot(dx, dy);
+    const th = Math.atan2(dy, dx);
+    gap = Math.min(gap, d0.discRadius + discBoundaryWobble(th, d0.discRadius) - dc);
+    if (d0.coreRadius > 0) {
+      gap = Math.min(gap, dc - (d0.coreRadius + coreBoundaryWobble(th, d0.coreRadius)));
+    }
+  }
+  return gap;
 }
 
 /**
@@ -280,9 +397,7 @@ export function buildFieldInputs(domainNodes, galaxyNodes, opts = {}) {
     byDomain.get(g.domainId).push(g);
   }
   const list = domainNodes || [];
-  let gcx = 0, gcy = 0;
-  for (const d of list) { gcx += d.x; gcy += d.y; }
-  if (list.length) { gcx /= list.length; gcy /= list.length; }
+  const frame = opts.frame || galaxyFrame(domainNodes, galaxyNodes);
   return list.map((d, idx) => {
     const galaxies = byDomain.get(d.id) || [];
     let maxDist = 0;
@@ -290,24 +405,17 @@ export function buildFieldInputs(domainNodes, galaxyNodes, opts = {}) {
       const dd = Math.hypot(g.x - d.x, g.y - d.y);
       if (dd > maxDist) maxDist = dd;
     }
-    // 最近邻星域距离：只用来判“星域排得开不开”（决定 wobble 幅值上限），**不再参与 claim**。
-    // 第一版把 claim 抬到“最近邻的一半以上”去消灭真空带，结果四块领土变成四条**扇形楔子**，
-    // 环心成了四家对撞点（实测图 t5：一条"米"字分割线，比凸包还难看）。
-    let nn = Infinity;
-    for (const other of list) {
-      if (other === d) continue;
-      const dd = Math.hypot(other.x - d.x, other.y - d.y);
-      if (dd < nn) nn = dd;
-    }
-    // claim 跟着**自己的恒星散布**走：星域是一簇星，领土就该包住这一簇星 + 一圈余量。
-    // 相邻星域中间留暗带没关系（星与星之间本来就是真空），重点是轮廓要有自己的形状。
+    // 2026-12-26（群星 `星域视图1`）：领土不再是一颗颗独立气泡，而是**铺满银河盘、相邻共享边界**的版图。
+    // claim 直接给到银河盘外（真正的截断交给 discRadius + argmin 中垂线），
+    // 这样星少的星域也不会缩成一个圆点，盘面不会被大片真空切开。
     const claim = clamp(
-      (maxDist || TERRITORY.claimMin / TERRITORY.claimPad) * TERRITORY.claimPad + 60,
+      Math.max((maxDist || TERRITORY.claimMin / TERRITORY.claimPad) * TERRITORY.claimPad + 60,
+        frame.discRadius * 1.2),
       TERRITORY.claimMin,
-      Math.min(TERRITORY.claimMax, Number.isFinite(nn) ? nn * 0.72 : TERRITORY.claimMax),
+      TERRITORY.claimMax,
     );
-    // 权重：星星多的星域 claim 更远（版图不对称，但同一个星域永远同一个权重）
-    const weight = clamp(1 + 0.05 * Math.sqrt(galaxies.length), 1, 1.32);
+    // 权重：星星多的星域略占优（版图不对称，但同一个星域永远同一个权重；指数压低避免滚雪球）
+    const weight = clamp(1 + 0.03 * Math.sqrt(galaxies.length), 1, 1.22);
     return {
       id: d.id,
       name: d.name,
@@ -315,15 +423,15 @@ export function buildFieldInputs(domainNodes, galaxyNodes, opts = {}) {
       y: d.y,
       color: d.factionColor,
       claim,
-      // 波浪幅值跟着 claim 走：半径 430 的领土上 42 的幅值只是"稍微不圆"，
-      // 要的是能看到 2~3 个大瓣（参照原型成品图7 的轮廓）。
-      // 2026-11-03 用户实测 #13（“近就老老实实贴边，隔得远真空”）：原来 claim*0.26（振幅 30~88 世界单位）
-      // 把等值线推成大波瓣 —— 相邻星域不是一条中垂线，而是一对鼓包（截图 build/sample-galaxy/generated.png）。
-      // 降到 0.10 / 12~34：边界仍是有机的，但主体改由**距离差**决定，贴近 Voronoi 中垂线。
-      wobbleAmp: clamp(claim * 0.10, 12, 34),
+      // 波浪幅值按画幅给：边界要看出 2~3 个大瓣（群星 `星域视图1` 的帝国边界不是直线中垂线）
+      wobbleAmp: clamp(frame.radius * 0.085, 34, 112),
       weight,
       saltOffset: (idx * 17.17) + (opts.salt || 0),
       galaxyCount: galaxies.length,
+      galaxyCx: frame.cx,
+      galaxyCy: frame.cy,
+      discRadius: frame.discRadius,
+      coreRadius: frame.coreRadius,
     };
   });
 }
@@ -336,16 +444,29 @@ export function buildFieldInputs(domainNodes, galaxyNodes, opts = {}) {
 export function computeDomainShapes(fieldInputs, opts = {}) {
   const domains = fieldInputs || [];
   if (!domains.length) return [];
-  const step = opts.gridStep || TERRITORY.gridStep;
   const salt = opts.salt || 0;
+  const ref0 = domains[0];
+  // 网格步长：盘面越大步长越粗（固定 8 在 8 星域 fixture 的 3800 宽盘上是 480×480×8 = 180 万次求值，
+  // 拖星域时每帧重算会卡）；上限 ~140 格/半径，轮廓交给 Chaikin 平滑
+  const step = opts.gridStep || Math.max(TERRITORY.gridStep,
+    Number.isFinite(ref0.discRadius) ? ref0.discRadius / 140 : 0);
 
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const d of domains) {
-    const r = d.claim + TERRITORY.wobbleAmp * 2 + step * 2;
-    if (d.x - r < minX) minX = d.x - r;
-    if (d.y - r < minY) minY = d.y - r;
-    if (d.x + r > maxX) maxX = d.x + r;
-    if (d.y + r > maxY) maxY = d.y + r;
+  if (Number.isFinite(ref0.discRadius)) {
+    // 领土被银河盘截断 → 网格只需覆盖盘面（省掉盘外大片空网格）
+    const pad = TERRITORY.wobbleAmp * 2 + step * 2 + ref0.discRadius * 0.06;
+    minX = ref0.galaxyCx - ref0.discRadius - pad;
+    maxX = ref0.galaxyCx + ref0.discRadius + pad;
+    minY = ref0.galaxyCy - ref0.discRadius - pad;
+    maxY = ref0.galaxyCy + ref0.discRadius + pad;
+  } else {
+    for (const d of domains) {
+      const r = d.claim + TERRITORY.wobbleAmp * 2 + step * 2;
+      if (d.x - r < minX) minX = d.x - r;
+      if (d.y - r < minY) minY = d.y - r;
+      if (d.x + r > maxX) maxX = d.x + r;
+      if (d.y + r > maxY) maxY = d.y + r;
+    }
   }
   const nx = Math.max(2, Math.ceil((maxX - minX) / step) + 1);
   const ny = Math.max(2, Math.ceil((maxY - minY) / step) + 1);
@@ -367,7 +488,17 @@ export function computeDomainShapes(fieldInputs, opts = {}) {
       }
       if (bi < 0) continue;
       const claimGap = domains[bi].claim - wobbleDistance(domains[bi], p, salt);
-      const phi = domains.length === 1 ? claimGap : Math.min(claimGap, second - bEff);
+      let phi = domains.length === 1 ? claimGap : Math.min(claimGap, second - bEff);
+      if (Number.isFinite(ref0.discRadius)) {
+        const dxc = p.x - ref0.galaxyCx;
+        const dyc = p.y - ref0.galaxyCy;
+        const dc = Math.hypot(dxc, dyc);
+        const th = Math.atan2(dyc, dxc);
+        phi = Math.min(phi, ref0.discRadius + discBoundaryWobble(th, ref0.discRadius) - dc);
+        if (ref0.coreRadius > 0) {
+          phi = Math.min(phi, dc - (ref0.coreRadius + coreBoundaryWobble(th, ref0.coreRadius)));
+        }
+      }
       bestIdx[j * nx + i] = bi;
       bestPhi[j * nx + i] = phi;
     }
@@ -384,7 +515,10 @@ export function computeDomainShapes(fieldInputs, opts = {}) {
     const loops = [];
     for (const loop of raw) {
       if (loopArea(loop) < TERRITORY.minLoopArea) continue;
-      loops.push(chaikinClosed(loop, TERRITORY.chaikinIters));
+      // 2026-12-26：粗网格（8 星域 fixture 步长 ~13 世界单位）直出 + Chaikin 2 在中/近景会看到
+      // 一格一格的锯齿；先按弧长等距重采样到 ~220 点（低通抹掉格点锯齿），再 Chaikin 圆角。
+      const resampled = resampleLoop(loop, 220);
+      loops.push(chaikinClosed(resampled.length >= 24 ? resampled : loop, TERRITORY.chaikinIters));
     }
     if (!loops.length) continue;
     loops.sort((a, b) => loopArea(b) - loopArea(a));
@@ -393,11 +527,15 @@ export function computeDomainShapes(fieldInputs, opts = {}) {
       const d = Math.hypot(p.x - domains[f].x, p.y - domains[f].y);
       if (d > fadeRadius) fadeRadius = d;
     }
+    const frame = Number.isFinite(domains[f].discRadius)
+      ? { cx: domains[f].galaxyCx, cy: domains[f].galaxyCy, coreRadius: domains[f].coreRadius }
+      : null;
     out.push({
       domainId: domains[f].id,
       loops,
       area: loopArea(loops[0]),
       center: { x: domains[f].x, y: domains[f].y },
+      labelPos: labelAnchor(loops[0], frame),
       fadeRadius,
     });
   }

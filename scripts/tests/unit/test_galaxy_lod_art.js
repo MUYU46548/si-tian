@@ -52,35 +52,42 @@ async function main() {
   // 2026-12-25：starArt 现在引 `../composables/systemOrbit`（恒星光谱型色表唯一来源）→ 一并拷进临时目录
   fs.mkdirSync(path.join(tmp, 'composables'), { recursive: true });
   fs.copyFileSync(path.join(SRC, 'composables', 'systemOrbit.js'), path.join(tmp, 'composables', 'systemOrbit.js'));
-  for (const f of ['domainPaint.js', 'starArt.js', 'labels.js']) {
+  for (const f of ['domainPaint.js', 'starArt.js', 'labels.js', 'starIcons.js']) {
     fs.copyFileSync(path.join(SRC, 'galaxy', f), path.join(tmp, 'galaxy', f));
   }
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
   const D = await import(pathToFileURL(path.join(tmp, 'galaxy', 'domainPaint.js')).href);
   const S = await import(pathToFileURL(path.join(tmp, 'galaxy', 'starArt.js')).href);
   const L = await import(pathToFileURL(path.join(tmp, 'galaxy', 'labels.js')).href);
+  const I = await import(pathToFileURL(path.join(tmp, 'galaxy', 'starIcons.js')).href);
 
-  check('a1 边界线宽分档：远档厚软带（11/4.2/1.2）→ 近档收细（~1.5px 亮边）', () => {
+  check('a1 边界线宽分档：远景细亮线 → 中景厚软带（峰值）→ 近景再收细', () => {
     assert(typeof D.domainBorderWidths === 'function', '缺 domainBorderWidths');
     const far = D.domainBorderWidths(0);
     const mid = D.domainBorderWidths(0.45);
     const near = D.domainBorderWidths(1);
-    assert(Math.abs(far.glow - 11) < 1e-9 && Math.abs(far.band - 4.2) < 1e-9 && Math.abs(far.line - 1.2) < 1e-9,
-      `远档宽度变了：${JSON.stringify(far)}`);
-    assert(near.glow < mid.glow && mid.glow < far.glow, '近档柔光必须比中/远档细（近档边界更细）');
-    assert(near.band < far.band, '近档软带必须比远档细');
-    assert(near.line >= 1.4 && near.line <= 1.6, `近档亮边应约 1.5px，实测 ${near.line}`);
+    assert(Math.abs(far.glow - 4.5) < 1e-9 && Math.abs(far.band - 1.2) < 1e-9 && Math.abs(far.line - 1.6) < 1e-9,
+      `远档应为细亮线（4.5/1.2/1.6），实测：${JSON.stringify(far)}`);
+    assert(mid.glow > far.glow && mid.band > far.band, '中景应是厚软带（glow/band 大于远景）');
+    assert(near.glow < mid.glow && near.band < mid.band, '近景边界应比中景细（厚带只在中景）');
+    assert(near.line >= 1.4 && near.line <= 1.7, `近档亮边应约 1.5~1.6px，实测 ${near.line}`);
     assert(typeof D.FAR_DOMAIN_LOD === 'number' && D.FAR_DOMAIN_LOD > 0, '缺 FAR_DOMAIN_LOD');
-    return JSON.stringify({ far, near });
+    assert(typeof D.DOMAIN_LABEL_MAX_LOD === 'number' && D.DOMAIN_LABEL_MAX_LOD > 0.2 && D.DOMAIN_LABEL_MAX_LOD < 0.6,
+      '缺 DOMAIN_LABEL_MAX_LOD（星域名只在远景出现）');
+    return JSON.stringify({ far, mid, near });
   });
 
-  check('a2 domainPaint 源码闸门：线宽走分档、远景压暗块、星区名斜体+字距+低饱和', () => {
+  check('a2 domainPaint 源码闸门：线宽走分档、远景压暗块、白色小字+字距+徽标（非斜体/非势力色大字）', () => {
     const dp = fs.readFileSync(path.join(SRC, 'galaxy', 'domainPaint.js'), 'utf8');
-    assert(/domainBorderWidths\(exportMode \? 0\.45 : lod\)/.test(dp), 'paintDomainBorders 没按 lod 取线宽档');
+    assert(/domainBorderWidths\(exportMode \? 0 : lod\)/.test(dp), 'paintDomainBorders 没按 lod 取线宽档');
     assert(dp.includes('farBlock'), '缺远景领土压暗块分支');
-    assert(dp.includes('italic 600'), '星域名不是斜体');
+    assert(!dp.includes('italic 600'), '星域名不该再用斜体（群星帝名是正体宽字距白字）');
     assert(dp.includes('paintSpacedText('), '星域名没走字距排字');
-    assert(/mixToward\(border\.color, \[150, 162, 178\], 0\.55\)/.test(dp), '星域名没有向灰蓝去饱和（低饱和）');
+    assert(dp.includes('paintDomainEmblem('), '缺星域徽标（群星帝国徽记）');
+    assert(dp.includes('domainLabelBox('), '缺 domainLabelBox（标签命中与绘制同口径）');
+    assert(/rgba\(238, 244, 255, 0\.94\)/.test(dp), '星域名应为白色小字');
+    assert(/mixToward\(border\.color, \[8, 12, 24\], 0\.28\)/.test(dp), '远景领土填充没按新口径去饱和');
+    assert(/DOMAIN_LABEL_MAX_LOD/.test(dp), '缺近景隐藏星域名的断点');
     return 'ok';
   });
 
@@ -155,6 +162,81 @@ async function main() {
       'GalaxyMap 没把星系的 starType 传给 paintStar');
     assert(app.includes('starTypeBySystemMap(store.nodes)') && app.includes("starType: starTypeBySystem.get(g.id) || ''"),
       'App.vue 导出没传 starType（画布/导出会不同色）');
+    return 'ok';
+  });
+
+  check('f1 图标层：首府/殖民地/空间站/星门按数据判型；远景不画、中近景画；画布与导出同源', () => {
+    assert(typeof I.starIconKind === 'function' && typeof I.paintStarIcons === 'function', '缺 starIcons 导出');
+    assert(I.starIconKind({ tags: ['capital'], developed: true }) === 'capital', 'capital 应优先');
+    assert(I.starIconKind({ hasPlanets: true, tags: ['station'] }) === 'colony', '真有行星的星应出殖民地圆标');
+    assert(I.starIconKind({ developed: true, tags: ['station'] }) === 'station',
+      '只有 station 标签（无行星）的星应出空间站六边形，不该误画成殖民地圆标');
+    assert(I.starIconKind({ tags: ['gateway'] }) === 'gateway', 'gateway 标签应出星门图标');
+    assert(I.starIconKind({ tags: ['default'] }) === '', '无据点/无行星的星不该凭空出图标');
+    assert(typeof I.STAR_ICON_MIN_LOD === 'number' && I.STAR_ICON_MIN_LOD > 0, '缺 STAR_ICON_MIN_LOD');
+    // 假 ctx：只数 translate 次数（每个图标一次）
+    const makeCtx = () => {
+      let moves = 0;
+      const c = {
+        save() {}, restore() {}, translate() { moves += 1; }, beginPath() {}, moveTo() {}, lineTo() {},
+        closePath() {}, arc() {}, fill() {}, stroke() {}, clip() {}, fillRect() {},
+        fillStyle: '', strokeStyle: '', lineWidth: 0, lineJoin: '', lineCap: '', globalAlpha: 1,
+      };
+      return { c, moves: () => moves };
+    };
+    const stars = [
+      { id: 'a', x: 0, y: 0, tags: ['capital'], developed: true, degree: 4 },
+      { id: 'b', x: 100, y: 0, tags: ['station'], developed: true, degree: 2 },
+      { id: 'c', x: 200, y: 0, tags: ['gateway'], degree: 2 },
+      { id: 'd', x: 300, y: 0, tags: ['default'], degree: 1 },
+    ];
+    const far = makeCtx();
+    assert(I.paintStarIcons(far.c, stars, { scale: 0.4, lod: 0.05 }) === 0, '远景不该画图标');
+    const mid = makeCtx();
+    assert(I.paintStarIcons(mid.c, stars, { scale: 1, lod: 0.6 }) === 3, '中近景应画 3 个有据点的图标');
+    const gm = fs.readFileSync(path.join(SRC, 'components', 'GalaxyMap.vue'), 'utf8');
+    const app = fs.readFileSync(path.join(SRC, 'App.vue'), 'utf8');
+    assert(gm.includes('paintStarIcons(') && app.includes('paintStarIcons('), '画布与导出都要调 paintStarIcons（同源）');
+    assert(gm.includes("includes('capital')") && app.includes("includes('capital')"), '画布/导出都要把 capital 传给图标层');
+    return 'capital/colony/station/gateway';
+  });
+
+  check('g1 标签密度与避让：中景 0.5 起出枢纽/首府；右侧撞了试左侧', () => {
+    assert(L.labelLodFor(0.55).band === 'major', '中景 0.55 应出枢纽/首府名（对齐群星中景有星名）');
+    assert(L.labelLodFor(0.45).band === 'none', '0.45 以下应无星名');
+    assert(L.labelLodFor(1.2).band === 'all', '近景应全量');
+    const labels = L.collectStarLabels([
+      { id: 'cap', x: 0, y: 0, name: '首府星', degree: 2, capital: true },
+      { id: 'hub', x: 50, y: 0, name: '枢纽星', degree: 5 },
+      { id: 'plain', x: 100, y: 0, name: '边星', degree: 1 },
+      { id: 'dev', x: 200, y: 0, name: '殖民星', degree: 1, developed: true },
+    ], { scale: 0.55 });
+    assert(labels.some(l => l.id === 'cap'), '中景应保留首府名');
+    assert(labels.some(l => l.id === 'hub'), '中景应保留枢纽名');
+    assert(!labels.some(l => l.id === 'dev'), '中景不该把普通已殖民星也放进来（只留枢纽/首府）');
+    assert(!labels.some(l => l.id === 'plain'), '中景不该出普通未殖民星名');
+    // 两个标签贴在同一位置：第二个应换到左侧而不是直接丢
+    const ctx = {
+      save() {}, restore() {}, font: '',
+      measureText(t) { return { width: t.length * 12 }; },
+    };
+    const kept = L.cullStarLabels([
+      { id: 'a', text: '甲乙丙', x: 0, y: 0 },
+      { id: 'b', text: '丁戊己', x: 0, y: 0 },
+    ], ctx, { scale: 1, fontPx: 12 });
+    assert(kept.length === 2, `同位置两条标签应一条右一条左都保留，实测 ${kept.length}`);
+    assert(kept[0].side === 'right' && kept[1].side === 'left', `第二条应换左侧，实测 ${JSON.stringify(kept.map(k => k.side))}`);
+    return 'ok';
+  });
+
+  check('h1 舰队图标：fleetCards 按 systemId 汇总，颜色取 FLEET_KINDS（画布/导出同源）', () => {
+    const ic = fs.readFileSync(path.join(SRC, 'galaxy', 'starIcons.js'), 'utf8');
+    assert(ic.includes('star.fleetCount') && ic.includes('star.fleetColor'), 'starIcons 没画舰队图标');
+    const gm = fs.readFileSync(path.join(SRC, 'components', 'GalaxyMap.vue'), 'utf8');
+    const app = fs.readFileSync(path.join(SRC, 'App.vue'), 'utf8');
+    assert(gm.includes('store.fleetCards') && app.includes('store.fleetCards'), '画布/导出都要按 store.fleetCards 汇总舰队');
+    assert(gm.includes('FLEET_KINDS') && app.includes('FLEET_KINDS'), '舰队颜色必须取 FLEET_KINDS（唯一来源）');
+    assert(gm.includes('watch(() => store.fleetCards'), 'fleetCards 变化没触发重绘');
     return 'ok';
   });
 

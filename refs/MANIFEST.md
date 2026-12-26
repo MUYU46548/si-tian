@@ -32,6 +32,7 @@
 > **一句话结论**：这批图把「领土是暗底亮边」这一条钉死了 —— 我们现在是**亮底淡边**（径向水洗），
 > 方向正好反了。这条改完，星域的"像不像"会有质变；航道改单色、帝名改小字是第二、三件。
 > 另外十字准星级别的细节（图标、舰队、星区名斜体）属于星系视图，排在星域之后。
+> （**2026-12-26 星系观感重做回写见 §十三**）
 
 ## 一、2026-10-27 那批（原在 `build/ref/`，现迁到这里）
 
@@ -182,6 +183,7 @@
 
 > **一句话结论**：群星这批补全了「**边界粗细随缩放分档**」这条 —— 远档是厚软带（`星域视图2/4` 的 8–12px），
 > 近档反而收细到 1.5px（`cdc2745b1e`）。我们当前只有一档，这是 LOD 缺失。
+> （**2026-12-26 星系观感重做回写见 §十三**）
 
 ### 7.6 EU4 标签档位三张（2026-12-10 用户补，新增）
 
@@ -326,3 +328,19 @@
 | `src/20261223-01-planetforge/20261223-01-S12c.webp` | 导出台页签 3“专题图”（26 张批量 ZIP + 海洋/湖泊透明） | 26 张专题图批量 ZIP；海洋/湖泊可设透明 | ⏳ |
 | `src/20261223-01-planetforge/20261223-01-S12d.webp` | 导出台页签 4“独立图层”（透明 PNG · 最高 11× / 286 MP） | 国界/省界/道路/城市分别导出透明 PNG；最高 11× / 286 MP | ⏳ |
 | `src/20261223-01-planetforge/20261223-01-N1_cover.webp`、`20261223-01-N2_wave.webp`、`20261223-01-N3_head1.webp`~`N3_head4.webp`、`20261223-01-N4_dice.webp`、`20261223-01-N5_globe.webp` | 手册封面与吉祥物“氖基米”等 9 张 | 不抄形象；手册版式/术语口径只作检索方便（按手册章节 ID 对应） | — |
+
+## 十三、2026-12-26 星系观感重做（§〇 星域/星链接线 + 星系视图 的吸收回写）
+
+> 7 轮真机截图迭代（`build/round-1226-galaxy-redo/r1…r10-*.png`）；示例星系 4 星域/120 星 + 8 星域/18 星 fixture 各拍远/中/近三档；③ 单系 2D 与 ④ 单系 3D 也拍了对照。
+> 判据：`unit/test_galaxy_layout.js` 23/23、`unit/test_galaxy_lod_art.js` 9/9、`unit/test_galaxy_sky_seed.js` 7/7、`unit/test_galaxy_generator.js` 11/11。
+
+| 要抄的事实（§〇 / §7.5 原条） | 落点（2026-12-26） | 判据 |
+|---|---|---|
+| 深空近黑 + 银河盘：对数螺线旋臂 + 暗尘带 + 暖白亮核（`星域视图1` ①） | `galaxy/sky.js` 重写：`SKY_BASE_COLOR` `#02030a`；2~3 条对数螺线旋臂（柔光底 + 细星 + 暗尘带）；暖白亮核 + 压扁核球；盘面压扁 `DISC_FLATTEN` 0.72；按（边长 × 种子）缓存资产；`paintGalaxySky(ctx, rect, { seed, frame })` 画布与导出同源 | `test_galaxy_sky_seed.js` s1–s7（7/7） |
+| 领土 = 场派生软轮廓，相邻共享边、零重叠，边界粗细随缩放分档（§二① / §7.5） | `galaxy/territory.js`：所有权场铺满银河盘（`TERRITORY.discRatio` 0.86）、中心留亮核空洞（`coreRatio` 0.13）、`labelAnchor` 腹地最远点、等距重采样 + Chaikin；`domainPaint.js#domainBorderWidths(lod)`：远景 4.5/1.2/1.6px 细亮边 → 中景（lod 0.45）11/4.2/1.3px 厚软带 → 近景 5/1.8/1.6px；`FAR_DOMAIN_LOD` 0.3 远景暗块；`DOMAIN_LABEL_MAX_LOD` 0.32 星域名/徽标只在远景 | `test_galaxy_layout.js` d1/d1b/d1c（23/23）；`test_galaxy_lod_art.js` a1/a2（9/9） |
+| 星名密度：中景只留少量星名、已殖民白字 / 未殖民灰字小一号（`星域视图2/4`） | `galaxy/labels.js#labelLodFor`：<0.5 无 / <1.0 只枢纽（首府·匹配·度数 top-H，H = 4..10 且 ≈6%）/ ≥1.0 全量；贪心避让（右侧撞了试左侧） | `test_galaxy_lod_art.js` c1/g1 |
+| 首府星 / 殖民圆 / 空间站六边形 / 星门菱形 / 舰队三角 + 数量（`星域视图4` / `星系视图1` ③） | `galaxy/starIcons.js` 新增：`starIconKind` + `paintStarIcons`（`STAR_ICON_MIN_LOD` 0.42，远景不画）；画布与导出共用 | `test_galaxy_lod_art.js` f1/h1 |
+| 航道稀疏化：远景不画，近景不再整批放行 | `galaxyLayout.js#sparsifyHyperlanes`：去掉 `lod ≥ 0.85` 全放行（骨架 + 每对星域限额 + 每星补边在近景同样成立；编辑态才全画） | `test_galaxy_layout.js` i1 |
+| 布局：区域份额均衡 + 手动摆过的坐标保留 | 星域中心改加权 Voronoi + 归一化进银河盘；`layoutGalaxies` 对 `userMoved` 不再按“≤ 星域半径”打回环形簇 | `test_galaxy_layout.js` 23/23 |
+
+**联动（同轮 · 生成器）**：`galaxy/generator.js` 每颗恒星生成主恒星（按 O/B/A/F/G/K/M 加权光谱型）+ 0~6 颗行星（宜居带分带）；`geodata.js#generateSampleGalaxy` 一条 undo 覆盖 star_domain / star（主恒星）/ planet / 航道（含 `replace` 整份替换示例）；`GalaxyMap.vue` 星图生成器面板（预设 A/B/C、种子、恒星数、星域数、形态、旋臂数、连接规则、度上限、替换/追加 + 指标回显）。判据：`test_galaxy_generator.js` 11/11；真机 `build/round-1226-galaxy-redo/r10-workshop-generated.png`。

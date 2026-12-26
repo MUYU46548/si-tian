@@ -49,6 +49,12 @@
         >
           <template v-if="editMode"><Icon name="check" :size="14"/> 完成编辑</template><template v-else><Icon name="pencil" :size="14"/> 编辑地图</template>
         </button>
+        <button
+          :class="{ active: workshopOpen }"
+          data-testid="galaxy-workshop-toggle"
+          title="星图生成器与星域归属：参数生成星图、看指标；编辑地图后可新建/移除星域、调整恒星归属"
+          @click="workshopOpen = !workshopOpen"
+        ><Icon name="settings" :size="14"/> 生成器</button>
         <button 
           v-if="editMode"
           @click="createGalaxy"
@@ -139,6 +145,96 @@
       />
       <zoom-controls :renderer="renderer" :on-fit-all="fitAllGalaxy" />
       <context-menu :state="ctxMenu.state" @close="closeCtxMenu" />
+      <!-- 星图工坊（2026-12-26）：生成器参数 + 指标 + 星域归属编辑。
+           数据写口全部走 store（addNode / reparentNode / removeNode / generateSampleGalaxy），
+           都带 guardWrite + 一条 undo，这里不直接改节点。 -->
+      <div
+        v-if="workshopOpen"
+        class="galaxy-workshop"
+        data-testid="galaxy-workshop-panel"
+        @pointerdown.stop
+        @wheel.stop
+        @contextmenu.stop
+      >
+        <div class="workshop-head">
+          <span class="workshop-title">星图生成器</span>
+          <button type="button" class="workshop-mini" @click="applyGenPreset('A')">预设 A</button>
+          <button type="button" class="workshop-mini" @click="applyGenPreset('B')">预设 B</button>
+          <button type="button" class="workshop-mini" @click="applyGenPreset('C')">预设 C</button>
+        </div>
+        <label class="workshop-row">
+          <span>种子</span>
+          <input type="number" data-testid="gen-seed" v-model.number="genForm.seed" />
+          <button type="button" class="workshop-mini" @click="rollGenSeed">随机</button>
+        </label>
+        <label class="workshop-row"><span>恒星数</span><input type="number" min="1" max="2000" v-model.number="genForm.nodeCount" /></label>
+        <label class="workshop-row"><span>星域数</span><input type="number" min="1" :max="genForm.nodeCount" v-model.number="genForm.clusterCount" /></label>
+        <label class="workshop-row">
+          <span>形态</span>
+          <select v-model="genForm.shape">
+            <option value="spiral">旋涡</option>
+            <option value="disc">盘状</option>
+            <option value="ring">环带</option>
+          </select>
+        </label>
+        <label class="workshop-row" v-if="genForm.shape === 'spiral'"><span>旋臂数</span><input type="number" min="1" max="6" v-model.number="genForm.arms" /></label>
+        <label class="workshop-row">
+          <span>连接规则</span>
+          <select v-model="genForm.edgeRule">
+            <option value="knn">近邻</option>
+            <option value="degree">平面图</option>
+          </select>
+        </label>
+        <label class="workshop-row"><span>度上限</span><input type="number" min="1" max="32" v-model.number="genForm.edgeDegreeCap" /></label>
+        <label class="workshop-check"><input type="checkbox" v-model="genReplace" /> 替换已有示例星图（不勾 = 追加）</label>
+        <button
+          type="button"
+          class="workshop-primary"
+          data-testid="gen-run"
+          :disabled="store.isReadOnly"
+          @click="runGenerator"
+        >{{ store.isReadOnly ? '只读：打开项目后可生成' : '生成星图（一次撤销）' }}</button>
+        <div v-if="genLast" class="workshop-metrics" data-testid="gen-metrics">
+          {{ genLast.domains }} 星域 · {{ genLast.stars }} 恒星 · {{ genLast.planets || 0 }} 行星 · {{ genLast.lanes }} 航道
+          <br />重叠对 {{ genLast.metrics?.overlapPairs ?? '?' }} · 平均度 {{ fmtDeg(genLast.metrics?.avgDegree) }} · 最大度 {{ genLast.metrics?.maxDegree ?? '?' }} · 连通分量 {{ genLast.metrics?.components ?? '?' }}
+        </div>
+        <div class="workshop-section">星域（{{ domains.length }}）</div>
+        <template v-if="editMode">
+          <button
+            type="button"
+            class="workshop-mini wide"
+            data-testid="galaxy-add-domain"
+            :disabled="store.isReadOnly"
+            @click="createDomainHere"
+          >＋ 新星域（视图中心）</button>
+          <div class="workshop-domain-list">
+            <div v-for="d in domains" :key="d.id" class="workshop-domain-row">
+              <span class="workshop-swatch" :style="{ background: resolveDomainColor(d) }"></span>
+              <span class="workshop-domain-name">{{ d.name }}</span>
+              <span class="workshop-domain-count">{{ domainStarCount(d.id) }}</span>
+              <button
+                type="button"
+                class="workshop-link"
+                :disabled="store.isReadOnly || domains.length <= 1"
+                @click="removeDomain(d)"
+              >移除</button>
+            </div>
+          </div>
+          <label v-if="selectedGalaxyForEdit" class="workshop-row">
+            <span>选中恒星归属</span>
+            <select
+              :value="selectedGalaxyForEdit.domainId || ''"
+              data-testid="galaxy-reassign-domain"
+              :disabled="store.isReadOnly"
+              @change="reassignSelectedGalaxy($event.target.value)"
+            >
+              <option v-for="d in domains" :key="d.id" :value="d.id">{{ d.name }}</option>
+            </select>
+          </label>
+          <div v-else class="workshop-note">点选一颗恒星后可改它的所属星域（拖动仍改坐标）。</div>
+        </template>
+        <div v-else class="workshop-note">切换到“编辑地图”后可新建/移除星域、调整恒星归属。</div>
+      </div>
     </div>
   </div>
 </template>
@@ -157,14 +253,17 @@ import { targetMatches } from '../utils/eventTarget';
 import {
   getFactionColor, resolveDomainColor as resolveDomainColorShared,
   layoutDomains, layoutGalaxies, factionBorders, hyperlaneColor, hyperlaneStroke, sparsifyHyperlanes,
-  lanesVisibleAt, LANE_FAR_LOD,
+  lanesVisibleAt, LANE_FAR_LOD, galaxyFrame,
 } from '../utils/galaxyLayout';
 // 星系绘制美术（**吸收自 SP-1025 原型**，2026-11-01）：背景资产 / 恒星色温与归属环 / LOD 标签。
-// 🔴 这三件同时被“导出 PNG(全图)”（App.vue）调用 —— 同一份实现，不许各画一套。
-import { paintGalaxySky, GALAXY_SKY_RECT, skySeedFor } from '../galaxy/sky';
-import { paintDomainBorders } from '../galaxy/domainPaint';
+// 🔴 这几件同时被“导出 PNG(全图)”（App.vue）调用 —— 同一份实现，不许各画一套。
+import { paintGalaxySky, skySeedFor } from '../galaxy/sky';
+import { paintDomainBorders, domainLabelBox, DOMAIN_LABEL_MAX_LOD } from '../galaxy/domainPaint';
 import { distanceToLoop } from '../galaxy/territory';
 import { paintStar, starTypeBySystemMap } from '../galaxy/starArt';
+import { paintStarIcons } from '../galaxy/starIcons';
+import { presetParams as galaxyGenPreset } from '../galaxy/generator';
+import { FLEET_KINDS } from '../store/geodataModules/spaceEditing';
 import { collectStarLabels, cullStarLabels, paintStarLabels, labelLodFor } from '../galaxy/labels';
 import { useCanvasRenderer } from '../composables/useCanvasRenderer';
 import { useContextMenu } from '../composables/useContextMenu';
@@ -287,18 +386,14 @@ function ctxDeleteControlPoint() {
   closeCtxMenu();
 }
 
-// U2: 适配全部 — 以恒星+星域节点集合 bbox 适屏
+// U2: 适配全部 —— 以**银河画幅**（含银河盘与四周深空余量）适屏，而不是只框住节点包围盒：
+// 群星 `星域视图1` 的远景是“整片银河盘 + 外面一圈纯黑深空”，节点贴边会让盘被裁掉。
 function fitAllGalaxy() {
-  const all = [...galaxyNodes.value, ...domainNodes];
-  if (!all.length) return;
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const n of all) {
-    if (typeof n.x !== 'number' || typeof n.y !== 'number') continue;
-    minX = Math.min(minX, n.x); minY = Math.min(minY, n.y);
-    maxX = Math.max(maxX, n.x); maxY = Math.max(maxY, n.y);
-  }
-  if (minX === Infinity) return;
-  renderer.fitView({ minX, minY, maxX, maxY });
+  const f = galaxyFrame(domainNodes, galaxyNodes.value);
+  renderer.fitView({
+    minX: f.cx - f.radius, maxX: f.cx + f.radius,
+    minY: f.cy - f.radius, maxY: f.cy + f.radius,
+  }, 0.02);
 }
 
 // ===== 框选状态 =====
@@ -322,6 +417,11 @@ let hoveredHyperlane = null;
 let targetNode = null;
 const nextHyperlaneType = ref('local');
 const filterPanelOpen = ref(false);
+// ===== 星图工坊（2026-12-26）：生成器参数 + 指标 + 星域归属 =====
+const workshopOpen = ref(false);
+const genReplace = ref(true);
+const genForm = ref({ ...galaxyGenPreset('A') });
+const genLast = ref(null);
 const layerFilter = ref([]);
 const tagFilter = ref([]);
 const factionColorOverrides = ref({});
@@ -495,16 +595,28 @@ function hitTest(wx, wy) {
   }
   
   // 星域名称标签命中（非编辑模式）→ 点击进入域内总览
+  // 2026-12-26：命中框走共享 `domainLabelBox`（与画出来的徽标+白字同口径）；近景不画星域名也不可点。
   if (!editMode.value) {
     const scale = renderer.getViewTransform().scale;
-    const fontSize = Math.min(70, Math.max(7, Math.round(15 / scale)));
-    for (const border of computeFactionBorders()) {
-      if (border.points.length < 3) continue;
-      const w = border.name.length * fontSize + 20;
-      const h = fontSize + 8;
-      if (Math.abs(wx - border.center.x) <= w / 2 && Math.abs(wy - border.center.y) <= h / 2) {
-        const d = domainNodes.find(dd => dd.id === border.domainId);
-        if (d) return { type: 'domain-label', node: d };
+    const lod = Math.min(1, Math.max(0, (scale - 0.3) / 0.7));
+    if (lod < DOMAIN_LABEL_MAX_LOD) {
+      for (const border of computeFactionBorders()) {
+        if (border.points.length < 3) continue;
+        const box = domainLabelBox(border, { scale });
+        if (wx >= box.x1 && wx <= box.x2 && wy >= box.y1 && wy <= box.y2) {
+          const d = domainNodes.find(dd => dd.id === border.domainId);
+          if (d) return { type: 'domain-label', node: d };
+        }
+      }
+    }
+    // 2026-12-26：移动工具下整片领土都算星域手柄（星域名现在画在腹地锚点、不一定是领土几何中心，
+    // 只认小字框会导致“拖领土中心拖不动”）。拖手模式保持原语义（点领土 = 点空白）。
+    if (interactionMode.value === 'move') {
+      for (const border of computeFactionBorders()) {
+        if (border.points.length >= 3 && pointInPolygon(wx, wy, border.points)) {
+          const d = domainNodes.find(dd => dd.id === border.domainId);
+          if (d) return { type: 'domain', node: d, border };
+        }
       }
     }
   }
@@ -698,14 +810,24 @@ function onRender(ctx, w, h) {
 }
 
 // ===== 背景 =====
-// ===== 背景（吸收自 SP-1025 原型：星云 / 尘埃带 / 三层星场 / 暗角，一次生成存资产）=====
-// 原先这里是“径向渐变 + 200 世界单位的坐标网格 + 谐波点子”——网格像坐标纸、点子成斜纹。
-// 现在整片天由 `galaxy/sky.js` 生成（同 seed 恒同），画布与“导出 PNG(全图)”共用这份。
-function drawStarfield(ctx) {
-  // 2026-11-03 用户实测：“中间背景图是固定的吗？好丑，不能每次随机生成吗？”
-  // 真因：这里从不传 seed → 所有世界共用 `galaxySkySpec(20261031)` 那一张天。
-  // 现在按**世界 id** 派生（同世界恒同、换世界换一片），与 App 的“导出 PNG(全图)”同源。
-  paintGalaxySky(ctx, GALAXY_SKY_RECT, { seed: skySeedFor(props.world && props.world.id) });
+// 2026-12-26：银河背景改成“深空底 + 跟着布局走的银河盘（旋臂密星 + 亮核 + 尘带）”。
+// 画幅来自共享 `galaxyFrame`（与领土边界 / 适屏 / 导出同一份）；先铺满可见视口的纯深空，再画银河盘方形。
+function drawStarfield(ctx, w, h) {
+  // 按**世界 id** 派生种子（同世界恒同、换世界换一片），与 App 的“导出 PNG(全图)”同源。
+  const vt = renderer.getViewTransform();
+  const scale = vt.scale || 1;
+  const hw = (w || 1) / 2 / scale;
+  const hh = (h || 1) / 2 / scale;
+  const cx = -vt.x / scale;
+  const cy = -vt.y / scale;
+  const frame = galaxyFrame(domainNodes, galaxyNodes.value);
+  // 放大后压暗底图（近景深空近乎纯黑），远景保持满亮度让旋臂读得出来
+  const dim = scale >= 1.0 ? 0.30 : scale >= 0.75 ? 0.42 : scale >= 0.5 ? 0.55 : 1;
+  paintGalaxySky(ctx, { x: cx - hw, y: cy - hh, w: hw * 2, h: hh * 2 }, {
+    seed: skySeedFor(props.world && props.world.id),
+    frame,
+    dim,
+  });
 }
 // ===== 势力边界（2026-11-02：所有权场 φ 软融合；画法在 `galaxy/domainPaint.js`，导出共用）=====
 function drawFactionBorders(ctx, lod) {
@@ -912,6 +1034,21 @@ function drawGalaxyNodes(ctx, lod) {
     || (g.tags || []).includes('capital') || (g.tags || []).includes('station');
   // 2026-12-25（Starsector 远行星号）：星色 ← 主恒星光谱型（只认显式设过 starType 的恒星子节点）
   const starTypeBySystem = starTypeBySystemMap(store.nodes);
+  // 2026-12-26 舰队图标：与 SystemView 同一数据口径（store.fleetCards 按 systemId 汇总），
+  // 颜色取 FLEET_KINDS（唯一来源；两种都有时按数量多者上色）
+  const fleetBySystem = new Map();
+  for (const c of store.fleetCards || []) {
+    if (!c || !c.systemId) continue;
+    let rec = fleetBySystem.get(c.systemId);
+    if (!rec) { rec = { total: 0, fleet: 0, army: 0 }; fleetBySystem.set(c.systemId, rec); }
+    rec.total += 1;
+    if (c.kind === 'army') rec.army += 1; else rec.fleet += 1;
+  }
+  const fleetColorOf = (rec) => {
+    if (!rec) return '';
+    const k = FLEET_KINDS.find(x => x.key === (rec.army > rec.fleet ? 'army' : 'fleet')) || FLEET_KINDS[0];
+    return k.color;
+  };
 
   nodes.forEach(galaxy => {
     const isSource = editMode.value && dragSourceNode && dragSourceNode.id === galaxy.id;
@@ -920,6 +1057,9 @@ function drawGalaxyNodes(ctx, lod) {
     const isCurrent = store.isCurrentMatch(galaxy.id);
     // 叙事状态淡化（2026-09-24）：**降视觉权重，不隐藏、不删数据**
     const fade = fadedAlpha(galaxy.status, { focused: isSource || isTarget || matched });
+    const tags = galaxy.tags || [];
+    const capital = tags.includes('capital');
+    const fleetRec = fleetBySystem.get(galaxy.id) || null;
     const star = {
       id: galaxy.id,
       x: galaxy.x,
@@ -930,6 +1070,12 @@ function drawGalaxyNodes(ctx, lod) {
       matched,
       current: isCurrent,
       developed: isDeveloped(galaxy),
+      hasPlanets: planetParents.has(galaxy.id),
+      capital,
+      major: capital,
+      tags,
+      fleetCount: fleetRec ? fleetRec.total : 0,
+      fleetColor: fleetColorOf(fleetRec),
       starType: starTypeBySystem.get(galaxy.id) || '',
       hovered: hoveredId === galaxy.id,
       selected: selectedNodeIds.value.has(galaxy.id),
@@ -939,7 +1085,10 @@ function drawGalaxyNodes(ctx, lod) {
     stars.push(star);
   });
 
-  // 标签最后画（压在所有星点之上）：远景不出名字，中景只留枢纽/匹配项，近景全量 + 避让
+  // 2026-12-26 图标层（群星）：首府星 / 殖民地 / 空间站 / 星门 —— 画在星点之上、标签之下
+  paintStarIcons(ctx, stars, { scale, lod, exportMode: false });
+
+  // 标签最后画（压在所有星点之上）：远景不出名字，中景留枢纽/首府/已殖民，近景全量 + 避让
   const { band, fontPx } = labelLodFor(scale);
   if (band !== 'none') {
     const kept = cullStarLabels(collectStarLabels(stars, { scale }), ctx, { fontPx });
@@ -1104,7 +1253,9 @@ const renderer = useCanvasRenderer(canvas, {
   // 2026-11-03 用户实测（B3）：“能放大的倍数太小了，不够看，还想再放大已经滚不动了。”
   // 默认上限 3 倍对星域总览太紧：120 颗恒星铺在 4 个星域里时，3 倍下相邻恒星仍会叠在一起。
   // 画布内的线宽/手柄本来就按 `1/scale` 折算成屏幕像素，放大不会把线拖粗；放到 8 倍仍可读。
+  // 2026-12-26：下限从 0.2 放到 0.08 —— 8 星域 fixture 的画幅（r≈2100）在 0.2 下适屏不足，被裁掉上下。
   maxScale: 8,
+  minScale: 0.08,
   onRender,
   onHitTest: (wx, wy) => hitTest(wx, wy),
   onPointerMove: (wx, wy) => {
@@ -1585,6 +1736,11 @@ watch(visibleHyperlanes, () => {
   renderer.requestRender();
 });
 
+// 2026-12-26：部队卡片变化 → 重绘（舰队小三角 + 数字按 fleetCards 汇总，与 SystemView 同一口径）
+watch(() => store.fleetCards, () => {
+  renderer.requestRender();
+}, { deep: true });
+
 // 叙事状态变更 → 重绘（2026-09-24）。
 // ⚠️ 必须走这个指纹：`updateNode` 是 `Object.assign(node, …)` **就地改字段** —— 既不换数组引用、
 //    也不换节点对象，所以基于“数组/对象引用”的浅 watch 全都捕捉不到 status 变化。
@@ -1658,11 +1814,12 @@ function generateSample() {
     setStatus((r && r.message) || '生成失败：未知原因', 'warn');
     return;
   }
+  genLast.value = r;
   applyStableLayout();
   setTimeout(() => { try { fitAllGalaxy(); } catch (e) { /* 视图还没挂上就只重绘 */ } }, 0);
   const m = r.metrics || {};
   setStatus(
-    `已生成示例星系：${r.domains} 星域 / ${r.stars} 恒星 / ${r.lanes} 条航道`
+    `已生成示例星系：${r.domains} 星域 / ${r.stars} 恒星 / ${r.planets || 0} 行星 / ${r.lanes} 条航道`
     + `（跨域 ${r.crossDomainLanes}；重叠对 ${m.overlapPairs ?? '?'} · 最大度 ${m.maxDegree ?? '?'} · 分量 ${m.components ?? '?'}）`
     + ` —— 一次 Ctrl+Z 可整体撤回`,
     'info',
@@ -1670,33 +1827,145 @@ function generateSample() {
   renderer.requestRender();
 }
 
+// ===== 星图工坊动作（全部经 store 写口：带只读闸门 + undo）=====
+function fmtDeg(v) {
+  return Number.isFinite(v) ? v.toFixed(2) : '?';
+}
+
+function applyGenPreset(group) {
+  genForm.value = { ...galaxyGenPreset(group) };
+  setStatus(`已载入生成预设 ${group}`, 'info');
+}
+
+function rollGenSeed() {
+  // 只是给输入框一个随机初值；生成过程本身仍只用带种子的 mulberry32
+  genForm.value = { ...genForm.value, seed: Math.floor(Math.random() * 2147483647) };
+}
+
+function runGenerator() {
+  const r = store.generateSampleGalaxy({
+    worldId: props.world?.id,
+    params: { ...genForm.value },
+    replace: genReplace.value,
+  });
+  if (!r || r.ok === false) {
+    setStatus((r && r.message) || '生成失败：未知原因', 'warn');
+    return;
+  }
+  genLast.value = r;
+  applyStableLayout();
+  setTimeout(() => { try { fitAllGalaxy(); } catch (e) { /* 视图还没挂上就只重绘 */ } }, 0);
+  const m = r.metrics || {};
+  setStatus(
+    `已生成星图：${r.domains} 星域 / ${r.stars} 恒星 / ${r.planets || 0} 行星 / ${r.lanes} 条航道`
+    + `（重叠对 ${m.overlapPairs ?? '?'} · 最大度 ${m.maxDegree ?? '?'} · 分量 ${m.components ?? '?'}）`
+    + ' —— 一次 Ctrl+Z 可整体撤回',
+    'info',
+  );
+  renderer.requestRender();
+}
+
+const selectedGalaxyForEdit = computed(() => {
+  if (!editMode.value || selectedNodeIds.value.size !== 1) return null;
+  const id = [...selectedNodeIds.value][0];
+  return galaxyNodes.value.find(g => g.id === id) || null;
+});
+
+function domainStarCount(domainId) {
+  return (props.galaxies || []).filter(g => g && g.parentId === domainId).length;
+}
+
+function createDomainHere() {
+  if (store.isReadOnly) {
+    setStatus('只读：打开项目后才能新建星域', 'warn');
+    return;
+  }
+  const vt = renderer.getViewTransform();
+  const wx = Math.round(-(vt.x || 0) / (vt.scale || 1));
+  const wy = Math.round(-(vt.y || 0) / (vt.scale || 1));
+  const existing = new Set((props.domains || []).map(d => d.name));
+  let n = (props.domains || []).length + 1;
+  let name = `新星域${n}`;
+  while (existing.has(name)) { n += 1; name = `新星域${n}`; }
+  const id = `domain_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  store.addNode({
+    id,
+    name,
+    layer: 'star_domain',
+    parentId: props.world?.id || null,
+    coordinate: { x: wx, y: wy },
+    userMoved: true,
+    tags: ['新创建'],
+    sourcePath: '',
+  });
+  applyStableLayout();
+  selectedNodeIds.value.clear();
+  selectedNodeIds.value.add(id);
+  emit('dirty', true);
+  renderer.requestRender();
+  setStatus(`已新建星域“${name}”（一次 Ctrl+Z 可撤销）`, 'info');
+}
+
+function reassignSelectedGalaxy(targetId) {
+  const g = selectedGalaxyForEdit.value;
+  if (!g || !targetId || g.domainId === targetId) return;
+  if (store.isReadOnly) {
+    setStatus('只读：打开项目后才能调整恒星归属', 'warn');
+    return;
+  }
+  const res = store.reparentNode(g.id, targetId);
+  if (res && res.success === false) {
+    setStatus(res.reason || '调整恒星归属失败', 'warn');
+    return;
+  }
+  applyStableLayout();
+  renderer.requestRender();
+  emit('dirty', true);
+  const d = (props.domains || []).find(x => x.id === targetId);
+  setStatus(`已把“${g.name}”划入${d ? d.name : '所选星域'}（一次 Ctrl+Z 可撤销）`, 'info');
+}
+
+function removeDomain(domain) {
+  if (store.isReadOnly) {
+    setStatus('只读：打开项目后才能移除星域', 'warn');
+    return;
+  }
+  const otherLayouts = domainNodes.filter(d => d.id !== domain.id);
+  if (!otherLayouts.length) {
+    setStatus('至少保留一个星域', 'warn');
+    return;
+  }
+  // 先把星域里的恒星就近并入其他星域（否则它们会变成没父级的孤儿，画布上直接消失）
+  const children = galaxyNodes.value.filter(g => g.domainId === domain.id);
+  for (const g of children) {
+    let best = otherLayouts[0];
+    let bestD = Infinity;
+    for (const o of otherLayouts) {
+      const dist = Math.hypot(g.x - o.x, g.y - o.y);
+      if (dist < bestD) { bestD = dist; best = o; }
+    }
+    store.reparentNode(g.id, best.id);
+  }
+  store.removeNode(domain.id);
+  applyStableLayout();
+  selectedNodeIds.value.delete(domain.id);
+  renderer.requestRender();
+  emit('dirty', true);
+  setStatus(`已移除星域“${domain.name}”，${children.length} 颗恒星就近并入其他星域（可逐次 Ctrl+Z 撤销）`, 'info');
+}
+
 // ===== 鹰眼导航 =====
+// 2026-12-26：鹰眼覆盖**整片银河画幅**（含深空余量），与适屏/背景同一口径；没数据时给空画幅。
 const galaxyWorldBounds = computed(() => {
   if (!domainNodes.length && !galaxyNodes.value.length) {
     return { minX: -500, maxX: 500, minY: -500, maxY: 500 };
   }
-  
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  
-  for (const d of domainNodes) {
-    minX = Math.min(minX, d.x - d.radius);
-    maxX = Math.max(maxX, d.x + d.radius);
-    minY = Math.min(minY, d.y - d.radius);
-    maxY = Math.max(maxY, d.y + d.radius);
-  }
-  for (const g of galaxyNodes.value) {
-    minX = Math.min(minX, g.x - 25);
-    maxX = Math.max(maxX, g.x + 25);
-    minY = Math.min(minY, g.y - 25);
-    maxY = Math.max(maxY, g.y + 25);
-  }
-  
-  const padding = 80;
+  const f = galaxyFrame(domainNodes, galaxyNodes.value);
   return {
-    minX: minX - padding,
-    maxX: maxX + padding,
-    minY: minY - padding,
-    maxY: maxY + padding,
+    minX: f.cx - f.radius,
+    maxX: f.cx + f.radius,
+    minY: f.cy - f.radius,
+    maxY: f.cy + f.radius,
   };
 });
 
@@ -1792,6 +2061,8 @@ defineExpose({ canvas, renderer });
 .header-left {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  flex: 1;
 }
 .header-title-row {
   display: flex;
@@ -1816,6 +2087,7 @@ defineExpose({ canvas, renderer });
   display: flex;
   gap: 8px;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .hyperlane-type-select {
@@ -1841,6 +2113,7 @@ defineExpose({ canvas, renderer });
   color: var(--map-btn-text);
   cursor: pointer;
   font-size: 12px;
+  white-space: nowrap;
   transition: all 0.2s;
 }
 
@@ -1941,6 +2214,148 @@ defineExpose({ canvas, renderer });
 .legend-faction-input:focus {
   outline: none;
   border-color: var(--faction-color);
+}
+
+/* ===== 星图工坊（生成器 + 星域归属）===== */
+.galaxy-workshop {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 180;
+  width: 248px;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  padding: 10px 12px;
+  background: var(--map-header-bg);
+  border: 1px solid var(--map-header-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  font-size: 12px;
+  color: var(--map-btn-text);
+}
+.workshop-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.workshop-title {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 600;
+}
+.workshop-mini {
+  padding: 2px 6px;
+  font-size: 11px;
+  color: var(--map-btn-text);
+  background: var(--map-btn-bg);
+  border: 1px solid var(--map-btn-border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.workshop-mini:hover { background: var(--map-btn-hover); }
+.workshop-mini:disabled, .workshop-link:disabled, .workshop-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+.workshop-mini.wide { width: 100%; margin-bottom: 6px; padding: 4px 6px; }
+.workshop-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+}
+.workshop-row > span {
+  flex: 0 0 52px;
+  font-size: 11px;
+  color: var(--map-text-hint);
+}
+.workshop-row input[type="number"],
+.workshop-row select {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 4px;
+  font-size: 11px;
+  color: var(--map-btn-text);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 4px;
+}
+.workshop-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+  font-size: 11px;
+  color: var(--map-text-hint);
+  cursor: pointer;
+}
+.workshop-primary {
+  width: 100%;
+  padding: 6px;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--map-btn-text);
+  background: rgba(88, 166, 255, 0.18);
+  border: 1px solid var(--map-accent-blue);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.workshop-primary:hover:not(:disabled) { background: rgba(88, 166, 255, 0.3); }
+.workshop-metrics {
+  margin-top: 8px;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--map-text-hint);
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: var(--radius-sm);
+}
+.workshop-section {
+  margin: 10px 0 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--map-header-border);
+  font-size: 11px;
+  color: var(--map-text-hint);
+  letter-spacing: 0.5px;
+}
+.workshop-domain-list { margin-bottom: 6px; }
+.workshop-domain-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+}
+.workshop-swatch {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+}
+.workshop-domain-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.workshop-domain-count {
+  font-size: 11px;
+  color: var(--map-text-hint);
+}
+.workshop-link {
+  padding: 1px 5px;
+  font-size: 11px;
+  color: var(--map-text-hint);
+  background: none;
+  border: 1px solid var(--map-filter-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.workshop-link:hover:not(:disabled) { color: #f07178; border-color: #f07178; }
+.workshop-note {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--map-text-hint);
 }
 
 .filter-panel-galaxy {

@@ -75,7 +75,8 @@ export function starTypeBySystemMap(nodes) {
  *     2.2px 的点在整幅图里会"看不见星"、只剩标签飘在空中（2026-11-01 首版就是这个问题）。 */
 export function starScreenRadius(lod, { major = false, exportMode = false, uiScale = 1 } = {}) {
   if (exportMode) return (major ? 8 : 6.5) * uiScale;
-  if (lod < 0.28) return major ? 3.4 : 2.7;
+  // 2026-12-26：远景收小一档（2.7→2.2）：120 颗星在星域总览里像一串米色珠子，群星远景是细碎星点
+  if (lod < 0.28) return major ? 2.9 : 2.2;
   const base = Math.min(8.0, Math.max(4.2, 3.2 + lod * 3.4));
   return major ? base * 1.25 : base;
 }

@@ -130,17 +130,76 @@ async function main() {
       assert(l.type === 'local' || l.type === 'cross_domain', '航道类型非法：' + l.type);
       assert(l.id.startsWith('auto_'), '自动航道 id 必须以 auto_ 开头');
     }
-    // 星域中心必须**摊开**（2026-11-02 修复"示例星域互相压叠"）：四个簇心实测只隔 300~460，
-    // 而 claim 至少 210 —— 不摊开的话领土必然叠在一起。判据：任意两个星域中心 ≥ 700。
+    // 2026-12-26 改口径：示例星系改成**归一化到银河盘内**（半径 ~880），星域中心取各自成员形心；
+    // 防叠不再靠“把中心拉开到 700”（那会把星撒到 ±3300、远超背景盘），而靠所有权场铺满盘面。
+    // 判据：① 全部恒星落在归一化盘内；② 4 个星域都存在且有成员；③ 势力份额均衡（不滚雪球）；④ 边界 4 条都在。
     const cs = ent.domains.map((d) => d.coordinate);
+    const cx = ent.galaxies.reduce((a, g) => a + g.coordinate.x, 0) / ent.galaxies.length;
+    const cy = ent.galaxies.reduce((a, g) => a + g.coordinate.y, 0) / ent.galaxies.length;
+    const maxR = Math.max(...ent.galaxies.map((g) => Math.hypot(g.coordinate.x - cx, g.coordinate.y - cy)));
+    assert(maxR <= 920, `恒星应归一化在银河盘内（半径 ≤ 900），实测 ${Math.round(maxR)}`);
     let minPair = Infinity;
     for (let i = 0; i < cs.length; i++) {
       for (let j = i + 1; j < cs.length; j++) {
         minPair = Math.min(minPair, Math.hypot(cs[i].x - cs[j].x, cs[i].y - cs[j].y));
       }
     }
-    assert(minPair >= 700, '星域中心最小间距应为 ≥700（实测 ' + Math.round(minPair) + '）—— 会互相压叠');
-    return ent.domains.length + '/' + ent.galaxies.length + '/' + ent.lanes.length + ' · 跨域 ' + ent.summary.crossDomainLanes + ' · 星域最小间距 ' + Math.round(minPair);
+    assert(minPair >= 300, '星域中心应彼此分开（实测 ' + Math.round(minPair) + '）');
+    const share = genA.regions.map((r) => r.nodeIds.length);
+    assert(Math.max(...share) / Math.min(...share) <= 2.0,
+      '四家份额应均衡（旧 Prim 会滚雪球成 49/19/5/3），实测 ' + share.join('/'));
+    const dn = GL.layoutDomains(ent.domains, {});
+    const gn = GL.layoutGalaxies(ent.galaxies, dn, {});
+    const borders = GL.factionBorders({ domainNodes: dn, galaxyNodes: gn, overrides: {} });
+    assert(borders.length === 4, '示例星系 4 个星域都应有连续边界，实测 ' + borders.length);
+    return ent.domains.length + '/' + ent.galaxies.length + '/' + ent.lanes.length + ' · 份额 ' + share.join('/')
+      + ' · 盘半径 ' + Math.round(maxR) + ' · 星域最小间距 ' + Math.round(minPair);
+  });
+
+  check('d2 星系内部：每颗恒星有主恒星（光谱型合法）+ 行星（类别合法、首府至少一颗宜居行星）', () => {
+    const ent = toSiTianEntities(genA, { worldId: 'w1', idPrefix: 'demo' });
+    const gIds = new Set(ent.galaxies.map((g) => g.id));
+    const SPECTRAL = new Set(['O', 'B', 'A', 'F', 'G', 'K', 'M']);
+    const CLASSES = new Set(['continental', 'ocean', 'tropical', 'savanna', 'arid', 'desert', 'tundra', 'arctic',
+      'alpine', 'gaia', 'city', 'machine', 'molten', 'barren', 'frozen', 'toxic', 'gasGiant', 'iceGiant']);
+    const TERRA = new Set(['continental', 'ocean', 'tropical', 'savanna', 'arid', 'desert', 'tundra', 'arctic', 'alpine', 'gaia']);
+    assert(ent.stars.length === ent.galaxies.length, '每颗恒星应有一颗主恒星节点，实测 ' + ent.stars.length);
+    assert(ent.planets.length >= ent.galaxies.length, '行星总数应 ≥ 恒星数，实测 ' + ent.planets.length);
+    const starBySystem = new Map();
+    for (const s of ent.stars) {
+      assert(s.layer === 'star', '主恒星 layer 不对：' + s.layer);
+      assert(gIds.has(s.parentId), '主恒星的父级必须是本次生成的恒星');
+      assert(SPECTRAL.has(s.starType), '光谱型非法：' + s.starType);
+      assert(s.tags.includes('sample'), '主恒星要带 sample 标签（一次 undo 才收得掉）');
+      starBySystem.set(s.parentId, s.starType);
+    }
+    const ids = new Set();
+    const bySystem = new Map();
+    for (const p of ent.planets) {
+      assert(!ids.has(p.id), '行星 id 重复：' + p.id);
+      ids.add(p.id);
+      assert(p.layer === 'planet' && gIds.has(p.parentId), '行星的父级必须是本次生成的恒星');
+      assert(CLASSES.has(p.planetClass), '行星类别非法：' + p.planetClass);
+      assert(p.tags.includes('sample'), '行星要带 sample 标签');
+      if (!bySystem.has(p.parentId)) bySystem.set(p.parentId, []);
+      bySystem.get(p.parentId).push(p);
+    }
+    // 首府星系：至少 2 颗行星，且至少一颗宜居行星（对齐远行星号“宜居行星只在宜居带生成”）
+    const capitals = ent.galaxies.filter((g) => g.tags.includes('capital'));
+    assert(capitals.length === 4, '首府应为 4，实测 ' + capitals.length);
+    for (const c of capitals) {
+      const list = bySystem.get(c.id) || [];
+      assert(list.length >= 2, c.name + ' 应至少 2 颗行星，实测 ' + list.length);
+      assert(list.some((p) => TERRA.has(p.planetClass)), c.name + ' 没有宜居行星');
+    }
+    // 可复现：再算一次天体层逐项一致
+    const again = toSiTianEntities(genA, { worldId: 'w1', idPrefix: 'demo' });
+    assert(JSON.stringify(again.stars) === JSON.stringify(ent.stars), '主恒星层两次不一致');
+    assert(JSON.stringify(again.planets) === JSON.stringify(ent.planets), '行星层两次不一致');
+    // 星色来源：至少用到了 3 种光谱型（不是全 G）
+    assert(new Set(starBySystem.values()).size >= 3, '光谱型没有分化');
+    return ent.stars.length + ' 主恒星 / ' + ent.planets.length + ' 行星 / 光谱型 '
+      + [...new Set(starBySystem.values())].sort().join('');
   });
 
   check('e1 指标函数口径：空输入不炸、重叠对能数出来', () => {

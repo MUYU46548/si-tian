@@ -23,7 +23,9 @@
 
 // ⚠️ 显式写 `.js`：这份模块被 Node 单测**复制到临时目录当 ESM 跑**（`test_galaxy_layout.js`），
 //    无扩展名的相对 import 在 Node ESM 下解析不了（Vite 能解析，Node 不能）。
-import { buildFieldInputs, computeDomainShapes, resampleLoop, TERRITORY } from '../galaxy/territory.js';
+import { buildFieldInputs, computeDomainShapes, resampleLoop, loopCentroid, labelAnchor, galaxyFrame, TERRITORY } from '../galaxy/territory.js';
+
+export { galaxyFrame };
 
 /** 势力 → 固定色板（**唯一实现**：原先 store 与 GalaxyMap 各有一份同形表） */
 export const FACTION_COLORS = {
@@ -329,8 +331,10 @@ export function sampleDomainCenters(count, shape, seed, radius) {
 }
 
 /**
- * 星系布局：按 `parentId` 分组摆进所属星域（环形簇），
- * **手动摆过（`userMoved`）且坐标仍落在星域半径内**的星系保留自己的坐标。
+ * 星系布局：按 `parentId` 分组摆进所属星域（环形簇）。
+ * **手动摆过（`userMoved`）的星系保留自己的坐标**（2026-12-26：示例星系是沿旋臂铺开的整片银河，
+ * 不再按“离星域中心 ≤350”一刀切 —— 那条旧闸门把 90% 的旋臂坐标打回环形簇，盘面被拆成四团圆点）。
+ * 遗留 coordinate（没 `userMoved`）仍然不采信。
  */
 export function layoutGalaxies(galaxies, domainNodes, opts = {}) {
   const list = Array.isArray(galaxies) ? galaxies : [];
@@ -354,12 +358,8 @@ export function layoutGalaxies(galaxies, domainNodes, opts = {}) {
         && galaxy.coordinate.x !== null && galaxy.coordinate.x !== undefined
         && Number.isFinite(galaxy.coordinate.x) && Number.isFinite(galaxy.coordinate.y);
       if (hasCoord) {
-        // 坐标必须仍在该星域边界圆内，否则视为旧布局残留 → 回落簇内位置
-        const d = Math.hypot(galaxy.coordinate.x - parentDomain.x, galaxy.coordinate.y - parentDomain.y);
-        if (d <= (parentDomain.radius || GALAXY_LAYOUT.domainRadius)) {
-          gx = galaxy.coordinate.x;
-          gy = galaxy.coordinate.y;
-        }
+        gx = galaxy.coordinate.x;
+        gy = galaxy.coordinate.y;
       }
       out.push({ ...galaxy, x: gx, y: gy, domainId: galaxy.parentId, factionColor: parentDomain.factionColor });
     });
@@ -405,23 +405,29 @@ export function domainShapes(domainNodes, galaxyNodes) {
 export function factionBorders({ domainNodes, galaxyNodes, overrides } = {}) {
   const borders = [];
   const shapes = new Map(domainShapes(domainNodes, galaxyNodes).map(s => [s.domainId, s]));
+  const frame = galaxyFrame(domainNodes, galaxyNodes);
   for (const domain of domainNodes || []) {
     const override = overrides && overrides[domain.id];
-    if (Array.isArray(override) && override.length >= 3) {
+    const overridden = Array.isArray(override) && override.length >= 3;
+    if (overridden) {
       borders.push({
         domainId: domain.id, name: domain.name, color: domain.factionColor,
         points: override, loops: [override], center: { x: domain.x, y: domain.y },
+        labelPos: labelAnchor(override, frame),
         soft: false, editable: true,
       });
       continue;
     }
     const shape = shapes.get(domain.id);
     if (!shape) continue;
+    // 标签/徽标放在**领土内离边界最远的点**（`computeDomainShapes` 已算好 `labelPos`）：
+    // 连续版图里星域中心可能贴边，环抱亮核的领土形心还可能落进亮核空洞（8 星域 fixture 实测）。
     borders.push({
       domainId: domain.id, name: domain.name, color: domain.factionColor,
       points: resampleLoop(shape.loops[0], TERRITORY.resampleN),
       loops: shape.loops,
       center: shape.center,
+      labelPos: shape.labelPos || loopCentroid(shape.loops[0]),
       fadeRadius: shape.fadeRadius,
       soft: true, editable: false,
     });
@@ -522,11 +528,13 @@ export function lanesVisibleAt(lod, opts = {}) {
  *
  * 只改**画什么**，不改数据（`hyperlanes` 一条都不删 —— 删一条就是改世界观）。
  * 口径：
- *   · 编辑态 / 近景（lod ≥ 0.85）→ 全画（要能点、要能改，别在编辑时藏东西）；
+ *   · 编辑态 → 全画（要能点、要能改，别在编辑时藏东西）；
  *   · 用户亲手建的航道（id 不以 `auto_` 开头）→ 永远画；
  *   · 悬停 / 选中的 → 永远画（不能"看不见却点得到"，反过来也不行）；
  *   · 其余自动航道：**先保骨架**（Kruskal 最小生成树，把所有恒星连成一片，不产生孤岛），
  *     再按“每个星域对最多 1 条（远景）/ 2 条（中景）”补跨域，最后按每个恒星最多 2 条短边补局部。
+ *   · 2026-12-26：近景不再整批放行（旧口径 lod≥0.85 返回全部 175 条 → 近景交叉成乱麻）。
+ *     骨架 + 限额在近景同样成立；编辑态才需要看全量。
  * 全程按 (长度, id) 排序 → 同一份数据每次都画出同一批线（不会闪来闪去）。
  *
  * @param {Array} lanes 航道
@@ -537,7 +545,7 @@ export function sparsifyHyperlanes(lanes, opts = {}) {
   const list = Array.isArray(lanes) ? lanes : [];
   const { nodeById, domainOf, lod = 1, editMode = false, pinned } = opts;
   if (!nodeById || list.length < 4) return list;
-  if (editMode || lod >= 0.85) return list;
+  if (editMode) return list;
 
   const keep = new Set();
   const measured = [];
@@ -578,8 +586,8 @@ export function sparsifyHyperlanes(lanes, opts = {}) {
     if (union(e.a, e.b)) keep.add(e.h.id);
   }
 
-  // ② 跨域：同一对星域最多留 1 条（远景）/ 2 条（中景）
-  const perPair = lod < 0.5 ? 1 : 2;
+  // ② 跨域：同一对星域只留 1 条（远景/中景/近景都收成 1 条 —— 长跨域线横穿整屏会盖过本地网）
+  const perPair = 1;
   const pairCount = new Map();
   for (const e of measured) {
     if (!e.cross || keep.has(e.h.id)) continue;

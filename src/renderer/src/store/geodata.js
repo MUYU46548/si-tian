@@ -166,6 +166,7 @@ export const useGeodataStore = defineStore('geodata', () => {
   const starDomains = computed(() => nodes.value.filter(n => n.layer === 'star_domain'));
   const galaxies = computed(() => nodes.value.filter(n => n.layer === 'galaxy'));
   const planets = computed(() => nodes.value.filter(n => n.layer === 'planet'));
+  const starNodes = computed(() => nodes.value.filter(n => n.layer === 'star'));
   const locations = computed(() => nodes.value.filter(n => n.layer === 'location' || n.layer === 'city' || n.layer === 'town'));
 
   // 默认势力颜色表
@@ -207,7 +208,9 @@ export const useGeodataStore = defineStore('geodata', () => {
 
   const currentSystemPlanets = computed(() => {
     if (!currentSystem.value) return [];
-    return [...planets.value, ...locations.value].filter(p => p.parentId === currentSystem.value.id);
+    // 2026-12-26：主恒星节点（layer 'star'）也是星系子节点 —— SystemDetailView 的 systemBodies
+    // 本来就按 layer==='star' 拆主恒星/伴星，但这里此前漏了 star 层（生成器产出主恒星后点进系内是空的）。
+    return [...planets.value, ...starNodes.value, ...locations.value].filter(p => p.parentId === currentSystem.value.id);
   });
 
   const currentPlanetPlaces = computed(() => {
@@ -1591,18 +1594,31 @@ export const useGeodataStore = defineStore('geodata', () => {
       worldId,
       idPrefix: opts.idPrefix || `sample_${params.seed}_${Date.now().toString(36)}`,
     });
-    const nodeIds = new Set([...ent.domains, ...ent.galaxies].map(n => n.id));
+    const newNodes = [...ent.domains, ...ent.galaxies, ...(ent.stars || []), ...(ent.planets || [])];
+    const nodeIds = new Set(newNodes.map(n => n.id));
     const laneIds = new Set(ent.lanes.map(l => l.id));
+    // replace：先移掉本世界已有的示例星系（tags 含 sample）再写入新的一份 —— 仍是一条 undo。
+    const replacing = !!opts.replace;
+    const prevNodes = replacing ? nodes.value.slice() : null;
+    const prevLanes = replacing ? hyperlanes.value.slice() : null;
+    const nextNodes = replacing
+      ? [...nodes.value.filter(n => !(Array.isArray(n.tags) && n.tags.includes('sample'))), ...newNodes]
+      : null;
+    const nextLanes = replacing
+      ? [...hyperlanes.value.filter(h => !String(h.id || '').startsWith('auto_')), ...ent.lanes]
+      : null;
     execute({
       type: 'generate-sample-galaxy',
-      label: `生成示例星系：${ent.domains.length} 星域 / ${ent.galaxies.length} 恒星`,
+      label: `生成示例星系：${ent.domains.length} 星域 / ${ent.galaxies.length} 恒星 / ${(ent.planets || []).length} 行星`,
       category: 'property',
       undo: () => {
+        if (replacing) { nodes.value = prevNodes; hyperlanes.value = prevLanes; return; }
         nodes.value = nodes.value.filter(n => !nodeIds.has(n.id));
         hyperlanes.value = hyperlanes.value.filter(h => !laneIds.has(h.id));
       },
       redo: () => {
-        nodes.value.push(...ent.domains, ...ent.galaxies);
+        if (replacing) { nodes.value = nextNodes; hyperlanes.value = nextLanes; return; }
+        nodes.value.push(...newNodes);
         hyperlanes.value.push(...ent.lanes);
       },
     });

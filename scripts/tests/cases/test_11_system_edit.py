@@ -145,6 +145,7 @@ def run(cdp):
       const store = document.querySelector('#app').__vue_app__._instance.setupState.store;
       const before = store.nodes.length;
       const sysBefore = store.currentSystemPlanets.length;
+      const orbitBefore = store.currentSystemPlanets.filter(n => n.layer !== 'star').length;
       btn.click();
       await new Promise(r => setTimeout(r, 80));
       const dlg = document.querySelector('.prompt-dialog');
@@ -156,15 +157,18 @@ def run(cdp):
       const added = store.nodes[store.nodes.length - 1];
       const base = store.nodes.find(n => n.id === __alias('曜川星系')).coordinate;
       // 与组件 createBody 相同的轨道槽公式：pIdx = 现有行星数（2 颗 → 第 3 槽）
-      const pIdx = sysBefore;
+      // 2026-12-26：currentSystemPlanets 含主恒星节点（layer 'star'），轨道槽只数行星/地点
+      const pIdx = orbitBefore;
       const orbit = Math.floor(pIdx / 3) + 1, pos = pIdx % 3;
       const angle = (pos / 3) * Math.PI * 2 + orbit * 0.4;
       const rr = 40 + orbit * 35;
+      // 2026-12-25 轨道改椭圆透视（ORBIT_PERSPECTIVE=0.42，3D/2D 共用常量）
+      const ORBIT_PERSPECTIVE = 0.42;
       return JSON.stringify({
         before, after: store.nodes.length,
         sysBefore, sysAfter: store.currentSystemPlanets.length,
         added: { id: added.id, layer: added.layer, parentId: added.parentId, tags: added.tags, userMoved: added.userMoved, coord: added.coordinate },
-        expect: { x: base.x + Math.cos(angle) * rr, y: base.y + Math.sin(angle) * rr },
+        expect: { x: base.x + Math.cos(angle) * rr, y: base.y + Math.sin(angle) * rr * ORBIT_PERSPECTIVE },
       });
     })()""")
     if not isinstance(add, dict) or 'added' not in add:

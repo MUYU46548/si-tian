@@ -10,6 +10,9 @@
 //
 // 移植纪律：**公式与常量一字不改**（`sampleShape` 的 u^1.4 / 对数螺线、kNN 的 k 随 cap 缩放、
 // 环边预算 n/6、切分圆内才阻挡的 Gabriel 判据…）。改了就等于又抄成自己的版本。
+// 例外（2026-12-26，观感返工）：① `growRegions` 改加权 Voronoi（旧 Prim 会滚雪球成 49/19/5/3）；
+// ② `toSiTianEntities` 改成把整片银河归一化到银河盘内（不再按 760 间距放大到 ±3300）。
+// 两条都是为了让示例星系读起来像群星 `星域视图1` 的连续版图，生成器的自验指标（重叠/度/连通）未动。
 //
 // 种子只走注入的 mulberry32；生成是原子的（调用方一条 undo 收掉）。
 
@@ -120,37 +123,31 @@ function pickRoots(nodes, count, rng, rootRhoMax) {
   return roots;
 }
 
-/** 加权 Prim 式生长：每个腹地节点归给“离它最近的已归属节点”所属势力 */
+/** 加权 Voronoi 分区（2026-12-26）：每个节点归给“离它最近的势力根（按权重微调）”。
+ *
+ * 旧实现是加权 Prim 生长（每个腹地节点归给离它最近的**已归属节点**所属势力）：
+ * 一旦某家多占一颗星，它对剩余节点的距离就更近 → 滚雪球。seed 20261024 实测 49 / 19 / 5 / 3，
+ * 第三星域独吞半个盘面，示例星系完全不像群星 `星域视图1` 的“几家连续版图拼满银河”。
+ * 改成到根的加权距离后，四家各占 26~33 颗、版图相邻共享边界（权重只做轻微不对称）。
+ */
 export function growRegions(nodes, factionCount, weights, rng, interiorRho, rootRhoMax = ROOT_RHO_MAX) {
   const roots = pickRoots(nodes, factionCount, rng, rootRhoMax);
-  const weightOrder = weights.map((w, i) => ({ w, i })).sort((a, b) => b.w - a.w);
-  const factionOf = new Map();
   const rootFaction = [];
   roots.forEach((r, idx) => {
-    const faction = idx < factionCount ? idx : weightOrder[(idx - factionCount) % 2].i;
-    factionOf.set(r.id, faction);
+    const faction = idx < factionCount ? idx : 0;
     rootFaction.push({ id: r.id, faction, x: r.x, y: r.y, w: weights[faction] });
   });
-  const assignedPts = rootFaction.map((r) => ({ x: r.x, y: r.y, faction: r.faction, w: r.w }));
-  const remaining = nodes.filter((n) => n.rho <= interiorRho && !factionOf.has(n.id));
-  const total = remaining.length;
-  for (let guard = 0; guard < total + 8; guard++) {
-    if (!remaining.length) break;
-    let bestIdx = -1;
+  const factionOf = new Map();
+  for (const n of nodes) {
     let bestFaction = 0;
     let bestCost = Infinity;
-    for (let i = 0; i < remaining.length; i++) {
-      const n = remaining[i];
-      for (const a of assignedPts) {
-        const cost = Math.hypot(a.x - n.x, a.y - n.y) / a.w;
-        if (cost < bestCost) { bestCost = cost; bestIdx = i; bestFaction = a.faction; }
-      }
+    for (const a of rootFaction) {
+      const cost = Math.hypot(a.x - n.x, a.y - n.y) / Math.pow(a.w || 1, 0.35);
+      if (cost < bestCost) { bestCost = cost; bestFaction = a.faction; }
     }
-    if (bestIdx < 0) break;
-    const chosen = remaining.splice(bestIdx, 1)[0];
-    factionOf.set(chosen.id, bestFaction);
-    assignedPts.push({ x: chosen.x, y: chosen.y, faction: bestFaction, w: weights[bestFaction] });
+    if (rootFaction.length) factionOf.set(n.id, bestFaction);
   }
+  void interiorRho;
   return { factionOf, roots: rootFaction.map(({ id, faction }) => ({ id, faction })) };
 }
 
@@ -470,6 +467,35 @@ const NAME_SUFFIX_BY_TYPE = {
 };
 const CN_NUM = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
 
+// ── 星系内部（2026-12-26，对齐远行星号口径）─────────────────────────────────
+// ① 星色 ← 主恒星光谱型（O/B/A/F/G/K/M，越热越少）；② 行星类别 ← 轨道相对宜居带的偏移
+// （宜居带内 → 熔岩/荒芜/沙漠/剧毒；宜居带 → 可能宜居；宜居带外 → 气巨/冰巨/冰封/极地/苔原）。
+// 只决定“这里有什么”，不生成经营数值（司天不做经营玩法）。
+const SPECTRAL_POOL = [['M', 34], ['K', 22], ['G', 18], ['F', 11], ['A', 8], ['B', 5], ['O', 2]];
+/** 宜居带所在的轨道序号（0 起）：越热的星越靠外，M 矮星最靠内 */
+const HABITABLE_ZONE = { O: 3, B: 3, A: 2, F: 2, G: 2, K: 1, M: 0 };
+/** 宜居带那颗行星长成宜居行星的概率（首府星系无条件至少一颗） */
+const TERRA_CHANCE = { O: 0.06, B: 0.10, A: 0.16, F: 0.24, G: 0.30, K: 0.28, M: 0.22 };
+const PLANET_COUNT_POOL = [[0, 2], [1, 3], [2, 4], [3, 3], [4, 2], [5, 1], [6, 1]];
+const PLANET_CLASS_POOLS = {
+  hot: [['molten', 3], ['barren', 3], ['desert', 2], ['toxic', 1]],
+  habitable: [['continental', 24], ['ocean', 10], ['tropical', 8], ['savanna', 10], ['arid', 10], ['desert', 8], ['tundra', 8], ['arctic', 5], ['alpine', 5], ['gaia', 2]],
+  temperate: [['barren', 30], ['desert', 20], ['arid', 20], ['tundra', 15], ['savanna', 15]],
+  cold: [['gasGiant', 26], ['iceGiant', 18], ['frozen', 18], ['arctic', 12], ['tundra', 10], ['barren', 10]],
+};
+const PLANET_ROMAN = ['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ', 'Ⅶ', 'Ⅷ', 'Ⅸ', 'Ⅹ'];
+
+function pickWeighted(rng, pool) {
+  let total = 0;
+  for (const [, w] of pool) total += w;
+  let roll = rng.next() * total;
+  for (const [value, w] of pool) {
+    roll -= w;
+    if (roll < 0) return value;
+  }
+  return pool[pool.length - 1][0];
+}
+
 /** 区域配色：金角旋转取色（原型 regionColor 同公式） */
 function regionColor(index) {
   const hue = (index * 137.508 + 210) % 360;
@@ -617,7 +643,28 @@ function attemptGenerate(p) {
       color: regionColor(c),
     });
   }
-  return { nodes, edges: lanes.pairs, regions, params: p };
+  // ── 星系内部：主恒星（光谱型）+ 行星（轨道分带）────────────────────────────
+  const starBodies = [];
+  const planetBodies = [];
+  for (const n of nodes) {
+    const spectral = pickWeighted(rng, SPECTRAL_POOL);
+    const hz = HABITABLE_ZONE[spectral] ?? 2;
+    const isCapital = n.type === 'capital';
+    let count = pickWeighted(rng, PLANET_COUNT_POOL);
+    // 首府星系保证能落到宜居带（至少 2 颗行星）
+    if (isCapital) count = Math.max(count, hz + 1, 2);
+    starBodies.push({ systemId: n.id, name: `${n.name}主星`, starType: spectral });
+    for (let k = 0; k < count; k++) {
+      let planetClass;
+      if (k < hz) planetClass = pickWeighted(rng, PLANET_CLASS_POOLS.hot);
+      else if (k === hz) {
+        if (isCapital || rng.next() < (TERRA_CHANCE[spectral] ?? 0.2)) planetClass = pickWeighted(rng, PLANET_CLASS_POOLS.habitable);
+        else planetClass = pickWeighted(rng, PLANET_CLASS_POOLS.temperate);
+      } else planetClass = pickWeighted(rng, PLANET_CLASS_POOLS.cold);
+      planetBodies.push({ systemId: n.id, name: `${n.name}${PLANET_ROMAN[k] || k + 1}`, planetClass });
+    }
+  }
+  return { nodes, edges: lanes.pairs, regions, params: p, starBodies, planetBodies };
 }
 
 /**
@@ -658,7 +705,7 @@ export function generateGalaxy(pIn) {
 
 /**
  * @param {object} gen `generateGalaxy()` 的返回
- * @param {{worldId?:string, idPrefix?:string, minDomainGap?:number}} [opts]
+ * @param {{worldId?:string, idPrefix?:string, targetRadius?:number}} [opts]
  * @returns {{domains:Array, galaxies:Array, lanes:Array, summary:object}}
  */
 export function toSiTianEntities(gen, opts = {}) {
@@ -666,28 +713,19 @@ export function toSiTianEntities(gen, opts = {}) {
   const worldId = opts.worldId || null;
   const domainIdOf = new Map();
 
-  // ── 先把 4 个星域的中心摊开（2026-11-02 修“示例星域互相压叠”）────────────────
-  // 生成器把 120 颗星撒在一个 1800×1400 的椭圆盘里，但**成员是聚簇的**：四个簇心实测只隔 300~460，
-  // 而司天的星域半径是 350、claim 至少 210 —— 四个中心挤在一起，领土必然叠在一起（用户实测截图）。
-  // 这里按“簇心最小间距”整体等比放大坐标（星星之间的相对形状不变，只把整团拉开），
-  // 让四个星域至少隔 GAP 远，和既有星环（间距 ~890）处在同一个量级。
-  const GAP = opts.minDomainGap || 760;
-  const centroids = gen.regions.map((r) => {
-    const members = gen.nodes.filter((n) => r.nodeIds.includes(n.id));
-    return {
-      x: members.reduce((a, n) => a + n.x, 0) / Math.max(1, members.length),
-      y: members.reduce((a, n) => a + n.y, 0) / Math.max(1, members.length),
-    };
-  });
-  let minPair = Infinity;
-  for (let i = 0; i < centroids.length; i++) {
-    for (let j = i + 1; j < centroids.length; j++) {
-      const d = Math.hypot(centroids[i].x - centroids[j].x, centroids[i].y - centroids[j].y);
-      if (d > 0 && d < minPair) minPair = d;
-    }
-  }
-  const scaleK = Number.isFinite(minPair) && minPair > 0 ? Math.max(1, GAP / minPair) : 1;
-  const posOf = (n) => ({ x: n.x * scaleK, y: n.y * scaleK });
+  // ── 银河归一化（2026-12-26 重做）────────────────────────────────────────────
+  // 旧做法：按“星域簇心最小间距 760”把整团等比放大 2.2~4 倍 → 星散到 ±3300 世界单位、
+  // 远超背景银河盘（±1088）；同时 layoutGalaxies 又把离星域中心 >350 的星打回环形簇，
+  // 结果 120 颗星的旋臂盘被拆成四团圆点。
+  // 现在：整片银河以质心为原点、等比缩到半径 ~880（落在银河盘内），星域中心取各自成员形心；
+  // 领土由所有权场铺满盘面、相邻共享边界（`galaxy/territory.js`），不再靠“把中心拉开”防叠。
+  const TARGET_R = opts.targetRadius || 880;
+  const rawCx = gen.nodes.reduce((a, n) => a + n.x, 0) / Math.max(1, gen.nodes.length);
+  const rawCy = gen.nodes.reduce((a, n) => a + n.y, 0) / Math.max(1, gen.nodes.length);
+  let rawMaxR = 0;
+  for (const n of gen.nodes) rawMaxR = Math.max(rawMaxR, Math.hypot(n.x - rawCx, n.y - rawCy));
+  const scaleK = rawMaxR > 0 ? TARGET_R / rawMaxR : 1;
+  const posOf = (n) => ({ x: (n.x - rawCx) * scaleK, y: (n.y - rawCy) * scaleK });
 
   const domains = gen.regions.map((r, i) => {
     const members = gen.nodes.filter((n) => r.nodeIds.includes(n.id));
@@ -744,6 +782,38 @@ export function toSiTianEntities(gen, opts = {}) {
     };
   });
   const galaxyIdOf = new Map(gen.nodes.map((n, i) => [n.id, galaxies[i].id]));
+  const galaxyIndex = new Map(gen.nodes.map((n, i) => [n.id, i]));
+  // 主恒星 / 行星（2026-12-26）：让生成出来的星系能被 ③ 单系 2D / ④ 单系 3D 直接打开，
+  // 同时让 ① 的星色（starArt 查 star 子节点）和殖民图标（hasPlanets）有数据依据。
+  const stars = (gen.starBodies || []).map((s) => {
+    const gi = galaxyIndex.get(s.systemId);
+    return {
+      id: `${prefix}_st${(gi ?? 0) + 1}`,
+      name: s.name,
+      layer: 'star',
+      parentId: galaxyIdOf.get(s.systemId),
+      starType: s.starType,
+      tags: ['sample'],
+      sourcePath: '',
+      draft: true,
+    };
+  });
+  const planetSeq = new Map();
+  const planets = (gen.planetBodies || []).map((pb) => {
+    const gi = galaxyIndex.get(pb.systemId);
+    const seq = (planetSeq.get(pb.systemId) || 0) + 1;
+    planetSeq.set(pb.systemId, seq);
+    return {
+      id: `${prefix}_p${(gi ?? 0) + 1}_${seq}`,
+      name: pb.name,
+      layer: 'planet',
+      parentId: galaxyIdOf.get(pb.systemId),
+      planetClass: pb.planetClass,
+      tags: ['sample', 'planet'],
+      sourcePath: '',
+      draft: true,
+    };
+  });
   const clusterOf = new Map(gen.nodes.map((n) => [n.id, n.cluster]));
   const lanes = gen.edges.map(([a, b], i) => {
     const ca = clusterOf.get(a);
@@ -758,12 +828,16 @@ export function toSiTianEntities(gen, opts = {}) {
   return {
     domains,
     galaxies,
+    stars,
+    planets,
     lanes,
     summary: {
       seed: gen.params.seed,
       shape: gen.params.shape,
       domains: domains.length,
       stars: galaxies.length,
+      starBodies: stars.length,
+      planets: planets.length,
       lanes: lanes.length,
       crossDomainLanes: lanes.filter((l) => l.type === 'cross_domain').length,
       metrics: gen.metrics,
