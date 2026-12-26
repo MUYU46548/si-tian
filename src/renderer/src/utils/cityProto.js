@@ -2442,7 +2442,7 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
       if (Math.abs(crossSum) < 1e-6) continue;
       cx /= 3 * crossSum; cy /= 3 * crossSum;
       // 凹多边形面积质心可能落在面外（或被死胡同裂缝切开）：用水平扫描线找最宽内部区间中点兜底
-      const badCenter = (x, y) => { const nr = nearRiver(x, y); return nr.d < nr.half + 1; };
+      const badCenter = (x, y) => { const nr = nearRiver(x, y); if (nr.d < nr.half + 1) return true; return !!(loop && loop.length > 3 && !pointInPoly(loop, x, y)); };
       if (!pointInPoly(simp, cx, cy) || badCenter(cx, cy)) {
         let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
         for (const p of simp) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
@@ -2796,38 +2796,61 @@ export function generateProtoCity(input = {}) {
     }
     blocks.push(blk);
     if (blkCover !== 'built' || blk.estate || blk.palace) return;
-    // 普通民居：街区 OBB 网格里成排摆屋顶（朝向取街区最长边；只在街区内、离路廊/墙/地标/水留空）
+    // 普通民居：沿街区主朝向做「扫描行」排屋（每行按街区多边形求交得可建区间，再按面宽切地块）。
+    // 比固定 OBB 网格更贴合不规则/楔形街区：窄处放短屋、边界处自动退让，不再出现大片整齐空角。
     const o = cellOBB(face.poly, 0, face.poly);
     const gapPx = dens > 0.62 ? 0.7 : dens > 0.32 ? 0.8 : 0.9;
-    const s = 5.4 + (1 - dens) * 2.8;
+    const rowH = 5.4 + (1 - dens) * 2.6;
+    const lotWBase = 4.9 + (1 - dens) * 2.2;
     const Puv = (u, v) => [u * o.ux + v * o.nx, u * o.uy + v * o.ny];
-    let seq = 0;
-    const rowOff = ihash(fi + 7, 11, 1182) * s * 0.5;
-    for (let u = o.u0 + s * 0.5 + rowOff; u < o.u1; u += s) {
-      for (let v = o.v0 + s * 0.5; v < o.v1; v += s) {
-        const h1 = ihash(Math.round(u * 2) + fi * 13, Math.round(v * 2), 1181);
-        if (h1 < 0.04) continue;
-        const h2 = ihash(Math.round(u * 2) + fi * 17, Math.round(v * 3), 1183);
-        const h3 = ihash(Math.round(u * 3), Math.round(v * 2) + fi * 19, 1184);
-        const cu = u + (h2 - 0.5) * s * 0.08, cv = v + (h3 - 0.5) * s * 0.08;
-        const su = s * (0.68 + 0.15 * h2), sv = s * (0.52 + 0.13 * h3);
-        const hu = su / 2, hv = sv / 2;
-        const rect = [Puv(cu - hu, cv - hv), Puv(cu + hu, cv - hv), Puv(cu + hu, cv + hv), Puv(cu - hu, cv + hv)];
-        if (!faceAllowsRoof(face, rect)) continue;
-        const lu = hu + gapPx, lv = hv + gapPx;
-        const lotPx = [Puv(cu - lu, cv - lv), Puv(cu + lu, cv - lv), Puv(cu + lu, cv + lv), Puv(cu - lu, cv + lv)];
-        const roof0 = lotRoofRect(lotPx, gapPx);
-        if (!roof0 || corridorOverlap(roof0, corridorPx) > 0.02 || !sampleInPoly(face.poly, rectSamples(roof0)) || wetPoly(roof0)) continue;
-        pushRoofBox(lotRoofRect(lotPx, 1.0));
-        const item = {
-          id: `p-${fi}-${seq++}`, blockId: blk.id, poly: TP(lotPx),
-          tone: (ihash(Math.round(cu * 2), Math.round(cv * 2), 1152) * 3) | 0,
-        };
-        if (h1 > 0.90) { item.court = true; item.courtGreen = ihash(Math.round(cu * 3), Math.round(cv * 3), 1151) < 0.42; }
-        parcels.push(item);
-        roofAudit.push({ kind: 'lot', item, lotPx, gapPx, poly: roof0, dropped: false });
+    const polyUV = face.poly.map((p) => [p[0] * o.ux + p[1] * o.uy, p[0] * o.nx + p[1] * o.ny]);
+    let seq = 0, rowIdx = 0;
+    for (let v = o.v0 + rowH * 0.5; v <= o.v1 - rowH * 0.3; v += rowH, rowIdx++) {
+      const xs = [];
+      for (let i = 0; i < polyUV.length; i++) {
+        const a = polyUV[i], b = polyUV[(i + 1) % polyUV.length];
+        if ((a[1] > v) !== (b[1] > v)) xs.push(a[0] + (b[0] - a[0]) * ((v - a[1]) / (b[1] - a[1])));
+      }
+      xs.sort((a, b) => a - b);
+      for (let ii = 0; ii + 1 < xs.length; ii += 2) {
+        let a = xs[ii] + 1.1, b = xs[ii + 1] - 1.1;
+        if (b - a < 2.8) continue;
+        let u = a + ihash(fi * 31 + rowIdx, 7, 1185) * lotWBase * 0.8;
+        while (u < b) {
+          const lotW = lotWBase * (0.82 + 0.42 * ihash(Math.round(u * 3) + fi * 7, Math.round(v * 3), 1186));
+          const cu = u + lotW * 0.5;
+          if (cu + lotW * 0.5 > b + 0.01) break;
+          u += lotW + 0.9;
+          const h1 = ihash(Math.round(cu * 2) + fi * 13, Math.round(v * 2), 1181);
+          if (h1 < 0.05) continue;
+          const h2 = ihash(Math.round(cu * 2) + fi * 17, Math.round(v * 3), 1183);
+          const h3 = ihash(Math.round(cu * 3), Math.round(v * 2) + fi * 19, 1184);
+          let su = (lotW - 0.8) * (0.68 + 0.22 * h2);
+          let sv = rowH * (0.56 + 0.20 * h3);
+          let hu = su / 2, hv = sv / 2;
+          let rect = [Puv(cu - hu, v - hv), Puv(cu + hu, v - hv), Puv(cu + hu, v + hv), Puv(cu - hu, v + hv)];
+          if (!faceAllowsRoof(face, rect)) {
+            // 贴边地块缩一圈再试一次（避免边界整排丢掉）
+            hu *= 0.78; hv *= 0.78;
+            rect = [Puv(cu - hu, v - hv), Puv(cu + hu, v - hv), Puv(cu + hu, v + hv), Puv(cu - hu, v + hv)];
+            if (!faceAllowsRoof(face, rect)) continue;
+          }
+          const lu = hu + gapPx, lv = hv + gapPx;
+          const lotPx = [Puv(cu - lu, v - lv), Puv(cu + lu, v - lv), Puv(cu + lu, v + lv), Puv(cu - lu, v + lv)];
+          const roof0 = lotRoofRect(lotPx, gapPx);
+          if (!roof0 || corridorOverlap(roof0, corridorPx) > 0.02 || !sampleInPoly(face.poly, rectSamples(roof0)) || wetPoly(roof0)) continue;
+          pushRoofBox(lotRoofRect(lotPx, 1.0));
+          const item = {
+            id: `p-${fi}-${seq++}`, blockId: blk.id, poly: TP(lotPx),
+            tone: (ihash(Math.round(cu * 2), Math.round(v * 2), 1152) * 3) | 0,
+          };
+          if (h1 > 0.91) { item.court = true; item.courtGreen = ihash(Math.round(cu * 3), Math.round(v * 3), 1151) < 0.42; }
+          parcels.push(item);
+          roofAudit.push({ kind: 'lot', item, lotPx, gapPx, poly: roof0, dropped: false });
+        }
       }
     }
+
   });
 
   // 屋顶互压清理（2026-12-26）：矩形化街区会和相邻街区的矩形叠边 → 少数房子互相压叠（实测 58 对）。
