@@ -367,15 +367,14 @@ function drawRelief(ctx, S, seed, origin) {
     const gy = reliefHeight2(seed, x, y + 9) - reliefHeight2(seed, x, y - 9);
     const sh = (-gx * 0.66 - gy * 0.75) * 30;
     const shA = Math.min(0.40, Math.abs(sh));
-    if (shA > 0.025) {
-      if (sh >= 0) { r = 255; g = 250; b = 235; a = shA; } else { r = 86; g = 74; b = 50; a = shA * 0.88; }
-    }
-    const tint = Math.min(0.34, Math.max(0, h - 0.20) * 0.50);
+    // 去掉背光面的深褐阴影（用户看到的“烧焦痕迹”）：只保留很淡的受光提亮，不再压暗地表
+    if (sh >= 0 && shA > 0.025) { r = 255; g = 250; b = 235; a = Math.min(0.16, shA * 0.55); }
+    const tint = Math.min(0.16, Math.max(0, h - 0.20) * 0.28);
     if (tint > 0.01) {
       const over = tint + a * (1 - tint);
-      r = (r * a + 168 * tint * (1 - a)) / (over || 1);
-      g = (g * a + 150 * tint * (1 - a)) / (over || 1);
-      b = (b * a + 112 * tint * (1 - a)) / (over || 1);
+      r = (r * a + 205 * tint * (1 - a)) / (over || 1);
+      g = (g * a + 198 * tint * (1 - a)) / (over || 1);
+      b = (b * a + 176 * tint * (1 - a)) / (over || 1);
       a = over;
     }
     if (a < 0.02) return null;

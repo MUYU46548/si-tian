@@ -2193,22 +2193,38 @@ function buildCrosswalksPx(channel) {
 // 旧架构：Voronoi → 矩形化街区 → 切宗地 → 屋顶压路再裁/缩/让（补丁永远修不完）。
 // 新架构：先有路网（含城墙闭合边界）→ 平面图节点/边 → 半边遍历取面 = 不规则街区；
 // 街区天然由路网围合、互不重叠；建筑只在街区内网格化摆放并留出路廊净空。
-function simplifyFacePx(pts, eps = 0.4) {
-  let out = pts.slice();
-  for (let pass = 0; pass < 8 && out.length > 4; pass++) {
-    const res = [];
-    let removed = 0;
-    const n = out.length;
-    for (let i = 0; i < n; i++) {
-      const a = out[(i - 1 + n) % n], b = out[i], c = out[(i + 1) % n];
-      const dd = segDist(b, a, c);
-      if (dd.t > 0.02 && dd.t < 0.98 && dd.d < eps) { removed++; continue; }
-      res.push(b);
+function simplifyFacePx(pts, eps = 0.35) {
+  // 闭合多边形 Douglas-Peucker（固定误差上界）：旧版逐点去共线反复 8 遍会把长弧越简越直甚至跨城拉直线，
+  // 造成街区面互相覆盖（实测 1000+ 抽样点双覆盖）。DP 不会超过 eps。
+  if (!pts || pts.length <= 4) return pts ? pts.slice() : pts;
+  const dpChain = (chain) => {
+    if (chain.length <= 2) return chain;
+    const keep = new Uint8Array(chain.length);
+    keep[0] = 1; keep[chain.length - 1] = 1;
+    const stack = [[0, chain.length - 1]];
+    while (stack.length) {
+      const [a, b] = stack.pop();
+      if (b <= a + 1) continue;
+      let mi = -1, md = eps;
+      for (let i = a + 1; i < b; i++) {
+        const dd = segDist(chain[i], chain[a], chain[b]);
+        if (dd.d > md) { md = dd.d; mi = i; }
+      }
+      if (mi >= 0) { keep[mi] = 1; stack.push([a, mi], [mi, b]); }
     }
-    out = res;
-    if (!removed) break;
+    const out = [];
+    for (let i = 0; i < chain.length; i++) if (keep[i]) out.push(chain[i]);
+    return out;
+  };
+  let k = 1, bd = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const d = Math.hypot(pts[i][0] - pts[0][0], pts[i][1] - pts[0][1]);
+    if (d > bd) { bd = d; k = i; }
   }
-  return out;
+  const a = dpChain(pts.slice(0, k + 1));
+  const b = dpChain(pts.slice(k).concat([pts[0]]));
+  const out = a.slice(0, -1).concat(b.slice(0, -1));
+  return out.length >= 3 ? out : pts.slice();
 }
 function buildRoadFacesPx(groups, loop, extraLines = []) {
   const lines = [];
@@ -2256,7 +2272,9 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
       }
     }
   }
-  // 端点贴靠到别的线段（T 字口）：给那条线段切一刀
+  // 端点贴靠到别的线段（T 字口）：给那条线段切一刀，并记下「端点 → 投影点」的小连接边
+  // （过去靠大容差并点，会把相邻路口揉成一个点→边交叉→面互相覆盖；现在只做小容差并点+补短边）
+  const ties = [];
   for (let i = 0; i < N; i++) {
     for (const p of [segs[i].a, segs[i].b]) {
       const gx = Math.floor(p[0] / CELL), gy = Math.floor(p[1] / CELL);
@@ -2265,13 +2283,17 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
           if (j === i) continue;
           const t = segs[j];
           const dd = segDist(p, t.a, t.b);
-          if (dd.d < 1.3) t.ts.push(Math.max(0, Math.min(1, dd.t)));
+          if (dd.d < 1.3) {
+            const tt = Math.max(0, Math.min(1, dd.t));
+            t.ts.push(tt);
+            ties.push([p, t, tt]);
+          }
         }
       }
     }
   }
-  // 节点合并（1.35px 内视为同点）
-  const nodes = [], nodeGrid = new Map(), NG = 2.0, NTOL2 = 1.35 * 1.35;
+  // 节点合并（0.45px 内视为同点；更远的 T 字贴靠用短边连）
+  const nodes = [], nodeGrid = new Map(), NG = 1.0, NTOL2 = 0.45 * 0.45;
   const getNode = (x, y) => {
     const gx = Math.floor(x / NG), gy = Math.floor(y / NG);
     let best = -1, bd = NTOL2;
@@ -2300,6 +2322,74 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
       }
       prev = id;
     }
+  }
+  const addEdge = (a, b) => {
+    if (a === b) return;
+    const key = a < b ? a + ',' + b : b + ',' + a;
+    if (!edgeSeen.has(key)) { edgeSeen.add(key); edges.push([a, b]); }
+  };
+  for (const [p, t, tt] of ties) {
+    const a = getNode(p[0], p[1]);
+    const b = getNode(t.a[0] + (t.b[0] - t.a[0]) * tt, t.a[1] + (t.b[1] - t.a[1]) * tt);
+    addEdge(a, b);
+  }
+  // 残余交叉修复（并点/贴靠短边后仍可能有 7 对边相交）：在交点补节点并把两条边各切两段，直到平面图无交叉
+  for (let pass = 0; pass < 6; pass++) {
+    const C = 24, g2 = new Map(), ek = (gx, gy) => gx * 100003 + gy;
+    edges.forEach(([u, v], idx) => {
+      const a = nodes[u], b = nodes[v];
+      const gx0 = Math.floor((Math.min(a[0], b[0]) - 0.5) / C), gx1 = Math.floor((Math.max(a[0], b[0]) + 0.5) / C);
+      const gy0 = Math.floor((Math.min(a[1], b[1]) - 0.5) / C), gy1 = Math.floor((Math.max(a[1], b[1]) + 0.5) / C);
+      for (let gx = gx0; gx <= gx1; gx++) for (let gy = gy0; gy <= gy1; gy++) {
+        const k = ek(gx, gy); let arr = g2.get(k); if (!arr) g2.set(k, (arr = [])); arr.push(idx);
+      }
+    });
+    const splits = new Map(); let any = false;
+    for (let i = 0; i < edges.length; i++) {
+      const [a, b] = edges[i], A = nodes[a], B = nodes[b];
+      const rx = B[0] - A[0], ry = B[1] - A[1];
+      const gx0 = Math.floor((Math.min(A[0], B[0]) - 0.5) / C), gx1 = Math.floor((Math.max(A[0], B[0]) + 0.5) / C);
+      const gy0 = Math.floor((Math.min(A[1], B[1]) - 0.5) / C), gy1 = Math.floor((Math.max(A[1], B[1]) + 0.5) / C);
+      const cand = new Set();
+      for (let gx = gx0; gx <= gx1; gx++) for (let gy = gy0; gy <= gy1; gy++) for (const j of g2.get(ek(gx, gy)) || []) if (j > i) cand.add(j);
+      for (const j of cand) {
+        const [c, d] = edges[j];
+        if (a === c || a === d || b === c || b === d) continue;
+        const Cc = nodes[c], Dd = nodes[d];
+        const sx = Dd[0] - Cc[0], sy = Dd[1] - Cc[1];
+        const den = rx * sy - ry * sx;
+        if (Math.abs(den) < 1e-9) continue;
+        const qx = Cc[0] - A[0], qy = Cc[1] - A[1];
+        const u = (qx * sy - qy * sx) / den, v = (qx * ry - qy * rx) / den;
+        if (u <= 1e-4 || u >= 1 - 1e-4 || v <= 1e-4 || v >= 1 - 1e-4) continue;
+        const X = [A[0] + rx * u, A[1] + ry * u];
+        const nid = getNode(X[0], X[1]);
+        let s1 = splits.get(i); if (!s1) splits.set(i, (s1 = [])); s1.push([u, nid]);
+        let s2 = splits.get(j); if (!s2) splits.set(j, (s2 = [])); s2.push([v, nid]);
+        any = true;
+      }
+    }
+    if (!any) break;
+    const nextEdges = [], ns = new Set();
+    for (let i = 0; i < edges.length; i++) {
+      const [a, b] = edges[i];
+      const sp = splits.get(i);
+      if (!sp) { nextEdges.push(edges[i]); continue; }
+      sp.sort((x, y) => x[0] - y[0]);
+      let prev = a;
+      for (const [, nid] of sp) {
+        if (nid === prev) continue;
+        const key = prev < nid ? prev + ',' + nid : nid + ',' + prev;
+        if (!ns.has(key)) { ns.add(key); nextEdges.push([prev, nid]); }
+        prev = nid;
+      }
+      if (prev !== b) {
+        const key = prev < b ? prev + ',' + b : b + ',' + prev;
+        if (!ns.has(key)) { ns.add(key); nextEdges.push([prev, b]); }
+      }
+    }
+    edges.length = 0;
+    for (const e of nextEdges) edges.push(e);
   }
   const adj = nodes.map(() => []);
   for (const [u, v] of edges) { adj[u].push(v); adj[v].push(u); }
@@ -2338,7 +2428,7 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
       }
       // 约定里 idx-1（顺时针取下一臂）得到的是有界面正面积；反的是外包围面/细缝
       if (sa <= 50) continue;
-      const simp = simplifyFacePx(poly, 0.42);
+      const simp = simplifyFacePx(poly, 0.35);
       if (simp.length < 3) continue;
       const ar = polyArea(simp);
       if (ar < 70) continue;
@@ -2352,7 +2442,8 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
       if (Math.abs(crossSum) < 1e-6) continue;
       cx /= 3 * crossSum; cy /= 3 * crossSum;
       // 凹多边形面积质心可能落在面外（或被死胡同裂缝切开）：用水平扫描线找最宽内部区间中点兜底
-      if (!pointInPoly(simp, cx, cy)) {
+      const badCenter = (x, y) => { const nr = nearRiver(x, y); return nr.d < nr.half + 1; };
+      if (!pointInPoly(simp, cx, cy) || badCenter(cx, cy)) {
         let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
         for (const p of simp) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
         let best = null, bw = -1;
@@ -2366,7 +2457,7 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
           xs.sort((a, b) => a - b);
           for (let i = 0; i + 1 < xs.length; i += 2) {
             const xm = (xs[i] + xs[i + 1]) / 2;
-            if (pointInPoly(simp, xm, yy) && xs[i + 1] - xs[i] > bw) { bw = xs[i + 1] - xs[i]; best = [xm, yy]; }
+            if (pointInPoly(simp, xm, yy) && !badCenter(xm, yy) && xs[i + 1] - xs[i] > bw) { bw = xs[i + 1] - xs[i]; best = [xm, yy]; }
           }
         }
         if (best) { cx = best[0]; cy = best[1]; }
@@ -2656,7 +2747,7 @@ export function generateProtoCity(input = {}) {
     if (!rect || rect.length < 3 || polyArea(rect) < 8) return false;
     if (corridorOverlap(rect, corridorPx) > 0.02) return false;
     // 外扩 1.1px 仍全在街区内 → 反推宗地（屋顶四边 +gap≤0.9px）也不会越出街区
-    if (!sampleInPoly(face.poly, rectSamples(expandRect(rect, 1.1)))) return false;
+    if (!sampleInPoly(face.poly, rectSamples(expandRect(rect, 1.0)))) return false;
     if (!clearOfWall(rect)) return false;
     if (hitsLm(rect)) return false;
     if (wetPoly(rect)) return false;
@@ -2708,14 +2799,14 @@ export function generateProtoCity(input = {}) {
     // 普通民居：街区 OBB 网格里成排摆屋顶（朝向取街区最长边；只在街区内、离路廊/墙/地标/水留空）
     const o = cellOBB(face.poly, 0, face.poly);
     const gapPx = dens > 0.62 ? 0.7 : dens > 0.32 ? 0.8 : 0.9;
-    const s = 6.4 + (1 - dens) * 3.8;
+    const s = 5.4 + (1 - dens) * 2.8;
     const Puv = (u, v) => [u * o.ux + v * o.nx, u * o.uy + v * o.ny];
     let seq = 0;
     const rowOff = ihash(fi + 7, 11, 1182) * s * 0.5;
     for (let u = o.u0 + s * 0.5 + rowOff; u < o.u1; u += s) {
       for (let v = o.v0 + s * 0.5; v < o.v1; v += s) {
         const h1 = ihash(Math.round(u * 2) + fi * 13, Math.round(v * 2), 1181);
-        if (h1 < 0.05) continue;
+        if (h1 < 0.04) continue;
         const h2 = ihash(Math.round(u * 2) + fi * 17, Math.round(v * 3), 1183);
         const h3 = ihash(Math.round(u * 3), Math.round(v * 2) + fi * 19, 1184);
         const cu = u + (h2 - 0.5) * s * 0.08, cv = v + (h3 - 0.5) * s * 0.08;
