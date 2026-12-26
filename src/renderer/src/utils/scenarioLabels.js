@@ -182,7 +182,10 @@ export function collectScenarioLabels({
     out.push(...chosen);
   }
 
-  // ── 最详档：再叠一层省名（海域不挂名字，与 `drawProvinces` 的 `rp.kind === 'sea'` 同口径）──
+  // ── 最详档：再叠一层省名 ───────────────────────────────────────────────
+  // 2026-12-26（用户口径 B）：海区（`kind:'sea'` 的 `cellsea_*` 省）只在省名档上屏，
+  //   与陆省同一套排布/避让；中档不画海区名（大海洋名仍由 terrainLabels 负责）。
+  //   命中/覆盖 key 保持 `province:<id>`，marker `sea:true` 只用于标签层换海名样式。
   if (tier === 'province') {
     for (const prov of provinces) {
       if (!prov) continue;
@@ -190,7 +193,8 @@ export function collectScenarioLabels({
       if (!name) continue;
       if (skipPlaceholderProvinces && isPlaceholderProvinceName(name)) continue;
       const ring = mainRing(prov);
-      if (!ring || ring.kind === 'sea') continue;
+      if (!ring) continue;
+      const isSea = !!prov.sea || ring.kind === 'sea';
       const info = ringWorldInfo(ring.points);
       const { area, cx, cy } = info;
       const box = info.box;
@@ -202,7 +206,7 @@ export function collectScenarioLabels({
       if (lazyProvinceGeometry) {
         out.push({
           kind: 'province', text: name, key: 'province:' + prov.id,
-          ringPoints: ring.points, area, lazy: true,
+          ringPoints: ring.points, area, lazy: true, sea: isSea,
         });
         continue;
       }
@@ -216,6 +220,7 @@ export function collectScenarioLabels({
         kind: 'province', text: name, x: anchor.x, y: anchor.y, owner: null, era: -1, highlight: false,
         // 2026-12-11：稳定 key —— 手工标签覆盖（拖到哪存哪）按它落库
         key: 'province:' + prov.id,
+        sea: isSea,
         // 2026-11-29（节点二）：省名的竖排/折行要看包围盒，倾斜要看主轴（屏幕尺寸由调用方乘 scale）
         // 2026-12-11：补左上角原点（同上，标签层判断“夹完还在不在自己省内”用）
         bboxX: box.minX, bboxY: box.minY,

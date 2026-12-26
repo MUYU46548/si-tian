@@ -55,6 +55,17 @@ const BOX_UNIT_PTS = Object.freeze([
   [-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [0, 0],
 ]);
 
+// 2026-12-26（用户口径 B）：海区（`cellsea_*`）命名只在省名档上屏，样式沿用海名的
+//   浅色字 + 深色描边（在深蓝海面上读得清），字号比陆省名收小（由 planWork 按海区厚度夹住）。
+const SEA_ZONE_LABEL_STYLE = Object.freeze({
+  ...terrainLabelTextStyle(),
+  key: 'sea-zone-name',
+  fontSize: 15,
+  color: '#d7e6f0',
+  stroke: { enabled: true, color: 'rgba(11, 26, 40, 0.62)', width: 1.1 },
+  letterSpacingEm: 0.12,
+});
+
 /** 缁欐爣绛炬牱寮忓瀛楀彿绯绘暟锛堟牱寮忓父閲忔槸 freeze 鐨勶紝鍙兘杩斿洖鏂板璞★級 */
 function scaleStyle(style, k) {
   if (!style || !(k > 0) || Math.abs(k - 1) < 1e-6) return style;
@@ -611,10 +622,11 @@ export function createLabelLayers() {
     if (hit !== undefined) return hit;
     const out = [];
     for (const prov of terrain) {
-      if (!prov || prov.kind === 'sea') continue;
+      if (!prov) continue;
       let r0 = null;
       try { r0 = provinceRings(prov)[0]; } catch (_) { r0 = null; }
-      if (!r0 || r0.kind === 'sea' || !Array.isArray(r0.points) || r0.points.length < 3) continue;
+      // 2026-12-26（用户口径 B）：海区名只在省名档上屏，原型的视口窗口也必须把海区收进来。
+      if (!r0 || !Array.isArray(r0.points) || r0.points.length < 3) continue;
       let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
       for (const q of r0.points) {
         const qx = Array.isArray(q) ? Number(q[0]) : Number(q && q.x);
@@ -919,7 +931,11 @@ export function createLabelLayers() {
       for (const prov of terrainRef) {
         if (!prov) continue;
         const r0 = provinceRings(prov)[0];
-        if (!r0 || r0.kind === 'sea' || !Array.isArray(r0.points) || r0.points.length < 3) continue;
+        if (!r0 || !Array.isArray(r0.points) || r0.points.length < 3) continue;
+        const isSea = r0.kind === 'sea';
+        // 2026-12-26（用户口径 B）：海区只走省名档；中档（势力名档）仍只留大海洋名，
+        //   不把 82 个海区名塞进整图。海区名与陆省名共用同一套 plan/避让/保存 key。
+        if (isSea && !provinceOnly) continue;
         if (provinceOnly) {
           // 2026-12-17（首进剧本/缓慢缩放）：原先对全部 300 省先做环平滑，再做视口剔除；
           //   首次省名档会给屏外 237 省白付拉普拉斯+Chaikin。先用原始点 bbox 粗筛，再只平滑视口内。
@@ -956,6 +972,7 @@ export function createLabelLayers() {
           id: prov.id,
           name: prov.name,
           rings: [{ kind: r0.kind, points: pts }],
+          sea: isSea,
         });
       }
       const { ownerRefOf, polityOfEra } = view.polityLabelSources();
@@ -1051,7 +1068,9 @@ export function createLabelLayers() {
         }
         const sp = toScreen(lb.x, lb.y);
         if (lb.kind === 'province') provSeen += 1;
-        const baseStyle = lb.kind === 'province' ? PROVINCE_LABEL_STYLE : POLITY_LABEL_STYLE;
+        const seaZone = lb.kind === 'province' && !!lb.sea;
+        const baseStyle = lb.kind === 'province'
+          ? (seaZone ? SEA_ZONE_LABEL_STYLE : PROVINCE_LABEL_STYLE) : POLITY_LABEL_STYLE;
         let style = scaleStyle(baseStyle, fontScale);
         // 2026-11-29锛圥1锛岀敤鎴?12:42锛夛細瀛楀彿 = 鐪佺殑**灞忓箷鍘氬害**锛圤BB 娉曞悜锛壝?0.6锛岀‖鐣?16/38銆?
         // 缁嗛暱/鍑归櫡鐨勭渷涓嶅啀琚?`sqrt(闈㈢Н)` 楂樹及锛岀鐪佷篃涓嶅啀琚‖椤跺帇鎴?12px锛涙斁涓嶄笅灏变涪寮冿紙瑙佷笅锛夈€?
@@ -1073,8 +1092,11 @@ export function createLabelLayers() {
           //   是 13~30px 的均匀档）：12-10 的 >250px 放大分支 + 12-14 的 0.55/40 上限
           //   让同屏出现 64px 与 13px 两极端。恢复老图的 0.45 / 上限 30px，下限提到 16px 可读。
           //   12-14 的“px 字盒 ÷ scale”修正保留（那是 314% 丢字的单位错误，不随字号回退）。
-          provFs = Math.max(PROVINCE_FALLBACK_FS, Math.min(30, provT * 0.45));
-          style = { ...PROVINCE_LABEL_STYLE, fontSize: provFs };
+          // 海区名：浅色海名样式，字号比陆省名收一档（12~17px）；海区再大也不压过国名/省名。
+          provFs = seaZone
+            ? Math.max(12, Math.min(17, provT * 0.40))
+            : Math.max(PROVINCE_FALLBACK_FS, Math.min(30, provT * 0.45));
+          style = { ...(seaZone ? SEA_ZONE_LABEL_STYLE : PROVINCE_LABEL_STYLE), fontSize: provFs };
         }
         // 鍔垮姏鍚嶅瓧鍙锋寜**棰嗗湡灞忓箷闈㈢Н**缁欙紱sqrt 璁╅潰绉炕 4 鍊嶅瓧鍙锋墠缈诲€嶏紝閬垮厤纰庡浗鍚嶇硦鎴愪竴鐗?
         if (lb.kind === 'polity' && Number.isFinite(lb.area) && lb.area > 0) {
