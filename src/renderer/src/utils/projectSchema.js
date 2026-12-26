@@ -233,6 +233,10 @@ const JSON_SPLIT_RULES = {
   scenarios: 'keys',
   'scenarios.baseMaps': 'keys',
   'scenarios.baseMaps.*': 'keys',
+  // 高度图是 baseMap 里仅次于 terrain/rivers 的大对象；先按字段切开，字段里的数组再走下面的
+  // 大数组自动分块（否则 8.8MB 高度图会整块 JSON.stringify）。
+  'scenarios.baseMaps.*.heightmap': 'keys',
+  'scenarios.baseMaps.*.reliefCache': 'keys',
   maps: 'keys',
   'maps.mapData': 'keys',
   'maps.editor': 'keys',
@@ -244,8 +248,18 @@ function splitModeFor(path) {
   if (!path.length) return JSON_SPLIT_RULES[''] || null;
   const exact = JSON_SPLIT_RULES[path.join('.')];
   if (exact) return exact;
-  const wildcard = path.map((seg, i) => (i === path.length - 1 ? '*' : seg)).join('.');
-  return JSON_SPLIT_RULES[wildcard] || null;
+  // 通配符可以在任意段（'scenarios.baseMaps.*.heightmap' 这类规则不能只替换最后一段）。
+  for (const rule of Object.keys(JSON_SPLIT_RULES)) {
+    if (!rule.includes('*')) continue;
+    const segs = rule.split('.');
+    if (segs.length !== path.length) continue;
+    let ok = true;
+    for (let i = 0; i < segs.length; i += 1) {
+      if (segs[i] !== '*' && segs[i] !== path[i]) { ok = false; break; }
+    }
+    if (ok) return JSON_SPLIT_RULES[rule];
+  }
+  return null;
 }
 
 /**
@@ -314,6 +328,25 @@ async function buildJsonNode(nodeRaw, path, yieldFn, onPiece) {
   // 先去代理（见 unwrapRaw：走代理序列化 3.6MB 是 237ms，原始对象 60ms）
   const node = unwrapRaw(nodeRaw);
   const mode = splitModeFor(path);
+  // 大数组兜底（2026-12-26，8000 省）：前一轮只切到基座图字段，terrain 的 10001 块、rivers 的
+  // 7261 条仍是**一整块** JSON.stringify（实测 15~24s 的主块）。这里对没有专门规则的大数组
+  // 也切片，每片仍是原生 JSON.stringify，拼起来与整份字节一致（test_save_chain_chunked 守）。
+  // 只对已经进入分块树的数组生效；叶子对象里的数组不递归拆，免得为每个 {x,y} 点让出一拍。
+  const autoArray = !mode && Array.isArray(node) && node.length >= 256;
+  if (autoArray) {
+    await yieldFn(path);
+    const firstObj = node.find((v) => v !== null && typeof v === 'object');
+    const step = firstObj ? 32 : 4096;
+    const pieces = [];
+    for (let i = 0; i < node.length; i += step) {
+      await yieldFn([...path, `[${i}]`]);
+      const text = JSON.stringify(node.slice(i, i + step), jsonSafeReplacer);
+      const inner = text.slice(1, -1);
+      pieces.push(inner);
+      if (typeof onPiece === 'function') onPiece([...path, `[${i}]`], inner);
+    }
+    return `[${pieces.join(',')}]`;
+  }
   const isBranch = mode
     && node !== null && typeof node === 'object'
     && !ArrayBuffer.isView(node)

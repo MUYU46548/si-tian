@@ -26,6 +26,7 @@ export function useSaveDisplay() {
       saveState: sbState.saveState,
       pending: !!sbState.savePending,
       lastSavedAt: sbState.savedAt || '',
+      autoSaveIntervalMs: sbState.autoSaveIntervalMs || 0,
     },
     canvas: {
       // ⚠️ `store.saveStatus` / `store.lastSaveError` 是**已解包**的值（Pinia setup store）——

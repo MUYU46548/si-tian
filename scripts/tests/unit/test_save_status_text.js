@@ -181,6 +181,34 @@ async function main() {
     return `${staged.text} ≠ ${persisted.text}`;
   });
 
+  check('b11 超大项目：未落盘时明确写自动保存间隔，不能再说约 1 秒', () => {
+    const d = resolveSaveDisplay({
+      project: {
+        saveState: { kind: 'ok', text: '已保存到磁盘' },
+        pending: true,
+        autoSaveIntervalMs: 5 * 60 * 1000,
+      },
+    });
+    eq(d.state, 'staged', 'state');
+    has(d.text, '大项目', 'text');
+    has(d.text, '5 分钟', 'text');
+    has(d.text, '未落盘', 'text');
+    has(d.title, '5 分钟', 'title');
+    assert(d.text.indexOf('1 秒') < 0 && d.title.indexOf('1 秒') < 0, '不应再承诺 1 秒');
+    return d.text;
+  });
+
+  check('b12 超大项目保存中：提示正在保存大项目，而不是普通“正在写入磁盘”', () => {
+    const d = resolveSaveDisplay({
+      project: { saveState: { kind: 'busy' }, autoSaveIntervalMs: 5 * 60 * 1000 },
+    });
+    eq(d.state, 'saving', 'state');
+    eq(d.kind, 'busy', 'kind');
+    has(d.text, '正在保存大项目', 'text');
+    has(d.title, '5 分钟', 'title');
+    return d.text;
+  });
+
   const failed = results.filter(r => !r.ok);
   console.log('=== 保存文案判定单元测试（Node）===');
   for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.detail ? ' — ' + r.detail : ''}`);

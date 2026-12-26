@@ -18,6 +18,9 @@ const state = reactive({
   //    “上次保存成功之后用户又改了 20 分钟”—— 那正是“保存诚实”的缺口。
   savePending: false,
   savedAt: '',
+  // 超大项目自动保存间隔（毫秒；0 = 默认 800ms 防抖）。projectStore 在排自动保存 / 开始保存时写。
+  // 只用于保存 chip 的提示文案，不参与渲染循环。
+  autoSaveIntervalMs: 0,
 });
 
 /**
@@ -43,6 +46,12 @@ export function setSavePending(pending) {
 /** 最后一次**成功落盘**的时间（ISO 串；供保存 chip 的 title 用） */
 export function setSavedAt(iso) {
   state.savedAt = String(iso || '');
+}
+
+/** 超大项目自动保存间隔（毫秒；0 = 普通项目）—— 供保存 chip 说明“多久保存一次” */
+export function setAutoSaveInterval(ms) {
+  const n = Number(ms);
+  state.autoSaveIntervalMs = Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 let throttleTimer = null;

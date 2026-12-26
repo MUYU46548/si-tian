@@ -56,6 +56,17 @@ export function describeSaveAction(result) {
   return { state: 'saved', kind: 'ok', text: '已保存', title: '' };
 }
 
+/** 自动保存间隔 → 人话（5 分钟 / 30 秒）。避免在文案里写“300000 毫秒”。 */
+function autoSaveEveryText(ms) {
+  const n = Number(ms);
+  if (!(n > 0)) return '';
+  if (n >= 60000) {
+    const min = n / 60000;
+    return `${Number.isInteger(min) ? min : min.toFixed(1)} 分钟`;
+  }
+  return `${Math.max(1, Math.round(n / 1000))} 秒`;
+}
+
 /**
  * 组合全局保存状态 —— 底部状态栏与各视图的保存 chip 都只调这一个函数。
  *
@@ -76,6 +87,7 @@ export function resolveSaveDisplay(input) {
   const { project = {}, canvas = {} } = input || {};
   const s = project.saveState || null;
   const savedAt = project.lastSavedAt ? `最后保存：${project.lastSavedAt}` : '';
+  const autoSaveEvery = autoSaveEveryText(project.autoSaveIntervalMs);
 
   // ① 项目落盘失败（含原因，不自动消失 —— 由下一次成功保存来清）
   if (s && s.kind === 'err') {
@@ -88,10 +100,27 @@ export function resolveSaveDisplay(input) {
     return { state: 'error', kind: 'err', text: `保存失败：${c.text}`, title: `保存失败：${c.title}` };
   }
   // ③ 进行中
-  if (s && s.kind === 'busy') return { state: 'saving', kind: 'busy', text: '正在写入磁盘…', title: '' };
+  if (s && s.kind === 'busy') {
+    if (autoSaveEvery) {
+      return {
+        state: 'saving', kind: 'busy',
+        text: '正在保存大项目…',
+        title: `大项目保存可能较慢（自动保存约每 ${autoSaveEvery} 一次）；完成后会显示已保存`,
+      };
+    }
+    return { state: 'saving', kind: 'busy', text: '正在写入磁盘…', title: '' };
+  }
   if (canvas.status === 'saving') return { state: 'saving', kind: 'busy', text: '正在交给项目…', title: '' };
   // ④ 有改动还没落盘（项目态 dirty）—— "已保存"的绿标不能停在这里
   if (project.pending) {
+    if (autoSaveEvery) {
+      return {
+        state: 'staged', kind: 'warn',
+        text: `大项目：改动未落盘，自动保存约每 ${autoSaveEvery}`,
+        title: `内存里还有未进磁盘的改动。大项目自动保存约每 ${autoSaveEvery} 触发一次；`
+          + '也可以手动保存，关闭项目或退出时也会补存。',
+      };
+    }
     return {
       state: 'staged',
       kind: 'warn',

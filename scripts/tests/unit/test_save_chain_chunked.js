@@ -152,6 +152,24 @@ async function main() {
     return `${(want.length / 1024).toFixed(0)} KB，完全一致`;
   });
 
+  await check('a2b 无专门规则的大数组（terrain / rivers 上 256+）也逐字节相同', async () => {
+    // 8000 省之前，terrain 的 10001 块、rivers 的 7261 条在 toIpcJsonChunked 里是**一整块**
+    // JSON.stringify（序列化阶段 15~24s 的主块）。这里用 600 块地形 + 600 条河守大数组兜底。
+    const big = makeBigProject();
+    big.scenarios.baseMaps.desite.terrain = Array.from({ length: 600 }, (_, i) => ({
+      id: `p${i}`, name: `省${i}`, points: Array.from({ length: 12 }, (_, k) => ((i + k) % 97) / 7),
+    }));
+    big.scenarios.baseMaps.desite.rivers = Array.from({ length: 600 }, (_, i) => ({
+      id: `r${i}`, path: [i, i + 1, i + 2],
+    }));
+    const want = S.toIpcJson(big);
+    let yields = 0;
+    const got = await S.toIpcJsonChunked(big, { yieldFn: () => { yields += 1; } });
+    assert(want === got, `文本不同：want ${want.length} / got ${got.length}`);
+    assert(yields >= 30, `大数组让出只有 ${yields} 次，terrain/rivers 还在一整块里`);
+    return `${(want.length / 1024).toFixed(0)} KB，完全一致，让出 ${yields} 次`;
+  });
+
   await check('a3 负向探针：改一个值之后文本必须**不同**（比对不是恒等）', async () => {
     const fx = makeFixture(S);
     const a = await S.toIpcJsonChunked(fx);
