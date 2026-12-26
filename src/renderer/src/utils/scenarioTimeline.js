@@ -635,15 +635,13 @@ export function baseOwnerAt(tl, k, pid, atDate) {
  * 非 eu4 斜线 / 未落定的省直接走 currentOwnerRef。
  */
 export function politicalOwnerRef(tl, k, pid, atDate, diffMode) {
-  const cur = currentOwnerRef(tl, k, pid, atDate);
-  // 2026-12-26（用户口径：叛军控制省黑色显示）：EU4 斜线占领的“底色=旧主”对隐藏叛军不适用，
-  // 否则叛军省只剩黑斜线、底色仍是旧主色。隐藏叛军控制省直接按当前持有者（黑）画；
-  // 斜线装饰仍会画（黑叠黑，肉眼是实心黑），不影响其它变动省的旧口径。
-  if (diffMode === 'eu4' && isStriped(tl, k, pid, atDate)
-      && !isHiddenPolity(polityOf(tl.scenarios[cur.era], cur.owner))) {
+  // 2026-12-26 修正：EU4 的叛军控制省是“占领”而不是改宗/改属：底色仍是原拥有者，
+  // 上面再叠占领者的斜线（原版 Rebels.txt 颜色 RGB(30,30,30) → 我们近似黑）。
+  // 这里**不能**为隐藏叛军特判成当前持有者，否则整省涂黑、恰是用户退回的错。
+  if (diffMode === 'eu4' && isStriped(tl, k, pid, atDate)) {
     return baseOwnerRef(tl, k, pid, atDate);
   }
-  return cur;
+  return currentOwnerRef(tl, k, pid, atDate);
 }
 
 /** 政治图显示归属的 id（见 `politicalOwnerRef`） */

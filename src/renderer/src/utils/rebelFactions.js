@@ -2,14 +2,15 @@
 //
 // 用户 2026-12-25 口径（方寸卡 `1225-叛军eu4-式叛军虚空势力---e117ae73`）：
 //   · 叛军是**单独一个虚空势力**：不是正常国家，正常列表/谱系/外交矩阵/图例/地图标签默认看不见；
-//   · 颜色**黑色**（`#000000`）；
+//   · 颜色**黑色**（EU4 原版 Rebels.txt 的 RGB(30,30,30) = `#1e1e1e`；近似黑，按原版抄）；
+//     占领表现见 scenarioTimeline.js / provinces.js 的 EU4 斜线占领（不整省涂黑）；
 //   · 所属派系 = **叛军类型**，类型可注册极多（宗教叛军、贵族叛军又各有几十种分支，只是名字不同）；
 //   · 不同叛军类型默认互相敌对，叛军之间会互相打（先在数据/事件账本里表达）；
 //   · **军队/围城数据层暂时不做**（R3 等用户另定）。
 //
 // 数据形状（不另起第三本账，叛军就是带隐藏标记的 polity）：
 //   scenario.rebelTypes = [{ id, name, branch }]   // 类型表，无数量上限；branch = 分支/家族
-//   scenario.polities[] += { id, name, color:'#000000', hidden:true, rebel:true, rebelType:'<type id>' }
+//   scenario.polities[] += { id, name, color:'#1e1e1e', hidden:true, rebel:true, rebelType:'<type id>' }
 //   scenario.ownership[provinceId] = '<rebel id>'   // 归属照旧走 ownership/changeEvents
 //   scenario.timelineEvents[] 里的叛军事件照旧用现有事件类型（war / rivalry / custom）
 //
@@ -17,8 +18,13 @@
 // 取色、标签全要按 id 查对象。放进同一张表，既有查表不用改；只在“列给用户看”的地方统一走
 // `isHiddenPolity` / `visiblePolities` 过滤——一份判据，不在每个组件各写一遍 `p.hidden`。
 
-/** 叛军固定颜色：用户口径“颜色是黑色”。取色口也以此兜底（不信任脏数据）。 */
-export const REBEL_COLOR = '#000000';
+/**
+ * 叛军固定颜色。
+ * 用户口径是“颜色是黑色”；EU4 原版 `common/countries/Rebels.txt` 的实际值是
+ * RGB(30,30,30)（`#1e1e1e`，近似黑），占领时以斜线叠在原拥有者底色上。
+ * 这里按“自己去抄”用原版数值；取色口也以此兜底（不信任脏数据）。
+ */
+export const REBEL_COLOR = '#1e1e1e';
 
 /**
  * 默认叛军类型池（只是“开箱样例”，不是白名单）。
@@ -127,7 +133,7 @@ export function findRebelType(scenarioOrTypes, id) {
  * 造一条隐藏叛军势力记录（纯数据，不落盘）。
  *
  * @param {{ id?: string, name?: string, type?: object, typeId?: string }} o
- * @returns {object|null} `{ id, name, color:'#000000', hidden:true, rebel:true, rebelType }`
+ * @returns {object|null} `{ id, name, color:'#1e1e1e', hidden:true, rebel:true, rebelType }`
  */
 export function makeRebelPolity(o = {}) {
   const typeId = String(

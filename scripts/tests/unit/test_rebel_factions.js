@@ -3,7 +3,7 @@
  * Node 单元测试：EU4 式叛军（R1 数据/可见性 + R2 生成/账本）—— 2026-12-26
  *
  * 用户 2026-12-25 口径（方寸卡 `1225-叛军eu4-式叛军虚空势力---e117ae73`）：
- *   · 叛军 = 隐藏虚空势力（hidden/rebel/rebelType，颜色 #000000）；正常看不到；
+ *   · 叛军 = 隐藏虚空势力（hidden/rebel/rebelType，颜色 EU4 Rebels.txt：#1e1e1e）；正常看不到；
  *   · “属于哪个派系”= 叛军类型（id+name+branch），类型可极多，不写死 6 种；
  *   · 不同叛军类型默认互相敌对，叛军之间会互相打；
  *   · 军队/围城数据层暂不做（不新增事件类型/不改两本账）。
@@ -131,7 +131,7 @@ async function main() {
     const type = { id: 'religious_hussite', name: '胡斯派叛军', branch: '宗教叛军' };
     const p = R.makeRebelPolity({ id: 'cellpol_rebel_0', type });
     assert(p, 'makeRebelPolity 不应返回 null');
-    eq(p.color, '#000000', '叛军颜色');
+    eq(p.color, '#1e1e1e', '叛军颜色（EU4 Rebels.txt RGB 30,30,30）');
     eq(p.hidden, true, 'hidden');
     eq(p.rebel, true, 'rebel');
     eq(p.rebelType, 'religious_hussite', 'rebelType');
@@ -144,7 +144,7 @@ async function main() {
     eq(R.hiddenPolities(list).length, 2, '隐藏势力计数');
     assert(R.isHiddenPolity(p) && R.isRebelPolity(p), '判据');
     assert(!R.isHiddenPolity(list[1]) && !R.isRebelPolity(list[1]), '正常势力不算叛军');
-    return '黑色 #000000 / hidden / rebel / rebelType / visible 过滤';
+    return '近似黑 #1e1e1e / hidden / rebel / rebelType / visible 过滤';
   });
 
   check('r3 敌对口径：不同叛军类型默认互相敌对（同类型不算）', () => {
@@ -166,7 +166,7 @@ async function main() {
     eq(PL.labelTextFor(rebel, 'abbr'), '', '隐藏叛军不出简称');
     eq(PL.labelTextFor({ name: '正常国' }, 'polity'), '正常国', '正常势力照常出字');
     const sc = { polities: [{ id: 'A', name: '甲', color: '#111111' }, rebel], ownership: { p1: 'A', p2: 'R' } };
-    eq(TL.polityColor(sc, 'R'), '#000000', '隐藏叛军取色强制黑');
+    eq(TL.polityColor(sc, 'R'), '#1e1e1e', '隐藏叛军取色强制用 Rebels.txt 色');
     eq(TL.polityColor(sc, 'A'), '#111111', '正常势力取色不变');
     const s0 = { id: 's0', order: 1, polities: [{ id: 'A', name: '甲', color: '#111' }, { id: 'B', name: '乙', color: '#222' }], ownership: { p1: 'A', p2: 'B' } };
     const s1 = { id: 's1', order: 2, polities: [{ id: 'A', name: '甲', color: '#111' }, rebel], ownership: { p1: 'A', p2: 'R' } };
@@ -174,7 +174,9 @@ async function main() {
     assert(!Object.prototype.hasOwnProperty.call(lineageOf[1], 'R'), '隐藏叛军不应进入谱系表');
     assert(lineageOf[1].A !== undefined, '正常势力谱系不能一起丢');
     eq(SG.scenarioMetaText(sc), '1 势力 · 2 省', '摘要只数正常势力');
-    // EU4 斜线占领模式：普通易主省底色仍是旧主，但隐藏叛军控制省必须按黑色持有者画（用户口径：黑省）
+    // EU4 斜线占领模式（2026-12-26 用户退回“地图涂黑”后的正确口径）：
+    // 隐藏叛军控制省的底色仍是**原拥有者**（旧主），占领色只以斜线叠在上面；
+    // 只有非 EU4 模式才显示当前隐藏持有者。整省涂黑是错的。
     const tl = {
       scenarios: [
         { id: 's0', order: 1, polities: [{ id: 'A', name: '甲', color: '#111111' }], ownership: { p1: 'A' } },
@@ -185,7 +187,9 @@ async function main() {
       eraChg: [{ byProvince: {} }, { byProvince: { p1: [{ provinceId: 'p1', y: 250, m: 6, d: 1, owner: 'R' }] } }],
     };
     const eu4Ref = TL.politicalOwnerRef(tl, 1, 'p1', { y: 260, m: 1, d: 1 }, 'eu4');
-    eq(eu4Ref.owner, 'R', 'EU4 斜线模式下的隐藏叛军省应返回黑持有者（不能回落旧主色）');
+    eq(eu4Ref.owner, 'A', 'EU4 斜线模式下隐藏叛军省的底色必须是原拥有者（不是整省黑）');
+    const offRef = TL.politicalOwnerRef(tl, 1, 'p1', { y: 260, m: 1, d: 1 }, 'off');
+    eq(offRef.owner, 'R', '关掉占领斜线后才显示当前隐藏持有者');
     return 'labelTextFor=”” / 黑 / 谱系跳过 / 摘要 1 势力';
   });
 
@@ -204,7 +208,7 @@ async function main() {
       const typeIds = new Set((era.rebelTypes || []).map((t) => t.id));
       typeRows += (era.rebelTypes || []).length;
       for (const p of hidden) {
-        eq(p.color, '#000000', '生成叛军颜色必须是黑');
+        eq(p.color, '#1e1e1e', '生成叛军颜色必须是 EU4 Rebels.txt 色');
         eq(p.hidden, true, 'hidden');
         eq(p.rebel, true, 'rebel');
         assert(p.id.startsWith('cellpol_rebel_'), `叛军 id 形状：${p.id}`);
