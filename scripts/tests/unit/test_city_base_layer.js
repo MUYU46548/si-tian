@@ -164,22 +164,30 @@ async function main() {
       if (!c) dropped++;
       else if (c !== raw) sliced++;
     };
+    let estates = 0;
+    const noteSkew = (raw, aB) => {
+      const leR = P.longestEdge(raw);
+      let dv = Math.abs(((angleOf(raw, leR) - aB) * 180 / Math.PI) % 90);
+      if (dv > 45) dv = 90 - dv;
+      if (dv > maxSkew) maxSkew = dv;
+    };
     for (const b of doc.layers.blocks || []) {
       if ((b.cover || 'built') !== 'built') continue;
-      if (b.estate && b.estatePlan) { for (const r0 of b.estatePlan.roofs || []) countRoof(r0); continue; }
+      const leB = P.longestEdge(b.poly);
+      const aB = angleOf(b.poly, leB);
+      if (b.estate && b.estatePlan) {
+        estates++;
+        for (const r0 of b.estatePlan.roofs || []) { countRoof(r0); noteSkew(r0, aB); }
+        continue;
+      }
       if (b.palace) continue;
       const dens = Number.isFinite(b.dens) ? b.dens : 0.6;
       const gap = (dens > 0.62 ? 0.7 : dens > 0.32 ? 0.8 : 0.9) * S;
-      const leB = P.longestEdge(b.poly);
-      const aB = angleOf(b.poly, leB);
       for (const p of byBlock.get(b.id) || []) {
         const raw = P.lotRoofRect(p.poly, gap);
         if (!raw) continue;
         countRoof(raw);
-        const leR = P.longestEdge(raw);
-        let dv = Math.abs(((angleOf(raw, leR) - aB) * 180 / Math.PI) % 90);
-        if (dv > 45) dv = 90 - dv;
-        if (dv > maxSkew) maxSkew = dv;
+        noteSkew(raw, aB);
       }
     }
     assert(total > 100, `样例文档应有成规模屋顶，实际 ${total}`);
@@ -187,7 +195,8 @@ async function main() {
     assert(sliced === 0, `渲染层不应再把任何屋顶切成残缺多边形，实际 ${sliced} 栋`);
     assert(dropped === 0, `渲染层不应再丢弃任何屋顶，实际 ${dropped} 栋`);
     assert(maxSkew < 5, `屋顶朝向应与街区对齐（不盖歪），最大偏离 ${maxSkew.toFixed(1)}°`);
-    return `屋顶 ${total} 栋全部完整（不切 0 / 不丢 0 / 压路廊 0 / 最大歪斜 ${maxSkew.toFixed(1)}°）`;
+    assert(estates >= 40, `真实城市大院应达到 40+ 座（非原型 5%/12% 的十几座），实际 ${estates}`);
+    return `屋顶 ${total} 栋全部完整（不切 0 / 不丢 0 / 压路廊 0 / 最大歪斜 ${maxSkew.toFixed(1)}°）· 大院 ${estates} 座`;
   });
 
   const pass = results.filter((r) => r.ok).length;

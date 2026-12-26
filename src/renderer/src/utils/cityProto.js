@@ -1835,9 +1835,12 @@ function longestEdgePx(poly) {
   }
   return { i: bi, len: bl };
 }
-function cellOBB(cell, inset) {
-  const le = longestEdgePx(cell);
-  const a = cell[le.i], b = cell[(le.i + 1) % cell.length];
+function cellOBB(cell, inset, axesCell = null) {
+  // 方向轴始终取「街区原朝向」（axesCell=裁路前的原街区），只把包围盒范围算在 cell（裁路后的地块）上；
+  // 否则被路斜切出的斜边会被当成最长边 → 整座大院大屋转歪（实测歪 36°~45°）。
+  const src = axesCell || cell;
+  const le = longestEdgePx(src);
+  const a = src[le.i], b = src[(le.i + 1) % src.length];
   let ux = b[0] - a[0], uy = b[1] - a[1];
   const L = Math.hypot(ux, uy) || 1; ux /= L; uy /= L;
   const nx = -uy, ny = ux;
@@ -1853,12 +1856,12 @@ function obbRect(o, a0, a1, b0, b1) {
   const P = (du, dv) => [du * o.ux + dv * o.nx, du * o.uy + dv * o.ny];
   return [P(a0, b0), P(a1, b0), P(a1, b1), P(a0, b1)];
 }
-function estateFitsPx(cell, inset = 3.4) {
-  const o = cellOBB(cell, inset);
+function estateFitsPx(cell, inset = 3.4, axesCell = null) {
+  const o = cellOBB(cell, inset, axesCell);
   return o.u1 - o.u0 >= 10 && o.v1 - o.v0 >= 6;
 }
-function estatePlanPx(cell, inset = 3.4) {
-  const o = cellOBB(cell, inset);
+function estatePlanPx(cell, inset = 3.4, axesCell = null) {
+  const o = cellOBB(cell, inset, axesCell);
   const len = o.u1 - o.u0, wid = o.v1 - o.v0;
   const yard = obbRect(o, o.u0, o.u1, o.v0, o.v1);
   const along = len >= wid;
@@ -2389,7 +2392,9 @@ export function generateProtoCity(input = {}) {
     if (cover === 'built' && cell.palace) {
       blk.palace = true;
     } else if (cover === 'built') {
-      const estateRate = dens > 0.55 ? 0.05 : 0.12;
+      // 真实城市的大院（衙署/寺观/宗族大宅/仓场）远不止原型 5%/12%：实测一座城 60~70 处也不稀奇
+      // → 核心 24% / 外肩 46% 候选（再经「路廊裁地块 + 大屋完整」几何过滤后，成片约 60~70 座）
+      const estateRate = dens > 0.55 ? 0.24 : 0.46;
       if (ihash(Math.round(cx) * 7, Math.round(cy) * 5, 1161) < estateRate) {
         // 大院不切屋：大院街区先沿路廊裁掉压路部分（普通宗地不受影响），再在剩余地块里摆完整大屋；
         // 找不到一套大屋都不压路廊的布点就退回普通宗地（不让大屋被绘制层裁成碎块）。
@@ -2399,8 +2404,8 @@ export function generateProtoCity(input = {}) {
           const ecell = estClip.slice();
           ecell.cx = cx; ecell.cy = cy;
           for (let inset = 3.4; inset <= 13; inset += 1.6) {
-            if (!estateFitsPx(ecell, inset)) break;
-            const cand = estatePlanPx(ecell, inset);
+            if (!estateFitsPx(ecell, inset, cellP)) break;
+            const cand = estatePlanPx(ecell, inset, cellP);
             if (cand.roofs.every((r) => clipPolyOutOfCorridor(r, corridorPx, { passes: 8, eps: 0.04 }) === r)) { ep = cand; break; }
           }
         }

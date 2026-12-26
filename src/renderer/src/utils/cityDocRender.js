@@ -517,6 +517,26 @@ function drawCellGreen(ctx, doc, b, S, seed, origin) {
   ctx.restore();
 }
 
+/** 亭楼细纹（原型 pavDetail）：楼层腰线 + 檐下斗拱小齿（门楼/闸楼/月城门楼通用） */
+function pavDetail(ctx, x, y, ang, w, h, S) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ang);
+  ctx.strokeStyle = 'rgba(120,104,80,0.5)';
+  ctx.lineWidth = Math.max(1e-5, 0.55 * S);
+  ctx.beginPath();
+  ctx.moveTo(-w / 2 + 1.4 * S, -1.2 * S);
+  ctx.lineTo(w / 2 - 1.4 * S, -1.2 * S);
+  ctx.stroke();
+  const n = Math.max(3, Math.round(w / (2.3 * S)));
+  ctx.fillStyle = 'rgba(120,104,80,0.55)';
+  for (let i = 0; i < n; i++) {
+    const u = -w / 2 + (i + 0.5) * (w / n);
+    ctx.fillRect(u - 0.32 * S, -h * 0.42, 0.64 * S, 0.85 * S);
+    ctx.fillRect(u - 0.32 * S, h * 0.30, 0.64 * S, 0.85 * S);
+  }
+  ctx.restore();
+}
 /** 四坡顶屋脊（原型 drawRoofRidges；矩形屋顶） */
 function drawRoofRidges(ctx, rect, S) {
   if (!rect || rect.length !== 4) return;
@@ -1039,6 +1059,7 @@ function drawWall(ctx, doc, S) {
       const ang = Math.atan2(dy, dx), pw = wg.pav.w, ph = wg.pav.h;
       rectAt(ctx, mid[0], mid[1], ang, pw, ph, pal.tower, pal.case, 1 * S);
       rectAt(ctx, mid[0], mid[1], ang, pw - 2.6 * S, ph * 0.6, pal.roof, pal.case, 0.8 * S);
+      pavDetail(ctx, mid[0], mid[1], ang, pw, ph, S);
     }
   }
   // 瓮城（月城）：门外跨壕背水的 D 形/方形小城 + 错位外门（闭合边 B→A 贴壕岸不画；原型 drawWall P3）
@@ -1077,6 +1098,7 @@ function drawWall(ctx, doc, S) {
       rectAt(ctx, gb[0], gb[1], ang2, Math.max(1e-5, pw - 2.8 * S), ph * 0.6, pal.roof, pal.case, 0.8 * S);
       const ptx = -dir[1], pty = dir[0];
       strokeOne(ctx, [[gb[0] - ptx * (pw / 2 - 2.6 * S), gb[1] - pty * (pw / 2 - 2.6 * S)], [gb[0] + ptx * (pw / 2 - 2.6 * S), gb[1] + pty * (pw / 2 - 2.6 * S)]], pal.case, 0.8 * S);
+      pavDetail(ctx, gb[0], gb[1], ang2, pw, ph, S);
     }
   }
   ctx.lineCap = 'round';
@@ -1101,6 +1123,7 @@ function drawWall(ctx, doc, S) {
       const pw = g.pav.w, ph = g.pav.h;
       rectAt(ctx, g.x, g.y, ga, pw, ph, pal.tower, pal.case, 1 * S);
       rectAt(ctx, g.x, g.y, ga, pw * 0.82, ph * 0.62, pal.roof, pal.case, 0.8 * S);
+      pavDetail(ctx, g.x, g.y, ga, pw, ph, S);
     }
   }
 }
