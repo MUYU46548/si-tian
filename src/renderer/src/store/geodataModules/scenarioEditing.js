@@ -68,6 +68,7 @@ import {
   DEFAULT_SCENARIO_GROUP, scenarioGroupIdOf, sanitizeScenarioGroups,
   nextScenarioGroupId, filterScenariosByGroup, adoptOrphanGroups,
 } from '../../utils/scenarioGroups';
+import { buildAutoScenarioAnnotations } from '../../utils/scenarioAutoAnnotations';
 // ── 月日精度（2026-10-05）：易主日期的规整 / 比较 / 校验 ──────────────────────
 // 🔴 `changeYears[pid] = 1993` → `changeEvents[pid] = [{y,m,d,owner}, …]` 的迁移**唯一实现**
 //    在 `utils/scenarioDates.js`。本模块只做“何时搬”与“搬到哪”，绝不自己写第二套日期逻辑：
@@ -5920,10 +5921,19 @@ export function createScenarioEditingModule(ctx) {
     const baseOrder = Number.isFinite(Number(sc.order)) ? Number(sc.order) : 1;
     const eraScenarios = [];
     const era0 = history.eras[0];
+    // 2026-12-26（用户选 A）：自动场景标注只补空，保留用户手放条目。
+    // 画布是否画由 labels.js / features.js 的 autoTier 档位闸控制（省名档才画）；导出仍全画。
+    const autoAnnotationsOf = (era) => buildAutoScenarioAnnotations(settlementBurgs, {
+      polities: (era && Array.isArray(era.polities)) ? era.polities : [],
+      ownership: (era && era.ownership) || {},
+    });
+    const era0Auto = autoAnnotationsOf(era0);
     const afterSc0 = {
       ...sc,
       polities: era0.polities,
       ownership: era0.ownership,
+      labels: (Array.isArray(sc.labels) && sc.labels.length) ? sc.labels : era0Auto.labels,
+      markers: (Array.isArray(sc.markers) && sc.markers.length) ? sc.markers : era0Auto.markers,
       // 用户已有事件账本时不覆盖（别一生成就抹掉手录的历史）；空则写入本代生出来的同盟/友好
       ...(Array.isArray(sc.timelineEvents) && sc.timelineEvents.length
         ? {} : ((era0.timelineEvents && era0.timelineEvents.length) ? { timelineEvents: era0.timelineEvents } : {})),
@@ -5936,6 +5946,7 @@ export function createScenarioEditingModule(ctx) {
       const known = { ...(scenarios.value || {}) };
       for (let i = 1; i < history.eras.length; i++) {
         const era = history.eras[i];
+        const eraAuto = autoAnnotationsOf(era);
         let name = nextEraName(sc.name, i);
         let id = `${baseMapKey}/${name}`;
         let bump = 2;
@@ -5965,8 +5976,8 @@ export function createScenarioEditingModule(ctx) {
           ...(eraRebelTypes.length ? { rebelTypes: eraRebelTypes } : {}),
           ...(era.changeEvents && Object.keys(era.changeEvents).length ? { changeEvents: era.changeEvents } : {}),
           timelineEvents: era.timelineEvents || [],
-          labels: (prev && prev.labels) || [],
-          markers: (prev && prev.markers) || [],
+          labels: (prev && Array.isArray(prev.labels) && prev.labels.length) ? prev.labels : eraAuto.labels,
+          markers: (prev && Array.isArray(prev.markers) && prev.markers.length) ? prev.markers : eraAuto.markers,
           autoHistory: true,
           createdAt: (prev && prev.createdAt) || now,
           updatedAt: now,

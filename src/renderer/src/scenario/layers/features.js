@@ -29,6 +29,7 @@ import {
   clipPolylineToCoast, splitPolylineAtWater, MOUTH_OVERSHOOT, MOUTH_PULLBACK,
 } from '../../utils/coastline';
 import { smoothControlPoints, riverPassesLod, riverLongEnough, polylineWorldLength } from '../../utils/riverPolish';
+import { autoAnnotationVisible } from '../../utils/scenarioAutoAnnotations';
 
 /** 本图河曲线缓存（键 = 底图 rivers 数组引用；焊接/接尾巴与相机无关） */
 // `ver` = 曲线重建次数（排障用：`window.__RIVER_DRAW__.ver` 能证明“这一帧描的到底是哪一版几何”）
@@ -414,6 +415,7 @@ export function drawScenarioMarkersLayer(c, view) {
   c.textAlign = 'center';
   c.textBaseline = 'middle';
   for (const m of markers) {
+    if (!autoAnnotationVisible(view, m)) continue;
     if (m.x < minX || m.x > maxX || m.y < minY || m.y > maxY) continue;
     if (view.selectedMarker && m === view.selectedMarker) {
       const r = Math.max(12, view.px(16)) * 0.95;

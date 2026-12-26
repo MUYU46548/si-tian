@@ -32,6 +32,7 @@ import {
 } from '../../utils/mapTextStyles';
 import { collectBurgLabels, collectRiverLabels } from '../../utils/scenarioTextPlacement';
 import { collectScenarioLabels, ringWorldInfo } from '../../utils/scenarioLabels';
+import { autoAnnotationVisible } from '../../utils/scenarioAutoAnnotations';
 import {
   planPolityShape, estimateTextWidth, spineStraightness, splitLabelLines,
   pointInRing, pointInRingFlat, distanceToRing, ringFlat, ringSignedDistanceFlat, PROVINCE_MAX_ROTATE,
@@ -3330,6 +3331,7 @@ export function createLabelLayers() {
   function drawScenarioLabels(c, view) {
     if (view.mode !== 'scenario' || !view.selectedScenario || !view.selectedScenario.labels) return;
     view.selectedScenario.labels.forEach(label => {
+      if (!autoAnnotationVisible(view, label)) return;
       // `align/baseline` 淇濇寔鏃х敾甯冪殑鈥滃乏涓婅閿氱偣鈥濓紝閬垮厤鍦板悕鏁翠綋浣嶇Щ
       drawStyledLabel(c, label.text || '', label.x, label.y, scenarioLabelTextStyle(label), {
         align: 'left', baseline: 'alphabetic',
