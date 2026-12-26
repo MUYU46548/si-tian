@@ -39,12 +39,12 @@ async function main() {
   } = mod;
 
   const burgs = [
-    { id: 1, name: '都甲', x: 10, y: 20, capital: 1, polity: 0, population: 100 },
-    { id: 2, name: '镇乙', x: 30, y: 40, capital: 0, polity: 0, population: 50 },
-    { id: 3, name: '都丙', x: 50, y: 60, capital: 1, polity: 1, population: 80 },
-    { id: 4, name: '镇丁', x: 70, y: 80, capital: 0, polity: 2, population: 70 },
-    { id: 5, name: '都死', x: 90, y: 10, capital: 1, polity: 2, population: 60 },
-    { id: 6, name: '镇戊', x: 11, y: 12, capital: 0, polity: 1, population: 90 },
+    { id: 1, name: '都甲', x: 10, y: 20, capital: 1, polity: 0, province: 0, population: 100 },
+    { id: 2, name: '镇乙', x: 30, y: 40, capital: 0, polity: 0, province: 1, population: 50 },
+    { id: 3, name: '都丙', x: 50, y: 60, capital: 1, polity: 1, province: 2, population: 80 },
+    { id: 4, name: '镇丁', x: 70, y: 80, capital: 0, polity: 2, province: 3, population: 70 },
+    { id: 5, name: '都死', x: 90, y: 10, capital: 1, polity: 2, province: 4, population: 60 },
+    { id: 6, name: '镇戊', x: 11, y: 12, capital: 0, polity: 1, province: 5, population: 90 },
   ];
   const polities = [
     { id: 'cellpol_0', name: '甲' },
@@ -53,7 +53,7 @@ async function main() {
   ];
 
   check('a1 labels 只收非首都城镇、人口降序、带 autoTier', () => {
-    const out = buildAutoScenarioAnnotations(burgs, { polities, ownership: { p1: 'cellpol_0' } });
+    const out = buildAutoScenarioAnnotations(burgs, { polities, ownership: { cellprov_0: 'cellpol_0' } });
     eq(out.labels.length, 3, '非首都城镇条数');
     eq(out.labels.map((l) => l.text).join('/'), '镇戊/镇丁/镇乙', '人口降序');
     for (const l of out.labels) {
@@ -66,7 +66,9 @@ async function main() {
   });
 
   check('a2 markers 只收存活且非隐藏的首都；死亡/隐藏势力排除', () => {
-    const out = buildAutoScenarioAnnotations(burgs, { polities, ownership: { p1: 'cellpol_0' } });
+    const out = buildAutoScenarioAnnotations(burgs, {
+      polities, ownership: { cellprov_0: 'cellpol_0', cellprov_2: 'cellpol_1' },
+    });
     eq(out.markers.length, 1, '存活首都条数');
     eq(out.markers[0].name, '都甲', 'marker 名称');
     eq(out.markers[0].type, 'capital', 'marker 类型');
@@ -78,12 +80,24 @@ async function main() {
 
   check('a3 上限参数真的截断', () => {
     const out = buildAutoScenarioAnnotations(burgs, {
-      polities, ownership: { p1: 'cellpol_0', p2: 'cellpol_2' },
+      polities, ownership: { cellprov_0: 'cellpol_0', cellprov_4: 'cellpol_2' },
       labelLimit: 1, markerLimit: 1,
     });
     eq(out.labels.length, 1, 'labelLimit=1');
     eq(out.markers.length, 1, 'markerLimit=1');
     return `labels=${out.labels.length} markers=${out.markers.length}`;
+  });
+
+  check('a3b 历史层新势力也能选都城座位，且该城镇不再重复出 label', () => {
+    const out = buildAutoScenarioAnnotations(burgs, {
+      polities: [...polities, { id: 'cellpol_3', name: '丁' }],
+      ownership: { cellprov_0: 'cellpol_0', cellprov_3: 'cellpol_3' },
+    });
+    const names = out.markers.map((m) => m.name).sort();
+    eq(names.join('/'), '都甲/镇丁', '新势力座位');
+    assert(!out.labels.some((l) => l.text === '镇丁'), '新势力都城座位不应重复出现在 labels');
+    eq(out.labels.map((l) => l.text).join('/'), '镇戊/镇乙', '剩余城镇 labels');
+    return `markers=${names.join('/')} labels=${out.labels.length}`;
   });
 
   check('a4 档位闸：自动标注只在省名档画；手放/导入条目恒显示', () => {
