@@ -13,6 +13,14 @@ export function sameStrokeBaseKey(a, b) {
   return true;
 }
 
+// 2026-12-26（8000 省规模）：基帧把静态层离屏重画一遍，再首贴回主画布 —— 在这张规模上
+// 实测要 15~25s；而几何缓存暖机后的全量帧只要 ~150ms。大图稳态直接全画更便宜，
+// 不付这笔基帧首付。超过 7000 个 terrain 条目（含海区）就不启用基帧缓存；5000 省档保持原路。
+export const STROKE_BASE_MAX_TERRAIN = 7000;
+export function strokeBaseTooLarge(terrain) {
+  return Array.isArray(terrain) && terrain.length > STROKE_BASE_MAX_TERRAIN;
+}
+
 export function strokeBaseKeyOf(s) {
   const d = s.date || {};
   return [
@@ -58,6 +66,7 @@ export function strokeStaticKeyOf(s) {
  *   · `buildOnly: true` —— 只补基帧、不贴（这一帧已经直接画好了）。
  */
 export function ensureStrokeBaseFrame(o) {
+  if (strokeBaseTooLarge(o.terrain)) return false;
   const key = strokeBaseKeyOf(o);
   const b = o.base;
   if (b && sameStrokeBaseKey(b.key, key)) {

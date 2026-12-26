@@ -811,6 +811,31 @@ export function migrateProject(raw, opts = {}) {
 //   而 `diffWalk` 对数组是**整体替换**，所以“涂一笔”= 整份数组进 patch，满 50 份 = 38.23 MB。
 export const SNAPSHOT_HEAVY_FIELDS = ['heightmap', 'terrainGrid', 'referenceImages'];
 
+// 2026-12-26（8000 省规模）：场景底图的地形数组也参与快照深拷。8000 省档一次自动保存的
+// `snapshotStateChunked` 要把整个 `scenarios.baseMaps` 深拷一遍（实测卡住主线程数十秒）。
+// 自动保存（含退出前补存）在这种规模下跳过项目快照，改由 projectHandler 每次落盘的
+// 整文件备份（保留 10 份）兜底；手动保存仍然完整追加快照，口径不变。
+// 同时在 projectStore.runProjectAutoSave 里**暂停周期性自动落盘**（整份 115MB 的 `toIpcJsonChunked`
+// 实测 15~24s，会连着几拍占住主线程）；手动保存 / 退出前 save 仍走完整保存。
+// 判据用 terrain 条目数（含海区）：真实 415 省项目 ≈ 415，5000 省档 6254，8000 省档 10001。
+export const AUTO_SAVE_MAX_TERRAIN = 7000;
+
+export function snapshotTerrainCount(project) {
+  const baseMaps = project && project.scenarios && project.scenarios.baseMaps;
+  if (!baseMaps || typeof baseMaps !== 'object') return 0;
+  let n = 0;
+  for (const key of Object.keys(baseMaps)) {
+    const terrain = baseMaps[key] && baseMaps[key].terrain;
+    if (Array.isArray(terrain)) n += terrain.length;
+    if (n > AUTO_SAVE_MAX_TERRAIN) break;
+  }
+  return n;
+}
+
+export function projectTooLargeForAutoSave(project) {
+  return snapshotTerrainCount(project) > AUTO_SAVE_MAX_TERRAIN;
+}
+
 /**
  * 快照方向：从 `scenarios` 里剔除重字段（返回新对象，不改入参）。
  * 只处理 `scenarios.baseMaps[*]` —— 顶层其它键（entities/hyperlanes/meta）没有这类字段，

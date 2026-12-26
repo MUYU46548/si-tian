@@ -38,6 +38,7 @@ import {
   migrateProject,
   pushSnapshotWithState,
   snapshotStateChunked,
+  projectTooLargeForAutoSave,
   toIpcJsonChunked,
   restoreSnapshot as restoreSnapshotState,
   snapshotSummaries,
@@ -779,7 +780,7 @@ export const useProjectStore = defineStore('project', () => {
     const delay = SAVE_RETRY_DELAY_MS * saveRetryCount;   // 1s / 2s / 3s / 4s / 5s，退避
     saveRetryTimer = setTimeout(() => {
       saveRetryTimer = null;
-      if (project.value && dirty.value) saveProject({ label: '自动重试' });
+      if (project.value && dirty.value) saveProject({ label: '自动重试', auto: true });
     }, delay);
   }
   function clearSaveRetry() {
@@ -810,18 +811,18 @@ export const useProjectStore = defineStore('project', () => {
   }
 
   /** 保存项目（先追加一份快照，再落盘；主进程另存整文件备份） */
-  async function saveProject({ label = '', keep } = {}) {
+  async function saveProject({ label = '', keep, auto = false } = {}) {
     // 🔴 2026-11-05（卡“撤销连按被保存链拖住”）：**串行化**，同一时刻只允许一条保存流水线。
     //    以前没有这道闸：连按 Ctrl+Z 时（剧本层 300ms + 项目层 800ms 两层防抖交错）
     //    会出现两份保存同时在跑 —— 一份在 `await IPC`、另一份已经开始快照/序列化，
     //    主线程上的同步段就首尾相接。真机 3 秒窗口里一帧都没有，就是这么来的。
-    const run = () => saveProjectNow({ label, keep });
+    const run = () => saveProjectNow({ label, keep, auto });
     const p = saveChain.then(run, run);
     saveChain = p.then(() => {}, () => {});
     return p;
   }
 
-  async function saveProjectNow({ label = '', keep } = {}) {
+  async function saveProjectNow({ label = '', keep, auto = false } = {}) {
     if (!project.value) return { success: false, error: '没有打开的项目' };
     const a = api();
     if (!a || !a.projectSave) {
@@ -838,20 +839,24 @@ export const useProjectStore = defineStore('project', () => {
     const lap = (name) => { const t = nowMs(); stages[name] = +(t - markAt).toFixed(1); markAt = t; };
     const startedAt = markAt;
     let bytes = 0;
+    let snapshotAutoSkipped = false;
     // 🔴 看门狗（2026-11-05）：保存链改成"分块 + 让出一拍"之后，任何一环**挂住**都会表现成
     //    `saveStatus = 'saving'` 永远不动、`dirty` 一直为 true，而用户看不到任何报错 ——
     //    这正是第一版（让出一拍没返回）的形状：页面里 `saveProject()` 永不 resolve，改的东西
     //    一个字节都没落盘，却没有任何提示。这里兜住这一类：超时就把失败**说出来**。
     //    不取消流水线（它可能只是慢）：真跑完了会照旧把状态写成 `saved`。
+    // 2026-12-26（8000 省）：整份 115MB 的项目手动保存本身要 15~24s，20s 看门狗会先报假失败；
+    //    大项目把看门狗放宽到 120s（周期性自动保存已在 runProjectAutoSave 暂停）。
+    const watchdogSec = projectTooLargeForAutoSave(project.value) ? 120 : SAVE_WATCHDOG_SEC;
     let watchdogFired = false;
     const watchdog = setTimeout(() => {
       watchdogFired = true;
-      const why = `保存超过 ${SAVE_WATCHDOG_SEC} 秒未完成（内部卡住）`;
+      const why = `保存超过 ${watchdogSec} 秒未完成（内部卡住）`;
       lastError.value = why;
       setSaveStatus('error');
       reportSaveFailure(why);
       recordSaveRun({ label, stages, ok: false, error: why, total: +(nowMs() - startedAt).toFixed(1) });
-    }, SAVE_WATCHDOG_SEC * 1000);
+    }, watchdogSec * 1000);
     try {
       // Phase 2.4：落盘前把画布当前状态并进项目（画布是用户看到的真相，项目文件必须与之一致）
       const adapter = getCanvasAdapter();
@@ -912,11 +917,21 @@ export const useProjectStore = defineStore('project', () => {
         }
       } catch (e) { /* 诊断本身不许影响保存 */ }
       lap('exportCanvas');
-      // 快照状态改成**分块深拷**（键与键之间让出一拍）：以前是同步 55ms 一整段
-      const state = await snapshotStateChunked(merged, SNAPSHOT_DIFF_KEYS);
-      lap('snapshotState');
-      const withSnapshot = pushSnapshotWithState(merged, state, { label, keep });
-      lap('pushSnapshot');
+      // 快照状态改成**分块深拷**（键与键之间让出一拍）：以前是同步 55ms 一整段。
+      // 2026-12-26（8000 省）：超大项目的自动保存跳过项目快照（手动保存仍追加），
+      // 否则 scenarios.baseMaps 的整份深拷会把主线程卡住数十秒（见 projectSchema 常量说明）。
+      let withSnapshot;
+      if (auto && projectTooLargeForAutoSave(merged)) {
+        snapshotAutoSkipped = true;
+        withSnapshot = merged;
+        lap('snapshotState');
+        lap('pushSnapshot');
+      } else {
+        const state = await snapshotStateChunked(merged, SNAPSHOT_DIFF_KEYS);
+        lap('snapshotState');
+        withSnapshot = pushSnapshotWithState(merged, state, { label, keep });
+        lap('pushSnapshot');
+      }
       // 🔴 竞态守卫（2026-09-24）：`await` 期间用户可能继续编辑 —— `syncFromCanvas` 会把
       //    `project.value` 换成**新对象**并置 `dirty = true`。若返回后无条件回写 `withSnapshot`
       //    并清 dirty，那批新编辑会被旧快照覆盖、且此后 `scheduleAutoSave` 看到 dirty=false 不再保存
@@ -943,7 +958,7 @@ export const useProjectStore = defineStore('project', () => {
       if (!res || !res.success) throw new Error((res && res.error) || '写入失败');
       bytes = projectJson.length;
       lastSavedAt.value = new Date().toISOString();
-      recordSaveRun({ label, stages, bytes, ok: true, total: +(nowMs() - startedAt).toFixed(1) });
+      recordSaveRun({ label, stages, bytes, ok: true, total: +(nowMs() - startedAt).toFixed(1), snapshotAutoSkipped });
       if (project.value !== snapshotOf) {
         // 保存期间有新编辑：以内存为准，稍后再落一次盘（本次写入的内容已成为历史）
         dirty.value = true;
@@ -980,11 +995,14 @@ export const useProjectStore = defineStore('project', () => {
   function runProjectAutoSave() {
     autoSaveTimer = null;
     if (!dirty.value) { autoSaveDeferrer.reset(); return; }
+    // 2026-12-26（8000 省）：超大项目整份序列化 15~24s、快照深拷更久 —— 暂停周期性自动落盘，
+    // 避免每拍自动保存把主线程和标签 plan 一起拖住；手动保存 / 退出前补存仍照常写盘（守数据安全）。
+    if (projectTooLargeForAutoSave(project.value)) { autoSaveDeferrer.reset(); return; }
     if (autoSaveDeferrer.check() === 'wait') {
       autoSaveTimer = setTimeout(runProjectAutoSave, SAVE_DEFER_RETRY_MS);
       return;
     }
-    saveProject({ label: '自动保存' });
+    saveProject({ label: '自动保存', auto: true });
   }
   function scheduleAutoSave() {
     if (autoSaveTimer) clearTimeout(autoSaveTimer);
@@ -996,7 +1014,7 @@ export const useProjectStore = defineStore('project', () => {
       clearTimeout(autoSaveTimer);
       autoSaveTimer = null;
     }
-    if (dirty.value) return saveProject({ label: '退出前保存' });
+    if (dirty.value) return saveProject({ label: '退出前保存', auto: true });
     return { success: true, skipped: true };
   }
 

@@ -1021,7 +1021,7 @@ import { rasterProgressiveOpts, setRasterRefineHandler, bakeWidthFor } from '../
 import { reliefRasterForBaseMap, warmReliefForBaseMap, setReliefCacheSink, countryShadeRasterFor } from '../scenario/reliefRasterSlot';
 import { reliefPatchPass } from '../scenario/viewBake';
 import { attachProvinceFillBitmap } from '../scenario/provinceFillBake';   // 规模刀 2：省色块整幅位图
-import { ensureStrokeBaseFrame, strokeBaseKeyOf, strokeStaticKeyOf } from '../scenario/strokeBaseFrame';
+import { ensureStrokeBaseFrame, strokeBaseTooLarge, strokeBaseKeyOf, strokeStaticKeyOf } from '../scenario/strokeBaseFrame';
 import { createStaticBaseCache } from '../scenario/staticBaseCache';
 import { drawAutoRiversLayer } from '../scenario/layers/autoRivers';
 import { createNextFrameRenderer, baseFrameArgsFrom, previewActive, createCameraSettle } from '../scenario/p0Drag';
@@ -3969,7 +3969,7 @@ function scheduleStaticBase() {
   staticBaseQueued = true;
   setTimeout(() => {
     staticBaseQueued = false;
-    if (strokeBaseBuilding || staticBase.valid() || !(baseMap.value?.terrain?.length)) return;
+    if (strokeBaseBuilding || staticBase.valid() || !(baseMap.value?.terrain?.length) || strokeBaseTooLarge(rawTerrain())) return;
     basePaintQuiet = true;
     try { staticBase.build(); } catch (err) { console.error('[ScenarioMap] 静态层缓存构建失败：', err); } finally { basePaintQuiet = false; currentProf = null; }
   }, 0);
@@ -3982,7 +3982,7 @@ function firstFrameSig() {
 }
 // 分帧画到“静态层最后一层（burgs）”之后：主画布已呈现过 → 直接拷成基帧（不再离屏重画+首贴同步栅格化）
 function captureStrokeBase() {
-  const layer = strokeBaseOps.layer();
+  const layer = strokeBaseTooLarge(rawTerrain()) ? null : strokeBaseOps.layer();
   if (!layer || !canvas.value) return;
   layer.ctx.drawImage(canvas.value, 0, 0);
   strokeBase = { canvas: layer.canvas, w: layer.w, h: layer.h, camX: cameraX.value, camY: cameraY.value,

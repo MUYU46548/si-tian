@@ -51,5 +51,15 @@ const SRC = path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'src', 
   assert.strictEqual(paintShiftedStrokeBase(c5, { ...base, dpr: 2 }, 0, 0, 1, 1, 1080, 486, '#000'), false,
     'DPR 变了（像素密度不同）不许裁剪复用');
 
-  console.log('=== strokeBase 裁剪贴图 6/6 通过 ===');
+  // 2026-12-26（8000 省规模）：大图不建基帧，避免 15~25s 的离屏重画 + 首贴。
+  const frameSrc = fs.readFileSync(
+    path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'src', 'scenario', 'strokeBaseFrame.js'), 'utf8');
+  const F = await import('data:text/javascript;base64,' + Buffer.from(frameSrc, 'utf8').toString('base64'));
+  assert.strictEqual(F.strokeBaseTooLarge(new Array(7001)), true, '超过 7000 terrain 应停用基帧');
+  assert.strictEqual(F.strokeBaseTooLarge(new Array(7000)), false, '7000 terrain 仍走基帧（保护 5000 省档）');
+  assert.strictEqual(F.strokeBaseTooLarge(undefined), false, '无地形数据不应误判');
+  assert.strictEqual(F.ensureStrokeBaseFrame({ terrain: new Array(7001) }), false,
+    '大图 ensureStrokeBaseFrame 必须直接返回 false，不再建/贴基帧');
+
+  console.log('=== strokeBase 裁剪贴图 10/10 通过 ===');
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

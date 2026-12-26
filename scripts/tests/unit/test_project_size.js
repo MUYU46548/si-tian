@@ -362,6 +362,19 @@ async function main() {
     return '数字下标 / 整表替换都兼容；无 id 数组仍整体替换';
   });
 
+  await check('G4 8000 省自动保存闸门：只拦 >7000 terrain，不误伤 5000 省档', () => {
+    const mk = (n) => ({ scenarios: { baseMaps: { b: { terrain: new Array(n).fill(null) } } } });
+    eq(S.AUTO_SAVE_MAX_TERRAIN, 7000, '阈值应为 7000（5000 省档 6254 条仍走原自动保存）');
+    eq(S.projectTooLargeForAutoSave(mk(415)), false, '415 省真实项目不应暂停自动保存');
+    eq(S.projectTooLargeForAutoSave(mk(6254)), false, '5000 省档（6254 条）不应暂停自动保存');
+    eq(S.projectTooLargeForAutoSave(mk(7000)), false, '恰好 7000 条不应暂停');
+    eq(S.projectTooLargeForAutoSave(mk(7001)), true, '7001 条应暂停自动保存并跳过自动快照');
+    eq(S.projectTooLargeForAutoSave(null), false, '空项目不应暂停');
+    eq(S.snapshotTerrainCount({ scenarios: { baseMaps: { a: { terrain: [1, 2] }, b: { terrain: [3] } } } }), 3,
+      '多底图的 terrain 应合计');
+    return '阈值 7000；5000 省档仍走原路，8000 省档暂停自动落盘';
+  });
+
   // 输出
   const failed = results.filter(r => !r.ok);
   for (const r of results) console.log(`${r.ok ? '✅' : '❌'} ${r.name}${r.detail ? ' — ' + r.detail : ''}`);
