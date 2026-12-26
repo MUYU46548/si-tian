@@ -2798,7 +2798,12 @@ export function generateProtoCity(input = {}) {
     if (blkCover !== 'built' || blk.estate || blk.palace) return;
     // 普通民居：沿街区主朝向做「扫描行」排屋（每行按街区多边形求交得可建区间，再按面宽切地块）。
     // 比固定 OBB 网格更贴合不规则/楔形街区：窄处放短屋、边界处自动退让，不再出现大片整齐空角。
-    const o = cellOBB(face.poly, 0, face.poly);
+    const o0 = cellOBB(face.poly, 0, face.poly);
+    // 街区内房屋排布朝向：主朝向沿最长边；约 22% 街区转 90°（沿短边成排），打破全城同一方向条带感
+    const rot90 = ihash(fi * 5 + 3, 23, 1190) < 0.22;
+    const o = rot90
+      ? { ux: o0.nx, uy: o0.ny, nx: -o0.ux, ny: -o0.uy, u0: o0.v0, u1: o0.v1, v0: -o0.u1, v1: -o0.u0 }
+      : o0;
     const gapPx = dens > 0.62 ? 0.7 : dens > 0.32 ? 0.8 : 0.9;
     const rowH = 5.4 + (1 - dens) * 2.6;
     const lotWBase = 4.9 + (1 - dens) * 2.2;
@@ -2817,16 +2822,18 @@ export function generateProtoCity(input = {}) {
         if (b - a < 2.8) continue;
         let u = a + ihash(fi * 31 + rowIdx, 7, 1185) * lotWBase * 0.8;
         while (u < b) {
-          const lotW = lotWBase * (0.82 + 0.42 * ihash(Math.round(u * 3) + fi * 7, Math.round(v * 3), 1186));
+          const lotW = lotWBase * (0.76 + 0.54 * ihash(Math.round(u * 3) + fi * 7, Math.round(v * 3), 1186));
           const cu = u + lotW * 0.5;
           if (cu + lotW * 0.5 > b + 0.01) break;
           u += lotW + 0.9;
+          const hg = ihash(Math.round(cu * 3) + fi * 11, Math.round(v * 3) + 5, 1187);
+          if (hg < 0.11) u += lotWBase * (0.7 + hg * 4); // 偶发巷口/菜地缺口
           const h1 = ihash(Math.round(cu * 2) + fi * 13, Math.round(v * 2), 1181);
           if (h1 < 0.05) continue;
           const h2 = ihash(Math.round(cu * 2) + fi * 17, Math.round(v * 3), 1183);
           const h3 = ihash(Math.round(cu * 3), Math.round(v * 2) + fi * 19, 1184);
-          let su = (lotW - 0.8) * (0.68 + 0.22 * h2);
-          let sv = rowH * (0.56 + 0.20 * h3);
+          let su = (lotW - 0.8) * (0.62 + 0.28 * h2);
+          let sv = rowH * (0.50 + 0.26 * h3);
           let hu = su / 2, hv = sv / 2;
           let rect = [Puv(cu - hu, v - hv), Puv(cu + hu, v - hv), Puv(cu + hu, v + hv), Puv(cu - hu, v + hv)];
           if (!faceAllowsRoof(face, rect)) {
