@@ -8,20 +8,28 @@
  *     schema: 'sitian.city', version: '1.0.0', id, name, seed,
  *     units: 'm', frame: { w, h, origin: 'center' },
  *     params: { seed, extent, roadSep, motif:'proto', water:true },
- *     layers: {
- *       water:     { rivers:[{id,pts,ws,w}], tributaries:[{id,pts,w0,w1,edge}], lakes:[{id,cx,cy,r,poly,ring,belt}] },
+ *     layers: {                                            // 编辑契约详见 docs/city-doc-editable-contract.md
+ *       water:     { rivers:[{id,pts,ws,w}], tributaries:[{id,pts,w0,w1,edge}], lakes:[{id,cx,cy,r,poly,ring,belt}], morph? },
  *       roads:     [ { id, grade, pts } ]            // lane/main/arterial/river(滨河路)/highway/outer(郊野路)
- *       blocks:    [ { id, poly, center, area, cover:'built'|'park'|'orchard'|'green' } ]
- *       parcels:   [ { id, blockId, poly, court? } ]
+ *       blocks:    [ { id, poly, center, area, tone, dens,
+ *                      cover:'built'|'park'|'orchard'|'green',
+ *                      use?:'market'|'res'|'civic'|'craft'|'garden', style?:'dense'|'court'|'sparse',
+ *                      districtId?, estate?:true, estatePlan?:{yardFill,yard,roofs,trees}, palace?:true } ]
+ *       parcels:   [ { id, blockId, poly, tone, court?, courtGreen? } ]        // 宗地=屋基；屋顶由 lotRoofRect 派生
+ *       districts: [ { id, cx, cy, ang, dens, use, poly } ]   // 片区肌理（朝向/密度/用地性格）
  *       country:   { blocks:[{id,kind,tone,ang,cx,cy,poly,strips}], hamlets:[{x,y,houses}] }   // 城外郊野
- *       walls:     [ { id, kind:'wall', era:'stone', thick, moatW, moatD, loop, solid, gates, towers, moat, waterGates } ]
+ *       walls:     [ { id, kind:'wall', era:'stone', thick, moatW, moatD, loop, solid, gates, towers, moat, waterGates, barbicans? } ]
  *       landmarks: [ { id, kind, name, icon, x, y, w, d, ang, poly, plan, compound:true } ]    // 占地大院（plan = 院落 op 计划）
+ *       bridges:   [ { id, kind:'cross', grade, water:'water', pts } | { id, kind:'pair', a, b } ]
  *       pois:      [ { id, kind, name, icon, x, y, blockId, source? } ]
  *       labels:    [ { id, text, x, y, kind, presetKey } ]
- *       districts: []
+ *       palace?, suburb?, street?                              // 宫城 plan / 关厢 / 街道细节（行道树·斑马线·渠化）
  *     },
- *     meta: { proto:{ halfPx, origin, scale }, generator:'cityProto ...', generatorVersion:1, rectified:true },
+ *     meta: { proto:{ halfPx, origin, scale }, seedInt, generator:'cityProto ...', generatorVersion:4, rectified:true, pop, era, eraName, stats },
  *   }
+ *
+ * 编辑契约（2026-12-26）：cityDoc 是城市**唯一可编辑源文档**；AreaMap 里的 citydoc-* 对象只是它的投影。
+ *   所有对象 id 由几何位置散列（stableId/sid）生成：同 seed 同参数重生成逐字节一致，局部增删不会让全城 ID 顺移。
  *
  * 2026-12-25 续（暮雨反馈）：生成链换成 `cityProto.js`（原型 prototype/map-bing-style.html 的 buildCity 移植）：
  *   街道场/流线/加权 Voronoi/矩形化/宗地 + 郊野 + 城郭（墙/门/敌台/护城河/水门）+ 地标大院 + 江/支流/湖 + 跨江桥。
@@ -270,8 +278,20 @@ export function generateCityDoc(input = {}) {
   const seed = typeof input.seed === 'string' && input.seed ? input.seed : 'city';
   const extent = Math.max(100, numOf(input.extent, 300));
   const roadSep = Math.max(20, numOf(input.roadSep, 60));
-  const proto = generateProtoCity({ seed, extent, roadSep });
+  // 人口（P13 移植）：0.15~1，默认 1 = 建满；小于 1 时按“城心早/墙根晚 + 沿街连片”逐户入住
+  const pop = Math.min(1, Math.max(0.15, numOf(input.pop == null || input.pop === '' ? 1 : input.pop, 1)));
+  // 时代档（原型 ERA）：stone 砖石城 / earth 土城 / ruin 残城 / open 开城
+  const era = ['stone', 'earth', 'ruin', 'open'].includes(input.era) ? input.era : 'stone';
+  const proto = generateProtoCity({ seed, extent, roadSep, pop, era });
   const L = proto.layers;
+  // 时代联动词表（原型 ERA_WORDS）：同一座城按时代换称法
+  const ERA_LM_NAMES = {
+    stone: { yamen: '衙署', temple: '文庙', tower: '鼓楼', market: '市集' },
+    earth: { yamen: '县衙', temple: '城隍庙', tower: '望楼', market: '草市' },
+    ruin: { yamen: '旧衙', temple: '残庙', tower: '残楼', market: '废市' },
+    open: { yamen: '市政厅', temple: '学堂', tower: '钟楼', market: '市场' },
+  };
+  const eraNames = ERA_LM_NAMES[era] || ERA_LM_NAMES.stone;
 
   // ── 地标：主地标（衙署/文庙/市集/鼓楼）用原位大院（带 plan），其余沿用地点层的模板点位 ──
   const major = L.landmarks.slice();
@@ -281,11 +301,10 @@ export function generateCityDoc(input = {}) {
     name: typeof input.name === 'string' ? input.name : '',
     frame: { w: extent * 2, h: extent * 2 },
     params: { extent },
-    layers: { blocks: L.blocks, roads: L.roads, water: L.water },
+    layers: { blocks: L.blocks.filter((b) => !b.vacant), roads: L.roads, water: L.water },
   };
   const places = generateCityPlaces(minorDoc);
-  const replaceName = { yamen: '衙署', temple: '文庙', tower: '鼓楼', market: '东市' };
-  const renameLabel = { 东市: '市集' };
+  const replaceName = { yamen: '衙署', temple: '文庙', tower: '鼓楼', market: '东市' };   // 模板名（cityPlaces 常量）
   const landmarks = places.landmarks.map((lm) => {
     for (const [kind, nm] of Object.entries(replaceName)) {
       if (lm.name === nm && majorByKind.has(kind)) {
@@ -294,7 +313,7 @@ export function generateCityDoc(input = {}) {
         return {
           ...lm,
           kind: m.kind,
-          name: m.name,
+          name: eraNames[kind] || m.name,
           icon: m.icon,
           x: m.x, y: m.y,
           compound: true, cx: m.cx, cy: m.cy, ang: m.ang, side: m.side, w: m.w, d: m.d, poly: m.poly, plan: m.plan,
@@ -304,12 +323,14 @@ export function generateCityDoc(input = {}) {
     return lm;
   });
   // 若有主地标没匹配到模板名（如换词表），直接追加
-  for (const m of majorByKind.values()) landmarks.push(m);
-  // 地标名标注同步到新位置（东市 → 市集）
+  for (const [kind, m] of majorByKind) landmarks.push({ ...m, name: eraNames[kind] || m.name });
+  // 地标名标注同步到新位置（旧模板名 → 时代名）
+  const oldToNew = {};
+  for (const [kind, nm] of Object.entries(replaceName)) oldToNew[nm] = eraNames[kind] || nm;
   const lmByName = new Map(landmarks.map((m) => [m.name, m]));
   const labels = places.labels.map((lb) => {
     if (lb.kind !== 'landmark') return lb;
-    const nm = renameLabel[lb.text] || lb.text;
+    const nm = oldToNew[lb.text] || lb.text;
     const m = lmByName.get(nm);
     return m ? { ...lb, text: m.name, x: m.x, y: m.y } : lb;
   });
@@ -323,6 +344,8 @@ export function generateCityDoc(input = {}) {
       seed,
       extent,
       roadSep,
+      pop,
+      era,
       motif: 'proto',
       water: L.water.rivers.length > 0,
       proto: true,
@@ -338,6 +361,7 @@ export function generateCityDoc(input = {}) {
       pois: places.pois,
       labels,
       bridges: L.bridges,
+      districts: Array.isArray(L.districts) ? L.districts : [],
       ...(L.palace ? { palace: L.palace } : {}),
       ...(L.suburb ? { suburb: L.suburb } : {}),
       ...(L.street ? { street: L.street } : {}),

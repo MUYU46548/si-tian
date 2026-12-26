@@ -17,6 +17,14 @@
 import { parcelSeedInt, ihash } from './cityParcels.js';
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+/** 稳定对象 ID：几何坐标 + 序号散列（与 cityProto.stableId 同口径；不再用数组下标） */
+function sid(prefix, x, y, salt) {
+  let h = 2166136261 >>> 0;
+  for (const v of [Math.round(x * 100) | 0, Math.round(y * 100) | 0, salt | 0]) {
+    h ^= v >>> 0; h = Math.imul(h, 16777619) >>> 0; h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995) >>> 0; h ^= h >>> 15;
+  }
+  return `${prefix}-${(h >>> 0).toString(36)}`;
+}
 const PREFIX = ['东', '西', '南', '北', '中', '上', '下', '新', '古', '青', '石', '柳',
   '云', '金', '玉', '白', '长', '安', '永', '定', '兴', '宁', '清', '明', '崇', '仁', '义', '礼', '智', '信'];
 const SURNAME = ['张', '李', '王', '陈', '赵', '刘', '孙', '周', '吴', '郑', '冯', '褚',
@@ -175,7 +183,7 @@ export function generateCityPlaces(doc) {
     const [x, y] = pointInBlock(slot.b, rnd(i, 11, 1), rnd(i, 11, 2));
     const name = uniqName(t.name, usedNames, i);
     landmarks.push({
-      id: `lm-${i}`, kind: t.kind, name, icon: t.icon,
+      id: sid('lm', x, y, i), kind: t.kind, name, icon: t.icon,
       x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100,
       blockId: slot.b.id,
     });
@@ -194,7 +202,7 @@ export function generateCityPlaces(doc) {
       : PREFIX[Math.floor(rnd(i, 43, 9) * PREFIX.length) % PREFIX.length];
     const name = uniqName(head + cat.label, usedNames, i);
     pois.push({
-      id: `poi-${i}`, kind: cat.kind, name, icon: cat.icon,
+      id: sid('poi', x, y, i), kind: cat.kind, name, icon: cat.icon,
       x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100,
       blockId: b.id,
     });
@@ -211,7 +219,7 @@ export function generateCityPlaces(doc) {
   };
   const addLabel = (i, text, x, y, kind, presetKey, min = minDist) => {
     if (!text || !declutter(x, y, min)) return;
-    labels.push({ id: `label-${i}`, text, kind, presetKey, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 });
+    labels.push({ id: sid('label', x, y, i), text, kind, presetKey, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 });
   };
 
   const cityName = String(doc && doc.name || '').trim() || PREFIX[seedInt % PREFIX.length] + '城';

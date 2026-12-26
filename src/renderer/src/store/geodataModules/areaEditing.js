@@ -249,7 +249,34 @@ export function createAreaEditingModule(ctx) {
     scheduleAutoSave();
   }
 
-  // ===== 参考图底图（P2 多图）=====
+  /**
+   * 批量追加地点（标记 + 文字），一条 undo 全有或全无（2026-12-25 问卷 T2=C）。
+   * 只追加、不覆盖已有对象；id 由调用方（areaPointsIo.parseAreaPoints）发号，避免撞车。
+   */
+  function appendAreaPoints(areaId, { markers = [], texts = [], label = '导入地点表' } = {}) {
+    const ms = Array.isArray(markers) ? markers : [];
+    const ts = Array.isArray(texts) ? texts : [];
+    if (!ms.length && !ts.length) return false;
+    const oldMarkers = areaMarkers.value[areaId];
+    const oldTexts = areaTextLabels.value[areaId];
+    execute({
+      type: 'append-area-points',
+      label,
+      undo: () => {
+        areaMarkers.value[areaId] = oldMarkers;
+        areaTextLabels.value[areaId] = oldTexts;
+      },
+      redo: () => {
+        const prevM = areaMarkers.value[areaId] || [];
+        const prevT = areaTextLabels.value[areaId] || [];
+        areaMarkers.value[areaId] = prevM.concat(ms);
+        areaTextLabels.value[areaId] = prevT.concat(ts);
+      },
+    });
+    scheduleAutoSave();
+    return true;
+  }
+
   function updateAreaReferenceImage(areaId, refImage) {
     if (!guardWrite('更新区域参考图').ok) return null;
     if (!areaReferenceImages.value[areaId]) {
@@ -289,6 +316,7 @@ export function createAreaEditingModule(ctx) {
     removeAreaMarker,
     updateAreaMarker,
     addAreaTextLabel,
+    appendAreaPoints,
     removeAreaTextLabel,
     updateAreaTextLabel,
     updateAreaReferenceImage,

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>city look render</title>
+<style>html,body{margin:0;background:#fff}canvas{display:none}</style></head>
+<body>
+<script type="module">
+import { paintCity, CITY_DOC_PALETTE } from '/src/renderer/src/utils/cityDocRender.js';
+
+const qs = new URLSearchParams(location.search);
+const doc = await (await fetch(qs.get('doc') || '/build/city-look/product/city-doc.json')).json();
+const S = doc.meta.proto.scale;
+const meta = doc.meta.proto;
+const W = 1280, H = 1280;
+
+// 全图：文档窗口（±HALF 原型 px）正好铺满 1280×1280（1 原型 px = 1 画布 px）
+{
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = CITY_DOC_PALETTE.bg; g.fillRect(0, 0, W, H);
+  g.setTransform(1 / S, 0, 0, -1 / S, W / 2, H / 2);
+  paintCity(g, doc);
+  window.__full = c.toDataURL('image/png');
+}
+
+// 局部放大：以原型 px (cx,cy) 为中心、放大 Z 倍（Z=3 → 1280 画布看 427×427 原型 px）
+window.__zoom = (cx, cy, Z) => {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = CITY_DOC_PALETTE.bg; g.fillRect(0, 0, W, H);
+  const e = W / 2 - (cx - meta.origin[0]) * Z;
+  const f = H / 2 + (meta.origin[1] - cy) * Z;
+  g.setTransform(Z / S, 0, 0, -Z / S, e, f);
+  paintCity(g, doc);
+  return c.toDataURL('image/png');
+};
+window.__done = true;
+</script></body></html>

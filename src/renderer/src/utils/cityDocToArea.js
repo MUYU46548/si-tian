@@ -46,9 +46,11 @@ const toPoints = (pts, anchor, scale) => {
 };
 
 /** landmark kind → AreaMap 图标名（Icon.vue 内置；未知归 map-pin） */
+/** 图标名必须 ∈ canvasIcon.js 的 CANVAS_ICON_PATHS（否则 Canvas 画不出） */
 const LANDMARK_ICON = {
-  yamen: 'building', temple: 'temple', market: 'store', tower: 'tower',
-  gate: 'door', dock: 'anchor', other: 'map-pin',
+  yamen: 'building', temple: 'church', market: 'store', tower: 'castle',
+  gate: 'door-open', dock: 'anchor', granary: 'archive', academy: 'home',
+  shrine: 'flame', other: 'map-pin',
 };
 
 /**
@@ -86,19 +88,25 @@ export function cityDocToArea(doc, opts = {}) {
       grade: r.grade,
     }));
 
+  const toMarker = (m, i, source) => {
+    const p = cityPointToArea([m.x, m.y], anchor, scale);
+    return {
+      id: id(m.id || `${source}-${i}`),
+      x: p.x,
+      y: p.y,
+      icon: m.icon || LANDMARK_ICON[m.kind] || 'map-pin',
+      name: m.name || '',
+      source: `citydoc-${source}`,
+      ...(m.kind ? { kind: m.kind } : {}),
+    };
+  };
+
   const markers = (Array.isArray(L.landmarks) ? L.landmarks : [])
     .filter((m) => Number.isFinite(m.x) && Number.isFinite(m.y))
-    .map((m, i) => {
-      const p = cityPointToArea([m.x, m.y], anchor, scale);
-      return {
-        id: id(m.id || `landmark-${i}`),
-        x: p.x,
-        y: p.y,
-        icon: LANDMARK_ICON[m.kind] || 'map-pin',
-        name: m.name || '',
-        source: 'citydoc-landmark',
-      };
-    });
+    .map((m, i) => toMarker(m, i, 'landmark'))
+    .concat((Array.isArray(L.pois) ? L.pois : [])
+      .filter((m) => Number.isFinite(m.x) && Number.isFinite(m.y))
+      .map((m, i) => toMarker(m, i, 'poi')));
 
   const texts = (Array.isArray(L.labels) ? L.labels : [])
     .filter((l) => Number.isFinite(l.x) && Number.isFinite(l.y))
@@ -110,6 +118,8 @@ export function cityDocToArea(doc, opts = {}) {
         y: p.y,
         text: String(l.text || ''),
         source: 'citydoc-label',
+        ...(l.kind ? { kind: l.kind } : {}),
+        ...(l.presetKey ? { presetKey: l.presetKey } : {}),
       };
     });
 

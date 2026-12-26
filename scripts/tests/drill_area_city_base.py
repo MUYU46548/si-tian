@@ -6,7 +6,7 @@
   A 点“城市底稿”→ 面板出现（默认 半径 300 / 街距 60 / 种子=区域 id）→ 点“生成”→ 街区/道路出现，面板收起
   B undo 一条 → 回 0；redo → 恢复
   C 再开面板 → 回显上次参数 → 点“换一个”换种子 → 生成 → 布局与第一次不同（同参数换种子）
-  D 改城市半径 500 → 生成 → 街区更多（规模参数生效）
+  D 改城市半径 500 → 生成 → 同一套街区/道路按比例放大（数量不变、坐标签名变；2026-12-26 起城市按原型窗口归一化，半径=物理尺度）
   E 同参数再生成 → 数量不叠加（= 上次）、布局逐字节同（可复现）
   F 面板“生成”按钮 elementFromPoint 命中（不被遮挡）
 纪律：副本制不碰真实项目；只杀自己拉起的 dev/Edge（按 PID）。
@@ -23,7 +23,7 @@ TESTS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(TESTS))
 sys.path.insert(0, TESTS)
 import run_tests as rt                                        # noqa: E402
-from lib.cdp import CDP, wait_for                             # noqa: E402
+from lib.cdp import CDP, eval_json, wait_for                             # noqa: E402
 from lib.helpers import ensure_data_ready                     # noqa: E402
 
 SOURCE = os.path.join(ROOT, 'build', 'final-acceptance', 'roundtrip.sitian')
@@ -276,6 +276,89 @@ def main():
         u = json.loads(undo1)
         log('E 签名一致：%s vs %s' % (sig3, sig4))
 
+        # ── F：地点检索与快速跳转（问卷 T1=D：POI 数百个必须找得到）──
+        f_expr = r"""(async () => {
+          const el = document.querySelector('[data-testid="area-place-search"]');
+          if (!el) return JSON.stringify({ ok:false, why:'no search input' });
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+          setter.call(el, '衙署');
+          el.focus();
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          await new Promise(r => setTimeout(r, 250));
+          const panel = document.querySelector('[data-testid="area-place-search-panel"]');
+          const items = Array.from(document.querySelectorAll('[data-testid^="area-place-jump-"]'));
+          const vm = document.querySelector('.area-map-container').__vueParentComponent.setupState;
+          const vt0 = vm.renderer.getViewTransform();
+          if (items.length) items[0].click();
+          await new Promise(r => setTimeout(r, 150));
+          const vt1 = vm.renderer.getViewTransform();
+          const fp = vm.focusHighlightPoint;
+          const sel = vm.selectedMarker;
+          return JSON.stringify({
+            ok: true, panel: !!panel, matches: items.length,
+            query: vm.placeQuery, open: vm.placeSearchOpen, nMatches: vm.placeMatches.length,
+            diag: { areaMarkers: vm.areaMarkers.length, areaTexts: vm.areaTexts.length },
+            moved: Math.abs(vt1.x - vt0.x) + Math.abs(vt1.y - vt0.y) > 1,
+            highlighted: !!fp && fp.name === '衙署',
+            selected: !!sel && sel.name === '衙署',
+          });
+        })()"""
+        f_ok, f = eval_json(cdp, f_expr, required=('ok',), desc='地点检索跳转')
+        log('F 地点检索跳转：%s' % json.dumps(f, ensure_ascii=False) if f_ok else 'F 失败：%s' % f)
+
+        # ── G：地点表导入导出（问卷 T2=C：JSON/CSV + 一条 undo 追加）──
+        g_expr = r"""(async () => {
+          const q = (id) => document.querySelector('[data-testid="' + id + '"]');
+          const btn = q('area-points-io');
+          if (!btn) return JSON.stringify({ ok:false, why:'no io button' });
+          btn.click();
+          await new Promise(r => setTimeout(r, 120));
+          const vm = document.querySelector('.area-map-container').__vueParentComponent.setupState;
+          const s = vm.store, aid = s.currentArea.id;
+          const m0 = (s.areaMarkers[aid] || []).length, t0 = (s.areaTextLabels[aid] || []).length;
+          q('area-points-export-json').click();
+          await new Promise(r => setTimeout(r, 100));
+          const exportMsg = (q('area-points-msg') && q('area-points-msg').textContent) || '';
+          const json = JSON.stringify({ schema: 'sitian.areaPoints', version: '1.0.0',
+            markers: [{ name: '导入测试·驿', icon: 'home', x: 12, y: 34 }],
+            texts: [{ text: '导入测试·街', x: 15, y: 36 }] });
+          const file = new File([json], 'import.json', { type: 'application/json' });
+          const dt = new DataTransfer(); dt.items.add(file);
+          const input = q('area-points-file');
+          input.files = dt.files;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+          await new Promise(r => setTimeout(r, 150));
+          const preview = (q('area-points-preview') && q('area-points-preview').textContent) || '';
+          const confirm = q('area-points-confirm');
+          if (confirm) confirm.click();
+          await new Promise(r => setTimeout(r, 150));
+          const m1 = (s.areaMarkers[aid] || []).length, t1 = (s.areaTextLabels[aid] || []).length;
+          const label = s.undoLabel;
+          s.undo();
+          await new Promise(r => setTimeout(r, 100));
+          const m2 = (s.areaMarkers[aid] || []).length, t2 = (s.areaTextLabels[aid] || []).length;
+          return JSON.stringify({
+            ok: true, exportMsg, preview: preview.slice(0, 60),
+            addedM: m1 - m0, addedT: t1 - t0, undoLabel: label,
+            undoneM: m2 - m0, undoneT: t2 - t0,
+          });
+        })()"""
+        g_ok, g = eval_json(cdp, g_expr, required=('ok',), desc='地点表导入导出')
+        log('G 地点表导入导出：%s' % json.dumps(g, ensure_ascii=False) if g_ok else 'G 失败：%s' % g)
+
+        # ── H：浏览态帧时间读数（520 标记 + 180 地名 + 烘好底稿位图 + 地形瓦片）──
+        h_expr = r"""(() => {
+          const vm = document.querySelector('.area-map-container').__vueParentComponent.setupState;
+          const t0 = performance.now();
+          for (let i = 0; i < 12; i++) vm.renderer.renderNow();
+          const avg = (performance.now() - t0) / 12;
+          return JSON.stringify({ ok: true, avgMs: Math.round(avg * 100) / 100,
+            markers: vm.areaMarkers.length, texts: vm.areaTexts.length,
+            scale: vm.renderer.getViewTransform().scale });
+        })()"""
+        h_ok, h = eval_json(cdp, h_expr, required=('ok',), desc='浏览态帧时间')
+        log('H 浏览态帧时间：%s' % json.dumps(h, ensure_ascii=False) if h_ok else 'H 失败：%s' % h)
+
         ok = (p1['open'] and p1['extent'] == '300' and p1['roadSep'] == '60' and bool(p1['seed'])
               and json.loads(hit)['hit']
               and a1['zones'] > 0 and a1['routes'] > 0 and a1['canUndo']
@@ -285,10 +368,18 @@ def main():
               and p2['open'] and p2['seed'] == p1['seed'] and p2['warn']
               and p2b['seed'] != p1['seed']
               and a2['zones'] > 0 and sig2 != sig1
-              and set_ext == '500' and a3['zones'] > a1['zones']
+              and set_ext == '500' and a3['zones'] == a2['zones'] and sig3 != sig2
               and p3['extent'] == '500' and p3['seed'] == p2b['seed']
-              and a4['zones'] == a3['zones'] and sig4 == sig3)
+              and a4['zones'] == a3['zones'] and sig4 == sig3
+              and f_ok and f.get('panel') and f.get('matches') >= 1 and f.get('moved')
+              and f.get('highlighted') and f.get('selected')
+              and g_ok and '已导出' in g.get('exportMsg', '') and '校验通过' in g.get('preview', '')
+              and g.get('addedM') == 1 and g.get('addedT') == 1
+              and '导入地点表' in g.get('undoLabel', '')
+              and g.get('undoneM') == 0 and g.get('undoneT') == 0
+              and h_ok and h.get('avgMs', 999) < 60)
         if not ok:
+            log('FAIL 明细：F=%s G=%s H=%s' % (f if f_ok else f, g if g_ok else g, h if h_ok else h))
             log('FAIL 明细：p1=%s hit=%s a1=%s p1b=%s u=%s p2=%s p2b=%s a2=%s sig1=%s sig2=%s a3=%s sig3=%s sig4=%s p3=%s a4=%s' % (
                 p1, hit, a1, p1b, u, p2, p2b, a2, sig1, sig2, a3, sig3, sig4, p3, a4))
         log('PASS' if ok else 'FAIL')

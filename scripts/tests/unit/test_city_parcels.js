@@ -286,13 +286,18 @@ async function main() {
     assert(pokeCut === null || P.corridorOverlap(pokeCut, corMain) <= 0.03, '压进路廊一角也要裁净');
   });
 
-  check('真实文档 + 路廊：屋顶跨路（精确几何判定）裁剪后 0 穿房，保留 ≥88%', () => {
+  check('真实文档 + 路廊：生成期已让开全部路廊（跨路 0 / 被裁 0 / 压路廊 0）', () => {
     const S = doc.meta.proto.scale;
     const widths = { arterial: { w: 4.0 * S, case: 5.8 * S }, main: { w: 2.8 * S, case: 4.0 * S }, lane: { w: 1.15 * S, case: 0 }, river: { w: 2.2 * S, case: 3.2 * S }, outer: { w: 1.7 * S, case: 2.7 * S }, highway: { w: 3.6 * S, case: 5.3 * S } };
     const cor = P.buildRoofCorridor(doc.layers.roads, widths, 24, 2.5 * S);
     let total = 0, before = 0, after = 0, kept = 0;
+    const blockById = new Map((doc.layers.blocks || []).map((b) => [b.id, b]));
     for (const p of doc.layers.parcels) {
-      const raw = P.lotRoofRect(p.poly, 0.8 * S);
+      // 与渲染器/cityDocRender 同口径：屋顶内缩量 gap 由所属街区 dens 推（0.7/0.8/0.9 px）
+      const b = blockById.get(p.blockId);
+      const dens = b && Number.isFinite(b.dens) ? b.dens : 0.6;
+      const gap = (dens > 0.62 ? 0.7 : dens > 0.32 ? 0.8 : 0.9) * S;
+      const raw = P.lotRoofRect(p.poly, gap);
       if (!raw) continue;
       total++;
       if (P.corridorOverlap(raw, cor) > 0.03) before++;
@@ -301,9 +306,11 @@ async function main() {
       kept++;
       if (P.corridorOverlap(c, cor) > 0.03) after++;
     }
-    assert(before > 0, '样例文档本应有跨路屋顶（没跨=测不到）');
-    assert(after === 0, `裁剪后不应再有压路廊的屋顶（含巷），实际 ${after}`);
-    assert(kept >= total * 0.88, `保留率应 ≥88%，实际 ${(kept / total * 100).toFixed(1)}%`);
+    // 2026-12-26 架构重做后：屋顶在生成期就按路廊让开（旧口径是「生成会跨路、靠渲染裁」）；
+    // 这里守更强的口径：生成结果直接 0 跨路，渲染层不再需要裁任何一栋。
+    assert(before === 0, `生成期就应让开路廊（跨路屋顶应为 0），实际 ${before}`);
+    assert(after === 0, `不应有压路廊的屋顶（含巷），实际 ${after}`);
+    assert(kept === total, `不应有屋顶被路廊裁掉，实际 ${kept}/${total}`);
     return `before=${before} after=${after} kept=${kept}/${total}`;
   });
 

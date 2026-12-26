@@ -49,9 +49,15 @@
         <span v-if="settlementMsg" class="settlement-msg" :class="{ err: settlementMsgErr }"
               data-testid="area-settlement-msg">{{ settlementMsg }}</span>
         <template v-if="!editMode">
+          <input v-model="placeQuery" class="place-search-input" data-testid="area-place-search"
+                 placeholder="检索地点 / 地名…" @focus="placeSearchOpen = true" @input="placeSearchOpen = true"
+                 @keyup.enter="jumpToFirstPlace" />
           <button class="adopt-btn" data-testid="area-city-base" @click="openCityBasePanel"
                   :disabled="store.isReadOnly"
                   :title="store.isReadOnly ? store.readOnlyReason : '打开城市底稿面板：选规模/街巷间距/种子后生成街道+街区（替换上次生成的城市对象，手画的区域/道路保留）'"><Icon name="building" :size="14"/> 城市底稿</button>
+          <button class="adopt-btn" data-testid="area-points-io" @click="openPointsIoPanel"
+                  :disabled="store.isReadOnly"
+                  :title="store.isReadOnly ? store.readOnlyReason : '地点表：整区批量导出 JSON/CSV，导入 AI 整理好的地点 JSON 或表格（校验后一条撤销可撤回）'"><Icon name="map-pin" :size="14"/> 地点表</button>
           <button class="adopt-btn edit-entry-btn" @click="enterEditMode" :disabled="store.isReadOnly"
                   :title="store.isReadOnly ? store.readOnlyReason : '进入编辑模式：绘制区域/道路/标记等'"><Icon name="pencil" :size="14"/> 编辑地图</button>
         </template>
@@ -384,6 +390,22 @@
           <span class="cb-val">{{ cityBaseParams.roadSep }}（越小越密）</span>
         </div>
         <div class="cb-row">
+          <label for="cb-era">时代</label>
+          <select id="cb-era" v-model="cityBaseParams.era" class="cb-seed" data-testid="area-citybase-era"
+                  style="flex:1">
+            <option value="stone">砖石城（城墙 + 水壕 + 宫城）</option>
+            <option value="earth">土城（厚夯土墙 + 干壕 + 木栅）</option>
+            <option value="ruin">残城（断墙残段 + 遗址路）</option>
+            <option value="open">开城（无墙 + 环城林荫道）</option>
+          </select>
+        </div>
+        <div class="cb-row">
+          <label for="cb-pop">人口</label>
+          <input id="cb-pop" v-model.number="cityBaseParams.pop" type="range" min="0.15" max="1" step="0.05"
+                 data-testid="area-citybase-pop" />
+          <span class="cb-val">{{ Math.round(cityBaseParams.pop * 100) }}%（越少，城里的空园地越多）</span>
+        </div>
+        <div class="cb-row">
           <label for="cb-seed">种子</label>
           <input id="cb-seed" v-model="cityBaseParams.seed" type="text" class="cb-seed" spellcheck="false"
                  placeholder="留空 = 用区域 id" data-testid="area-citybase-seed"
@@ -400,6 +422,62 @@
         </div>
         <div class="cb-note">
           生成街道 + 街区底稿，叠在区域地形底图上；同一区域再次生成会整份替换上次的城市对象。
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- 地点检索与快速跳转（2026-12-25 问卷 T1=D：POI 数百个必须可检索可跳转） -->
+    <Teleport to="body">
+      <div v-if="placeSearchOpen && placeQuery.trim()" class="citybase-float place-search-pop"
+           data-testid="area-place-search-panel">
+        <div class="cb-head">
+          <strong>地点检索</strong>
+          <span class="cb-sub">{{ placeMatches.length }} 条匹配（回车跳第一条）</span>
+          <button class="cb-x" title="收起" @click="placeSearchOpen = false">×</button>
+        </div>
+        <div class="place-search-list">
+          <button v-for="m in placeMatches" :key="m.id" class="place-search-item"
+                  :data-testid="'area-place-jump-' + m.id" @click="jumpToPlace(m)">
+            <span class="ps-name">{{ m.name }}</span>
+            <span class="ps-kind">{{ m.kindLabel }}</span>
+          </button>
+          <div v-if="!placeMatches.length" class="cb-note">没有匹配；可在“地点表”导入 JSON/CSV。</div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- 地点表导入导出（2026-12-25 问卷 T2=C：CSV 给人改 + JSON 做全） -->
+    <Teleport to="body">
+      <div v-if="pointsIoOpen" class="citybase-float" data-testid="area-points-io-panel">
+        <div class="cb-head">
+          <strong>地点表（导入 / 导出）</strong>
+          <span class="cb-sub">{{ pointsIoCounts.markers }} 标记 · {{ pointsIoCounts.texts }} 文字</span>
+          <button class="cb-x" title="收起面板" data-testid="area-points-io-close" @click="pointsIoOpen = false">×</button>
+        </div>
+        <div class="cb-actions">
+          <button class="cb-btn" data-testid="area-points-export-json" @click="exportPoints('json')">导出 JSON</button>
+          <button class="cb-btn" data-testid="area-points-export-csv" @click="exportPoints('csv')">导出 CSV（Excel/WPS）</button>
+          <button class="cb-btn" data-testid="area-points-pick" @click="pickPointsFile">选择文件导入</button>
+          <input ref="pointsFileInput" type="file" accept=".json,.csv,application/json,text/csv"
+                 class="hidden-file-input" data-testid="area-points-file"
+                 @change="onPointsFileChosen" />
+        </div>
+        <div v-if="pointsIoPreview" class="cb-warn" data-testid="area-points-preview">
+          <template v-if="pointsIoPreview.ok">
+            校验通过：{{ pointsIoPreview.counts.markers }} 标记 + {{ pointsIoPreview.counts.texts }} 文字。
+            <span v-if="pointsIoPreview.sample.length">样例：{{ pointsIoPreview.sample.join(' / ') }}</span>
+          </template>
+          <template v-else>导入被拒（未写入）：{{ pointsIoPreview.errors.slice(0, 3).join('；') }}</template>
+        </div>
+        <div v-if="pointsIoPreview && pointsIoPreview.ok" class="cb-actions">
+          <button class="cb-btn primary" data-testid="area-points-confirm" @click="confirmPointsImport">确认导入（一条撤销）</button>
+          <button class="cb-btn" @click="pointsIoPreview = null">取消</button>
+        </div>
+        <div v-if="pointsIoMsg" class="cb-note" :class="{ 'cb-warn': pointsIoMsgErr }" data-testid="area-points-msg">{{ pointsIoMsg }}</div>
+        <div class="cb-note">
+          JSON 格式：<code>{ schema: 'sitian.areaPoints', markers: [{ name, icon, x, y }], texts: [{ text, x, y }] }</code>，
+          也收顶层数组与 <code>points:[{kind:'marker'|'text',...}]</code>；CSV 首行 <code>kind,name,text,icon,x,y,color,presetKey,fontSize</code>。
+          x/y 用区域世界坐标（与节点 coordinate 同系）；导入只追加、不覆盖已有对象。
         </div>
       </div>
     </Teleport>
@@ -449,6 +527,7 @@ import { getPreset, getPresetForLayer, drawStyledLabel } from '../utils/labelSty
 import { cropPlanetTerrain } from '../utils/planetTerrainCrop.js';
 // 城市底稿预设（12-22）：cityPlan 生成 → cityDocToArea 转区域容器（citydoc- 前缀，手画保留）。
 import { generateCityDoc } from '../utils/cityDoc.js';
+import { exportAreaPointsJson, exportAreaPointsCsv, parseAreaPoints } from '../utils/areaPointsIo.js';
 import { bakeCityBaseLayer } from '../utils/cityDocRender.js';
 import { currentIndex, historyLength } from '../store/undo.js';
 import { cityDocToArea, isCityDocLayer } from '../utils/cityDocToArea.js';
@@ -727,6 +806,8 @@ function setSettlementMsg(text, isErr = false) {
 // 重开项目再点生成回到默认值）。默认值 = 12-22 写死的那组（300 / 60 / 区域 id）。
 const CITY_BASE_DEFAULT_EXTENT = 300;
 const CITY_BASE_DEFAULT_ROADSEP = 60;
+const CITY_BASE_DEFAULT_POP = 1;
+const CITY_BASE_DEFAULT_ERA = 'stone';
 const cityBaseOpen = ref(false);
 const cityBaseBusy = ref(false);
 const cityBaseAreaId = ref('');
@@ -735,6 +816,8 @@ const cityBaseParamStore = reactive({});
 const cityBaseParams = reactive({
   extent: CITY_BASE_DEFAULT_EXTENT,
   roadSep: CITY_BASE_DEFAULT_ROADSEP,
+  pop: CITY_BASE_DEFAULT_POP,
+  era: CITY_BASE_DEFAULT_ERA,
   seed: '',
 });
 const cityBasePrevCount = computed(() => {
@@ -743,7 +826,7 @@ const cityBasePrevCount = computed(() => {
 });
 
 // ===== 城市底稿静态层（2026-12-25 S1=A：底稿底图层，画完锁死）=====
-// 生成时把「街区底 + 宗地屋顶 + 道路」烘成一张离屏位图（bakeCityBaseLayer，一次）；
+// 生成时把“水系 + 街区底 + 宗地屋顶 + 道路”烘成一张离屏位图（bakeCityBaseLayer，一次）；
 // 浏览模式每帧只 drawImage 一次（不逐帧画 118 街区 / 20 道路 / 2200 屋顶，也不保留 cityDoc 数组）；
 // 编辑模式不画它、改画可编辑的 zones/routes（改完指纹不符 → 位图作废回退矢量，下次生成再烘）。
 const CITY_BASE_PX_PER_M = 2;
@@ -819,6 +902,8 @@ function openCityBasePanel() {
   else Object.assign(cityBaseParams, {
     extent: CITY_BASE_DEFAULT_EXTENT,
     roadSep: CITY_BASE_DEFAULT_ROADSEP,
+    pop: CITY_BASE_DEFAULT_POP,
+    era: CITY_BASE_DEFAULT_ERA,
     seed: id,
   });
   cityBaseOpen.value = true;
@@ -827,6 +912,155 @@ function openCityBasePanel() {
 function rollCityBaseSeed() {
   // 6 位随机数字种子（粘贴回输入框即可复现同一座城）
   cityBaseParams.seed = String(Math.floor(Math.random() * 1000000)).padStart(6, '0');
+}
+
+// ===== 地点检索与快速跳转（2026-12-25 问卷 T1=D：POI 必须找得到）=====
+const placeQuery = ref('');
+const placeSearchOpen = ref(false);
+const focusHighlightPoint = ref(null); // {x,y,name,until} 跳转后的光圈高亮（带时限，不进 undo）
+
+const placeMatches = computed(() => {
+  const q = placeQuery.value.trim().toLowerCase();
+  const area = props.areaNode;
+  if (!q || !area) return [];
+  const out = [];
+  const push = (id, name, x, y, kind, kindLabel, priority) => {
+    if (!name || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (!name.toLowerCase().includes(q)) return;
+    out.push({ id, name, x, y, kind, kindLabel, priority, exact: name.toLowerCase() === q });
+  };
+  for (const m of areaMarkers.value) {
+    const isLm = m.source === 'citydoc-landmark';
+    const isPoi = m.source === 'citydoc-poi';
+    push(m.id, m.name, m.x, m.y, m.kind || m.source || 'marker',
+      isLm ? '地标' : (isPoi ? 'POI' : '标记'), isLm ? 1 : (isPoi ? 2 : 3));
+  }
+  for (const t of areaTexts.value) {
+    push(t.id, t.text, t.x, t.y, t.kind || 'text', '地名', 4);
+  }
+  for (const n of areaPlaces.value) {
+    const c = n.coordinate;
+    if (c) push(n.id, n.displayName || n.name, c.x, c.y, n.layer || 'node', '地点', 5);
+  }
+  out.sort((a, b) => (b.exact - a.exact) || (a.priority - b.priority));
+  return out.slice(0, 40);
+});
+
+function jumpToPlace(item) {
+  if (!item) return;
+  const sc = Math.max(1.2, Math.min(3, renderer.getViewTransform().scale || 1));
+  renderer.focusOn(item.x, item.y, sc);
+  focusHighlightPoint.value = { x: item.x, y: item.y, name: item.name, until: Date.now() + 2600 };
+  if (item.kind === 'text' || item.kind === 'ward' || item.kind === 'street' || item.kind === 'city' || item.kind === 'poi-label') {
+    selectedText.value = areaTexts.value.find(t => t.id === item.id) || null;
+    selectedMarker.value = null;
+  } else {
+    selectedMarker.value = areaMarkers.value.find(m => m.id === item.id) || null;
+    selectedText.value = null;
+  }
+  placeSearchOpen.value = false;
+  renderer.requestRender();
+  setTimeout(() => {
+    if (focusHighlightPoint.value && focusHighlightPoint.value.until <= Date.now()) {
+      focusHighlightPoint.value = null;
+      renderer.requestRender();
+    }
+  }, 2700);
+}
+
+function jumpToFirstPlace() {
+  if (placeMatches.value.length) jumpToPlace(placeMatches.value[0]);
+}
+
+// ===== 地点表批量导入导出（2026-12-25 问卷 T2=C）=====
+const pointsIoOpen = ref(false);
+const pointsFileInput = ref(null);
+const pointsIoPreview = ref(null);
+const pointsIoMsg = ref('');
+const pointsIoMsgErr = ref(false);
+const pointsIoCounts = computed(() => ({
+  markers: areaMarkers.value.length,
+  texts: areaTexts.value.length,
+}));
+
+function openPointsIoPanel() {
+  pointsIoOpen.value = true;
+  pointsIoPreview.value = null;
+  pointsIoMsg.value = '';
+}
+
+function downloadPointsText(text, name, mime) {
+  const blob = new Blob([text], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportPoints(kind) {
+  const area = props.areaNode;
+  if (!area) return;
+  const payload = {
+    areaId: area.id,
+    areaName: area.displayName || area.name || '',
+    markers: areaMarkers.value,
+    texts: areaTexts.value,
+  };
+  const stamp = new Date().toISOString().slice(0, 10);
+  const isJson = kind === 'json';
+  const text = isJson ? exportAreaPointsJson(payload) : exportAreaPointsCsv(payload);
+  downloadPointsText(text, `sitian-area-points-${area.id}-${stamp}.${isJson ? 'json' : 'csv'}`,
+    isJson ? 'application/json;charset=utf-8' : 'text/csv;charset=utf-8');
+  pointsIoMsgErr.value = false;
+  pointsIoMsg.value = `已导出 ${payload.markers.length} 标记 + ${payload.texts.length} 文字（${isJson ? 'JSON' : 'CSV'}）`;
+}
+
+function pickPointsFile() {
+  if (pointsFileInput.value) pointsFileInput.value.click();
+}
+
+async function onPointsFileChosen(event) {
+  const file = event.target && event.target.files && event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  pointsIoMsg.value = '';
+  try {
+    const raw = await file.text();
+    const r = parseAreaPoints(raw, { idPrefix: 'imp-' });
+    if (!r.ok) {
+      pointsIoPreview.value = { ok: false, errors: r.errors, counts: r.counts, sample: [] };
+      pointsIoMsgErr.value = true;
+      return;
+    }
+    const sample = r.markers.slice(0, 3).map(m => m.name)
+      .concat(r.texts.slice(0, 3).map(t => t.text));
+    pointsIoPreview.value = { ok: true, errors: [], counts: r.counts, sample, parsed: r };
+    pointsIoMsgErr.value = false;
+  } catch (e) {
+    pointsIoPreview.value = { ok: false, errors: [e && e.message ? e.message : String(e)], counts: { markers: 0, texts: 0 }, sample: [] };
+    pointsIoMsgErr.value = true;
+  }
+}
+
+function confirmPointsImport() {
+  const p = pointsIoPreview.value;
+  if (!p || !p.ok || !p.parsed || store.isReadOnly) return;
+  const area = props.areaNode;
+  if (!area) return;
+  const ok = store.appendAreaPoints(area.id, {
+    markers: p.parsed.markers,
+    texts: p.parsed.texts,
+    label: `导入地点表（${p.parsed.counts.markers} 标记 / ${p.parsed.counts.texts} 文字）`,
+  });
+  pointsIoPreview.value = null;
+  pointsIoMsgErr.value = !ok;
+  pointsIoMsg.value = ok
+    ? `已导入 ${p.parsed.counts.markers} 标记 + ${p.parsed.counts.texts} 文字（一条撤销可撤回）`
+    : '导入失败（未写入）';
 }
 
 function applyCityBase() {
@@ -838,6 +1072,8 @@ function applyCityBase() {
   }
   const extent = Math.max(100, Math.round(Number(cityBaseParams.extent) || CITY_BASE_DEFAULT_EXTENT));
   const roadSep = Math.max(20, Math.round(Number(cityBaseParams.roadSep) || CITY_BASE_DEFAULT_ROADSEP));
+  const pop = Math.min(1, Math.max(0.15, Number(cityBaseParams.pop) || CITY_BASE_DEFAULT_POP));
+  const era = ['stone', 'earth', 'ruin', 'open'].includes(cityBaseParams.era) ? cityBaseParams.era : CITY_BASE_DEFAULT_ERA;
   const seed = String(cityBaseParams.seed || '').trim() || String(area.id || area.name || 'city');
   const prevCity = (store.areaZones[area.id] || []).filter((z) => isCityDocLayer(z));
   if (prevCity.length && !confirm(`将替换上次生成的城市街区（${prevCity.length} 块）与街道（你手画的区域/道路保留），继续吗？`)) return;
@@ -852,15 +1088,18 @@ function applyCityBase() {
       seed,
       extent,
       roadSep,
+      pop,
+      era,
     });
     const out = cityDocToArea(doc, { anchor });
     const ok = store.replaceAreaCityBase(area.id, out);
     if (!ok) { setSettlementMsg('生成城市底稿失败（未写入）', true); return; }
     // 底稿静态层：生成完就烘一次位图锁死（浏览模式只用这张图，不再留 cityDoc 数组）
     bakeCityBase(area.id, doc, anchor);
-    cityBaseParamStore[cityBaseAreaId.value || String(area.id || '')] = { extent, roadSep, seed };
+    cityBaseParamStore[cityBaseAreaId.value || String(area.id || '')] = { extent, roadSep, pop, era, seed };
     cityBaseOpen.value = false;
-    setSettlementMsg(`已生成城市底稿：${out.zones.length} 街区 / ${out.routes.length} 道路 / ${out.markers.length} 标记`);
+    const riverN = ((doc.layers.water && doc.layers.water.rivers) || []).length;
+    setSettlementMsg(`已生成城市底稿：${out.zones.length} 街区 / ${out.routes.length} 道路${riverN ? ` / ${riverN} 条河` : ''} / ${out.markers.length} 地点（含 POI）/ ${out.texts.length} 地名`);
   } catch (e) {
     setSettlementMsg(`生成城市底稿出错：${(e && e.message) || e}`, true);
   } finally {
@@ -992,6 +1231,9 @@ const renderer = useCanvasRenderer(canvas, {
     if (focusHighlightNode.value) {
       drawFocusHighlight(ctx, focusHighlightNode.value);
     }
+
+    // 检索跳转高亮（POI / 地标 / 地名，屏幕恒定圈）
+    if (focusHighlightPoint.value) drawFocusPoint(ctx, focusHighlightPoint.value);
 
     // 绘制校准点
     if (calibrationPoints.value.length > 0) {
@@ -1381,45 +1623,77 @@ function handleCalibrationClick(worldX, worldY) {
 // 🔴 2026-12-23：**不许**逐格半透明 `fillRect(x, y, size+1, size+1)` —— 接缝重叠 1 单位、
 //    globalAlpha 0.85 叠两遍，整片地形亮出一张 14.4 单位的格栅（暮雨：格栅是万恶之源）。
 //    同 CITY 原型 HANDOFF §6.30 的坑；解法同原型 drawRelief：低分辨率小图 → drawImage。
-let _terrainTile = { key: '', hm: null, canvas: null };
+// 2026-12-25 性能：cropPlanetTerrain 已改空间索引 O(可见格)；这里再加“按视口键缓存 tile”——
+// 同机位重绘（脏矩形/选中变化）零裁切、零离屏重建，只有一次 drawImage；来回平移复用最近 6 张瓦片。
+const _terrainTiles = typeof WeakMap === 'function' ? new WeakMap() : null;
+let _terrainTile = { key: '', hm: null, canvas: null, minX: 0, minY: 0, w: 0, h: 0, cells: null };
+const TERRAIN_TILE_LRU = 6;
 
 function drawTerrainBase(ctx, vp) {
-  if (!showTerrainBase.value || !vp || !terrainHeightmap.value) return;
-  const r = cropPlanetTerrain(terrainHeightmap.value, vp, { padding: 1 });
-  if (!r.cells.length) return;
-  const size = r.spacing;
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const c of r.cells) {
-    if (c.x < minX) minX = c.x;
-    if (c.y < minY) minY = c.y;
-    if (c.x > maxX) maxX = c.x;
-    if (c.y > maxY) maxY = c.y;
+  const hm = terrainHeightmap.value;
+  if (!showTerrainBase.value || !vp || !hm) return;
+  const pad = 1;
+  const size = hm.grid && hm.grid.spacing;
+  // 视口键先按 spacing 量化：同机位轻微抖动不触发裁切
+  const vkey = size > 0
+    ? Math.floor((vp.minX - pad) / size) + ',' + Math.floor((vp.minY - pad) / size) + ','
+      + Math.ceil((vp.maxX + pad) / size) + ',' + Math.ceil((vp.maxY + pad) / size)
+    : '';
+  let cached = _terrainTile.hm === hm && _terrainTile.key === vkey ? _terrainTile : null;
+  let r = null;
+  if (!cached) {
+    r = cropPlanetTerrain(hm, vp, { padding: pad });
+    if (!r.cells.length) return;
+    const tileMap = _terrainTiles ? (_terrainTiles.get(hm) || (() => {
+      const m = new Map(); _terrainTiles.set(hm, m); return m;
+    })()) : null;
+    const hit = tileMap && tileMap.get(vkey);
+    if (hit) {
+      tileMap.delete(vkey); tileMap.set(vkey, hit); // LRU 提最近
+      cached = hit;
+    } else {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const c of r.cells) {
+        if (c.x < minX) minX = c.x;
+        if (c.y < minY) minY = c.y;
+        if (c.x > maxX) maxX = c.x;
+        if (c.y > maxY) maxY = c.y;
+      }
+      const cols = Math.max(1, Math.round((maxX - minX) / size) + 1);
+      const rows = Math.max(1, Math.round((maxY - minY) / size) + 1);
+      cached = { key: vkey, hm, cells: r.cells, minX, minY, w: cols * size, h: rows * size, canvas: null, cols, rows };
+      if (tileMap) {
+        tileMap.set(vkey, cached);
+        while (tileMap.size > TERRAIN_TILE_LRU) tileMap.delete(tileMap.keys().next().value);
+      }
+    }
+    _terrainTile = cached;
   }
-  const cols = Math.max(1, Math.round((maxX - minX) / size) + 1);
-  const rows = Math.max(1, Math.round((maxY - minY) / size) + 1);
-  const key = minX + ',' + minY + ',' + cols + 'x' + rows;
   ctx.save();
   ctx.globalAlpha = 0.85;
   try {
-    if (_terrainTile.key !== key || _terrainTile.hm !== terrainHeightmap.value || !_terrainTile.canvas) {
+    if (!cached.canvas) {
+      const cols = cached.cols, rows = cached.rows;
       const off = document.createElement('canvas');
       off.width = cols;
       off.height = rows;
       const octx = off.getContext('2d');
-      for (const c of r.cells) {
-        const ix = Math.round((c.x - minX) / size);
-        const iy = Math.round((c.y - minY) / size);
-        if (ix < 0 || iy < 0 || ix >= cols || iy >= rows) continue;
+      for (const c of cached.cells) {
+        const ix = Math.round((c.x - cached.minX) / size);
+        const iy = Math.round((c.y - cached.minY) / size);
+        if (ix < 0 || iy < 0 || ix >= cached.cols || iy >= cached.rows) continue;
         octx.fillStyle = c.color;
         octx.fillRect(ix, iy, 1, 1);
       }
-      _terrainTile = { key, hm: terrainHeightmap.value, canvas: off };
+      cached.canvas = off;
+      cached.cells = null; // 烘完释放单元数组
     }
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(_terrainTile.canvas, minX, minY, cols * size, rows * size);
+    ctx.drawImage(cached.canvas, cached.minX, cached.minY, cached.w, cached.h);
   } catch (_) {
     // 假 ctx（探针没有 document.createElement('canvas')/drawImage）：退回逐格、不重叠
-    for (const c of r.cells) {
+    const cells = cached.cells || (r && r.cells) || [];
+    for (const c of cells) {
       ctx.fillStyle = c.color;
       ctx.fillRect(c.x, c.y, c.size, c.size);
     }
@@ -1653,6 +1927,23 @@ function drawNodes(ctx, vp) {
   });
 }
 
+function drawFocusPoint(ctx, fp) {
+  const sc = Math.max(0.01, renderer.viewTransform.scale || 0.01);
+  const r = 22 / sc;
+  ctx.save();
+  ctx.strokeStyle = '#fde047';
+  ctx.lineWidth = 3 / sc;
+  ctx.beginPath();
+  ctx.arc(fp.x, fp.y, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+  ctx.lineWidth = 1.5 / sc;
+  ctx.beginPath();
+  ctx.arc(fp.x, fp.y, r * 1.45, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawZones(ctx, vp) {
   const zones = areaZones.value;
   const fast = renderer.isFastMode();
@@ -1801,26 +2092,38 @@ function drawRoutes(ctx, vp) {
 function drawMarkers(ctx, vp) {
   const markers = areaMarkers.value;
   const fast = renderer.isFastMode(); // 批次C2：拖拽中 emoji 字形退化为色点
+  // 2026-12-25 浏览模式 LOD：POI 数百个，全画黑底圆标会糊成一片 ——
+  //   城市全景（sc<1.6）：POI 只画淡色小点做密度肌理，重点地标画完整图标；
+  //   放大到 sc≥1.6 才画 POI 图标、sc≥2.2 才画 POI 名字。数据始终全量在容器里，可检索/跳转/导出。
+  const browse = !editMode.value;
+  const sc = renderer.viewTransform.scale || 1;
+  const poiDot = browse && sc < 1.6;
+  const hidePoiName = browse && sc < 2.2;
+  const overview = browse && sc < 0.55;
+  let lmLabelIdx = 0;
   markers.forEach(marker => {
     const x = marker.x;
     const y = marker.y;
     if (!pointInViewport(x, y, vp, 80)) return;
+    const isPoi = marker.source === 'citydoc-poi';
 
-    if (fast) {
-      ctx.fillStyle = '#FFD700';
+    if (fast || (poiDot && isPoi) || (overview && marker.source === 'citydoc-landmark')) {
+      ctx.fillStyle = fast ? '#FFD700'
+        : (isPoi ? 'rgba(241,196,15,0.65)' : '#fde047');
       ctx.beginPath();
-      ctx.arc(x, y, 5, 0, Math.PI * 2);
+      ctx.arc(x, y, fast ? 5 : (overview && !isPoi ? 3.6 : 2.2), 0, Math.PI * 2);
       ctx.fill();
       return;
     }
 
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+    // 浏览模式不用半透明黑大圆盘（几十个连成黑斑）；只给图标一点暗底衬保证白线条可读
+    ctx.fillStyle = browse ? 'rgba(15, 23, 42, 0.38)' : 'rgba(0, 0, 0, 0.5)';
     ctx.beginPath();
-    ctx.arc(x, y, 14, 0, Math.PI * 2);
+    ctx.arc(x, y, browse ? 10 : 14, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = '#FFFFFF';
-    drawIconOrEmoji(ctx, marker.icon || 'map-pin', x, y, 16, '#FFFFFF');
+    drawIconOrEmoji(ctx, marker.icon || 'map-pin', x, y, browse ? 12 : 16, '#FFFFFF');
 
     // 2026-12-23 选中高亮：外圈虚环（屏幕宽度恒定）
     if (selectedMarker.value?.id === marker.id) {
@@ -1835,7 +2138,9 @@ function drawMarkers(ctx, vp) {
       ctx.restore();
     }
 
-    if (marker.name) {
+    // 低缩放只给前 8 个重点地标标名字，避免城名/坊名/地标名互相压死
+    const showLmName = marker.source === 'citydoc-landmark' ? (lmLabelIdx++ < 8 || sc >= 0.8) : true;
+    if (marker.name && !(hidePoiName && isPoi) && showLmName) {
       drawStyledLabel(ctx, marker.name, x, y + 22, getPreset('building'), {
         align: 'center',
         baseline: 'top',
@@ -1848,10 +2153,14 @@ function drawMarkers(ctx, vp) {
 function drawTexts(ctx, vp) {
   const texts = areaTexts.value;
   const fast = renderer.isFastMode(); // 批次C2：拖拽中跳过描边（3 倍文字成本），保留正文
+  const browse = !editMode.value;
+  const sc = renderer.viewTransform.scale || 1;
   texts.forEach(label => {
     const x = label.x;
     const y = label.y;
     if (!pointInViewport(x, y, vp, 300)) return; // margin 覆盖长文本
+    // 浏览模式地名 LOD：POI 小字只在放大时画，避免城市全景文字糊死
+    if (browse && label.kind === 'poi' && sc < 2.0) return;
     // P0-2：浮动文本走 custom 预设（与行星地图一致），单条 color/fontSize 作为覆盖
     const preset = getPreset(label.presetKey || 'custom');
     const style = {
@@ -3213,6 +3522,28 @@ defineExpose({ canvas, renderer });
 .citybase-float .cb-warn { color: #fca5a5; line-height: 1.6; }
 .citybase-float .cb-actions { display: flex; gap: 8px; }
 .citybase-float .cb-note { opacity: 0.6; font-size: 11px; line-height: 1.6; }
+.place-search-input {
+  width: 152px;
+  padding: 5px 8px;
+  background: var(--btn-bg, #1e293b);
+  color: var(--text-primary, #e2e8f0);
+  border: 1px solid var(--nav-border, #475569);
+  border-radius: var(--radius-sm, 4px);
+  font-size: 12px;
+}
+.place-search-pop { top: 118px; width: min(380px, calc(100vw - 96px)); }
+.place-search-list { display: flex; flex-direction: column; gap: 2px; max-height: 280px; overflow-y: auto; }
+.place-search-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 5px 8px; text-align: left;
+  background: transparent; border: 1px solid transparent; border-radius: 4px;
+  color: #e2e8f0; font-size: 12px; cursor: pointer;
+}
+.place-search-item:hover { background: #334155; border-color: #475569; }
+.place-search-item .ps-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place-search-item .ps-kind { flex-shrink: 0; opacity: 0.65; font-size: 11px; }
+.citybase-float .hidden-file-input { display: none; }
+.citybase-float code { color: #fcd34d; font-size: 11px; }
 
 /* 与行星地图同款按钮基底（批次D4：此前缺失导致编辑入口退化为浏览器默认按钮样式） */
 .adopt-btn {
