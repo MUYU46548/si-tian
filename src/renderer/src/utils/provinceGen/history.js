@@ -94,6 +94,9 @@ function makeEvent(type, actors, from, to, title) {
  * @param {number} [o.eraSpan=200] 每个时代的跨度（年）
  * @param {number} [o.era0Start] 第一个时代起年（已有剧本年代；不改用户已填的起点）
  * @param {number} [o.era0End] 第一个时代终年
+ * @param {number} [o.newPolitiesPerEra=1] 每代最多新生几个正常势力（0–8；0 = 不新增）
+ * @param {number} [o.rebelFactionsPerEra=2] 每代最多新爆发几支隐藏叛军（0–12；0 = 关）
+ * @param {number} [o.rebelCaptureMax=2] 每支叛军最多占领几省（1–8）
  * @param {number} [o.seed=7]
  * @param {{next:()=>number}} [o.rng]
  * @param {string[]} [o.newPolityNames] 新势力名字池（按序取；不够时回落“新势力 N”）
@@ -117,6 +120,9 @@ export function buildHistoryEras(o = {}) {
 
   const N = clampInt(Number(o.eras) === undefined ? HISTORY_DEFAULTS.eras : Number(o.eras), 1, 6);
   const span = Math.max(1, Math.trunc(Number(o.eraSpan) || HISTORY_DEFAULTS.eraSpan));
+  const newPerEraRaw = (o.newPolitiesPerEra === undefined || o.newPolitiesPerEra === null || o.newPolitiesPerEra === '')
+    ? HISTORY_DEFAULTS.newPolitiesPerEra : Number(o.newPolitiesPerEra);
+  const newPerEra = clampInt(Number.isFinite(newPerEraRaw) ? newPerEraRaw : HISTORY_DEFAULTS.newPolitiesPerEra, 0, 8);
   const start0 = Number.isFinite(Number(o.era0Start)) ? Number(o.era0Start) : HISTORY_DEFAULTS.eraStart;
   const end0raw = Number.isFinite(Number(o.era0End)) ? Number(o.era0End) : start0 + span;
   const end0 = end0raw > start0 ? end0raw : start0 + span;
@@ -353,7 +359,7 @@ export function buildHistoryEras(o = {}) {
 
     // ── 新势力诞生（非首代、每代至多 newPolitiesPerEra）：从大国割出一小块──
     //   首代是“世界初态”，不做分裂（否则初态就没有可回放的基线事件了）。
-    if (k >= 1) for (let n = 0; n < HISTORY_DEFAULTS.newPolitiesPerEra; n++) {
+    if (k >= 1) for (let n = 0; n < newPerEra; n++) {
       const donors = [];
       for (let i = 0; i < pols.length; i++) {
         if (!hidden[i] && alive[i] && sizes[i] >= 4) donors.push(i);

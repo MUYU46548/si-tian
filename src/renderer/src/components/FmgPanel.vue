@@ -88,6 +88,19 @@
       <div class="fmg-adv-note">只作用于“生成省（cells）”；上面的模板 / 陆地 / 崎岖度属于“应用所选（FMG 模板地形）”。默认值原样，点“生成省（cells）”仍是一键出图。</div>
     </details>
 
+    <!-- 2026-12-26：历史层参数（之前 newPolitiesPerEra 写死 1，eras / eraSpan 没进面板） -->
+    <details class="fmg-adv" data-testid="fmg-history">
+      <summary>历史剧本（{{ HIST_FIELDS.length }} 项）</summary>
+      <div class="fmg-adv-grid">
+        <label v-for="f in HIST_FIELDS" :key="f.key" class="fmg-adv-row" :title="f.hint">
+          <span class="fmg-adv-label">{{ f.label }}</span>
+          <input class="fmg-adv-input" type="number" :min="f.min" :max="f.max" :step="f.step"
+                 v-model.number="histExtra[f.key]" :data-testid="'fmg-hist-' + f.key" />
+        </label>
+      </div>
+      <div class="fmg-adv-note">作用于“生成省（cells）”时顺手生成的多时代剧本（同一条 undo）。默认值即原来的历史层默认。</div>
+    </details>
+
     <label class="fmg-check" title="重生成时把已手绘的高度按图幅相对位置搬到新图（换种子则不保留）。关掉 = 手绘全部丢弃。">
       <input type="checkbox" v-model="keepHandEdits" data-testid="fmg-keep-hand" />
       重生成保留手绘地形
@@ -145,6 +158,7 @@ import { useGeodataStore } from '../store/geodata';
 // 默认省数按地图面积给（2026-11-29 用户：不做 EU5 超碎地块，EU4 密度够看）
 import { cellsDefaultsForSize } from '../utils/cellsDensity';
 import { CELLS_GEN_DEFAULTS, GEN_PARAM_META } from '../utils/provinceGen/genDefaults';
+import { HISTORY_DEFAULTS } from '../utils/provinceGen/history';
 import { TEMPLATE_IDS, HEIGHT_TEMPLATES } from '../utils/fmg/templates';
 import { drawHeightThumb } from '../utils/heightThumb';
 
@@ -182,6 +196,16 @@ for (const m of ADV_META) {
 }
 const cellsExtra = reactive({});
 for (const m of ADV_META) cellsExtra[m.key] = m.auto ? '' : CELLS_GEN_DEFAULTS[m.key];
+// 2026-12-26：历史层参数（默认值直接取 HISTORY_DEFAULTS，避免和 history.js 双源漂移）。
+const HIST_FIELDS = [
+  { key: 'eras', label: '时代数', min: 1, max: 6, step: 1, hint: '1–6 个时代；默认 3' },
+  { key: 'eraSpan', label: '每代年数', min: 20, max: 2000, step: 10, hint: '每个时代跨度（年）；默认 200' },
+  { key: 'newPolitiesPerEra', label: '每代新势力', min: 0, max: 8, step: 1, hint: '每代最多新生几个正常势力；0 = 不新增（默认 1）' },
+  { key: 'rebelFactionsPerEra', label: '每代叛军', min: 0, max: 12, step: 1, hint: '每代最多新爆发几支隐藏叛军；0 = 关（默认 2）' },
+  { key: 'rebelCaptureMax', label: '叛军占省上限', min: 1, max: 8, step: 1, hint: '每支叛军最多占领几省（默认 2）' },
+];
+const histExtra = reactive({});
+for (const f of HIST_FIELDS) histExtra[f.key] = HISTORY_DEFAULTS[f.key];
 const keepHandEdits = ref(true);
 const candidates = ref([]);
 const selected = ref(0);
@@ -286,6 +310,13 @@ function generateCells() {
         const n = Number(v);
         if (Number.isFinite(n)) extra[m.key] = n;
       }
+      const hist = {};
+      for (const f of HIST_FIELDS) {
+        const v = histExtra[f.key];
+        if (v === '' || v == null) continue;
+        const n = Number(v);
+        if (Number.isFinite(n)) hist[f.key] = n;
+      }
       const provinces = cellsExtra.provinces === '' || cellsExtra.provinces == null
         ? defaults.provinces : Number(cellsExtra.provinces);
       const polities = cellsExtra.polities === '' || cellsExtra.polities == null
@@ -302,6 +333,7 @@ function generateCells() {
         cellsPerProvince: params.cellsPerProvince,
         mapScope: params.mapScope,
         ...extra,
+        ...hist,
       });
     } catch (err) {
       r = { ok: false, message: `生成失败：${(err && err.message) || err}` };

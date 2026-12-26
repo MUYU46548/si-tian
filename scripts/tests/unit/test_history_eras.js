@@ -336,6 +336,17 @@ async function main() {
     return `原始灭亡 ${deadInit.length} / 存活 ${lastOwners.size}`;
   });
 
+  check('h10 每代新势力数可调：newPolitiesPerEra 2 比默认 1 多出生 / 0 关闭', () => {
+    const totalNew = (o) => o.eras.reduce((a, e) => a + (Number(e && e.stats && e.stats.newPolities) || 0), 0);
+    const n1 = totalNew(H.buildHistoryEras(baseArgs()));
+    const n2 = totalNew(H.buildHistoryEras({ ...baseArgs(), newPolitiesPerEra: 2 }));
+    const n0 = totalNew(H.buildHistoryEras({ ...baseArgs(), newPolitiesPerEra: 0 }));
+    assert(n1 >= 1, `默认应至少有 1 个新势力，实际 ${n1}`);
+    assert(n2 > n1, `newPolitiesPerEra=2 没多生新势力：${n1} → ${n2}`);
+    assert(n0 === 0, `newPolitiesPerEra=0 仍有 ${n0} 个新势力`);
+    return `默认=${n1} / 2=${n2} / 0=${n0}`;
+  });
+
   // ── 源码闸门：store 接线（生成链必须真的调、真的写进同一条 undo）────────────
   const readStore = () => fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'store', 'geodataModules', 'scenarioEditing.js'), 'utf8').replace(/\r\n/g, '\n');
   const genSeg = () => {
@@ -358,6 +369,7 @@ async function main() {
     assert(/applyScenarioMap\(beforeScMap\)/.test(seg) && /applyScenarioMap\(afterScMap\)/.test(seg),
       '多时代剧本没进同一条 undo/redo（撤销会残留空时代）');
     assert(/opts\.eras/.test(seg) && /HISTORY_DEFAULTS\.eraSpan/.test(seg), 'eras / eraSpan 参数没接');
+    assert(/newPolitiesPerEra/.test(seg), 'newPolitiesPerEra 没接进 buildHistoryEras');
     return '默认 3 时代 · 多剧本同 undo · 事件两本账都写';
   });
 
