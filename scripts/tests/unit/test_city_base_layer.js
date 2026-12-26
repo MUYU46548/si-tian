@@ -155,7 +155,8 @@ async function main() {
       if (!byBlock.has(p.blockId)) byBlock.set(p.blockId, []);
       byBlock.get(p.blockId).push(p);
     }
-    let total = 0, sliced = 0, dropped = 0, overlap = 0;
+    let total = 0, sliced = 0, dropped = 0, overlap = 0, maxSkew = 0;
+    const angleOf = (poly, le) => Math.atan2(poly[(le.i + 1) % poly.length][1] - poly[le.i][1], poly[(le.i + 1) % poly.length][0] - poly[le.i][0]);
     const countRoof = (raw) => {
       total++;
       if (P.corridorOverlap(raw, cor) > 0.03) overlap++;
@@ -169,16 +170,24 @@ async function main() {
       if (b.palace) continue;
       const dens = Number.isFinite(b.dens) ? b.dens : 0.6;
       const gap = (dens > 0.62 ? 0.7 : dens > 0.32 ? 0.8 : 0.9) * S;
+      const leB = P.longestEdge(b.poly);
+      const aB = angleOf(b.poly, leB);
       for (const p of byBlock.get(b.id) || []) {
         const raw = P.lotRoofRect(p.poly, gap);
-        if (raw) countRoof(raw);
+        if (!raw) continue;
+        countRoof(raw);
+        const leR = P.longestEdge(raw);
+        let dv = Math.abs(((angleOf(raw, leR) - aB) * 180 / Math.PI) % 90);
+        if (dv > 45) dv = 90 - dv;
+        if (dv > maxSkew) maxSkew = dv;
       }
     }
     assert(total > 100, `样例文档应有成规模屋顶，实际 ${total}`);
     assert(overlap === 0, `生成期屋顶就不应压路廊，实际 ${overlap} 栋`);
     assert(sliced === 0, `渲染层不应再把任何屋顶切成残缺多边形，实际 ${sliced} 栋`);
     assert(dropped === 0, `渲染层不应再丢弃任何屋顶，实际 ${dropped} 栋`);
-    return `屋顶 ${total} 栋全部完整（不切 0 / 不丢 0 / 压路廊 0）`;
+    assert(maxSkew < 5, `屋顶朝向应与街区对齐（不盖歪），最大偏离 ${maxSkew.toFixed(1)}°`);
+    return `屋顶 ${total} 栋全部完整（不切 0 / 不丢 0 / 压路廊 0 / 最大歪斜 ${maxSkew.toFixed(1)}°）`;
   });
 
   const pass = results.filter((r) => r.ok).length;

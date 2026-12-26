@@ -2424,20 +2424,47 @@ export function generateProtoCity(input = {}) {
     const gapPx = dens > 0.62 ? 0.7 : dens > 0.32 ? 0.8 : 0.9;
     let seq = 0;
     for (const lot of lots) {
-      // 宗地先让开路面（路廊=路面+2.5px 净空）：未压路的宗地原样保留；压路的宗地裁掉路面内部分。
+      // 房子不歪也不切：默认宗地/屋顶原样保留；压到路廊的宗地，在「原屋顶朝向」的坐标系里把
+      // 原屋顶裁出路面后的剩余块取外接矩形、等比收到完全离开路廊，再把这块矩形反推成宗地存盘。
+      // 这样屋顶仍沿街对齐（不会因斜切边被转歪），且每个宗地都能留下完整的矩形屋顶。
       let lotP = lot.poly;
-      const clippedLot = clipPolyOutOfCorridor(lotP, corridorPx, { passes: 16, eps: 0.04 });
-      if (!clippedLot || clippedLot.length < 3 || polyArea(clippedLot) < 12) continue;
-      lotP = clippedLot;
-      // 裁后非矩形宗地的外接屋顶矩形偶有尖角再戳进路廊：把宗地绕中心等比收一点（屋顶始终完整矩形）
       let roof0 = lotRoofRect(lotP, gapPx);
-      for (let k = 0; k < 6 && roof0 && corridorOverlap(roof0, corridorPx) > 0.03; k++) {
-        let sx = 0, sy = 0;
-        for (const p of lotP) { sx += p[0] / lotP.length; sy += p[1] / lotP.length; }
-        lotP = lotP.map((p) => [sx + (p[0] - sx) * 0.9, sy + (p[1] - sy) * 0.9]);
+      if (!roof0) continue;
+      if (corridorOverlap(roof0, corridorPx) > 0.03) {
+        const le = longestEdgePx(roof0);
+        const pa = roof0[le.i], pb = roof0[(le.i + 1) % 4];
+        let ux = pb[0] - pa[0], uy = pb[1] - pa[1];
+        const vL = Math.hypot(ux, uy) || 1; ux /= vL; uy /= vL;
+        const nx = -uy, ny = ux;
+        const clearRoof = clipPolyOutOfCorridor(roof0, corridorPx, { passes: 12, eps: 0.04 });
+        if (!clearRoof || clearRoof.length < 3) continue;
+        let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+        for (const q of clearRoof) {
+          const du = q[0] * ux + q[1] * uy, dv = q[0] * nx + q[1] * ny;
+          if (du < u0) u0 = du; if (du > u1) u1 = du;
+          if (dv < v0) v0 = dv; if (dv > v1) v1 = dv;
+        }
+        let cu = (u0 + u1) / 2, cv = (v0 + v1) / 2, hu = (u1 - u0) / 2, hv = (v1 - v0) / 2;
+        let fitted = null;
+        for (let k = 0; k < 8; k++) {
+          if (hu * 2 < 2.0 || hv * 2 < 2.0) break;
+          const Puv = (u, v) => [u * ux + v * nx, u * uy + v * ny];
+          const rect = [Puv(cu - hu, cv - hv), Puv(cu + hu, cv - hv), Puv(cu + hu, cv + hv), Puv(cu - hu, cv + hv)];
+          if (corridorOverlap(rect, corridorPx) <= 0.03 && polyArea(rect) >= 8) { fitted = { rect, cu, cv, hu, hv }; break; }
+          hu *= 0.88; hv *= 0.88;
+        }
+        if (!fitted) continue;
+        // 反推宗地矩形：renderer 用 lotRoofRect(宗地, gap) 现算屋顶，四边各加回 gap 即还原成 fitted.rect
+        const lu = fitted.hu + gapPx, lv = fitted.hv + gapPx;
+        const Puv = (u, v) => [u * ux + v * nx, u * uy + v * ny];
+        lotP = [
+          Puv(fitted.cu - lu, fitted.cv - lv), Puv(fitted.cu + lu, fitted.cv - lv),
+          Puv(fitted.cu + lu, fitted.cv + lv), Puv(fitted.cu - lu, fitted.cv + lv),
+        ];
         roof0 = lotRoofRect(lotP, gapPx);
+        if (!roof0 || corridorOverlap(roof0, corridorPx) > 0.03 || polyArea(roof0) < 8) continue;
       }
-      if (!roof0 || corridorOverlap(roof0, corridorPx) > 0.03 || polyArea(roof0) < 8) continue;
+      if (polyArea(roof0) < 8) continue;
       let lx = 0, ly = 0;
       for (const p of lotP) { lx += p[0] / lotP.length; ly += p[1] / lotP.length; }
       if (isWetPx(lx, ly) || wetPoly(lotP)) continue;
