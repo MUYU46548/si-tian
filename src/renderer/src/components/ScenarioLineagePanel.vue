@@ -144,7 +144,18 @@
                         :data-testid="`slp-cymulti-${r.pid}`">×{{ r.eventCount }}</span>
                   <span class="slp-eff" :data-testid="`slp-cyeff-${r.pid}`">{{ formatDate(r) }}</span>
                 </td>
-                <td><span :data-testid="`slp-cynote-${r.pid}`">{{ r.note || '—' }}</span></td>
+                <td>
+                  <!-- 2026-12-27：原因 / 叙述可编辑（留空 = 清除；未显式行写入时按当前显示日期固化） -->
+                  <input class="slp-input slp-noteinput" type="text" maxlength="200"
+                         :value="noteDraftOf(r)"
+                         :placeholder="r.explicit ? '' : '—'"
+                         :title="r.explicit ? '易主原因 / 叙述（留空 = 清除；可 Ctrl+Z 撤回）' : '填写原因 / 叙述（保存时把当前显示日期固化为显式；可 Ctrl+Z 撤回）'"
+                         :aria-label="`${r.name} 易主原因 / 叙述`"
+                         :data-testid="`slp-cynote-${r.pid}`"
+                         @input="onNoteInput(r, $event)"
+                         @change="onNoteChange(r, $event)"
+                         @keydown.enter.prevent="$event.target.blur()" />
+                </td>
                 <td>
                   <button v-if="r.explicit" class="slp-mini" title="清除显式值，回到自动推算"
                           :data-testid="`slp-cyclear-${r.pid}`"
@@ -235,6 +246,8 @@ const emit = defineEmits([
   'close', 'set-polity-lineage',
   // 单省整列表替换（月日精度：一个省一条命令，支持同省多条事件）
   'set-change-date', 'set-change-dates-bulk',
+  // 易主原因 / 叙述（2026-12-27）：按当前显示日期写 note；一条 undo
+  'set-change-note',
   // 账本年表联动（2026-12-25）：纯视图/选中态，不写数据
   'jump-chronicle',
   'reject',
@@ -280,6 +293,8 @@ const bulkM = ref('');
 const bulkD = ref('');
 /** 编辑中的草稿（pid → {y,m,d}）：提交后由 watch 清掉，重渲染即回到库里真值 */
 const drafts = ref({});
+/** 原因 / 叙述的编辑草稿（pid → 文本）；提交后清掉，失败也回到库里真值 */
+const noteDrafts = ref({});
 
 const eraList = computed(() => props.timeline.scenarios.map((_, k) => k));
 
@@ -402,6 +417,41 @@ function onDateChange(row, field, ev) {
   });
 }
 
+/** 原因 / 叙述输入框显示值：有草稿用草稿，否则用库里真值 */
+function noteDraftOf(row) {
+  const dft = noteDrafts.value[row.pid];
+  return dft !== undefined ? dft : (row.note || '');
+}
+
+function onNoteInput(row, ev) {
+  const raw = ev && ev.target ? ev.target.value : '';
+  noteDrafts.value = { ...noteDrafts.value, [row.pid]: raw };
+}
+
+/** 失焦 / 回车（Enter 会先 blur 再触发 change）：把去首尾空白的 note 交给 store（留空 = 清除） */
+function onNoteChange(row, ev) {
+  const raw = ev && ev.target ? ev.target.value : '';
+  const note = String(raw || '').trim();
+  if (note === (row.note || '')) {
+    const { [row.pid]: _, ...rest } = noteDrafts.value;
+    noteDrafts.value = rest;
+    return;
+  }
+  noteDrafts.value = { ...noteDrafts.value, [row.pid]: raw };
+  emit('set-change-note', {
+    scenarioId: row.scenarioId,
+    provinceId: row.pid,
+    target: { y: row.y, m: row.m, d: row.d, owner: row.owner },
+    note,
+    // 提交后无论成功失败都清草稿：成功 → 库里是新值；失败 → 输入框退回库里真值
+    done: () => {
+      if (noteDrafts.value[row.pid] === undefined) return;
+      const { [row.pid]: _, ...rest } = noteDrafts.value;
+      noteDrafts.value = rest;
+    },
+  });
+}
+
 const explicitCount = computed(() => yearRows.value.filter((r) => r.explicit).length);
 /** 事件条数（同省多次易主时 > 省数）—— 体检口径与切片对话框一致 */
 const eventTotal = computed(() => (props.timeline.eraChg?.[props.currentEra]?.events || []).length
@@ -516,6 +566,7 @@ const multiText = computed(() => {
 
 .slp-body { overflow-y: auto; padding: 10px 14px; flex: 1; }
 .slp-note { margin: 0 0 10px; font-size: 11px; color: #94a3b8; line-height: 1.6; }
+.slp-noteinput { width: 100%; min-width: 120px; }
 .slp-empty { padding: 24px; text-align: center; color: #64748b; }
 
 /* 日期录入进度 + 批量条（2026-10-02） */

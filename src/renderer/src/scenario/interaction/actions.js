@@ -269,6 +269,30 @@ function onSetChangeDate({ scenarioId, provinceId, date, done }) {
   }
 }
 
+/**
+ * 单省易主事件的原因 / 叙述（面板原因列，2026-12-27）——
+ * 一条 undo；空 note = 清除该条原因；自动推算行写入时由 store 固化为显式事件。
+ */
+function onSetChangeEventNote({ scenarioId, provinceId, target, note, done }) {
+  try {
+    if (store.isReadOnly) {
+      statusMsg(`只读：${store.readOnlyReason || '未打开项目'} —— 易主原因未写入`);
+      return;
+    }
+    const r = store.setChangeEventNote(scenarioId, provinceId, target, note);
+    if (!r || r.success === false) {
+      statusMsg(`易主原因未写入：${r?.reason || '未知原因'}`);
+      return;
+    }
+    if (r.noop) statusMsg('易主原因没有变化');
+    else if (!r.note) statusMsg('已清除该易主事件的原因 / 叙述（可 Ctrl+Z 撤回）');
+    else statusMsg(`${r.created ? '已固化该日并' : ''}写入易主原因（可 Ctrl+Z 撤回）`);
+    render();
+  } finally {
+    if (typeof done === 'function') done();
+  }
+}
+
 // ⚠️ `tlPlayT` 在模块顶部声明（时间轴区域）—— 播放环与 watch 都要用，别在这里再 let 一次（重复声明会静默遮蔽）
 function tlFrame(t) {
   const dt = Math.min(64, t - st.tlLastT);
@@ -474,5 +498,5 @@ function commitRiverErase() {
   return res;
 }
 
-  return { exportPNG, createNewScenario, createNextEraFromSelected, saveEditScenario, onSetChangeDate, tlFrame, placeSmartBurg, saveBurgEditor, commitOwnerStroke, commitRiverErase };
+  return { exportPNG, createNewScenario, createNextEraFromSelected, saveEditScenario, onSetChangeDate, onSetChangeEventNote, tlFrame, placeSmartBurg, saveBurgEditor, commitOwnerStroke, commitRiverErase };
 }

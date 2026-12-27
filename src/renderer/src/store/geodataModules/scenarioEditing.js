@@ -1704,7 +1704,10 @@ export function createScenarioEditingModule(ctx) {
    */
   function eventsOf(scenario, provinceId) {
     const raw = scenario?.changeEvents?.[provinceId];
-    return Array.isArray(raw) ? raw.map(e => ({ y: e.y, m: e.m ?? null, d: e.d ?? null, owner: e.owner ?? null })) : [];
+    return Array.isArray(raw) ? raw.map(e => {
+      const note = (e && typeof e.note === 'string') ? e.note.trim() : '';
+      return { y: e.y, m: e.m ?? null, d: e.d ?? null, owner: e.owner ?? null, ...(note ? { note } : {}) };
+    }) : [];
   }
 
   /** 把事件列表塞回剧本（空数组 = 删键，不留空壳） */
@@ -1818,6 +1821,11 @@ export function createScenarioEditingModule(ctx) {
       for (const c of changes) {
         // ⚠️ 必须逐条把新 id 记进 `ids`：`makeEventId` 是按"已用集合大小"递增的，
         //    一次性 map 会让这一笔的每个省拿到**同一个 id**（形状不报错、审计时才露馅）。
+        // 2026-12-27：同日重涂归属时保留原事件的原因/叙述（note），不让一次日期修正抹掉它。
+        const oldList = Array.isArray(beforeChangeEvents[c.provinceId]) ? beforeChangeEvents[c.provinceId] : [];
+        const oldAt = findEventIndex(oldList, date);
+        const oldNote = oldAt >= 0 && oldList[oldAt] && typeof oldList[oldAt].note === 'string'
+          ? oldList[oldAt].note.trim() : '';
         const ev = makeOwnerChanged({
           worldId: base.worldId,
           epochId,
@@ -1830,6 +1838,7 @@ export function createScenarioEditingModule(ctx) {
           provenance,
           calendar: base.calendar,
           existingIds: ids,
+          ...(oldNote ? { note: oldNote } : {}),
         });
         ids.add(ev.id);
         events.push(ev);
@@ -1848,7 +1857,8 @@ export function createScenarioEditingModule(ctx) {
       if (date) {
         const list = Array.isArray(nextChangeEvents[pid]) ? nextChangeEvents[pid].map((e) => ({ ...e })) : [];
         const at = findEventIndex(list, date);
-        const rec = { y: date.y, m: date.m, d: date.d, owner: cleared ? null : c.toPolityId };
+        const oldNote = at >= 0 && list[at] && typeof list[at].note === 'string' ? list[at].note.trim() : '';
+        const rec = { y: date.y, m: date.m, d: date.d, owner: cleared ? null : c.toPolityId, ...(oldNote ? { note: oldNote } : {}) };
         if (at >= 0) list[at] = rec; else list.push(rec);
         list.sort(cmpDate);
         putEvents(nextChangeEvents, pid, list);
@@ -2562,8 +2572,10 @@ export function createScenarioEditingModule(ctx) {
       const chk = checkDateInEra(scenario, n);
       if (!chk.ok) return { success: false, reason: chk.reason };
       const owner = (raw && raw.owner !== undefined && raw.owner !== null) ? String(raw.owner) : null;
+      // 2026-12-27：保留事件里的原因/叙述（note）；空/非字符串不落字段。
+      const note = (raw && typeof raw.note === 'string') ? raw.note.trim() : '';
       const at = findEventIndex(cleaned, n);
-      const rec = { y: n.y, m: n.m, d: n.d, owner };
+      const rec = { y: n.y, m: n.m, d: n.d, owner, ...(note ? { note } : {}) };
       if (at >= 0) cleaned[at] = rec; else cleaned.push(rec);
     }
     cleaned.sort(cmpDate);
@@ -2626,8 +2638,10 @@ export function createScenarioEditingModule(ctx) {
         const chk = checkDateInEra(scenario, n);
         if (!chk.ok) { bad = chk.reason; break; }
         const owner = (item && item.owner !== undefined && item.owner !== null) ? String(item.owner) : null;
+        // 2026-12-27：同上，批量改日期不抹掉原因/叙述。
+        const note = (item && typeof item.note === 'string') ? item.note.trim() : '';
         const at = findEventIndex(cleaned, n);
-        const rec = { y: n.y, m: n.m, d: n.d, owner };
+        const rec = { y: n.y, m: n.m, d: n.d, owner, ...(note ? { note } : {}) };
         if (at >= 0) cleaned[at] = rec; else cleaned.push(rec);
       }
       if (bad) { rejected.push({ provinceId: pid, reason: bad }); continue; }
@@ -2652,6 +2666,62 @@ export function createScenarioEditingModule(ctx) {
 
     saveScenarios();
     return { success: true, changed, cleared, rejected };
+  }
+
+  /**
+   * 设置 / 清除某省某条易主事件的“原因 / 叙述”（note，2026-12-27）。
+   *
+   * 语义：
+   *   · 该日期已有显式事件 → 只改它的 note（日期 / 归属不动）；空 note = 摘掉字段，不留空串。
+   *   · 该日期是自动推算（没有显式事件）→ 按面板传来的日期/新主**固化为显式事件**再写 note；
+   *     日期不合法或没有 note 就不造显式事件（空 note 无可写）。
+   *   · 一条 undo，落库仍走唯一 `changeEventsCommand()`（账本解释得了走账本，否则写 v2 缓存）。
+   *
+   * @param {string} scenarioId
+   * @param {string} provinceId
+   * @param {{y:number, m?:number|null, d?:number|null, owner?:string|null}} target 面板当前显示的那条日期
+   * @param {string} note 去首尾空白；空串 = 清除
+   * @returns {{success:boolean, changed?:number, created?:boolean, noop?:boolean, note?:string, reason?:string}}
+   */
+  function setChangeEventNote(scenarioId, provinceId, target, note) {
+    const scenario = scenarios.value[scenarioId];
+    if (!scenario) return { success: false, reason: 'no-scenario' };
+    const n = normalizeDate(target);
+    if (!n) return { success: false, reason: '日期无法识别（需要年份）' };
+    const clean = typeof note === 'string' ? note.trim() : '';
+    const old = eventsOf(scenario, provinceId);
+    const at = findEventIndex(old, n);
+    const list = old.map((e) => ({ ...e }));
+    let created = false;
+    if (at >= 0) {
+      const cur = list[at];
+      if ((cur.note || '') === clean) return { success: true, changed: 0, created: false, noop: true };
+      list[at] = {
+        y: cur.y, m: cur.m, d: cur.d, owner: cur.owner,
+        ...(clean ? { note: clean } : {}),
+      };
+    } else {
+      // 自动推算行：用户写了原因 → 把面板当前显示的日期固化成本代显式事件
+      if (!clean) return { success: true, changed: 0, created: false, noop: true };
+      const chk = checkDateInEra(scenario, n);
+      if (!chk.ok) return { success: false, reason: chk.reason };
+      const rawOwner = (target && target.owner !== undefined)
+        ? target.owner : (scenario.ownership ? scenario.ownership[provinceId] : null);
+      const owner = (rawOwner === undefined || rawOwner === null) ? null : String(rawOwner);
+      list.push({ y: n.y, m: n.m, d: n.d, owner, note: clean });
+      list.sort(cmpDate);
+      created = true;
+    }
+
+    const cmd = changeEventsCommand({
+      scenarioId,
+      lists: { [provinceId]: list },
+      label: clean ? '设置易主原因' : '清除易主原因',
+    });
+    if (!cmd) return { success: false, reason: 'no-change' };
+    execute(cmd);
+    saveScenarios();
+    return { success: true, changed: 1, created, note: clean };
   }
 
   // ============================================================
@@ -6235,7 +6305,7 @@ export function createScenarioEditingModule(ctx) {
     setOwnership, clearOwnership, batchSetOwnership,
     // P0-4（2026-10-25）：势力派生（只给无主省铺初始归属；不写 changeEvents，见函数注释）
     applyPolityDerive,
-    setPolityLineage, setChangeEvents, setChangeEventsBulk, updatePolity, addPolity, removePolity,
+    setPolityLineage, setChangeEvents, setChangeEventsBulk, setChangeEventNote, updatePolity, addPolity, removePolity,
     addRebelType, addRebelFaction,
     // 事件账本（2026-10-22，三刀序列·第一刀）：外交/战争/同盟的录入、修改、删除与只读查询
     // （全部一条 undo；校验/排序/关系计算在 utils/scenarioEventLedger.js）

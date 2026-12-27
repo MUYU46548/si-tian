@@ -951,7 +951,7 @@
       @close="showLineagePanel = false"
       @set-polity-lineage="onSetPolityLineage"
       @set-change-date="onSetChangeDate"
-      @set-change-dates-bulk="onSetChangeDatesBulk" @jump-chronicle="onChronicleJump"
+      @set-change-dates-bulk="onSetChangeDatesBulk" @jump-chronicle="onChronicleJump" @set-change-note="onSetChangeEventNote"
       @reject="onPanelReject"
     />
 
@@ -5400,7 +5400,7 @@ const { freeTraceRing, commitOutlineTrace, commitFreeTrace, finishPolySplit, han
   viewMode,
 });
 
-const { exportPNG, createNewScenario, createNextEraFromSelected, saveEditScenario, onSetChangeDate, tlFrame, placeSmartBurg, saveBurgEditor, commitOwnerStroke, commitRiverErase } = createActionHandlers({
+const { exportPNG, createNewScenario, createNextEraFromSelected, saveEditScenario, onSetChangeDate, onSetChangeEventNote, tlFrame, placeSmartBurg, saveBurgEditor, commitOwnerStroke, commitRiverErase } = createActionHandlers({
   st: pointerState,
   BURG_SIZES,
   RIVER_ERASE_RADIUS_PX,

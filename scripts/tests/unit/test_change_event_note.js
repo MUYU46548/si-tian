@@ -178,6 +178,46 @@ async function main() {
     return 'actions + 面板都保 note';
   });
 
+  check('n7 scenarioEditing.js 读/写口保留 note，新增 setChangeEventNote 走唯一落库口', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'store', 'geodataModules', 'scenarioEditing.js'), 'utf8')
+      .replace(/\r\n/g, '\n');
+    const seg = (a, b) => {
+      const i = src.indexOf(a);
+      const j = src.indexOf(b, i + 1);
+      assert(i >= 0 && j > i, `找不到片段：${a} … ${b}`);
+      return src.slice(i, j);
+    };
+    const evOf = seg('function eventsOf(', 'function putEvents(');
+    assert(/note/.test(evOf), 'eventsOf 重建事件时又丢了 note');
+    const single = seg('function setChangeEvents(', 'function setChangeEventsBulk(');
+    assert(/raw\.note/.test(single) && /\.\.\.\(note \? \{ note \} : \{\}\)/.test(single), 'setChangeEvents 没把输入 list 里的 note 写回');
+    const bulk = seg('function setChangeEventsBulk(', 'function setChangeEventNote(');
+    assert(/item\.note/.test(bulk) && /\.\.\.\(note \? \{ note \} : \{\}\)/.test(bulk), 'setChangeEventsBulk 没保留 note');
+    const own = seg('function ownershipCommand(', 'function setOwnership(');
+    assert(/oldNote/.test(own) && /note: oldNote/.test(own), 'ownershipCommand 同日替换/重涂归属会丢旧 note');
+    const setNote = seg('function setChangeEventNote(', '// 事件账本');
+    assert(/changeEventsCommand\(\{/.test(setNote) && /execute\(cmd\)/.test(setNote), 'setChangeEventNote 没走 changeEventsCommand + execute（一条 undo）');
+    assert(/created/.test(setNote) && /note: clean/.test(setNote), 'setChangeEventNote 没实现合成行固化/写 note');
+    assert(/setChangeEventsBulk, setChangeEventNote,/.test(src), 'scenarioEditing 返回口没导出 setChangeEventNote');
+    return 'eventsOf / setChangeEvents / setChangeEventsBulk / ownershipCommand 保 note；新写口一条 undo';
+  });
+
+  check('n8 面板原因列可编辑 + ScenarioMap 接线', () => {
+    const panel = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'ScenarioLineagePanel.vue'), 'utf8')
+      .replace(/\r\n/g, '\n');
+    assert(/<input[^>]*slp-cynote-/.test(panel), '面板原因列不是可编辑输入框');
+    assert(/@change="onNoteChange\(r, \$event\)"/.test(panel), '面板原因输入框没提交事件');
+    assert(/emit\('set-change-note'/.test(panel), '面板没 emit set-change-note');
+    const act = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'interaction', 'actions.js'), 'utf8')
+      .replace(/\r\n/g, '\n');
+    assert(/function onSetChangeEventNote\(/.test(act) && /store\.setChangeEventNote\(/.test(act), 'actions 没接 onSetChangeEventNote');
+    assert(/onSetChangeDate, onSetChangeEventNote,/.test(act), 'actions 返回口没导出 onSetChangeEventNote');
+    const map = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'ScenarioMap.vue'), 'utf8')
+      .replace(/\r\n/g, '\n');
+    assert(/@set-change-note="onSetChangeEventNote"/.test(map), 'ScenarioMap 模板没挂 set-change-note');
+    return '面板输入框 + actions + ScenarioMap 已接线';
+  });
+
   const failed = results.filter((r) => !r.ok);
   for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}${r.detail ? '  — ' + r.detail : ''}`);
   console.log(`\n${results.length - failed.length}/${results.length} 通过`);
