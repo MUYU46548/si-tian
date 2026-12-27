@@ -205,7 +205,7 @@ async function main() {
   check('n8 面板原因列可编辑 + ScenarioMap 接线', () => {
     const panel = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'ScenarioLineagePanel.vue'), 'utf8')
       .replace(/\r\n/g, '\n');
-    assert(/<input[^>]*slp-cynote-/.test(panel), '面板原因列不是可编辑输入框');
+    assert(/<Input[\s\S]{0,1200}slp-cynote-/.test(panel), '面板原因列不是可编辑输入框');
     assert(/@change="onNoteChange\(r, \$event\)"/.test(panel), '面板原因输入框没提交事件');
     assert(/emit\('set-change-note'/.test(panel), '面板没 emit set-change-note');
     const act = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'interaction', 'actions.js'), 'utf8')

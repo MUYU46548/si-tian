@@ -1,24 +1,31 @@
 <template>
   <div v-if="open" class="slp-overlay" @click.self="emit('close')">
-    <div class="slp-dialog" data-testid="lineage-panel">
-      <div class="slp-head">
-        <span class="slp-title"><Icon name="git-branch" :size="15"/> 势力谱系管理</span>
-        <span class="slp-sub">{{ timeline.stats.scenarios }} 剧本 · {{ timeline.stats.provinces }} 省 ·
-          自动匹配 {{ timeline.lineages.length }} 条谱系<template v-if="timeline.explicitLineageCount"> ·
-          <b>人工 {{ timeline.explicitLineageCount }} 条</b></template>
-        </span>
+    <div class="slp-dialog" data-testid="lineage-panel" role="dialog" aria-modal="true" aria-labelledby="slp-title">
+      <header class="slp-head">
+        <div class="slp-heading">
+          <span class="slp-heading-rule" aria-hidden="true"></span>
+          <div class="slp-heading-text">
+            <h2 id="slp-title" class="slp-title"><Icon name="git-branch" :size="15" /> 势力谱系</h2>
+            <p class="slp-sub">
+              {{ timeline.stats.scenarios }} 剧本 · {{ timeline.stats.provinces }} 省 ·
+              自动匹配 {{ timeline.lineages.length }} 条谱系<template v-if="timeline.explicitLineageCount"> ·
+              <b>人工 {{ timeline.explicitLineageCount }} 条</b></template>
+            </p>
+          </div>
+        </div>
         <span class="slp-spacer"></span>
-        <button class="slp-x" @click="emit('close')" title="关闭"><Icon name="x" :size="14"/></button>
-      </div>
+        <Button variant="ghost" size="icon-sm" class="slp-x text-muted-foreground" title="关闭" aria-label="关闭" @click="emit('close')">
+          <Icon name="x" :size="16" />
+        </Button>
+      </header>
 
-      <div class="slp-tabs">
-        <button :class="{ active: tab === 'lineage' }" data-testid="slp-tab-lineage"
-                @click="tab = 'lineage'">谱系纠正</button>
-        <button :class="{ active: tab === 'years' }" data-testid="slp-tab-years"
-                @click="tab = 'years'">易主年份</button>
-        <button :class="{ active: tab === 'chronicle' }" data-testid="slp-tab-chronicle"
-                @click="tab = 'chronicle'">账本年表</button>
-      </div>
+      <Tabs :model-value="tab" class="px-6" @update:model-value="onTabChange">
+        <TabsList class="w-full gap-5">
+          <TabsTrigger value="lineage" data-testid="slp-tab-lineage">谱系纠正</TabsTrigger>
+          <TabsTrigger value="years" data-testid="slp-tab-years">易主年份</TabsTrigger>
+          <TabsTrigger value="chronicle" data-testid="slp-tab-chronicle">账本年表</TabsTrigger>
+        </TabsList>
+      </Tabs>
 
       <!-- Tab 1：谱系纠正 -->
       <div v-if="tab === 'lineage'" class="slp-body">
@@ -27,13 +34,15 @@
           <b>承自</b> 指向前一剧本的势力即可 —— 这会同时改变“变化图层”的判定。
         </p>
 
-        <div class="slp-era" v-for="k in eraList" :key="'e' + k">
+        <div class="slp-era-list">
+        <section class="slp-era" v-for="k in eraList" :key="'e' + k">
           <div class="slp-era-head">
             <span class="slp-era-name">{{ timeline.scenarios[k].name }}</span>
             <span class="slp-era-range">{{ timeline.years[k].start }} ~ {{ timeline.years[k].end }}</span>
             <span v-if="k > 0" class="slp-era-badge">{{ timeline.eraChg[k].changed.length }} 省变化</span>
           </div>
 
+          <div class="slp-table-wrap">
           <table class="slp-table">
             <thead>
               <tr>
@@ -66,6 +75,8 @@
               </tr>
             </tbody>
           </table>
+          </div>
+        </section>
         </div>
       </div>
 
@@ -79,92 +90,93 @@
         </p>
         <div v-if="!yearRows.length" class="slp-empty">当前剧本没有谱系变化省份。</div>
         <template v-else>
-          <!-- 录入进度 + 批量操作（2026-10-02）：逐个改是 N 条 undo，且“这一代都定在某日”要写 N 遍 -->
           <div class="slp-bulk">
             <span class="slp-stat" data-testid="slp-cy-stat">
               本剧本 <b>{{ yearRows.length }}</b> 省易主（{{ eventTotal }} 条事件）：显式
-              <b :class="{ warn: explicitCount === 0 }">{{ explicitCount }}</b> / 自动推算
+              <b :class="{ warn: explicitCount === 0 }">{{ explicitCount }}</b> / 自动
               <b :class="{ warn: yearRows.length - explicitCount > 0 }">{{ yearRows.length - explicitCount }}</b>
-              <span class="slp-range">（区间 {{ eraRange.start }} ~ {{ eraRange.end }}）</span>
+              <span class="slp-range"> · 区间 {{ eraRange.start }} ~ {{ eraRange.end }}</span>
             </span>
-            <span class="slp-spacer"></span>
-            <span class="slp-bulklabel">批量：</span>
-            <input class="slp-input slp-y" type="number" v-model="bulkY"
-                   :placeholder="String(eraRange.start)" title="年" data-testid="slp-cy-bulk-input" />
-            <span class="slp-dash">-</span>
-            <input class="slp-input slp-md" type="number" min="1" max="12" v-model="bulkM"
-                   title="月（留空 = 只到年）" placeholder="月" data-testid="slp-cy-bulk-month" />
-            <span class="slp-dash">-</span>
-            <input class="slp-input slp-md" type="number" min="1" max="31" v-model="bulkD"
-                   title="日（留空 = 只到月）" placeholder="日" data-testid="slp-cy-bulk-day" />
-            <button class="slp-mini" data-testid="slp-cy-bulk-set"
-                    :disabled="!bulkDateValid"
-                    :title="bulkDateValid ? `把本剧本全部 ${yearRows.length} 个变化省的易主日期设为该值（一条 undo）` : bulkInvalidReason"
-                    @click="applyBulkSet">统一设为该日</button>
-            <button class="slp-mini" data-testid="slp-cy-bulk-snap"
-                    title="把当前自动推算的日期固化成显式值（之后可逐个微调；一条 undo）"
-                    @click="applyBulkSnap">固化推算值</button>
-            <button class="slp-mini" data-testid="slp-cy-bulk-clear"
-                    :disabled="!explicitCount"
-                    title="清空本剧本全部显式日期，回到自动推算（一条 undo）"
-                    @click="applyBulkClear">全部清空</button>
+            <span class="slp-bulk-actions">
+              <span class="slp-bulklabel">批量：</span>
+              <span class="slp-bulk-date">
+                <Input class="h-7 w-[84px] px-2 text-center tabular-nums" type="number" :value="bulkY"
+                       :placeholder="String(eraRange.start)" title="年" data-testid="slp-cy-bulk-input"
+                       @input="bulkY = $event.target.value" />
+                <span class="slp-dash">-</span>
+                <Input class="h-7 w-[52px] px-2 text-center tabular-nums" type="number" min="1" max="12" :value="bulkM"
+                       title="月（留空 = 只到年）" placeholder="月" data-testid="slp-cy-bulk-month"
+                       @input="bulkM = $event.target.value" />
+                <span class="slp-dash">-</span>
+                <Input class="h-7 w-[52px] px-2 text-center tabular-nums" type="number" min="1" max="31" :value="bulkD"
+                       title="日（留空 = 只到月）" placeholder="日" data-testid="slp-cy-bulk-day"
+                       @input="bulkD = $event.target.value" />
+              </span>
+              <Button variant="secondary" size="xs" data-testid="slp-cy-bulk-set"
+                      :disabled="!bulkDateValid"
+                      :title="bulkDateValid ? `把本剧本全部 ${yearRows.length} 个变化省的易主日期设为该值（一条 undo）` : bulkInvalidReason"
+                      @click="applyBulkSet">统一设为该日</Button>
+              <Button variant="ghost" size="xs" data-testid="slp-cy-bulk-snap"
+                      title="把当前自动推算的日期固化成显式值（之后可逐个微调；一条 undo）"
+                      @click="applyBulkSnap">固化推算值</Button>
+              <Button variant="ghost" size="xs" data-testid="slp-cy-bulk-clear"
+                      :disabled="!explicitCount"
+                      title="清空本剧本全部显式日期，回到自动推算（一条 undo）"
+                      @click="applyBulkClear">全部清空</Button>
+            </span>
           </div>
-          <table class="slp-table">
-            <thead>
-              <tr><th>省份</th><th>旧主</th><th>新主</th><th>易主日期（年-月-日）</th><th>原因 / 叙述</th><th></th></tr>
-            </thead>
-            <tbody>
-              <tr v-for="r in yearRows" :key="r.pid" :class="{ 'is-explicit': r.explicit }">
-                <td>{{ r.name }}</td>
-                <td><span class="slp-dot" :style="{ background: r.oldColor }"></span>{{ r.oldName }}</td>
-                <td><span class="slp-dot" :style="{ background: r.newColor }"></span>{{ r.newName }}</td>
-                <td>
-                  <!-- 月日精度（2026-10-05）：年是必填，月/日可留空 = 只到年（语义 = 该年 1 月 1 日） -->
-                  <span class="slp-date">
-                    <input class="slp-input slp-y" type="number" :value="draftOf(r).y"
-                           :class="{ bad: !!r.warn }" :title="r.warn || '易主年份（必填）'"
-                           :placeholder="String(eraRange.start)"
-                           :data-testid="`slp-cy-${r.pid}`"
-                           @change="onDateChange(r, 'y', $event)" />
-                    <span class="slp-dash">-</span>
-                    <input class="slp-input slp-md" type="number" min="1" max="12" :value="draftOf(r).m"
-                           title="月（留空 = 只到年）" placeholder="月"
-                           :data-testid="`slp-cym-${r.pid}`"
-                           @change="onDateChange(r, 'm', $event)" />
-                    <span class="slp-dash">-</span>
-                    <input class="slp-input slp-md" type="number" min="1" max="31" :value="draftOf(r).d"
-                           title="日（留空 = 只到月）" placeholder="日"
-                           :data-testid="`slp-cyd-${r.pid}`"
-                           @change="onDateChange(r, 'd', $event)" />
-                  </span>
-                  <span v-if="r.warn" class="slp-bad" :data-testid="`slp-cywarn-${r.pid}`">{{ r.warn }}</span>
-                  <span v-else-if="r.explicit && !r.hasMonth" class="slp-hint-inline"
-                        :data-testid="`slp-cyonly-${r.pid}`">只到年</span>
-                  <span v-if="r.multi" class="slp-hint-inline" title="本剧本内该省换了多次主人，时间轴按日期逐条生效"
-                        :data-testid="`slp-cymulti-${r.pid}`">×{{ r.eventCount }}</span>
-                  <span class="slp-eff" :data-testid="`slp-cyeff-${r.pid}`">{{ formatDate(r) }}</span>
-                </td>
-                <td>
-                  <!-- 2026-12-27：原因 / 叙述可编辑（留空 = 清除；未显式行写入时按当前显示日期固化） -->
-                  <input class="slp-input slp-noteinput" type="text" maxlength="200"
-                         :value="noteDraftOf(r)"
-                         :placeholder="r.explicit ? '' : '—'"
-                         :title="r.explicit ? '易主原因 / 叙述（留空 = 清除；可 Ctrl+Z 撤回）' : '填写原因 / 叙述（保存时把当前显示日期固化为显式；可 Ctrl+Z 撤回）'"
-                         :aria-label="`${r.name} 易主原因 / 叙述`"
-                         :data-testid="`slp-cynote-${r.pid}`"
-                         @input="onNoteInput(r, $event)"
-                         @change="onNoteChange(r, $event)"
-                         @keydown.enter.prevent="$event.target.blur()" />
-                </td>
-                <td>
-                  <button v-if="r.explicit" class="slp-mini" title="清除显式值，回到自动推算"
-                          :data-testid="`slp-cyclear-${r.pid}`"
-                          @click="emit('set-change-date', { scenarioId: r.scenarioId, provinceId: r.pid, date: null })">自动</button>
-                  <span v-else class="slp-auto">自动</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          <div class="slp-table-wrap">
+            <table class="slp-table slp-table-wide">
+              <thead>
+                <tr><th>省份</th><th>旧主</th><th>新主</th><th>易主日期（年-月-日）</th><th>原因 / 叙述</th><th></th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="r in yearRows" :key="r.pid" :class="{ 'is-explicit': r.explicit }">
+                  <td class="slp-nowrap">{{ r.name }}</td>
+                  <td class="slp-nowrap"><span class="slp-dot" :style="{ background: r.oldColor }"></span>{{ r.oldName }}</td>
+                  <td class="slp-nowrap"><span class="slp-dot" :style="{ background: r.newColor }"></span>{{ r.newName }}</td>
+                  <td>
+                    <span class="slp-date">
+                      <Input class="h-7 w-[72px] px-1.5 text-center tabular-nums" type="number" :value="draftOf(r).y"
+                             :class="r.warn ? 'border-warning' : ''" :title="r.warn || '易主年份（必填）'"
+                             :placeholder="String(eraRange.start)" :data-testid="`slp-cy-${r.pid}`"
+                             @change="onDateChange(r, 'y', $event)" />
+                      <span class="slp-dash">-</span>
+                      <Input class="h-7 w-[48px] px-1.5 text-center tabular-nums" type="number" min="1" max="12" :value="draftOf(r).m"
+                             title="月（留空 = 只到年）" placeholder="月" :data-testid="`slp-cym-${r.pid}`"
+                             @change="onDateChange(r, 'm', $event)" />
+                      <span class="slp-dash">-</span>
+                      <Input class="h-7 w-[48px] px-1.5 text-center tabular-nums" type="number" min="1" max="31" :value="draftOf(r).d"
+                             title="日（留空 = 只到月）" placeholder="日" :data-testid="`slp-cyd-${r.pid}`"
+                             @change="onDateChange(r, 'd', $event)" />
+                    </span>
+                    <span v-if="r.warn" class="slp-bad" :data-testid="`slp-cywarn-${r.pid}`">{{ r.warn }}</span>
+                    <span v-else-if="r.explicit && !r.hasMonth" class="slp-hint-inline"
+                          :data-testid="`slp-cyonly-${r.pid}`">只到年</span>
+                    <span v-if="r.multi" class="slp-hint-inline" title="本剧本内该省换了多次主人，时间轴按日期逐条生效"
+                          :data-testid="`slp-cymulti-${r.pid}`">×{{ r.eventCount }}</span>
+                    <span class="slp-eff" :data-testid="`slp-cyeff-${r.pid}`">{{ formatDate(r) }}</span>
+                  </td>
+                  <td>
+                    <Input class="slp-noteinput h-7 min-w-[160px] w-full px-2" type="text" maxlength="200"
+                           :value="noteDraftOf(r)"
+                           :placeholder="r.explicit ? '' : '—'"
+                           :title="r.explicit ? '易主原因 / 叙述（留空 = 清除；可 Ctrl+Z 撤回）' : '填写原因 / 叙述（保存时把当前显示日期固化为显式；可 Ctrl+Z 撤回）'"
+                           :aria-label="`${r.name} 易主原因 / 叙述`" :data-testid="`slp-cynote-${r.pid}`"
+                           @input="onNoteInput(r, $event)"
+                           @change="onNoteChange(r, $event)"
+                           @keydown.enter.prevent="$event.target.blur()" />
+                  </td>
+                  <td>
+                    <Button v-if="r.explicit" variant="ghost" size="xs" class="slp-row-action text-muted-foreground"
+                            title="清除显式值，回到自动推算" :data-testid="`slp-cyclear-${r.pid}`"
+                            @click="emit('set-change-date', { scenarioId: r.scenarioId, provinceId: r.pid, date: null })">自动</Button>
+                    <span v-else class="slp-auto">自动</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </template>
       </div>
 
@@ -172,10 +184,10 @@
       <div v-else-if="tab === 'chronicle'" class="slp-body" data-testid="slp-chronicle-body">
         <p class="slp-note">
           本剧本的账本年表：按日期列出<b>易主</b>（旧主 → 新主 + 原因/叙述）与<b>外交/战争事件</b>（起止日期）。
-          数据来自既有账本事件流与 `timelineEvents`；点<b>跳到该日</b>把时间轴移到该日期（易主行并选中、居中到该省）。
+          数据来自既有账本事件流与 <b>timelineEvents</b>；点<b>跳到该日</b>把时间轴移到该日期（易主行并选中、居中到该省）。
         </p>
         <div class="slp-bulk">
-          <span class="slp-bulklabel">时代：</span>
+          <span class="slp-bulklabel">时代</span>
           <select class="slp-select" v-model.number="chronEra" data-testid="slp-chron-era">
             <option v-for="k in eraList" :key="'c' + k" :value="k">
               {{ timeline.scenarios[k].name }}（{{ timeline.years[k].start }} ~ {{ timeline.years[k].end }}）
@@ -185,40 +197,42 @@
           <span class="slp-stat" data-testid="slp-chron-count">
             {{ chronicle.rows.length }} 条（易主 {{ chronicle.counts.ownership }} / 事件 {{ chronicle.counts.diplomacy }}）
           </span>
-          <button class="slp-mini slp-chron-act" data-testid="slp-chron-export"
+          <Button variant="secondary" size="xs" data-testid="slp-chron-export"
                   title="把当前时代的账本年表导出为 CSV（Excel / WPS 可直接打开）"
-                  @click="onExportChronicle">导出 CSV</button>
+                  @click="onExportChronicle">导出 CSV</Button>
           <span v-if="chronExportMsg" class="slp-hint-inline" data-testid="slp-chron-export-msg">{{ chronExportMsg }}</span>
         </div>
         <div v-if="!chronicle.rows.length" class="slp-empty" data-testid="slp-chron-empty">这个时代没有账本记录。</div>
-        <table v-else class="slp-table" data-testid="slp-chron-table">
-          <thead>
-            <tr><th>日期</th><th>类别</th><th>事由</th><th>详情</th><th>原因 / 叙述</th><th>联动</th></tr>
-          </thead>
-          <tbody>
-            <tr v-for="(r, i) in chronicle.rows" :key="'chron' + i" :data-testid="`slp-chron-row-${i}`">
-              <td>{{ r.dateText }}</td>
-              <td>{{ r.kind === 'owner' ? '易主' : '事件' }}</td>
-              <td>{{ r.title }}</td>
-              <td>{{ r.detail }}</td>
-              <td>{{ r.note || '—' }}</td>
-              <td>
-                <button class="slp-mini slp-chron-act" :data-testid="`slp-chron-jump-${i}`"
-                        :title="r.kind === 'owner' ? `把时间轴跳到 ${r.dateText}，并选中、居中到该省` : `把时间轴跳到 ${r.dateText}`"
-                        @click="onChronicleJump(r)">
-                  {{ r.kind === 'owner' ? '跳到该日·定位省' : '跳到该日' }}
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <div v-else class="slp-table-wrap">
+          <table class="slp-table slp-table-wide" data-testid="slp-chron-table">
+            <thead>
+              <tr><th>日期</th><th>类别</th><th>事由</th><th>详情</th><th>原因 / 叙述</th><th>联动</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="(r, i) in chronicle.rows" :key="'chron' + i" :data-testid="`slp-chron-row-${i}`">
+                <td class="slp-nowrap">{{ r.dateText }}</td>
+                <td class="slp-nowrap">{{ r.kind === 'owner' ? '易主' : '事件' }}</td>
+                <td>{{ r.title }}</td>
+                <td>{{ r.detail }}</td>
+                <td>{{ r.note || '—' }}</td>
+                <td>
+                  <Button variant="outline" size="xs" class="slp-chron-act" :data-testid="`slp-chron-jump-${i}`"
+                          :title="r.kind === 'owner' ? `把时间轴跳到 ${r.dateText}，并选中、居中到该省` : `把时间轴跳到 ${r.dateText}`"
+                          @click="onChronicleJump(r)">
+                    {{ r.kind === 'owner' ? '跳到该日·定位省' : '跳到该日' }}
+                  </Button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      <div class="slp-foot">
+      <footer class="slp-foot">
         <span class="slp-hint">改动立即写入 .sitian/scenarios.json（可 Ctrl+Z 撤销）</span>
         <span class="slp-spacer"></span>
-        <button @click="emit('close')">关闭</button>
-      </div>
+        <Button variant="outline" size="sm" @click="emit('close')">关闭</Button>
+      </footer>
     </div>
   </div>
 </template>
@@ -228,6 +242,9 @@
 // 纯展示 + 事件：所有写入通过 emit 交给父级调 store（保持 store 调用点集中）
 import { ref, computed, watch } from 'vue';
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
+import { Input } from './ui/input';
+import { Tabs, TabsList, TabsTrigger } from './ui/tabs';
 import { groupMap } from '../utils/scenarioTimeline';
 // 易主日期合法性判定 / 体检的**唯一实现**（与导出链、与用例共用一份；组件里不许再写一套区间比较）
 import { validateChangeDateInRange, changeDateStats } from '../utils/scenarioSlices';
@@ -254,6 +271,9 @@ const emit = defineEmits([
 ]);
 
 const tab = ref('lineage');
+function onTabChange(value) {
+  tab.value = String(value);
+}
 /** 年表 tab 当前选择的时代（默认跟随当前剧本；可切到其他时代看） */
 const chronEra = ref(0);
 watch(() => props.currentEra, (k) => { chronEra.value = Number(k) || 0; }, { immediate: true });
@@ -307,7 +327,7 @@ function rowsOf(k) {
     .map((p) => ({
       polityId: p.id,
       name: p.name || p.id,
-      color: p.color || '#4a5568',
+      color: p.color || 'var(--ui-muted-foreground)',
       provinceCount: (g[p.id] || []).length,
       lineage: tl.lineageOf[k][p.id],
       explicit: !!(p.successorOf || (p.lineage !== undefined && p.lineage !== null && p.lineage !== '')),
@@ -358,9 +378,9 @@ const yearRows = computed(() => {
       scenarioId: s.id,
       name: props.provinceNames[pid] || pid,
       oldName: ctx.old?.name || oldPol || '（无主）',
-      oldColor: ctx.old?.color || '#4a5468',
+      oldColor: ctx.old?.color || 'var(--ui-muted-foreground)',
       newName: ctx.new?.name || newPol || '（无主）',
-      newColor: ctx.new?.color || '#4a5468',
+      newColor: ctx.new?.color || 'var(--ui-muted-foreground)',
       // 这一行对应的**新主 id**：批量设日期/固化推算值时必须一起写回，
       // 否则事件会变成“那天起无主”（见 applyBulkSet 的注释）
       owner: newPol || null,
@@ -522,118 +542,219 @@ const multiText = computed(() => {
 .slp-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(8, 12, 20, 0.62);
   z-index: 120;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 24px;
+  background: var(--ui-overlay);
+  font-family: var(--ui-font-sans);
 }
 .slp-dialog {
-  width: min(920px, 94vw);
-  max-height: 84vh;
+  width: min(1040px, 94vw);
+  max-height: 86vh;
   display: flex;
   flex-direction: column;
-  background: #101a2b;
-  border: 1px solid #334155;
-  border-radius: 10px;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
-  color: #cbd5e1;
-  font-size: 12px;
+  overflow: hidden;
+  color: var(--ui-card-foreground);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  font-size: 13px;
+  line-height: 1.5;
 }
 .slp-head {
   display: flex;
   align-items: center;
+  gap: 16px;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--ui-border-soft);
+}
+.slp-heading { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.slp-heading-rule {
+  flex: none;
+  width: 2px;
+  height: 36px;
+  border-radius: 1px;
+  background: var(--ui-primary);
+}
+.slp-heading-text { min-width: 0; }
+.slp-title {
+  margin: 0;
+  display: flex;
+  align-items: center;
   gap: 8px;
-  padding: 10px 14px;
-  border-bottom: 1px solid #334155;
+  font-family: var(--ui-font-serif);
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ui-foreground);
 }
-.slp-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #e2e8f0; font-size: 13px; }
-.slp-sub { font-size: 10px; color: #64748b; }
-.slp-spacer { flex: 1; }
-.slp-x {
-  background: none; border: none; color: #94a3b8; cursor: pointer;
-  padding: 3px 5px; border-radius: 4px;
+.slp-title :deep(svg) { color: var(--ui-primary); }
+.slp-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ui-muted-foreground);
+  font-variant-numeric: tabular-nums;
 }
-.slp-x:hover { background: #1e293b; color: #e2e8f0; }
-
-.slp-tabs { display: flex; gap: 4px; padding: 8px 14px 0; }
-.slp-tabs button {
-  background: #1e293b; border: 1px solid #475569; color: #cbd5e1;
-  border-radius: 6px 6px 0 0; padding: 5px 12px; font-size: 11px;
-  cursor: pointer; font-family: inherit;
+.slp-sub b { color: var(--ui-foreground); font-weight: 600; }
+.slp-spacer { flex: 1 1 auto; }
+.slp-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 24px 16px;
 }
-.slp-tabs button.active { background: rgba(124, 58, 237, 0.9); border-color: #7c3aed; color: #fff; }
-
-.slp-body { overflow-y: auto; padding: 10px 14px; flex: 1; }
-.slp-note { margin: 0 0 10px; font-size: 11px; color: #94a3b8; line-height: 1.6; }
-.slp-noteinput { width: 100%; min-width: 120px; }
-.slp-empty { padding: 24px; text-align: center; color: #64748b; }
-
-/* 日期录入进度 + 批量条（2026-10-02） */
+.slp-note {
+  margin: 0 0 16px;
+  max-width: 76ch;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--ui-muted-foreground);
+}
+.slp-note b { color: var(--ui-foreground); font-weight: 600; }
+.slp-empty { padding: 32px 16px; text-align: center; color: var(--ui-muted-foreground); }
 .slp-bulk {
-  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-  padding: 6px 8px; margin-bottom: 8px; border-radius: 6px;
-  background: #16233a; border: 1px solid #1e293b; font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--radius-md);
+  background: var(--ui-muted);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
-.slp-stat { color: #94a3b8; }
-.slp-stat b { color: #e2e8f0; font-variant-numeric: tabular-nums; }
-.slp-stat b.warn { color: #fcd34d; }
-.slp-range { color: #64748b; }
-.slp-bulklabel { color: #64748b; }
-.slp-bad { display: inline-block; margin-left: 6px; color: #fcd34d; font-size: 10px; }
-.slp-input.bad { border-color: #b45309; }
-
-.slp-era { margin-bottom: 16px; }
-.slp-era-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
-.slp-era-name { font-weight: 600; color: #e2e8f0; }
-.slp-era-range { font-size: 10px; color: #64748b; font-variant-numeric: tabular-nums; }
+.slp-bulk-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+.slp-bulk-date { display: inline-flex; align-items: center; gap: 4px; }
+.slp-stat { color: var(--ui-muted-foreground); line-height: 1.6; }
+.slp-stat b { color: var(--ui-foreground); font-variant-numeric: tabular-nums; }
+.slp-stat b.warn { color: var(--ui-warning); }
+.slp-range { color: var(--ui-muted-foreground); }
+.slp-bulklabel { font-size: 12px; color: var(--ui-muted-foreground); }
+.slp-bad { display: inline-block; margin-left: 8px; font-size: 12px; color: var(--ui-warning); }
+.slp-era-list { display: flex; flex-direction: column; gap: 20px; }
+.slp-era { min-width: 0; }
+.slp-era-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; }
+.slp-era-name { font-size: 15px; font-weight: 600; color: var(--ui-foreground); }
+.slp-era-range { font-size: 12px; color: var(--ui-muted-foreground); font-variant-numeric: tabular-nums; }
 .slp-era-badge {
-  font-size: 9px; background: rgba(124, 58, 237, 0.8); color: #fff;
-  border-radius: 7px; padding: 0 6px; line-height: 14px;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--ui-border);
+  border-radius: 999px;
+  background: var(--ui-background);
+  color: var(--ui-warning);
+  font-size: 12px;
+  white-space: nowrap;
 }
-
-.slp-table { width: 100%; border-collapse: collapse; }
+.slp-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--radius-md);
+  background: var(--ui-background);
+}
+.slp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.slp-table-wide { min-width: 900px; }
 .slp-table th {
-  text-align: left; font-size: 10px; font-weight: 500; color: #64748b;
-  padding: 3px 6px; border-bottom: 1px solid #1e293b;
+  padding: 8px 12px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ui-muted-foreground);
+  background: var(--ui-muted);
+  border-bottom: 1px solid var(--ui-border);
+  white-space: nowrap;
 }
-.slp-table td { padding: 3px 6px; border-bottom: 1px solid #16233a; }
-.slp-table tr.is-explicit td { background: rgba(124, 58, 237, 0.10); }
-.slp-num { font-variant-numeric: tabular-nums; color: #94a3b8; width: 52px; }
+.slp-table td {
+  padding: 8px 12px;
+  vertical-align: middle;
+  color: var(--ui-foreground);
+  border-bottom: 1px solid var(--ui-border-soft);
+}
+.slp-table tbody tr:last-child td { border-bottom: 0; }
+.slp-table tbody tr:hover td { background: var(--ui-row-hover); }
+.slp-table tbody tr.is-explicit td { background: var(--ui-row-explicit); }
+.slp-table tbody tr.is-explicit:hover td { background: var(--ui-row-hover); }
+.slp-num {
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-muted-foreground);
+  white-space: nowrap;
+}
 .slp-dot {
-  display: inline-block; width: 9px; height: 9px; border-radius: 2px;
-  margin-right: 5px; vertical-align: -1px;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--ui-border);
+  vertical-align: 0;
 }
-.slp-select, .slp-input {
-  background: #1e293b; border: 1px solid #475569; color: #cbd5e1;
-  border-radius: 4px; font-size: 11px; padding: 2px 4px; font-family: inherit;
-  max-width: 220px;
+.slp-select {
+  height: 32px;
+  max-width: 240px;
+  padding: 0 28px 0 10px;
+  border: 1px solid var(--ui-input);
+  border-radius: var(--radius-sm);
+  background: var(--ui-field);
+  color: var(--ui-foreground);
+  font-family: inherit;
+  font-size: 13px;
+  outline: none;
 }
-.slp-input { width: 84px; font-variant-numeric: tabular-nums; }
-/* 月日精度：日期三格（年-月-日）。年宽、月日窄；“-”不可点选，避免复制出脏文本 */
-.slp-date { display: inline-flex; align-items: center; gap: 3px; }
-.slp-input.slp-y { width: 70px; }
-.slp-input.slp-md { width: 46px; }
-.slp-dash { color: #64748b; font-size: 11px; user-select: none; }
-.slp-eff { display: inline-block; margin-left: 6px; font-size: 10px; color: #64748b; font-variant-numeric: tabular-nums; }
-.slp-hint-inline { display: inline-block; margin-left: 6px; font-size: 10px; color: #93c5fd; }
-.slp-mini {
-  background: #1e293b; border: 1px solid #475569; color: #cbd5e1;
-  border-radius: 4px; font-size: 10px; padding: 1px 6px; cursor: pointer; font-family: inherit;
+.slp-select:focus-visible {
+  border-color: var(--ui-ring);
+  box-shadow: 0 0 0 2px var(--ui-ring);
 }
-.slp-mini:hover { background: #334155; }
-/* 账本年表联动按钮：可点元素 ≥28×28（AGENTS 界面基线） */
-.slp-chron-act { min-height: 28px; padding: 2px 10px; white-space: nowrap; }
-.slp-auto { font-size: 10px; color: #64748b; }
-
+.slp-date { display: inline-flex; align-items: center; gap: 4px; }
+.slp-dash { color: var(--ui-muted-foreground); font-size: 12px; user-select: none; }
+.slp-eff {
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.slp-hint-inline { display: inline-block; margin-left: 8px; font-size: 12px; color: var(--ui-info); }
+.slp-auto {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
+}
+.slp-chron-act { white-space: nowrap; }
+.slp-nowrap { white-space: nowrap; }
 .slp-foot {
-  display: flex; align-items: center; gap: 8px;
-  padding: 10px 14px; border-top: 1px solid #334155;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--ui-border-soft);
 }
-.slp-hint { font-size: 10px; color: #64748b; }
-.slp-foot button {
-  background: #1e293b; border: 1px solid #475569; color: #cbd5e1;
-  border-radius: 6px; padding: 5px 12px; font-size: 11px; cursor: pointer; font-family: inherit;
+.slp-hint { font-size: 12px; line-height: 1.5; color: var(--ui-muted-foreground); }
+.slp-body::-webkit-scrollbar,
+.slp-table-wrap::-webkit-scrollbar { width: 10px; height: 10px; }
+.slp-body::-webkit-scrollbar-thumb,
+.slp-table-wrap::-webkit-scrollbar-thumb {
+  background: var(--ui-border);
+  border: 3px solid var(--ui-card);
+  border-radius: 999px;
 }
-.slp-foot button:hover { background: #334155; }
 </style>

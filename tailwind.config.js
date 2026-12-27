@@ -65,6 +65,15 @@ module.exports = {
           DEFAULT: 'var(--ui-popover)',
           foreground: 'var(--ui-popover-foreground)',
         },
+        // 2026-12-27 · 司天 UI 基座新增语义色（输入底 / 状态色）—— 只在 --ui-* 里取值
+        field: 'var(--ui-field)',
+        success: 'var(--ui-success)',
+        warning: 'var(--ui-warning)',
+        info: 'var(--ui-info)',
+      },
+      fontFamily: {
+        sans: ['var(--ui-font-sans)'],
+        serif: ['var(--ui-font-serif)'],
       },
       borderRadius: {
         // 接司天既有圆角令牌（--radius-*，定义在 App.vue 的 .theme-* 块里）
