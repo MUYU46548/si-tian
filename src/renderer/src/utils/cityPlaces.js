@@ -144,7 +144,7 @@ const MODERN_POI_CATEGORIES = [
   { kind: 'bookstore', label: '书店', icon: 'layers', weight: 4, color: '#a06cd5' },
   { kind: 'metro', label: '地铁站', icon: 'route', weight: 5, color: '#2c7be5' },
   { kind: 'bus', label: '公交站', icon: 'route', weight: 6, color: '#1f9d9d' },
-  { kind: 'parking', label: '停车场', icon: 'pin', weight: 5, color: '#6b7280' },
+  { kind: 'parking', label: '停车场', icon: 'map-pin', weight: 5, color: '#6b7280' },
   { kind: 'police', label: '派出所', icon: 'shield', weight: 3, color: '#3454d1' },
   { kind: 'post', label: '邮局', icon: 'package', weight: 3, color: '#e0a100' },
   { kind: 'cinema', label: '影院', icon: 'star', weight: 4, color: '#c2185b' },

@@ -484,19 +484,102 @@ export function moveObject(doc, kind, id, dx, dy) {
   return ok ? next : doc;
 }
 
+// ── 顶点级编辑（2026-12-27 续：路 / 河 / 房屋 / 绿地 / 地标 拖点、加点、删点）──────
+
+/** 取对象的可编辑顶点数组（引用）：road/river=pts；house/block/green/landmark=poly；wall=loop */
+export function editableVertices(doc, kind, id) {
+  const found = findObject(doc, kind, id);
+  if (!found) return null;
+  const obj = (found.obj && found.owner) ? found.obj : found;
+  let pts = null, closed = false;
+  if (kind === 'road' || kind === 'river') { pts = obj.pts; closed = false; }
+  else if (kind === 'house' || kind === 'parcel' || kind === 'block' || kind === 'green' || kind === 'landmark') { pts = obj.poly; closed = true; }
+  else if (kind === 'wall') { pts = obj.loop; closed = true; }
+  if (!Array.isArray(pts) || pts.length < 2) return null;
+  return { pts, closed, obj };
+}
+
+/** 原地改一个顶点（拖拽热路径；落定由组件负责 undo 快照） */
+export function setVertexInPlace(doc, kind, id, index, x, y) {
+  const v = editableVertices(doc, kind, id);
+  if (!v || !Number.isInteger(index) || index < 0 || index >= v.pts.length) return false;
+  v.pts[index] = [Math.round(x * 100) / 100, Math.round(y * 100) / 100];
+  return true;
+}
+
+/** 找折线/多边形上离 (x,y) 最近的一条边（返回 seg 下标 + 投影点 + 距离） */
+export function nearestEdge(pts, x, y, closed = false) {
+  if (!Array.isArray(pts) || pts.length < 2) return null;
+  let best = null;
+  const n = pts.length;
+  const m = closed ? n : n - 1;
+  for (let i = 0; i < m; i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const L2 = dx * dx + dy * dy || 1e-9;
+    let t = ((x - a[0]) * dx + (y - a[1]) * dy) / L2;
+    t = Math.max(0, Math.min(1, t));
+    const px = a[0] + dx * t, py = a[1] + dy * t;
+    const dist = Math.hypot(x - px, y - py);
+    if (!best || dist < best.dist) best = { seg: i, t, px, py, dist };
+  }
+  return best;
+}
+
+/** 在边 segIndex 上插一个顶点（返回新顶点下标；失败 -1） */
+export function insertVertexInPlace(doc, kind, id, segIndex, x, y) {
+  const v = editableVertices(doc, kind, id);
+  if (!v) return -1;
+  const n = v.pts.length;
+  if (!Number.isInteger(segIndex) || segIndex < 0 || segIndex >= n) return -1;
+  if (!v.closed && segIndex >= n - 1) return -1;
+  v.pts.splice(segIndex + 1, 0, [Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
+  return segIndex + 1;
+}
+
+/** 删一个顶点（路/河至少留 2 点；闭合多边形至少留 3 点；失败 false） */
+export function removeVertexInPlace(doc, kind, id, index) {
+  const v = editableVertices(doc, kind, id);
+  if (!v) return false;
+  const min = v.closed ? 3 : 2;
+  if (!Number.isInteger(index) || index < 0 || index >= v.pts.length || v.pts.length <= min) return false;
+  v.pts.splice(index, 1);
+  return true;
+}
+
+/** 手画一座跨河/跨湖的桥（kind:'pair'，两端点 a → b） */
+export function addBridge(doc, a, b, props = {}) {
+  if (!Array.isArray(a) || !Array.isArray(b)) return null;
+  if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 2) return null;
+  const g = ['arterial', 'main', 'lane', 'highway', 'outer', 'river'].includes(props.grade) ? props.grade : 'main';
+  let out = null;
+  const next = withDoc(doc, (d) => {
+    const id = nextId(d, 'u-bridge');
+    out = {
+      id, kind: 'pair', grade: g, custom: true,
+      a: [Math.round(a[0] * 100) / 100, Math.round(a[1] * 100) / 100],
+      b: [Math.round(b[0] * 100) / 100, Math.round(b[1] * 100) / 100],
+      ...(props.name ? { name: String(props.name) } : {}),
+    };
+    d.layers.bridges = Array.isArray(d.layers.bridges) ? d.layers.bridges : [];
+    d.layers.bridges.push(out);
+  });
+  return { doc: next, kind: 'bridge', id: out.id, obj: out };
+}
+
 // ── 改属性 / 删对象 ────────────────────────────────────────────────────────
 
 const PATCH_KEYS = {
   label: ['text', 'kind', 'presetKey', 'size', 'color'],
   poi: ['name', 'kind', 'icon', 'color', 'description'],
   landmark: ['name', 'kind', 'icon', 'description'],
-  road: ['grade', 'name', 'description'],
+  road: ['grade', 'name', 'description', 'smooth'],
   house: ['floors', 'style', 'tone', 'court', 'name', 'description', 'flat'],
   parcel: ['floors', 'style', 'tone', 'court', 'name', 'description', 'flat'],
   block: ['cover', 'use', 'dens'],
   green: ['cover', 'use', 'dens'],
   gate: ['name'],
-  river: ['w', 'name'],
+  river: ['w', 'name', 'smooth'],
   lake: ['r', 'name'],
   bridge: ['grade', 'name'],
   wall: ['era', 'name'],

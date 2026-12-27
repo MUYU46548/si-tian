@@ -17,7 +17,8 @@ const W = 1280, H = 1280;
   const g = c.getContext('2d');
   g.fillStyle = CITY_DOC_PALETTE.bg; g.fillRect(0, 0, W, H);
   g.setTransform(1 / S, 0, 0, -1 / S, W / 2, H / 2);
-  paintCity(g, doc);
+  // pxPerM = 1/S（1 原型 px = 1 画布 px）→ 装饰层（POI 圆标 / 路名 / 地名）走与画布相同的避让布局
+  paintCity(g, doc, { pxPerM: 1 / S });
   window.__full = c.toDataURL('image/png');
 }
 
@@ -29,7 +30,7 @@ window.__zoom = (cx, cy, Z) => {
   const e = W / 2 - (cx - meta.origin[0]) * Z;
   const f = H / 2 + (meta.origin[1] - cy) * Z;
   g.setTransform(Z / S, 0, 0, -Z / S, e, f);
-  paintCity(g, doc);
+  paintCity(g, doc, { pxPerM: Z / S });
   return c.toDataURL('image/png');
 };
 window.__done = true;

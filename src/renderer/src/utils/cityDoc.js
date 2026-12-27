@@ -47,7 +47,7 @@ export const CITY_DOC_VERSION = '1.0.0';
 export const CITY_DOC_UNITS = 'm';
 
 export const CITY_ERAS = ['stone', 'earth', 'ruin', 'open', 'modern'];
-export const CITY_STYLES = ['auto', 'china', 'north-america', 'office', 'industrial'];
+export const CITY_STYLES = ['auto', 'china', 'north-america', 'europe', 'japan', 'office', 'industrial', 'commercial', 'mixed-residential'];
 export const ROAD_GRADES = ['arterial', 'main', 'lane', 'river', 'outer', 'highway'];
 export const BLOCK_COVERS = ['built', 'park', 'garden', 'green', 'orchard'];
 export const LANDMARK_KINDS = ['yamen', 'temple', 'market', 'tower', 'gate', 'dock', 'other'];

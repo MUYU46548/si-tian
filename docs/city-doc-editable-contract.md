@@ -63,8 +63,10 @@
 - `birth ∈ (0,1]`：该户入住人口（pop ≥ birth 才出现在 parcels 里）。
 
 ### roads[]
-`{ id, grade, pts }`，`grade ∈ { arterial, main, lane, river, highway, outer }`。
+`{ id, grade, pts, smooth?, w? }`，`grade ∈ { arterial, main, lane, river, highway, outer }`。
 - 主干骨架由 `planArterials` 生成（城门 → 老城小环 / 穿城轴，Catmull-Rom 平滑），其余由片区肌理街道场流线生成。
+- `smooth: true`（2026-12-27 续，编辑器可勾“平滑曲线”）：`pts` 当控制点，渲染按 Catmull-Rom → 三次贝塞尔过点平滑曲线画（`cityDocRender.sampleSmooth` / `pathPoly(ctx, pts, false, smooth)`）；河 `water.rivers[].smooth` 同理（`riverPolygon` 细分）。
+- 手画对象带 `custom:true`、id 形如 `u-road-N`；`u-bridge-N`（画桥工具，见 bridges）。
 
 ### water
 `{ rivers:[{id,pts,ws,w}], tributaries:[{id,pts,w0,w1,e0,e1}], lakes:[{id,cx,cy,r,poly,ring,belt?,area?}], morph:{ islands,braids,wetlands,piers } }`
@@ -93,8 +95,10 @@
 > 2026-12-27 续：城市画布（CityCanvas）已落地；下面“未做”清单按现状更新。
 
 - cityDoc 原生编辑器已做（`CityCanvas.vue` + `cityEdit.js`）：浏览 / 生成 / 编辑三态；路、房屋、标注、POI、街区/绿地、地标、城墙与门、河湖桥均可选/增/删/拖动/改属性；左工具条（含画路/画房/画标注/加 POI/开门/画河/画湖/画绿地/加地标/橡皮）+ 右侧图层/属性抽屉（可收起）+ 底部选中条；撤销/重做（快照 20 步）；可从空白起手（`emptyEditableCityDoc`）。
-- 未做：路/房顶点逐点编辑与曲线笔刷（当前路=多点折线、房=矩形/多边形整体移动）；墙/河/桥的新画与布尔裁剪（可选中/移动/删除/开门/画河湖）；街区局部重算围合面；建筑 L/U 围合单体、地块合并/拆分。
-- 时代档：stone / earth / ruin / open 原有；**2026-12-27 新增 `modern` 现代/未来城**（无墙无壕、宽路大街区、平顶楼/高层、机动车道；`style` 选 `china / north-america / office / industrial` 四套 OFMP 模板子集（`ofmpStyles.js`，© OpenStreetMap contributors ODbL-1.0，经 OFMP building 整理），`auto` 按街区性格配。其余 4 套 OFMP 模板与科幻风格包未接）；土/残/开城专属地标形体仍沿用砖石院落 plan。
+- 顶点级编辑（2026-12-27 下午接力新增，`cityEdit.js`）：选中道路 / 河流 / 房屋后显示顶点手柄——拖白点改形状（`setVertexInPlace`）；双击线上加点（`nearestEdge` + `insertVertexInPlace`，路/河至少留 2 点、闭合多边形至少 3 点）；Alt+点顶点或选中顶点后按 Delete 删点（`removeVertexInPlace`）；“线型 → 平滑曲线”勾选 = `smooth:true`（弯道）。画桥工具：按住从一岸拖到另一岸 → `bridges[]` 增 `{ id:'u-bridge-N', kind:'pair', a, b, grade, custom:true }`（自动上锁）。
+- 未做：贝塞尔手柄（自由控制柄/拖柄调曲率，当前是过点 Catmull-Rom 样条）；房屋旋转/缩放/自由多边形画；城墙新画；河/湖布尔裁剪；桥的类型除 `pair` 外的手画过水桥；街区局部重算围合面；建筑 L/U 围合单体、地块合并/拆分。
+- 时代档：stone / earth / ruin / open 原有；**2026-12-27 新增 `modern` 现代/未来城**（无墙无壕、宽路大街区、平顶楼/高层、机动车道；`style` 选 8 套 OFMP 模板子集（`ofmpStyles.js`，© OpenStreetMap contributors ODbL-1.0，经 OFMP building 整理）：`china 中式住宅 / north-america 北美住宅 / europe 欧式住宅 / japan 日式町屋 / office 高层办公 / industrial 工业 / commercial 商业街区 / mixed-residential 混合住宅`，`auto` 按街区性格配（居住 5 套混合、market 在 office/commercial 间取、civic→office、craft→industrial）；科幻风格包未接）；土/残/开城专属地标形体仍沿用砖石院落 plan。
+- 装饰层避让（2026-12-27 下午接力新增，`cityDocRender.layoutCityDecor`）：POI 圆标 / 地名 / 路名按“优先级 → 确定性哈希”做**屏幕像素空间**占位（城名/选中/自建 > 地标 > 坊名 > 路名沿线 > POI 圆标 > POI 小字），相撞的后放置者跳过——全景只露出一部分 POI（520m 石城约 190/480），放大后逐步露出（6px/m 约 400/480）；POI 小字只有 ≥2.0px/m 才出，贴在圆标右侧（不再压在圆标上）；路名沿整条折线按弧长逐字排（支持多段弯路，过急弯不硬排）。选中对象强制可见。导出 PNG 走同一布局。
 - 锁定（`cityDoc.locks = { layers:[], objects:[], blocks:[] }`）：锁定对象/图层/街区，重生成走 `cityLock.mergeRegenerated` **硬锁**——锁住的不挪不删不改，新结果与锁定街区/对象冲突处丢弃并在 `meta.regen.conflicts` 留空标记（图上橙色斜线“留空”圈）；重生成前自动备份（`CityCanvas` 内存备份，可“恢复备份”）；锁定字段随 cityDoc 落盘。
 - 存档（`projectSchema.PROJECT_VERSION = '1.1.0'`，迁移器给旧项目补 `cities:{}`）：`project.cities[cityId] = { params, doc?, locks? }`。
   - 没动过的城：**没有条目（0 字节）**；
@@ -104,4 +108,4 @@
 - 写实标注层：POI 带 `color` 彩色圆标 + Canvas 图标（`cityDocRender.paintCityDecor`）；`labels` 里 `kind:'street'` 带 `roadId`，渲染层沿路逐字排字；现代城/古城都生成 ≥100 条地名与路名；POI 小字做碰撞避让。
 - 名字当桥（CityCanvas 浏览/编辑态）：选中地点 → 只读全文搜三源 = Obsidian 知识库（`sitianAPI.vaultNoteSearch`，若可用）+ 司天文字（项目实体描述字段 + 当前城 POI/地标/标注备注）+ 外部文稿（`sitianAPI.ronghuaSearch` 若存在，或本会话只读选择本地文稿文件夹 `.md/.txt/.json`）；结果按来源分组、点一条看原文并高亮，不写回、不导入、不跑 AI。
 - 多城/跨城：区域图简版已做（100 城首屏实测 ≤0.2s、缩放不重算）；跨区域真实道路接线/城际几何网络尚未做（城际路目前按最近邻粗连）。
-- 未做：SVG/切片/交互图导出（当前仅 PNG，导出含图层可见性、POI 圆标、路名/地名，分辨率 1800px 目标宽）；现代/未来城细形制（高架/轨道/穹顶等科幻元素）与其余风格库。
+- 未做：SVG/切片/交互图导出（当前仅 PNG，导出含图层可见性、POI 圆标、路名/地名，分辨率 1800px 目标宽）；现代/未来城细形制（高架/轨道/穹顶等科幻元素）与科幻风格包；12-26 未移植项（土/残/开城专属地标形体、开城现代平顶楼、街宽倍率）。

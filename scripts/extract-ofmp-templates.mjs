@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// 从 vendor/ofmp/building 的 4 套 ODbL 建筑模板里抽出产品用的小子集
-// （中式住宅 china / 北美住宅 north-america / 高层办公 global-office / 工业 global-industrial）。
+// 从 vendor/ofmp/building 的 8 套 ODbL 建筑模板里抽出产品用的小子集
+// （中式住宅 china / 北美住宅 north-america / 欧式住宅 europe / 日式町屋 japan /
+//   高层办公 global-office / 工业 global-industrial / 商业街区 global-commercial / 混合住宅 global-mixed-residential）。
 // 输出：src/renderer/src/utils/ofmpStyles.js（纯数据 + 署名，不进包体积大头）。
 // 运行：node scripts/extract-ofmp-templates.mjs
 import fs from 'node:fs';
@@ -15,8 +16,12 @@ const OUT = path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'ofmpStyles.js');
 const STYLES = [
   { key: 'china', label: '中式住宅', dir: 'china', pick: (t) => t.nb >= 3 && t.nb <= 14, max: 5 },
   { key: 'north-america', label: '北美住宅', dir: 'north-america', pick: (t) => t.nb >= 5 && t.nb <= 16, max: 5 },
+  { key: 'europe', label: '欧式住宅', dir: 'europe', pick: (t) => t.nb >= 3 && t.nb <= 16, max: 5 },
+  { key: 'japan', label: '日式町屋', dir: 'japan', pick: (t) => t.nb >= 3 && t.nb <= 14, max: 5 },
   { key: 'office', label: '高层办公', dir: 'global-office', pick: (t) => t.nb >= 2 && t.nb <= 8 && t.maxH >= 30, max: 5 },
   { key: 'industrial', label: '工业', dir: 'global-industrial', pick: (t) => t.nb >= 2 && t.nb <= 8, max: 5 },
+  { key: 'commercial', label: '商业街区', dir: 'global-commercial', pick: (t) => t.nb >= 2 && t.nb <= 12, max: 5 },
+  { key: 'mixed-residential', label: '混合住宅', dir: 'global-mixed-residential', pick: (t) => t.nb >= 3 && t.nb <= 16, max: 5 },
 ];
 
 function ringArea(r) {
@@ -125,9 +130,9 @@ for (const st of STYLES) {
 }
 
 const js = `/**
- * ofmpStyles.js —— 4 套 OFMP 建筑模板的紧凑子集（生成器用）
+ * ofmpStyles.js —— 8 套 OFMP 建筑模板的紧凑子集（生成器用）
  *
- * 来源：vendor/ofmp/building/runtime-data/{china,north-america,global-office,global-industrial}
+ * 来源：vendor/ofmp/building/runtime-data/{china,north-america,europe,japan,global-office,global-industrial,global-commercial,global-mixed-residential}
  * 许可：${out.attribution}
  * 生成：node scripts/extract-ofmp-templates.mjs（不要手改；要换模板改脚本重跑）
  *

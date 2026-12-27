@@ -78,9 +78,10 @@ async function main() {
     return `生成 ${ms}ms · 街区 ${doc.layers.blocks.length} · 楼 ${doc.layers.parcels.length} · POI ${doc.layers.pois.length} · 标注 ${doc.layers.labels.length}`;
   });
 
-  check('现代城 4 套 OFMP 模板风格都能出城且几何不同（中式/北美/高层办公/工业）', () => {
-    const sets = ['china', 'north-america', 'office', 'industrial'];
+  check('现代城 8 套 OFMP 模板风格都能出城且几何不同（中式/北美/欧式/日式/高层办公/工业/商业/混合住宅）', () => {
+    const sets = ['china', 'north-america', 'europe', 'japan', 'office', 'industrial', 'commercial', 'mixed-residential'];
     const sigs = new Set();
+    const counts = [];
     for (const st of sets) {
       const doc = D.generateCityDoc({ seed: 'aurelia', extent: 300, roadSep: 60, era: 'modern', style: st });
       assert(D.validateCityDoc(doc).ok, st + ' 校验失败');
@@ -88,11 +89,17 @@ async function main() {
       assert(styles.has(st), `${st} 没用自己的模板（实际：${[...styles].join(',')}）`);
       const maxF = Math.max(...doc.layers.parcels.map((p) => p.floors));
       if (st === 'office') assert(maxF >= 20, '办公风格应出高层');
-      if (st === 'north-america') assert(maxF <= 6, '北美住宅不应出摩天楼');
+      if (st === 'commercial') assert(maxF >= 5 && maxF <= 30, '商业街区应为多层（5~30 层），实际 ' + maxF);
+      if (st === 'north-america' || st === 'japan' || st === 'europe') assert(maxF <= 8, st + ' 住宅不应出摩天楼，实际 ' + maxF);
+      counts.push(`${st}:${doc.layers.parcels.length}栋/${maxF}层`);
       sigs.add(JSON.stringify(doc.layers.parcels.map((p) => [p.style, p.floors, p.poly.length])));
     }
-    assert(sigs.size === sets.length, '四套风格产出应各不相同');
-    return '4 套风格各有独立模板与楼高分布';
+    assert(sigs.size === sets.length, '八套风格产出应各不相同');
+    // auto：八套都要出现（居住混合 5 套 + 商务办公/商业 + 工业）
+    const autoDoc = D.generateCityDoc({ seed: 'aurelia', extent: 300, roadSep: 60, era: 'modern', style: 'auto' });
+    const autoStyles = new Set(autoDoc.layers.parcels.map((p) => p.style));
+    for (const st of sets) assert(autoStyles.has(st), 'auto 应出现 ' + st);
+    return counts.join(' · ');
   });
 
   check('现代城人口生长：pop 低 → 空街区/楼更少；路面不压楼（楼中心不在街区内？至少框内）', () => {

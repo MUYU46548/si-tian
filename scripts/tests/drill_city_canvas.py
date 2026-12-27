@@ -92,10 +92,11 @@ def click(cdp, tid):
         raise RuntimeError('点击失败 %s → %s' % (tid, r))
 
 
-def mouse(cdp, x, y, typ='mousePressed', button='left', click_count=1):
+def mouse(cdp, x, y, typ='mousePressed', button='left', click_count=1, modifiers=0):
     cdp.send('Input.dispatchMouseEvent', {
         'type': typ, 'x': float(x), 'y': float(y), 'button': button,
-        'clickCount': click_count, 'buttons': 1 if typ != 'mouseReleased' and typ != 'mouseMoved' else (1 if typ == 'mouseMoved' else 0),
+        'clickCount': click_count, 'modifiers': modifiers,
+        'buttons': 1 if typ != 'mouseReleased' and typ != 'mouseMoved' else (1 if typ == 'mouseMoved' else 0),
     })
 
 
@@ -103,6 +104,23 @@ def tap(cdp, x, y):
     cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': float(x), 'y': float(y)})
     mouse(cdp, x, y, 'mousePressed')
     mouse(cdp, x, y, 'mouseReleased')
+
+
+def alt_tap(cdp, x, y):
+    """Alt + 点按（顶点编辑里 = 删点）"""
+    cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': float(x), 'y': float(y), 'modifiers': 1})
+    mouse(cdp, x, y, 'mousePressed', modifiers=1)
+    mouse(cdp, x, y, 'mouseReleased', modifiers=1)
+
+
+def dblclick(cdp, x, y):
+    """真双击（两次 clickCount 1→2 的 press/release，浏览器才会发 dblclick）"""
+    cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': float(x), 'y': float(y)})
+    mouse(cdp, x, y, 'mousePressed', click_count=1)
+    mouse(cdp, x, y, 'mouseReleased', click_count=1)
+    time.sleep(0.06)
+    mouse(cdp, x, y, 'mousePressed', click_count=2)
+    mouse(cdp, x, y, 'mouseReleased', click_count=2)
 
 
 def drag(cdp, x0, y0, x1, y1, steps=6):
@@ -775,6 +793,123 @@ def main():
         blank2 = doc_status(cdp)
         ck('H2 白纸城上手画一条路成功（custom 路 +1）', blank2['customRoads'] == 1, {'customRoads': blank2['customRoads']})
         shot(cdp, '12-blank-city.png')
+
+        # ── J 第二轮：顶点级编辑（拖点 / 双击加点 / Alt 删点）· 平滑曲线 · 画桥 · 8 套 OFMP 风格 ──
+        # H2 画完的路处于选中态；切到选择工具 → 拖端点手柄改形状
+        click(cdp, 'tool-select'); time.sleep(0.25)
+        vinfo = json.loads(cdp.eval("""(function(){
+          %s
+          const ex = __cc(); const d = __doc();
+          const sel = ex.status().selected;
+          const rd = (d.layers.roads || []).find(r => r.id === (sel && sel.id));
+          if (!rd) return JSON.stringify({ ok: false, sel });
+          const p = rd.pts[rd.pts.length - 1];
+          const s = __screenOf(p[0], p[1]);
+          return JSON.stringify({ ok: true, id: rd.id, n: rd.pts.length, px: p[0], py: p[1], x: s.x, y: s.y });
+        })()""" % EX_JS))
+        ck('J 手画的路处于选中态（显示可拖顶点手柄）', vinfo.get('ok') and vinfo.get('n') == 2, vinfo)
+        if vinfo.get('ok'):
+            drag(cdp, vinfo['x'], vinfo['y'], vinfo['x'] + 44, vinfo['y'] - 28, steps=5)
+            time.sleep(0.4)
+        v_after = json.loads(cdp.eval("""(function(){
+          %s
+          const d = __doc(); const rd = (d.layers.roads || []).find(r => r.id === %s);
+          if (!rd) return JSON.stringify({ n: 0 });
+          return JSON.stringify({ px: rd.pts[rd.pts.length - 1][0], py: rd.pts[rd.pts.length - 1][1], n: rd.pts.length });
+        })()""" % (EX_JS, json.dumps(vinfo.get('id')))))
+        ck('J 拖顶点手柄：路端点被拖动（形状真的改了）',
+           abs(v_after.get('px', 0) - vinfo.get('px', 0)) > 1 or abs(v_after.get('py', 0) - vinfo.get('py', 0)) > 1,
+           {'before': [vinfo.get('px'), vinfo.get('py')], 'after': [v_after.get('px'), v_after.get('py')]})
+
+        # 双击路中线 → 边上加一个顶点
+        mid = json.loads(cdp.eval("""(function(){
+          %s
+          const d = __doc(); const rd = (d.layers.roads || []).find(r => r.id === %s);
+          const a = rd.pts[0], b = rd.pts[1];
+          const s = __screenOf((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+          return JSON.stringify({ x: s.x, y: s.y, n: rd.pts.length });
+        })()""" % (EX_JS, json.dumps(vinfo.get('id')))))
+        dblclick(cdp, mid['x'], mid['y']); time.sleep(0.5)
+        n_after_add = json.loads(cdp.eval("""(function(){
+          %s
+          const d = __doc(); const rd = (d.layers.roads || []).find(r => r.id === %s);
+          return JSON.stringify({ n: rd.pts.length, pts: rd.pts });
+        })()""" % (EX_JS, json.dumps(vinfo.get('id')))))
+        ck('J 双击路中线加点：折线顶点 +1', n_after_add.get('n') == mid['n'] + 1, {'before': mid['n'], 'after': n_after_add.get('n')})
+
+        # 勾“平滑曲线”：路变成弯道（smooth:true 落进 cityDoc；渲染走 bezier）
+        smooth_el = cdp.eval("!!document.querySelector('[data-testid=\"prop-smooth\"]')")
+        click(cdp, 'prop-smooth'); time.sleep(0.35)
+        sm = json.loads(cdp.eval("""(function(){
+          %s
+          const d = __doc(); const rd = (d.layers.roads || []).find(r => r.id === %s);
+          return JSON.stringify({ smooth: !!(rd && rd.smooth), undo: __cc().undoStack.value.length });
+        })()""" % (EX_JS, json.dumps(vinfo.get('id')))))
+        ck('J 平滑曲线：勾选后路 smooth=true（弯道；可撤销）', smooth_el and sm.get('smooth'), sm)
+        shot(cdp, '13-edit2-vertex-smooth.png')
+
+        # Alt + 点新加的顶点 → 删掉这个顶点（顶点数 -1）
+        av = json.loads(cdp.eval("""(function(){
+          %s
+          const d = __doc(); const rd = (d.layers.roads || []).find(r => r.id === %s);
+          const p = rd.pts[1];
+          const s = __screenOf(p[0], p[1]);
+          return JSON.stringify({ x: s.x, y: s.y, n: rd.pts.length });
+        })()""" % (EX_JS, json.dumps(vinfo.get('id')))))
+        alt_tap(cdp, av['x'], av['y']); time.sleep(0.45)
+        n_after_del = json.loads(cdp.eval("""(function(){
+          %s
+          const d = __doc(); const rd = (d.layers.roads || []).find(r => r.id === %s);
+          return JSON.stringify({ n: rd.pts.length });
+        })()""" % (EX_JS, json.dumps(vinfo.get('id')))))
+        ck('J Alt+点顶点：删掉一个顶点', n_after_del.get('n') == av['n'] - 1, {'before': av['n'], 'after': n_after_del.get('n')})
+
+        # 画桥工具：在河/湖上按下一岸拖到另一岸
+        base_bridges = json.loads(cdp.eval("(function(){ %s return JSON.stringify({ n: ((__doc().layers.bridges) || []).length }); })()" % EX_JS))['n']
+        click(cdp, 'tool-bridge'); time.sleep(0.2)
+        b1 = json.loads(cdp.eval("(function(){ %s return JSON.stringify(__screenOf(20, -35)); })()" % EX_JS))
+        b2 = json.loads(cdp.eval("(function(){ %s return JSON.stringify(__screenOf(62, -50)); })()" % EX_JS))
+        drag(cdp, b1['x'], b1['y'], b2['x'], b2['y'], steps=4); time.sleep(0.45)
+        bridge_st = json.loads(cdp.eval("""(function(){
+          %s
+          const d = __doc();
+          const arr = (d.layers.bridges || []).filter(b => b.custom);
+          const b = arr[arr.length - 1];
+          return JSON.stringify({ n: (d.layers.bridges || []).length, custom: arr.length, kind: b && b.kind, grade: b && b.grade,
+            sel: __cc().status().selected, locked: b ? ((d.locks.objects || []).includes(b.id)) : false });
+        })()""" % EX_JS))
+        ck('J 画桥：按住拖一条线 → 新桥 +1（custom / kind=pair / 自动上锁 / 选中）',
+           bridge_st.get('n') == base_bridges + 1 and bridge_st.get('kind') == 'pair' and bridge_st.get('custom') == 1 and bridge_st.get('locked'),
+           bridge_st)
+        shot(cdp, '14-edit2-bridge.png')
+
+        # 现代城：生成面板风格库 9 项（自动 + 8 套 OFMP 模板）；换欧式住宅生成成功
+        ent_m2 = enter_city(cdp, CITY2); time.sleep(0.45)
+        click(cdp, 'city-mode-generate'); time.sleep(0.3)
+        n_style_opts = cdp.eval("document.querySelectorAll('[data-testid=\"city-gen-style\"] option').length")
+        ck('J 现代城生成面板：风格库 9 项（自动 + 8 套 OFMP 模板）', n_style_opts == 9, {'options': n_style_opts})
+        cdp.eval("""(function(){
+          %s
+          __setVal(document.querySelector('[data-testid="city-gen-era"]'), 'modern');
+          __setVal(document.querySelector('[data-testid="city-gen-style"]'), 'europe');
+          __setVal(document.querySelector('[data-testid="city-gen-extent"]'), '300');
+          __setVal(document.querySelector('[data-testid="city-gen-seed"]'), 'modern-europe');
+          return 1;
+        })()""" % EX_JS)
+        time.sleep(0.15)
+        click(cdp, 'city-gen-apply'); time.sleep(1.5)
+        st_e = doc_status(cdp)
+        e_styles = json.loads(cdp.eval("""(function(){
+          %s
+          const d = __doc();
+          const set = Array.from(new Set((d.layers.parcels || []).map(p => p.style)));
+          return JSON.stringify({ styles: set, parcels: (d.layers.parcels || []).length, maxFloors: Math.max(0, ...(d.layers.parcels || []).map(p => p.floors || 0)) });
+        })()""" % EX_JS))
+        ck('J 欧式住宅（OFMP）现代城生成：楼全用 europe 模板且能出城',
+           st_e['era'] == 'modern' and st_e['style'] == 'europe' and e_styles.get('styles') == ['europe'] and e_styles.get('parcels', 0) >= 100,
+           {'style': st_e['style'], **e_styles})
+        click(cdp, 'city-mode-browse'); time.sleep(0.35)
+        shot(cdp, '15-modern-europe-style.png')
 
         passed = sum(1 for _, ok, _ in checks if ok)
         total = len(checks)

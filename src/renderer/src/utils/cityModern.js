@@ -5,8 +5,9 @@
  *   layers: { water, roads, blocks, parcels, districts, country, walls:[], landmarks:[], bridges, street?, ... }
  *   meta:   { proto:{ halfPx:640, origin:[820,560], scale:extent/640 }, seedInt, generator, generatorVersion, era:'modern', eraName:'现代城', ... }
  *
- * 建筑模板：4 套 OFMP 模板子集（ofmpStyles.js，ODbL）：
- *   china 中式住宅 / north-america 北美住宅 / office 高层办公 / industrial 工业
+ * 建筑模板：8 套 OFMP 模板子集（ofmpStyles.js，ODbL）：
+ *   china 中式住宅 / north-america 北美住宅 / europe 欧式住宅 / japan 日式町屋 /
+ *   office 高层办公 / industrial 工业 / commercial 商业街区 / mixed-residential 混合住宅
  *   style='auto' 按街区用地性格自动选；显式传 style 时整城统一用该套。
  *
  * 约定：
@@ -350,16 +351,22 @@ export function generateModernCity(input = {}) {
       return { t, bb: { ...bb, w: bb.w || 2, h: bb.h || 2 } };
     }).filter((x) => x.t.buildings.length > 0);
   }
+  const RES_STYLES = ['china', 'north-america', 'europe', 'japan', 'mixed-residential'];
   const styleForUse = (use, bi) => {
     if (reqStyle !== 'auto') return reqStyle;
-    if (use === 'market' || use === 'civic') return 'office';
+    if (use === 'market') return rnd(bi, 71, 73) < 0.5 ? 'office' : 'commercial';
+    if (use === 'civic') return 'office';
     if (use === 'craft') return 'industrial';
-    return rnd(bi, 71, 72) < 0.5 ? 'china' : 'north-america';
+    return RES_STYLES[Math.floor(rnd(bi, 71, 72) * RES_STYLES.length) % RES_STYLES.length];
   };
   const defaultFloors = (style, ring, fh) => {
     if (style === 'office') return Math.round(clamp((10 + fh * 34) * (1.25 - ring * 0.55), 6, 56));
+    if (style === 'commercial') return Math.round(clamp(2 + fh * 10, 2, 28));
+    if (style === 'mixed-residential') return Math.round(1 + fh * 4);
     if (style === 'china') return Math.round(2 + fh * 6);
     if (style === 'north-america') return Math.round(1 + fh * 2.2);
+    if (style === 'europe') return Math.round(1 + fh * 3.2);
+    if (style === 'japan') return Math.round(1 + fh * 1.9);
     return Math.round(1 + fh * 1.6);
   };
 
@@ -442,7 +449,7 @@ export function generateModernCity(input = {}) {
               const barea = polyArea2(ringDoc);
               if (barea < 4) return;
               let floors = b.levels && b.levels > 0 ? b.levels : 0;
-              if (styleKey === 'office') floors = Math.max(floors || 0, defaultFloors(styleKey, ringN, fh));
+              if (styleKey === 'office' || styleKey === 'commercial') floors = Math.max(floors || 0, defaultFloors(styleKey, ringN, fh));
               else if (!floors) floors = defaultFloors(styleKey, ringN, fh);
               floors = Math.round(clamp(floors, 1, 80));
               const tone = Math.round((rnd(bi * 31 + salt + bj, 104, 105) * 3)) % 3;
@@ -485,8 +492,9 @@ export function generateModernCity(input = {}) {
           const sy1 = iv0 + (cellH * (cj + 1)) / rows - (cj + 1 < rows ? gap : 1.8);
           const salt = bi * 37 + ci * 7 + cj * 3 + 1;
           // 居住地块自动风格时让相邻子地块风格交错（更像真城市）
+          const altRes = RES_STYLES[(RES_STYLES.indexOf(baseStyle) + 2) % RES_STYLES.length] || 'china';
           const styleKey = reqStyle === 'auto' && (d.use === 'res')
-            ? ((bi + ci + cj) % 2 === 0 ? baseStyle : (baseStyle === 'china' ? 'north-america' : 'china'))
+            ? ((bi + ci + cj) % 2 === 0 ? baseStyle : altRes)
             : baseStyle;
           placeSub(sx0, sx1, sy0, sy1, salt, styleKey);
         }

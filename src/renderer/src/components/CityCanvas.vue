@@ -101,8 +101,12 @@
             <option value="auto">自动（按街区性格配）</option>
             <option value="china">中式住宅（OFMP）</option>
             <option value="north-america">北美住宅（OFMP）</option>
+            <option value="europe">欧式住宅（OFMP）</option>
+            <option value="japan">日式町屋（OFMP）</option>
             <option value="office">高层办公（OFMP）</option>
             <option value="industrial">工业（OFMP）</option>
+            <option value="commercial">商业街区（OFMP）</option>
+            <option value="mixed-residential">混合住宅（OFMP）</option>
           </select>
         </div>
         <div v-if="lockSummary.total" class="cc-warn" data-testid="city-gen-locks">
@@ -127,8 +131,8 @@
           <button class="cc-btn" data-testid="city-gen-cancel" @click="setMode('browse')">收起</button>
         </div>
         <div class="cc-note">
-          现代/未来城用 4 套 OFMP 建筑模板（© OpenStreetMap contributors，ODbL-1.0，经 OFMP building 整理）。
-          首段生成的底稿自动含路名、地标、POI 与地名标注。
+          现代/未来城用 8 套 OFMP 建筑模板（© OpenStreetMap contributors，ODbL-1.0，经 OFMP building 整理）。
+          生成的底稿自动含路名、地标、POI 与地名标注（全景按屏幕空间避让，放大后逐步露出）。
         </div>
       </aside>
 
@@ -228,6 +232,17 @@
               <option value="outer">郊野路</option><option value="highway">官道/高速</option>
             </select>
           </div>
+          <div v-if="selected.layer === 'road' || selected.layer === 'river'" class="cc-row">
+            <label>线型</label>
+            <label class="cc-check">
+              <input type="checkbox" :checked="!!selObj.smooth" data-testid="prop-smooth"
+                     @change="onProp('smooth', $event.target.checked)" />
+              <span>平滑曲线（弯道，落点当控制点）</span>
+            </label>
+          </div>
+          <div v-if="selected.layer === 'road' || selected.layer === 'river' || selected.layer === 'house'" class="cc-note">
+            顶点：拖白点改形状 · 双击线上加点 · Alt+点顶点（或选中顶点后按 Delete）删点
+          </div>
           <div v-if="selected.layer === 'house'" class="cc-row">
             <label>层数</label>
             <input type="number" min="1" max="80" class="cc-input" :value="selObj.floors || 1" data-testid="prop-floors"
@@ -237,8 +252,10 @@
             <label>风格</label>
             <select :value="selObj.style || 'auto'" data-testid="prop-style" @change="onProp('style', $event.target.value)">
               <option value="auto">自动</option><option value="china">中式住宅</option>
-              <option value="north-america">北美住宅</option><option value="office">高层办公</option>
-              <option value="industrial">工业</option>
+              <option value="north-america">北美住宅</option><option value="europe">欧式住宅</option>
+              <option value="japan">日式町屋</option><option value="office">高层办公</option>
+              <option value="industrial">工业</option><option value="commercial">商业街区</option>
+              <option value="mixed-residential">混合住宅</option>
             </select>
           </div>
           <div v-if="selected.layer === 'block'" class="cc-row">
@@ -261,7 +278,7 @@
       <div v-if="mode === 'edit' && selected && selInfo" class="cc-selbar" data-testid="city-selection-bar">
         <span class="cc-badge">{{ selInfo.kindLabel }}</span>
         <span class="cc-selbar-name">{{ selInfo.name }}</span>
-        <span class="cc-selbar-hint">{{ editTool === 'select' ? '拖动可移动 · Delete 删除' : currentToolHint }}</span>
+        <span class="cc-selbar-hint">{{ selHint }}</span>
         <button class="cc-btn tiny" :class="{ primary: isSelLocked }" data-testid="sel-lock" @click="toggleSelLock">
           {{ isSelLocked ? '已锁定' : '锁定' }}
         </button>
@@ -327,8 +344,9 @@ import {
   normalizeLocks, setLock, isLayerLocked, isObjectLocked, isBlockLocked, locksCount, mergeRegenerated,
 } from '../utils/cityLock';
 import {
-  hitTestCity, addRoad, addHouse, addLabel, addPoi, addLandmark, addGate, addRiver, addLake, addGreen,
+  hitTestCity, addRoad, addHouse, addLabel, addPoi, addLandmark, addGate, addRiver, addLake, addGreen, addBridge,
   translateObjectInPlace, updateObject, deleteObject, findObject, emptyEditableCityDoc, describeObject,
+  editableVertices, setVertexInPlace, insertVertexInPlace, removeVertexInPlace, nearestEdge,
 } from '../utils/cityEdit';
 import { normalizeCityParams, resolveCityDoc, citySaveReading, isDefaultCityParams } from '../utils/cityProject';
 
@@ -363,13 +381,14 @@ const layerDefs = [
   { key: 'walls', label: '城墙与门' }, { key: 'landmarks', label: '地标院落' }, { key: 'country', label: '郊野/背景' },
 ];
 const tools = [
-  { key: 'select', label: '选择/移动', icon: '选', hint: '点选对象；按住拖动移动；拖空白平移' },
-  { key: 'road', label: '画道路', icon: '路', hint: '连续点击落点，双击或点“完成”结束' },
+  { key: 'select', label: '选择/移动', icon: '选', hint: '点选对象；拖白点改形状 · 双击边加点 · Alt+点顶点删点 · 拖空白平移' },
+  { key: 'road', label: '画道路', icon: '路', hint: '连续点击落点，双击或点“完成”结束（画完可勾“平滑曲线”变弯道）' },
   { key: 'house', label: '画房屋', icon: '屋', hint: '按住拖一个矩形（太小则按默认尺寸放一栋）' },
   { key: 'label', label: '加标注', icon: '字', hint: '点一下放一条文字标注（文字在左侧改）' },
   { key: 'poi', label: '加 POI', icon: '点', hint: '点一下放一个彩色 POI 圆标' },
   { key: 'gate', label: '开门', icon: '门', hint: '点城墙附近，在最近墙段上开一座门' },
-  { key: 'river', label: '画河', icon: '河', hint: '连续点击落点画河，双击结束' },
+  { key: 'river', label: '画河', icon: '河', hint: '连续点击落点画河，双击结束（画完可勾“平滑曲线”）' },
+  { key: 'bridge', label: '画桥', icon: '桥', hint: '在河 / 湖上按住从一岸拖到另一岸架一座桥' },
   { key: 'lake', label: '画湖', icon: '湖', hint: '点一下放一个湖' },
   { key: 'green', label: '画绿地', icon: '园', hint: '按住拖一个矩形作为公园/绿地' },
   { key: 'landmark', label: '加地标', icon: '标', hint: '点一下放一座地标（名称在右侧改）' },
@@ -424,6 +443,9 @@ let panStart = null;
 const drag = ref(null); // { kind, id, startDoc, delta, live, snap, moved }
 const draft = ref(null); // { tool:'road'|'river', pts:[] }
 const boxDraft = ref(null); // { tool, x0,y0,x1,y1 }
+const bridgeDraft = ref(null); // { a:[x,y], b:[x,y] }
+const activeVertex = ref(null); // 当前高亮的顶点下标（选中路/河/房屋后可拖、可删）
+let vertexDrag = null; // { kind, id, index, snap, moved }
 
 const hoverDoc = ref(null);
 
@@ -473,6 +495,12 @@ const isSelLocked = computed(() => {
 });
 
 const currentToolHint = computed(() => (tools.find((t) => t.key === editTool.value) || tools[0]).hint);
+const selHint = computed(() => {
+  if (editTool.value !== 'select') return currentToolHint.value;
+  const l = selected.value && selected.value.layer;
+  if (l === 'road' || l === 'river' || l === 'house') return '拖白点改形状 · 双击线加点 · Alt+点删点 · 拖对象移动';
+  return '拖动可移动 · Delete 删除';
+});
 
 const searchMatches = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
@@ -617,6 +645,17 @@ function drawToolPreview(ctx) {
     for (const p of draft.value.pts) { ctx.beginPath(); ctx.arc(p[0], p[1], 3 / k, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.stroke(); }
     ctx.restore();
   }
+  if (bridgeDraft.value) {
+    const b = bridgeDraft.value;
+    ctx.save();
+    ctx.strokeStyle = '#8a6a3a';
+    ctx.lineWidth = 5 / k; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(b.a[0], b.a[1]); ctx.lineTo(b.b[0], b.b[1]); ctx.stroke();
+    ctx.strokeStyle = '#fdfbf3'; ctx.lineWidth = 3 / k;
+    ctx.beginPath(); ctx.moveTo(b.a[0], b.a[1]); ctx.lineTo(b.b[0], b.b[1]); ctx.stroke();
+    for (const q of [b.a, b.b]) { ctx.beginPath(); ctx.arc(q[0], q[1], 4 / k, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#8a6a3a'; ctx.lineWidth = 1.5 / k; ctx.stroke(); }
+    ctx.restore();
+  }
   if (boxDraft.value) {
     const b = boxDraft.value;
     const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1), y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
@@ -645,7 +684,7 @@ function renderNow() {
   ctx.save();
   ctx.setTransform(dpr * view.k, 0, 0, -dpr * view.k, dpr * view.ox, dpr * view.oy);
   paintCityDecor(ctx, doc.value, {
-    pxPerM: view.k, layers: layerOpts(), selection: selected.value,
+    pxPerM: view.k, layers: layerOpts(), selection: selected.value, activeVertex: activeVertex.value,
     showLocks: mode.value === 'edit' || lockSummary.value.total > 0, showConflicts: true,
   });
   if (mode.value === 'edit') { drawGhost(ctx); drawToolPreview(ctx); }
@@ -748,6 +787,7 @@ function loadCity() {
   undoStack.value = []; redoStack.value = [];
   regenReport.value = ''; backupAt.value = ''; lastBackup.value = '';
   draft.value = null; boxDraft.value = null; drag.value = null;
+  bridgeDraft.value = null; activeVertex.value = null; vertexDrag = null;
   terrainCache = null; baseCache = null;
   bump(false);
   nextTick(() => {
@@ -936,11 +976,12 @@ function restoreGenerated() {
 
 // ===== 选中 / 搜索 =====
 function select(kind, id) {
+  if (!selected.value || selected.value.layer !== kind || selected.value.id !== id) activeVertex.value = null;
   selected.value = { layer: kind, id };
   docRev.value += 1;
   requestRender();
 }
-function clearSelection() { selected.value = null; requestRender(); }
+function clearSelection() { selected.value = null; activeVertex.value = null; requestRender(); }
 function pickSearch(m) {
   searchOpen.value = false;
   select(m.layer, m.id);
@@ -953,9 +994,10 @@ function focusFirstMatch() { if (searchMatches.value.length) pickSearch(searchMa
 function chooseTool(key) {
   if (key !== editTool.value) cancelDraft();
   editTool.value = key;
+  activeVertex.value = null;
   if (key !== 'select') selected.value = null;
 }
-function cancelDraft() { draft.value = null; boxDraft.value = null; drag.value = null; requestRender(); }
+function cancelDraft() { draft.value = null; boxDraft.value = null; drag.value = null; bridgeDraft.value = null; vertexDrag = null; requestRender(); }
 function finishDraft() {
   const dr = draft.value;
   if (!dr) return;
@@ -995,6 +1037,49 @@ function buildHouse(p, poly) {
   editTool.value = 'select';
 }
 
+// ===== 顶点手柄（选中路 / 河 / 房屋后可拖点、加点、删点；勾“平滑曲线”变弯道）=====
+const VERTEX_HANDLE_KINDS = new Set(['road', 'river', 'house']);
+function selVertices() {
+  if (!doc.value || !selected.value) return null;
+  if (!VERTEX_HANDLE_KINDS.has(selected.value.layer)) return null;
+  return editableVertices(doc.value, selected.value.layer, selected.value.id);
+}
+function handleHit(p) {
+  const v = selVertices();
+  if (!v) return -1;
+  const tol = 8 / view.k;
+  let best = -1, bd = tol;
+  for (let i = 0; i < v.pts.length; i++) {
+    const q = v.pts[i];
+    if (!Array.isArray(q)) continue;
+    const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (d <= bd) { bd = d; best = i; }
+  }
+  return best;
+}
+function removeVertexAt(index) {
+  if (!selected.value || !doc.value) return;
+  const snap = JSON.stringify(doc.value);
+  const ok = removeVertexInPlace(doc.value, selected.value.layer, selected.value.id, index);
+  if (!ok) { setMsg('顶点已经是最少数量，不能再删', true); return; }
+  activeVertex.value = null;
+  commitDoc(doc.value, '删顶点', snap);
+  setMsg('已删一个顶点（可撤销）');
+}
+function insertVertexAtPoint(p) {
+  const v = selVertices();
+  if (!v || !selected.value) return false;
+  const e = nearestEdge(v.pts, p[0], p[1], v.closed);
+  if (!e || e.dist > 10 / view.k) return false;
+  const snap = JSON.stringify(doc.value);
+  const idx = insertVertexInPlace(doc.value, selected.value.layer, selected.value.id, e.seg, e.px, e.py);
+  if (idx < 0) return false;
+  activeVertex.value = idx;
+  commitDoc(doc.value, '加点', snap);
+  setMsg('已在边上加一个顶点（拖它改形状）');
+  return true;
+}
+
 // ===== 指针事件 =====
 function startPan(ev, cvs) {
   const r = cvs.getBoundingClientRect();
@@ -1012,6 +1097,16 @@ function onPointerDown(ev) {
   if (mode.value !== 'edit') { startPan(ev, cvs); return; }
   const tool = editTool.value;
   if (tool === 'select') {
+    // 顶点手柄优先：命中选中对象的顶点 → 拖点（Alt+点 = 删点）
+    const hi = handleHit(p);
+    if (hi >= 0 && selected.value) {
+      if (ev.altKey) { removeVertexAt(hi); return; }
+      activeVertex.value = hi;
+      vertexDrag = { kind: selected.value.layer, id: selected.value.id, index: hi, snap: JSON.stringify(doc.value), moved: false };
+      requestRender();
+      return;
+    }
+    activeVertex.value = null;
     const hit = hitTestCity(doc.value, p[0], p[1], 7 / view.k, { hidden: hiddenLayers() });
     if (hit) {
       select(hit.kind, hit.id);
@@ -1036,6 +1131,11 @@ function onPointerDown(ev) {
   }
   if (tool === 'house' || tool === 'green') {
     boxDraft.value = { tool, x0: p[0], y0: p[1], x1: p[0], y1: p[1] };
+    return;
+  }
+  if (tool === 'bridge') {
+    bridgeDraft.value = { a: [p[0], p[1]], b: [p[0], p[1]] };
+    requestRender();
     return;
   }
   if (tool === 'label') {
@@ -1122,6 +1222,20 @@ function onPointerMove(ev) {
     requestRender();
     return;
   }
+  if (vertexDrag) {
+    const vd = vertexDrag;
+    if (setVertexInPlace(doc.value, vd.kind, vd.id, vd.index, p[0], p[1])) {
+      vd.moved = true;
+      docRev.value += 1;
+    }
+    requestRender();
+    return;
+  }
+  if (bridgeDraft.value) {
+    bridgeDraft.value.b = [p[0], p[1]];
+    requestRender();
+    return;
+  }
   if (drag.value) {
     const dr = drag.value;
     const dx = p[0] - dr.startDoc[0], dy = p[1] - dr.startDoc[1];
@@ -1157,6 +1271,32 @@ function onPointerUp(ev) {
       const hit = hitTestCity(doc.value, p[0], p[1], 8 / view.k, { hidden: hiddenLayers() });
       if (hit) select(hit.kind, hit.id); else clearSelection();
     }
+    return;
+  }
+  if (vertexDrag) {
+    const vd = vertexDrag; vertexDrag = null;
+    if (vd.moved) {
+      pushUndoSnap(vd.snap, '改顶点');
+      authored.value = true;
+      bump(true);
+      persistDoc();
+    }
+    requestRender();
+    return;
+  }
+  if (bridgeDraft.value) {
+    const bd = bridgeDraft.value; bridgeDraft.value = null;
+    const len = Math.hypot(bd.b[0] - bd.a[0], bd.b[1] - bd.a[1]);
+    if (len < 3 / view.k) { requestRender(); return; }
+    const snap = JSON.stringify(doc.value);
+    const res = addBridge(doc.value, bd.a, bd.b, { grade: 'main' });
+    if (res) {
+      lockNew(res.kind, res.id);
+      commitDoc(res.doc, '画桥', snap);
+      select('bridge', res.id);
+      setMsg('已架一座桥（两端点可拖；选中后拖动可整体挪）');
+    }
+    requestRender();
     return;
   }
   if (drag.value) {
@@ -1200,8 +1340,10 @@ function onPointerUp(ev) {
     requestRender();
   }
 }
-function onDblClick() {
-  if (draft.value && draft.value.pts.length >= 2) finishDraft();
+function onDblClick(ev) {
+  if (draft.value && draft.value.pts.length >= 2) { finishDraft(); return; }
+  if (mode.value !== 'edit' || editTool.value !== 'select' || !doc.value) return;
+  if (ev && typeof ev.clientX === 'number' && insertVertexAtPoint(eventDocPos(ev))) return;
 }
 function onWheel(ev) {
   const cvs = canvas.value; if (!cvs) return;
@@ -1473,7 +1615,11 @@ function onKeyDown(e) {
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { redo(); e.preventDefault(); return; }
   if (e.key === 'Escape') { cancelDraft(); if (bridgeOpen.value) bridgeOpen.value = false; else clearSelection(); return; }
-  if ((e.key === 'Delete' || e.key === 'Backspace') && mode.value === 'edit' && selected.value) { e.preventDefault(); deleteSelected(); return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && mode.value === 'edit' && selected.value) {
+    e.preventDefault();
+    if (activeVertex.value !== null && selVertices()) { removeVertexAt(activeVertex.value); return; }
+    deleteSelected(); return;
+  }
   if (e.key === 'Enter' && draft.value) { finishDraft(); return; }
 }
 
