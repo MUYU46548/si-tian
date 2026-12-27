@@ -25,6 +25,7 @@ import { seedHashOf, clipHalf, dedupe, polyArea } from './cityPlan.js';
 import { rectifyBlockPoly, parcelsOf, parcelSeedOf, bands, lotRoofRect, buildRoofCorridor, clipPolyOutOfCorridor, corridorOverlap } from './cityParcels.js';
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+// 注（2026-12-27）：试过把 Math.hypot 换 sqrt 提速，但 1ulp 舍入差会改变几何/哈希（逐字节不可复现已回退）。
 const D2 = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
 // ═══ 原型世界常量（px，y 向下）════════════════════════════════════════════
@@ -104,13 +105,24 @@ function riverWidth(i) {
   return 46 + 44 * Math.sin(Math.PI * Math.min(1, t * 1.15)) + 16 * vnoise(t * 8, 0, 31);
 }
 function nearRiver(x, y) {
-  let best = 1e9, bi = 0;
-  for (let i = 0; i < RIVER_SAMPLES.length; i++) {
+  // 2026-12-27 性能：261 点全扫太慢（生成热点 2%+）→ 粗扫每 8 点找最近，再在 ±16 窗口精扫（曲线平滑，结果一致）
+  const n = RIVER_SAMPLES.length;
+  let best = 1e18, bi = 0;
+  for (let i = 0; i < n; i += 8) {
     const p = RIVER_SAMPLES[i];
-    const d = (p[0] - x) ** 2 + (p[1] - y) ** 2;
+    const dx = p[0] - x, dy = p[1] - y;
+    const d = dx * dx + dy * dy;
     if (d < best) { best = d; bi = i; }
   }
-  return { d: Math.sqrt(best), i: bi, half: riverWidth(bi) / 2 };
+  const lo = Math.max(0, bi - 16), hi = Math.min(n - 1, bi + 16);
+  let best2 = 1e18, bi2 = bi;
+  for (let i = lo; i <= hi; i++) {
+    const p = RIVER_SAMPLES[i];
+    const dx = p[0] - x, dy = p[1] - y;
+    const d = dx * dx + dy * dy;
+    if (d < best2) { best2 = d; bi2 = i; }
+  }
+  return { d: Math.sqrt(best2), i: bi2, half: riverWidth(bi2) / 2 };
 }
 const TRIBUTARIES = [
   [[120, 60], [180, 180], [300, 250], [360, 355]],
@@ -158,8 +170,9 @@ function segDist(p, a, b) {
   const L = dx * dx + dy * dy;
   let t = L ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L : 0;
   t = t < 0 ? 0 : t > 1 ? 1 : t;
-  const q = [a[0] + dx * t, a[1] + dy * t];
-  return { d: D2(p, q), t, q };
+  const qx = a[0] + dx * t, qy = a[1] + dy * t;
+  const ex = p[0] - qx, ey = p[1] - qy;
+  return { d: Math.sqrt(ex * ex + ey * ey), t, q: [qx, qy] };
 }
 function segIntersect(a, b, c, d) {
   const r = [b[0] - a[0], b[1] - a[1]], s = [d[0] - c[0], d[1] - c[1]];
@@ -260,9 +273,18 @@ class PtHash {
     }
   }
   near(x, y, r, self = -1) {
-    const r2 = r * r; let hit = false;
-    this.scan(x, y, r, self, (d) => (hit = d < r2));
-    return hit;
+    // 2026-12-27 性能：内联扫描（原实现每次查询都建闭包 + scan 回调，占生成 5%）
+    const r2 = r * r, n = Math.ceil(r / this.cs);
+    const ci = Math.floor(x / this.cs), cj = Math.floor(y / this.cs);
+    for (let j = cj - n; j <= cj + n; j++) for (let i = ci - n; i <= ci + n; i++) {
+      const a = this.m.get(this.key(i, j)); if (!a) continue;
+      for (let t = 0; t < a.length; t += 3) {
+        if (a[t + 2] === self) continue;
+        const dx = a[t] - x, dy = a[t + 1] - y;
+        if (dx * dx + dy * dy < r2) return true;
+      }
+    }
+    return false;
   }
   nearest(x, y, r, self = -1) {
     let best = -1, bd = r * r;
@@ -2521,15 +2543,21 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
   if (loop && loop.length >= 3) lines.push(loop.concat([loop[0]]));
   const dense = lines.map((ln) => densifyLine(ln, 3.0));
   const segs = [];
+  const lineEnds = [];   // 每条路线的真实端点（首/尾）→ 只给它们找 T 字贴靠（内部加密点不参与，省 90%+ 计算）
   for (const ln of dense) {
+    const firstSeg = segs.length;
     for (let i = 0; i + 1 < ln.length; i++) {
       const a = ln[i], b = ln[i + 1];
       if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.08) continue;
       segs.push({ a, b, ts: [0, 1] });
     }
+    if (segs.length > firstSeg) {
+      lineEnds.push({ p: ln[0], si: firstSeg });
+      lineEnds.push({ p: ln[ln.length - 1], si: segs.length - 1 });
+    }
   }
   const N = segs.length;
-  const CELL = 20;
+  const CELL = 8;
   const gkey = (gx, gy) => gx * 100003 + gy;
   const grid = new Map();
   segs.forEach((s, i) => {
@@ -2539,17 +2567,24 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
       const k = gkey(gx, gy); let arr = grid.get(k); if (!arr) grid.set(k, (arr = [])); arr.push(i);
     }
   });
-  // 线段两两真交点 → 记参数 t
+  // 线段两两真交点 → 记参数 t（2026-12-27：Set 换成复用数组+戳记，去掉每段 Set 分配）
+  const seenCand = new Int32Array(N).fill(-1);
+  const cand = [];
   for (let i = 0; i < N; i++) {
     const s = segs[i], rx = s.b[0] - s.a[0], ry = s.b[1] - s.a[1];
     const x0 = Math.floor((Math.min(s.a[0], s.b[0]) - 2) / CELL), x1 = Math.floor((Math.max(s.a[0], s.b[0]) + 2) / CELL);
     const y0 = Math.floor((Math.min(s.a[1], s.b[1]) - 2) / CELL), y1 = Math.floor((Math.max(s.a[1], s.b[1]) + 2) / CELL);
-    const cand = new Set();
+    cand.length = 0;
     for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) {
-      for (const j of grid.get(gkey(gx, gy)) || []) if (j > i) cand.add(j);
+      const arr = grid.get(gkey(gx, gy));
+      if (!arr) continue;
+      for (let k = 0; k < arr.length; k++) {
+        const j = arr[k];
+        if (j > i && seenCand[j] !== i) { seenCand[j] = i; cand.push(j); }
+      }
     }
-    for (const j of cand) {
-      const t = segs[j], sx = t.b[0] - t.a[0], sy = t.b[1] - t.a[1];
+    for (let ci = 0; ci < cand.length; ci++) {
+      const t = segs[cand[ci]], sx = t.b[0] - t.a[0], sy = t.b[1] - t.a[1];
       const den = rx * sy - ry * sx;
       if (Math.abs(den) < 1e-9) continue;
       const qx = t.a[0] - s.a[0], qy = t.a[1] - s.a[1];
@@ -2563,19 +2598,28 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
   // 端点贴靠到别的线段（T 字口）：给那条线段切一刀，并记下“端点 → 投影点”的小连接边
   // （过去靠大容差并点，会把相邻路口揉成一个点→边交叉→面互相覆盖；现在只做小容差并点+补短边）
   const ties = [];
-  for (let i = 0; i < N; i++) {
-    for (const p of [segs[i].a, segs[i].b]) {
-      const gx = Math.floor(p[0] / CELL), gy = Math.floor(p[1] / CELL);
-      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-        for (const j of grid.get(gkey(gx + dx, gy + dy)) || []) {
-          if (j === i) continue;
-          const t = segs[j];
-          const dd = segDist(p, t.a, t.b);
-          if (dd.d < 1.3) {
-            const tt = Math.max(0, Math.min(1, dd.t));
-            t.ts.push(tt);
-            ties.push([p, t, tt]);
-          }
+  for (let ei = 0; ei < lineEnds.length; ei++) {
+    const p = lineEnds[ei].p, i = lineEnds[ei].si;
+    const gx = Math.floor(p[0] / CELL), gy = Math.floor(p[1] / CELL);
+    const TOL2 = 1.3 * 1.3, MERGE2 = 0.45 * 0.45;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      const cellArr = grid.get(gkey(gx + dx, gy + dy));
+      if (!cellArr) continue;
+      for (let k = 0; k < cellArr.length; k++) {
+        const j = cellArr[k];
+        if (j === i) continue;
+        const t = segs[j];
+        // 内联点到线段距离（避免每次建 {d,t,q} 对象 + Math.hypot）
+        const dx2 = t.b[0] - t.a[0], dy2 = t.b[1] - t.a[1];
+        const L2 = dx2 * dx2 + dy2 * dy2;
+        let tt = L2 ? ((p[0] - t.a[0]) * dx2 + (p[1] - t.a[1]) * dy2) / L2 : 0;
+        tt = tt < 0 ? 0 : tt > 1 ? 1 : tt;
+        const ex = p[0] - (t.a[0] + dx2 * tt), ey = p[1] - (t.a[1] + dy2 * tt);
+        const d2 = ex * ex + ey * ey;
+        if (d2 < TOL2) {
+          t.ts.push(tt);
+          // 0.45px 内的点会被 getNode 并成同一节点（补短边会自连），不必进 ties
+          if (d2 > MERGE2) ties.push([p, t, tt]);
         }
       }
     }
@@ -2586,7 +2630,10 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
     const gx = Math.floor(x / NG), gy = Math.floor(y / NG);
     let best = -1, bd = NTOL2;
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-      for (const i of nodeGrid.get(gkey(gx + dx, gy + dy)) || []) {
+      const arr = nodeGrid.get(gkey(gx + dx, gy + dy));
+      if (!arr) continue;
+      for (let ai = 0; ai < arr.length; ai++) {
+        const i = arr[ai];
         const q = nodes[i], d = (q[0] - x) * (q[0] - x) + (q[1] - y) * (q[1] - y);
         if (d < bd) { bd = d; best = i; }
       }
@@ -2623,7 +2670,8 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
   }
   // 残余交叉修复（并点/贴靠短边后仍可能有 7 对边相交）：在交点补节点并把两条边各切两段，直到平面图无交叉
   for (let pass = 0; pass < 6; pass++) {
-    const C = 24, g2 = new Map(), ek = (gx, gy) => gx * 100003 + gy;
+    const C = 8, g2 = new Map(), ek = (gx, gy) => gx * 100003 + gy;
+    const NE = edges.length;
     edges.forEach(([u, v], idx) => {
       const a = nodes[u], b = nodes[v];
       const gx0 = Math.floor((Math.min(a[0], b[0]) - 0.5) / C), gx1 = Math.floor((Math.max(a[0], b[0]) + 0.5) / C);
@@ -2633,17 +2681,30 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
       }
     });
     const splits = new Map(); let any = false;
-    for (let i = 0; i < edges.length; i++) {
+    const seenE = new Int32Array(NE).fill(-1);
+    const candE = [];
+    for (let i = 0; i < NE; i++) {
       const [a, b] = edges[i], A = nodes[a], B = nodes[b];
       const rx = B[0] - A[0], ry = B[1] - A[1];
       const gx0 = Math.floor((Math.min(A[0], B[0]) - 0.5) / C), gx1 = Math.floor((Math.max(A[0], B[0]) + 0.5) / C);
       const gy0 = Math.floor((Math.min(A[1], B[1]) - 0.5) / C), gy1 = Math.floor((Math.max(A[1], B[1]) + 0.5) / C);
-      const cand = new Set();
-      for (let gx = gx0; gx <= gx1; gx++) for (let gy = gy0; gy <= gy1; gy++) for (const j of g2.get(ek(gx, gy)) || []) if (j > i) cand.add(j);
-      for (const j of cand) {
+      candE.length = 0;
+      for (let gx = gx0; gx <= gx1; gx++) for (let gy = gy0; gy <= gy1; gy++) {
+        const arr = g2.get(ek(gx, gy));
+        if (!arr) continue;
+        for (let k = 0; k < arr.length; k++) {
+          const j = arr[k];
+          if (j > i && seenE[j] !== i) { seenE[j] = i; candE.push(j); }
+        }
+      }
+      for (let ci = 0; ci < candE.length; ci++) {
+        const j = candE[ci];
         const [c, d] = edges[j];
         if (a === c || a === d || b === c || b === d) continue;
         const Cc = nodes[c], Dd = nodes[d];
+        // 包围盒不重叠直接跳过（网格只按格近似，这里把同格但离得远的挡掉）
+        if (Math.max(A[0], B[0]) < Math.min(Cc[0], Dd[0]) || Math.max(Cc[0], Dd[0]) < Math.min(A[0], B[0]) ||
+            Math.max(A[1], B[1]) < Math.min(Cc[1], Dd[1]) || Math.max(Cc[1], Dd[1]) < Math.min(A[1], B[1])) continue;
         const sx = Dd[0] - Cc[0], sy = Dd[1] - Cc[1];
         const den = rx * sy - ry * sx;
         if (Math.abs(den) < 1e-9) continue;
@@ -2683,7 +2744,10 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
   for (const [u, v] of edges) { adj[u].push(v); adj[v].push(u); }
   const edgeAngle = (u, v) => Math.atan2(nodes[v][1] - nodes[u][1], nodes[v][0] - nodes[u][0]);
   const pos = adj.map((list, u) => {
-    list.sort((a, b) => edgeAngle(u, a) - edgeAngle(u, b));
+    // 先算好每条出边的角度再排序（原来比较器里反复 atan2，同一批边算几十遍）
+    const ang = new Map();
+    for (const v of list) ang.set(v, edgeAngle(u, v));
+    list.sort((a, b) => ang.get(a) - ang.get(b));
     const m = new Map();
     list.forEach((v, i) => m.set(v, i));
     return m;

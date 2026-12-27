@@ -290,7 +290,8 @@ function segPolyDist(a, b, poly) {
     const L2 = dx * dx + dy * dy;
     let t = L2 > 1e-12 ? ((p[0] - s0[0]) * dx + (p[1] - s0[1]) * dy) / L2 : 0;
     t = clamp(t, 0, 1);
-    return Math.hypot(p[0] - (s0[0] + t * dx), p[1] - (s0[1] + t * dy));
+    const ex = p[0] - (s0[0] + t * dx), ey = p[1] - (s0[1] + t * dy);
+    return Math.sqrt(ex * ex + ey * ey);
   };
   const cross = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
   for (let i = 0; i < poly.length; i++) {

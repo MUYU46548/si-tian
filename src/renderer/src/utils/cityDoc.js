@@ -39,11 +39,15 @@
 import { generateProtoCity } from './cityProto.js';
 import { generateCityPlaces } from './cityPlaces.js';
 import { polyArea } from './cityPlan.js';
+import { generateModernCity } from './cityModern.js';
+import { normalizeLocks, emptyLocks } from './cityLock.js';
 
 export const CITY_DOC_SCHEMA = 'sitian.city';
 export const CITY_DOC_VERSION = '1.0.0';
 export const CITY_DOC_UNITS = 'm';
 
+export const CITY_ERAS = ['stone', 'earth', 'ruin', 'open', 'modern'];
+export const CITY_STYLES = ['auto', 'china', 'north-america', 'office', 'industrial'];
 export const ROAD_GRADES = ['arterial', 'main', 'lane', 'river', 'outer', 'highway'];
 export const BLOCK_COVERS = ['built', 'park', 'garden', 'green', 'orchard'];
 export const LANDMARK_KINDS = ['yamen', 'temple', 'market', 'tower', 'gate', 'dock', 'other'];
@@ -54,6 +58,50 @@ const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)
 const numOf = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
 
 const LAYER_ARRAYS = ['roads', 'blocks', 'parcels', 'landmarks', 'pois', 'walls', 'labels', 'districts', 'bridges'];
+
+/**
+ * 生成器直出文档的组装（2026-12-27 性能）：与 normalizeCityDoc 产出同形同键序，但**不深拷贝**生成器
+ * 刚造好的新对象（省 ~30ms/次 + 一批 GC；emptyCityDoc 内部会整份 clone 一遍）。
+ */
+function assembleGeneratedCityDoc(src) {
+  const L = isObj(src.layers) ? src.layers : {};
+  const water = isObj(L.water) ? L.water : {};
+  const country = isObj(L.country) ? L.country : {};
+  const frame = isObj(src.frame) ? src.frame : {};
+  const layers = {
+    water: {
+      rivers: Array.isArray(water.rivers) ? water.rivers : [],
+      lakes: Array.isArray(water.lakes) ? water.lakes : [],
+      tributaries: Array.isArray(water.tributaries) ? water.tributaries : [],
+      ...(isObj(water.morph) ? { morph: water.morph } : {}),
+    },
+    country: {
+      blocks: Array.isArray(country.blocks) ? country.blocks : [],
+      hamlets: Array.isArray(country.hamlets) ? country.hamlets : [],
+    },
+  };
+  for (const k of LAYER_ARRAYS) layers[k] = Array.isArray(L[k]) ? L[k] : [];
+  if (isObj(L.palace)) layers.palace = L.palace;
+  if (isObj(L.suburb)) layers.suburb = L.suburb;
+  if (isObj(L.street)) layers.street = L.street;
+  return {
+    schema: CITY_DOC_SCHEMA,
+    version: CITY_DOC_VERSION,
+    id: typeof src.id === 'string' && src.id ? src.id : 'city',
+    name: typeof src.name === 'string' ? src.name : '',
+    seed: typeof src.seed === 'string' ? src.seed : 'city',
+    units: CITY_DOC_UNITS,
+    frame: {
+      w: Number.isFinite(frame.w) && frame.w > 0 ? frame.w : 800,
+      h: Number.isFinite(frame.h) && frame.h > 0 ? frame.h : 800,
+      origin: frame.origin === 'top-left' ? 'top-left' : 'center',
+    },
+    params: isObj(src.params) ? src.params : {},
+    locks: emptyLocks(),
+    layers,
+    meta: isObj(src.meta) ? src.meta : {},
+  };
+}
 
 /** 空城市文档（全默认值；供编辑器新建 / 测试用） */
 export function emptyCityDoc(overrides = {}) {
@@ -66,6 +114,7 @@ export function emptyCityDoc(overrides = {}) {
     units: CITY_DOC_UNITS,
     frame: { w: 800, h: 800, origin: 'center' },
     params: {},
+    locks: emptyLocks(),
     layers: {
       water: { rivers: [], lakes: [], tributaries: [] },
       roads: [],
@@ -108,6 +157,7 @@ export function normalizeCityDoc(raw) {
       origin: src.frame && src.frame.origin === 'top-left' ? 'top-left' : 'center',
     },
     params: isObj(src.params) ? clone(src.params) : {},
+    locks: normalizeLocks(src.locks),
     layers: {
       water: {
         rivers: Array.isArray(water.rivers) ? clone(water.rivers) : [],
@@ -241,6 +291,14 @@ export function validateCityDoc(doc) {
   }
   if (Array.isArray(L.labels)) uniq(L.labels, 'labels', (l) => l && l.id);
   if (Array.isArray(L.districts)) uniq(L.districts, 'districts', (d) => d && d.id);
+  if (doc.locks !== undefined) {
+    if (!isObj(doc.locks)) push('locks 应为对象');
+    else {
+      for (const k of ['layers', 'objects', 'blocks']) {
+        if (doc.locks[k] !== undefined && !Array.isArray(doc.locks[k])) push(`locks.${k} 应为数组`);
+      }
+    }
+  }
 
   return { ok: errors.length === 0, errors };
 }
@@ -280,8 +338,45 @@ export function generateCityDoc(input = {}) {
   const roadSep = Math.max(20, numOf(input.roadSep, 60));
   // 人口（P13 移植）：0.15~1，默认 1 = 建满；小于 1 时按“城心早/墙根晚 + 沿街连片”逐户入住
   const pop = Math.min(1, Math.max(0.15, numOf(input.pop == null || input.pop === '' ? 1 : input.pop, 1)));
-  // 时代档（原型 ERA）：stone 砖石城 / earth 土城 / ruin 残城 / open 开城
-  const era = ['stone', 'earth', 'ruin', 'open'].includes(input.era) ? input.era : 'stone';
+  // 时代档（原型 ERA + 2026-12-27 现代/未来档）：stone 砖石城 / earth 土城 / ruin 残城 / open 开城 / modern 现代城
+  const era = CITY_ERAS.includes(input.era) ? input.era : 'stone';
+  const style = CITY_STYLES.includes(input.style) ? input.style : 'auto';
+  const docId = typeof input.id === 'string' && input.id ? input.id : 'city';
+  const docName = typeof input.name === 'string' ? input.name : '';
+
+  // ── 现代/未来城：无墙无壕、宽路大街区、OFMP 平顶楼/高层、机动车道 ──
+  if (era === 'modern') {
+    const modern = generateModernCity({ seed, extent, roadSep, pop, style });
+    const baseDoc = {
+      id: docId, name: docName, seed,
+      frame: { w: extent * 2, h: extent * 2, origin: 'center' },
+      params: { extent, era: 'modern', style },
+      meta: modern.meta,
+      layers: modern.layers,
+    };
+    const places = generateCityPlaces(baseDoc);
+    return assembleGeneratedCityDoc({
+      id: docId,
+      name: docName,
+      seed,
+      frame: { w: extent * 2, h: extent * 2, origin: 'center' },
+      params: {
+        seed, extent, roadSep, pop, era, style,
+        motif: 'modern', water: modern.layers.water.rivers.length > 0, proto: false,
+      },
+      layers: {
+        ...modern.layers,
+        landmarks: places.landmarks,
+        pois: places.pois,
+        labels: places.labels,
+      },
+      meta: {
+        ...modern.meta,
+        stats: modern.stats,
+      },
+    });
+  }
+
   const proto = generateProtoCity({ seed, extent, roadSep, pop, era });
   const L = proto.layers;
   // 时代联动词表（原型 ERA_WORDS）：同一座城按时代换称法
@@ -290,6 +385,7 @@ export function generateCityDoc(input = {}) {
     earth: { yamen: '县衙', temple: '城隍庙', tower: '望楼', market: '草市' },
     ruin: { yamen: '旧衙', temple: '残庙', tower: '残楼', market: '废市' },
     open: { yamen: '市政厅', temple: '学堂', tower: '钟楼', market: '市场' },
+    modern: { yamen: '市政厅', temple: '图书馆', tower: '电视塔', market: '商业中心' },
   };
   const eraNames = ERA_LM_NAMES[era] || ERA_LM_NAMES.stone;
 
@@ -335,9 +431,9 @@ export function generateCityDoc(input = {}) {
     return m ? { ...lb, text: m.name, x: m.x, y: m.y } : lb;
   });
 
-  const doc = emptyCityDoc({
-    id: typeof input.id === 'string' && input.id ? input.id : 'city',
-    name: typeof input.name === 'string' ? input.name : '',
+  const doc = assembleGeneratedCityDoc({
+    id: docId,
+    name: docName,
     seed,
     frame: { w: extent * 2, h: extent * 2, origin: 'center' },
     params: {
@@ -346,6 +442,7 @@ export function generateCityDoc(input = {}) {
       roadSep,
       pop,
       era,
+      style,
       motif: 'proto',
       water: L.water.rivers.length > 0,
       proto: true,

@@ -48,7 +48,7 @@ function fakeCtx() {
 
 async function main() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sitian-era-'));
-  for (const f of ['cityPlan.js', 'cityParcels.js', 'cityProto.js', 'cityPlaces.js', 'cityDoc.js', 'cityDocRender.js']) {
+  for (const f of ['cityPlan.js', 'cityParcels.js', 'cityProto.js', 'cityPlaces.js', 'cityLock.js', 'cityModern.js', 'ofmpStyles.js', 'cityDoc.js', 'cityDocRender.js', 'canvasIcon.js']) {
     fs.copyFileSync(path.join(SRC_DIR, f), path.join(tmp, f));
   }
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));

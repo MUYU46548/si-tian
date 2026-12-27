@@ -65,7 +65,13 @@ export function useNodeNavigation() {
     }
 
     if (PLACE_LAYERS.includes(layer)) {
-      // 有子节点的地点 → 作为区域下钻(AreaMap)；叶子地点 → 跳所属行星地图
+      // 2026-12-27（城市画布）：城市/城镇/村落节点 → 一律下钻到「城市画布」（selectArea 后 App 按 layer 分流），
+      // 不再要求“有子节点”才进（以前叶子城市会跳回行星地图，城市级画布根本打不开）。
+      if (layer === 'city' || layer === 'town' || layer === 'village') {
+        store.selectArea(node);
+        return;
+      }
+      // 其它地点类：有子节点的地点 → 作为区域下钻(AreaMap)；叶子地点 → 跳所属行星地图
       if (node.children && node.children.length > 0) {
         store.selectArea(node);
       } else {

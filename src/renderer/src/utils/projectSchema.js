@@ -63,7 +63,10 @@ import { normalizeId } from './normalizeId';
 // 不在 schema 里另写一套“宽松版校验”（那样文件里读得进、渲染时会静默回落，最难看）。
 import { normalizePlanetClassList } from './planetClasses.js';
 
-export const PROJECT_VERSION = '1.0.0';
+// 2026-12-27（城市画布）：1.0.0 → 1.1.0 —— 新增顶层 `cities`（城市参数/手改 cityDoc/锁定），迁移器补空表。
+// 旧 1.0.0 项目照常打开（migrateProject：1.0.0 → 1.1.0 自动补 cities:{}）；cities 不进快照（与 maps 同口径，
+// 单城整份 1.87MB，快照只存 diff，避免把快照撑爆）。
+export const PROJECT_VERSION = '1.1.0';
 export const PROJECT_EXT = '.sitian';
 export const SNAPSHOT_KEEP = 50;
 
@@ -125,10 +128,14 @@ export function compareVersion(a, b) {
   return 0;
 }
 
-// 版本迁移表：目标版本 → (project) => project。当前是首个版本，表为空（保留结构，勿删）。
-// 将来加版本时的写法：
-//   '1.1.0': (p) => ({ ...p, version: '1.1.0', newField: {} }),
-const MIGRATIONS = {};
+// 版本迁移表：目标版本 → (project) => project。
+// 1.1.0（2026-12-27）：新增顶层 cities（城市参数/手改 cityDoc/锁定）；旧项目补空表。
+const MIGRATIONS = {
+  '1.1.0': (p) => ({
+    ...p,
+    cities: (p && p.cities && typeof p.cities === 'object' && !Array.isArray(p.cities)) ? p.cities : {},
+  }),
+};
 
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -447,6 +454,7 @@ export function createEmptyProject({ name = '未命名项目', id = '', now = ''
     planetClasses: [],
     scenarios: { version: 2, baseMaps: {}, scenarios: {}, groups: [] },
     maps: {},
+    cities: {},
     snapshots: [],
   };
 }
@@ -754,6 +762,23 @@ export function validateProject(raw) {
   if (isPlainObject(raw.maps)) maps = raw.maps;
   else if (raw.maps !== undefined) problems.push('maps 不是对象，已重置为空');
 
+  // ---- cities（2026-12-27 城市画布）----
+  // 每座城：{ params:{seed,extent,roadSep,era,pop,style}, doc?:cityDoc, locks?:{layers,objects,blocks} }。
+  // 没手改的城只有 params（doc 缺省）；未动过的城没有条目。结构只做容器级校验（cityDoc 细节由 cityDoc 模块负责）。
+  let cities = {};
+  if (isPlainObject(raw.cities)) {
+    for (const [cid, rec0] of Object.entries(raw.cities)) {
+      if (!isPlainObject(rec0)) { problems.push(`城市 ${cid} 记录不是对象，已丢弃`); continue; }
+      const rec = { ...rec0 };
+      if (rec.params !== undefined && !isPlainObject(rec.params)) { delete rec.params; problems.push(`城市 ${cid} 的 params 不是对象，已丢弃`); }
+      if (rec.doc !== undefined && rec.doc !== null && !isPlainObject(rec.doc)) { delete rec.doc; problems.push(`城市 ${cid} 的 doc 不是对象，已丢弃`); }
+      if (rec.locks !== undefined && !isPlainObject(rec.locks)) { delete rec.locks; problems.push(`城市 ${cid} 的 locks 不是对象，已丢弃`); }
+      cities[cid] = rec;
+    }
+  } else if (raw.cities !== undefined) {
+    problems.push('cities 不是对象，已重置为空');
+  }
+
   // ---- snapshots ----
   const snapshots = [];
   if (Array.isArray(raw.snapshots)) {
@@ -779,7 +804,7 @@ export function validateProject(raw) {
 
   return {
     ok: true,
-    project: { version: PROJECT_VERSION, meta, entities, hyperlanes, planetClasses, scenarios, maps, snapshots },
+    project: { version: PROJECT_VERSION, meta, entities, hyperlanes, planetClasses, scenarios, maps, cities, snapshots },
     problems,
   };
 }

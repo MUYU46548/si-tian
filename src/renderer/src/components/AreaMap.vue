@@ -527,6 +527,8 @@ import { getPreset, getPresetForLayer, drawStyledLabel } from '../utils/labelSty
 import { cropPlanetTerrain } from '../utils/planetTerrainCrop.js';
 // 城市底稿预设（12-22）：cityPlan 生成 → cityDocToArea 转区域容器（citydoc- 前缀，手画保留）。
 import { generateCityDoc } from '../utils/cityDoc.js';
+import { CITY_OVERVIEW_LAYERS, cityOverviewGlyph, intercityRoads, drawCityOverviewGlyph, drawIntercityRoad } from '../utils/cityOverview.js';
+import { useProjectStore } from '../store/projectStore';
 import { exportAreaPointsJson, exportAreaPointsCsv, parseAreaPoints } from '../utils/areaPointsIo.js';
 import { bakeCityBaseLayer } from '../utils/cityDocRender.js';
 import { currentIndex, historyLength } from '../store/undo.js';
@@ -549,6 +551,13 @@ const props = defineProps({
 const emit = defineEmits(['back', 'select-node', 'dirty']);
 
 const store = useGeodataStore();
+const projectStore = useProjectStore();
+// 2026-12-27（区域多城简版）：城市/城镇/村落节点在区域图上画简版（城墙轮廓 + 主干路骨架 + 城名 + 城际路），
+// 点进去才进专属城市画布（CityCanvas）。简版参数取 project.cities[id].params（没存过用默认 stone/260）。
+function cityParamsFor(node) {
+  const c = (projectStore.project && projectStore.project.cities) || {};
+  return (node && c[node.id] && c[node.id].params) || {};
+}
 const layers = useLayersStore();
 
 const canvas = ref(null);
@@ -1376,7 +1385,8 @@ function handleDblClick(hit, worldX, worldY) {
   }
   if (hit && hit.layer === 'building') {
     store.selectBuilding(hit);
-  } else if (hit && hasChildNodesCheck(hit)) {
+  } else if (hit && (['city', 'town', 'village'].includes(hit.layer) || hasChildNodesCheck(hit))) {
+    // 2026-12-27：城市/城镇/村落节点（无论有没有子节点）双击即进它的专属城市画布
     store.selectArea(hit);
   }
 }
@@ -1848,6 +1858,19 @@ function buildingSymbolOf(node, zNow) {
 function drawNodes(ctx, vp) {
   const nodes = areaPlaces.value;
   const fast = renderer.isFastMode(); // 批次C2：拖拽中跳过光晕与名称标签
+  const zNow0 = renderer.viewTransform.scale || 1;
+  // 区域多城简版：先画城际路（城与最近邻相连），再逐城画简版
+  const cityItems = [];
+  for (const n of nodes) {
+    if (!n || !CITY_OVERVIEW_LAYERS.includes(n.layer)) continue;
+    const cx = n.coordinate?.x || 0, cy = n.coordinate?.y || 0;
+    if (!pointInViewport(cx, cy, vp, 120)) continue;
+    cityItems.push({ id: n.id, node: n, x: cx, y: cy, glyph: cityOverviewGlyph(n, cityParamsFor(n)) });
+  }
+  if (cityItems.length > 1 && !fast) {
+    const pairs = intercityRoads(cityItems);
+    for (const pr of pairs) drawIntercityRoad(ctx, pr, { scale: zNow0 });
+  }
   nodes.forEach(node => {
     const x = node.coordinate?.x || 0;
     const y = node.coordinate?.y || 0;
@@ -1866,8 +1889,13 @@ function drawNodes(ctx, vp) {
     const sym = node.layer === 'building' ? buildingSymbolOf(node, zNow) : null;
     // 符号本身就是屏幕恒定的，只有拖拽中（fast）退回圆点省开销
     const useSymbol = !!(sym && !fast);
+    // 城市/城镇/村落：画多城简版（不显示成普通圆点）
+    const cityGlyph = CITY_OVERVIEW_LAYERS.includes(node.layer) && !fast
+      ? cityOverviewGlyph(node, cityParamsFor(node)) : null;
 
-    if (useSymbol) {
+    if (cityGlyph) {
+      drawCityOverviewGlyph(ctx, cityGlyph, x, y, { scale: zNow, selected: isSelected || isMultiSelected, fast: false });
+    } else if (useSymbol) {
       ctx.save();
       ctx.translate(sym.nx, sym.ny);
       ctx.scale(sym.k, sym.k);
@@ -1912,8 +1940,8 @@ function drawNodes(ctx, vp) {
     if (!fast) {
       const label = node.displayName || node.name;
       if (label) {
-        // 符号模式下标签挂到**占地底部**（否则会压在屋顶上）
-        const ly = useSymbol ? sym.bbox.maxY + 6 / zNow : y + 12;
+        // 符号模式下标签挂到**占地底部**（否则会压在屋顶上）；城市简版标签挂在轮廓下方
+        const ly = cityGlyph ? y + cityGlyph.r + 4 / zNow : (useSymbol ? sym.bbox.maxY + 6 / zNow : y + 12);
         // P0-2：节点标签按 layer 匹配样式预设（与行星地图同一套）
         drawStyledLabel(ctx, label, x, ly, getPresetForLayer(node.layer), {
           align: 'center',
@@ -2682,7 +2710,12 @@ function hitTest(wx, wy) {
   for (const node of nodes) {
     const dx = wx - (node.coordinate?.x || 0);
     const dy = wy - (node.coordinate?.y || 0);
-    if (dx * dx + dy * dy < 14 * 14) return node;
+    let rr = 14;
+    if (CITY_OVERVIEW_LAYERS.includes(node.layer)) {
+      // 城市简版轮廓比圆点大：按轮廓半径命中（点城郭/街区都能选中并进入城市画布）
+      try { rr = Math.max(14, cityOverviewGlyph(node, cityParamsFor(node)).r * 1.05); } catch (e) { rr = 14; }
+    }
+    if (dx * dx + dy * dy < rr * rr) return node;
   }
   return null;
 }

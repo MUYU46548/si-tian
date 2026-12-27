@@ -14,7 +14,7 @@ import { ref, computed, watch, toRaw } from 'vue';
 import { defineStore } from 'pinia';
 import { execute, clearHistory } from './undo';
 // 单一写闸门（Phase 2）：打开项目 = 切到 'project' 写模式；关闭 = 回到无项目默认模式
-import { setWriteMode, resetWriteMode } from './writeGate';
+import { setWriteMode, resetWriteMode, guardWrite } from './writeGate';
 // 画布接线（Phase 2.4）：打开/保存/关闭项目时驱动 geodata 侧切换事实源。
 // 反向依赖也是经本注册表（geodata 不 import 本文件），无循环。
 import { getCanvasAdapter, setProjectSink, setImportHandler } from './canvasBridge';
@@ -1537,6 +1537,78 @@ export const useProjectStore = defineStore('project', () => {
     return entityIdFromName(name, Object.keys(entities.value));
   }
 
+  // ===== 城市画布存档（2026-12-27，project.cities）=====
+  // 没手改的城只存 params（doc 缺省 → cityDoc 0 字节）；手改过才存整份 doc；未动过的城没有条目。
+  // 不走全局 undo 栈（城市画布有自己的撤销/重做 + 重生成备份）；每次写入都置 dirty 并排自动保存。
+  function getCityEntry(cityId) {
+    const cities = (project.value && project.value.cities) || {};
+    return cities[cityId] || null;
+  }
+  /** 只存参数（保留已有 doc / locks） */
+  function saveCityParams(cityId, params) {
+    const g = guardWrite('保存城市参数');
+    if (!g.ok) return { success: false, error: g.error };
+    if (!project.value || !cityId) return { success: false, error: '没有打开的项目' };
+    const cities = { ...(project.value.cities || {}) };
+    const prev = cities[cityId] || {};
+    cities[cityId] = { ...prev, params };
+    project.value = { ...project.value, cities };
+    dirty.value = true; scheduleAutoSave();
+    return { success: true };
+  }
+  /** 存手改后的整份 cityDoc（顺便带上 locks；params 保留） */
+  function saveCityDoc(cityId, doc, locks) {
+    const g = guardWrite('保存城市手改');
+    if (!g.ok) return { success: false, error: g.error };
+    if (!project.value || !cityId) return { success: false, error: '没有打开的项目' };
+    const cities = { ...(project.value.cities || {}) };
+    const prev = cities[cityId] || {};
+    const next = { ...prev, doc };
+    if (locks) next.locks = locks;
+    cities[cityId] = next;
+    project.value = { ...project.value, cities };
+    dirty.value = true; scheduleAutoSave();
+    return { success: true };
+  }
+  /** 存锁定（即使还没手改也要持久化；不写 doc → 0 字节 cityDoc） */
+  function saveCityLocks(cityId, locks) {
+    const g = guardWrite('保存城市锁定');
+    if (!g.ok) return { success: false, error: g.error };
+    if (!project.value || !cityId) return { success: false, error: '没有打开的项目' };
+    const cities = { ...(project.value.cities || {}) };
+    const prev = cities[cityId] || {};
+    cities[cityId] = { ...prev, locks };
+    project.value = { ...project.value, cities };
+    dirty.value = true; scheduleAutoSave();
+    return { success: true };
+  }
+  /** 丢掉手改 cityDoc → 回到“只存参数”（重新打开按参数现算） */
+  function clearCityDoc(cityId) {
+    const g = guardWrite('还原城市为生成底稿');
+    if (!g.ok) return { success: false, error: g.error };
+    if (!project.value || !cityId) return { success: false, error: '没有打开的项目' };
+    const cities = { ...(project.value.cities || {}) };
+    const prev = cities[cityId];
+    if (!prev) return { success: true };
+    const next = { ...prev };
+    delete next.doc;
+    cities[cityId] = next;
+    project.value = { ...project.value, cities };
+    dirty.value = true; scheduleAutoSave();
+    return { success: true };
+  }
+  /** 删除整条城市记录（城市实体被删时调用） */
+  function deleteCityEntry(cityId) {
+    const g = guardWrite('删除城市记录');
+    if (!g.ok) return { success: false, error: g.error };
+    if (!project.value || !project.value.cities || !project.value.cities[cityId]) return { success: true };
+    const cities = { ...project.value.cities };
+    delete cities[cityId];
+    project.value = { ...project.value, cities };
+    dirty.value = true; scheduleAutoSave();
+    return { success: true };
+  }
+
   return {
     // state
     project, filePath, projectDir, availableProjects, saveStatus, lastSavedAt, lastError, dirty,
@@ -1558,6 +1630,8 @@ export const useProjectStore = defineStore('project', () => {
     renameEntity, deleteEntity, moveEntity, moveEntities, setEntityCoordinate, previewEntityId, importEntities,
     // 画布接线（Phase 2.4）：geodata 在 project 模式下把画布状态同步进来
     syncFromCanvas, mergeCanvasPayload,
+    // 城市画布存档（project.cities）
+    getCityEntry, saveCityParams, saveCityDoc, saveCityLocks, clearCityDoc, deleteCityEntry,
     // hyperlanes
     addHyperlane, removeHyperlane,
     // constants

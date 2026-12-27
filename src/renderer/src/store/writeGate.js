@@ -275,6 +275,10 @@ export const MEMORY_WRITE_CALLSITES = [
   { id: 15, file: 'src/renderer/src/store/geodata.js',
     fns: ['bindBaseMapBurgToNode', 'createNodeForBurg'],
     what: '聚落 ↔ 场景节点绑定：底图 burg.nodeId 写入 / 从聚落新建草稿节点（一条 undo + 首行 guardWrite）' },
+  // 2026-12-27 城市画布：project.cities 的 5 个写口（params / doc / locks / 还原 / 删除）
+  { id: 16, file: 'src/renderer/src/store/projectStore.js',
+    fns: ['saveCityParams', 'saveCityDoc', 'saveCityLocks', 'clearCityDoc', 'deleteCityEntry'],
+    what: '城市画布存档：参数 / 手改 cityDoc / 锁定 / 还原为生成底稿 / 删除城市记录（每个写口首行 guardWrite）' },
 ];
 
 // ── 拒绝回音（供 App.vue 提示用户“为什么点了没反应 / 改哪儿去了”）─────────

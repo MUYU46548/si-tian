@@ -1,0 +1,584 @@
+/**
+ * cityEdit.js —— cityDoc 原生编辑操作（纯函数 / 不碰 Vue/store）
+ *
+ * 覆盖（终态全图层；首段路/房/标注/POI 四层 + 墙门/河湖/绿地/地标抽样）：
+ *   kind: 'road' | 'house'(parcel) | 'label' | 'poi' | 'block' | 'landmark' | 'wall' | 'gate' | 'river' | 'lake' | 'bridge'
+ *
+ * 约定：
+ *   - 手建对象 id 前缀 `u-`，带 `custom:true`（UI 侧新建时自动锁定，重生成不丢）；
+ *   - 增/删/改属性返回新文档（克隆），拖拽热路径用 `translateObjectInPlace` 原地改（组件负责 undo 快照）；
+ *   - 坐标一律文档米制（中心原点、y 向上）。
+ */
+import { emptyCityDoc } from './cityDoc.js';
+import { polyBBox, polyCentroid, pointInPoly, segmentsIntersect } from './cityLock.js';
+
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+
+const GRADES = ['arterial', 'main', 'lane', 'river', 'outer', 'highway'];
+const COVERS = ['built', 'park', 'orchard', 'green'];
+
+export const EDIT_LAYERS = [
+  { key: 'roads', label: '道路', kinds: ['road'] },
+  { key: 'parcels', label: '房屋', kinds: ['house'] },
+  { key: 'labels', label: '标注', kinds: ['label'] },
+  { key: 'pois', label: 'POI 地点', kinds: ['poi'] },
+  { key: 'blocks', label: '街区/绿地', kinds: ['block'] },
+  { key: 'landmarks', label: '地标', kinds: ['landmark'] },
+  { key: 'walls', label: '城墙与门', kinds: ['wall', 'gate'] },
+  { key: 'water', label: '河湖桥', kinds: ['river', 'lake', 'bridge'] },
+];
+
+export function layerKeyOf(kind) {
+  switch (kind) {
+    case 'road': return 'roads';
+    case 'house': case 'parcel': return 'parcels';
+    case 'label': return 'labels';
+    case 'poi': return 'pois';
+    case 'block': case 'green': return 'blocks';
+    case 'landmark': return 'landmarks';
+    case 'wall': case 'gate': return 'walls';
+    case 'river': case 'lake': return 'water';
+    case 'bridge': return 'bridges';
+    default: return kind;
+  }
+}
+
+function allIds(doc) {
+  const set = new Set();
+  const L = (doc && doc.layers) || {};
+  for (const k of ['roads', 'blocks', 'parcels', 'landmarks', 'pois', 'walls', 'labels', 'districts', 'bridges']) {
+    for (const it of L[k] || []) if (it && it.id) set.add(it.id);
+  }
+  for (const w of L.walls || []) for (const g of w.gates || []) if (g && g.gid) set.add(g.gid);
+  for (const r of (L.water && L.water.rivers) || []) if (r && r.id) set.add(r.id);
+  for (const lk of (L.water && L.water.lakes) || []) if (lk && lk.id) set.add(lk.id);
+  return set;
+}
+
+function nextId(doc, prefix) {
+  const used = allIds(doc);
+  let n = 1;
+  while (used.has(`${prefix}-${n}`)) n += 1;
+  return `${prefix}-${n}`;
+}
+
+function segDist(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const L2 = dx * dx + dy * dy || 1;
+  let t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(p[0] - (a[0] + dx * t), p[1] - (a[1] + dy * t));
+}
+function distToPolyline(pts, x, y) {
+  let best = 1e9;
+  for (let i = 0; i + 1 < (pts || []).length; i++) {
+    const d = segDist([x, y], pts[i], pts[i + 1]);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/** 找对象（按 kind + id）；kind='gate' 搜 wall.gates[].gid */
+export function findObject(doc, kind, id) {
+  if (!doc || !doc.layers) return null;
+  const L = doc.layers;
+  if (kind === 'gate') {
+    for (const w of L.walls || []) {
+      const g = (w.gates || []).find((q) => q && q.gid === id);
+      if (g) return { obj: g, owner: w };
+    }
+    return null;
+  }
+  const arr = kind === 'road' ? L.roads
+    : (kind === 'house' || kind === 'parcel') ? L.parcels
+      : kind === 'label' ? L.labels
+        : kind === 'poi' ? L.pois
+          : (kind === 'block' || kind === 'green') ? L.blocks
+            : kind === 'landmark' ? L.landmarks
+              : kind === 'wall' ? L.walls
+                : kind === 'bridge' ? L.bridges
+                  : kind === 'river' ? ((L.water && L.water.rivers) || [])
+                    : kind === 'lake' ? ((L.water && L.water.lakes) || [])
+                      : null;
+  if (!Array.isArray(arr)) return null;
+  return arr.find((it) => it && it.id === id) || null;
+}
+
+/** 命中测试：返回最上面的可编辑对象（{kind,id,x,y,obj}）或 null。tol 为文档米制容差。 */
+export function hitTestCity(doc, x, y, tol = 4, opts = {}) {
+  if (!doc || !doc.layers) return null;
+  const L = doc.layers;
+  const hidden = new Set(opts.hidden || []);
+  const inFrame = (px, py, pad = tol * 3) => Math.abs(px - x) <= pad && Math.abs(py - y) <= pad;
+  // 1) POI / 标注：点半径（屏幕尺度容差放大一点）
+  if (!hidden.has('pois')) {
+    for (let i = (L.pois || []).length - 1; i >= 0; i--) {
+      const p = L.pois[i];
+      if (p && Math.hypot(p.x - x, p.y - y) <= tol * 1.9) return { kind: 'poi', id: p.id, x: p.x, y: p.y, obj: p };
+    }
+  }
+  if (!hidden.has('labels')) {
+    for (let i = (L.labels || []).length - 1; i >= 0; i--) {
+      const l = L.labels[i];
+      if (l && Math.hypot(l.x - x, l.y - y) <= tol * 1.7) return { kind: 'label', id: l.id, x: l.x, y: l.y, obj: l };
+    }
+  }
+  // 2) 房屋（parcel poly）
+  if (!hidden.has('parcels')) {
+    for (let i = (L.parcels || []).length - 1; i >= 0; i--) {
+      const p = L.parcels[i];
+      if (p && Array.isArray(p.poly) && pointInPoly(p.poly, x, y)) return { kind: 'house', id: p.id, x, y, obj: p };
+    }
+  }
+  // 3) 城门
+  if (!hidden.has('walls')) {
+    for (const w of L.walls || []) {
+      for (const g of w.gates || []) {
+        if (g && Math.hypot(g.x - x, g.y - y) <= tol * 2.2) return { kind: 'gate', id: g.gid || `${w.id}:gate`, x: g.x, y: g.y, obj: g };
+      }
+    }
+  }
+  // 4) 地标（poly 或落点）
+  if (!hidden.has('landmarks')) {
+    for (let i = (L.landmarks || []).length - 1; i >= 0; i--) {
+      const m = L.landmarks[i];
+      if (!m) continue;
+      if (Array.isArray(m.poly) && m.poly.length >= 3 && pointInPoly(m.poly, x, y)) return { kind: 'landmark', id: m.id, x: m.x, y: m.y, obj: m };
+      if (Math.hypot(m.x - x, m.y - y) <= tol * 2.4) return { kind: 'landmark', id: m.id, x: m.x, y: m.y, obj: m };
+    }
+  }
+  // 5) 城墙（loop 距离）
+  if (!hidden.has('walls')) {
+    for (const w of L.walls || []) {
+      if (w && Array.isArray(w.loop) && w.loop.length > 2) {
+        const closed = w.loop.concat([w.loop[0]]);
+        if (distToPolyline(closed, x, y) <= Math.max(tol, (w.thick || 0) / 2 + tol * 0.5)) {
+          return { kind: 'wall', id: w.id, x, y, obj: w };
+        }
+      }
+    }
+  }
+  // 6) 道路 / 河 / 桥（线）
+  if (!hidden.has('roads')) {
+    for (let i = (L.roads || []).length - 1; i >= 0; i--) {
+      const r = L.roads[i];
+      if (r && Array.isArray(r.pts) && distToPolyline(r.pts, x, y) <= tol * 0.9) return { kind: 'road', id: r.id, x, y, obj: r };
+    }
+  }
+  if (!hidden.has('water')) {
+    const W = L.water || {};
+    for (const rv of W.rivers || []) {
+      if (rv && Array.isArray(rv.pts) && distToPolyline(rv.pts, x, y) <= Math.max(tol, (rv.w || 10) / 2)) return { kind: 'river', id: rv.id, x, y, obj: rv };
+    }
+    for (const lk of W.lakes || []) {
+      if (lk && Array.isArray(lk.poly) && pointInPoly(lk.poly, x, y)) return { kind: 'lake', id: lk.id, x, y, obj: lk };
+    }
+    for (let i = (L.bridges || []).length - 1; i >= 0; i--) {
+      const b = L.bridges[i];
+      if (!b) continue;
+      if (Array.isArray(b.pts) && distToPolyline(b.pts, x, y) <= tol) return { kind: 'bridge', id: b.id, x, y, obj: b };
+      if (Array.isArray(b.a) && Array.isArray(b.b) && distToPolyline([b.a, b.b], x, y) <= tol) return { kind: 'bridge', id: b.id, x, y, obj: b };
+    }
+  }
+  // 7) 街区（绿地等）
+  if (!hidden.has('blocks')) {
+    for (let i = (L.blocks || []).length - 1; i >= 0; i--) {
+      const b = L.blocks[i];
+      if (b && Array.isArray(b.poly) && pointInPoly(b.poly, x, y)) return { kind: 'block', id: b.id, x, y, obj: b };
+    }
+  }
+  return null;
+}
+
+// ── 添加 ──────────────────────────────────────────────────────────────────
+function withDoc(doc, fn) {
+  const next = clone(doc);
+  next.layers = next.layers || {};
+  fn(next);
+  return next;
+}
+
+export function addRoad(doc, pts, grade = 'main', extra = {}) {
+  if (!Array.isArray(pts) || pts.length < 2) return null;
+  const g = GRADES.includes(grade) ? grade : 'main';
+  const next = withDoc(doc, (d) => {
+    const id = nextId(d, 'u-road');
+    const road = { id, grade: g, pts: pts.map((p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100]), custom: true, ...extra };
+    if (d.params && d.params.era === 'modern') road.w = ({ arterial: 16, main: 10, lane: 5.5, river: 4.5, outer: 6, highway: 20 }[g] || 10);
+    d.layers.roads = Array.isArray(d.layers.roads) ? d.layers.roads : [];
+    d.layers.roads.push(road);
+  });
+  const added = next.layers.roads[next.layers.roads.length - 1];
+  return { doc: next, kind: 'road', id: added.id, obj: added };
+}
+
+export function addHouse(doc, poly, props = {}) {
+  if (!Array.isArray(poly) || poly.length < 3) return null;
+  const modern = doc && doc.params && doc.params.era === 'modern';
+  let out = null;
+  const next = withDoc(doc, (d) => {
+    const id = nextId(d, 'u-house');
+    const polyR = poly.map((p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100]);
+    const c = polyCentroid(polyR);
+    let blockId = props.blockId || '';
+    if (!blockId) {
+      for (const b of d.layers.blocks || []) {
+        if (b && Array.isArray(b.poly) && pointInPoly(b.poly, c[0], c[1])) { blockId = b.id; break; }
+      }
+    }
+    const parcel = {
+      id, blockId, poly: polyR, tone: num(props.tone, 0), custom: true,
+      ...(modern || props.flat ? { flat: true, floors: Math.max(1, Math.round(num(props.floors, modern ? 4 : 1))) } : {}),
+      ...(modern || props.style ? { style: props.style || 'auto' } : {}),
+      ...(props.name ? { name: String(props.name) } : {}),
+      ...(props.description ? { description: String(props.description) } : {}),
+    };
+    d.layers.parcels = Array.isArray(d.layers.parcels) ? d.layers.parcels : [];
+    d.layers.parcels.push(parcel);
+    out = parcel;
+  });
+  return { doc: next, kind: 'house', id: out.id, obj: out };
+}
+
+export function addLabel(doc, x, y, text, kind = 'custom', extra = {}) {
+  let out = null;
+  const next = withDoc(doc, (d) => {
+    const id = nextId(d, 'u-label');
+    const label = {
+      id, text: String(text || '新标注'), kind: kind || 'custom', presetKey: extra.presetKey || 'town',
+      x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, custom: true, ...extra,
+    };
+    d.layers.labels = Array.isArray(d.layers.labels) ? d.layers.labels : [];
+    d.layers.labels.push(label);
+    out = label;
+  });
+  return { doc: next, kind: 'label', id: out.id, obj: out };
+}
+
+export function addPoi(doc, x, y, props = {}) {
+  let out = null;
+  const next = withDoc(doc, (d) => {
+    const id = nextId(d, 'u-poi');
+    const p = {
+      id, kind: props.kind || 'shop', name: String(props.name || '新地点'),
+      icon: props.icon || 'map-pin', color: props.color || '#c9704a',
+      x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, custom: true,
+      ...(props.description ? { description: String(props.description) } : {}),
+    };
+    if (!props.blockId) {
+      for (const b of d.layers.blocks || []) {
+        if (b && Array.isArray(b.poly) && pointInPoly(b.poly, x, y)) { p.blockId = b.id; break; }
+      }
+    } else p.blockId = props.blockId;
+    d.layers.pois = Array.isArray(d.layers.pois) ? d.layers.pois : [];
+    d.layers.pois.push(p);
+    out = p;
+  });
+  return { doc: next, kind: 'poi', id: out.id, obj: out };
+}
+
+export function addLandmark(doc, x, y, props = {}) {
+  const modern = doc && doc.params && doc.params.era === 'modern';
+  let out = null;
+  const next = withDoc(doc, (d) => {
+    const id = nextId(d, 'u-lm');
+    const m = {
+      id, kind: props.kind || 'other', name: String(props.name || '新地标'),
+      icon: props.icon || 'building', x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100,
+      custom: true, ...(modern ? { modern: true } : {}),
+      ...(props.description ? { description: String(props.description) } : {}),
+    };
+    d.layers.landmarks = Array.isArray(d.layers.landmarks) ? d.layers.landmarks : [];
+    d.layers.landmarks.push(m);
+    out = m;
+  });
+  return { doc: next, kind: 'landmark', id: out.id, obj: out };
+}
+
+/** 在离 (x,y) 最近的城墙段上开门（找不到城墙返回 null） */
+export function addGate(doc, x, y) {
+  const walls = (doc && doc.layers && doc.layers.walls) || [];
+  const wall = walls.find((w) => w && Array.isArray(w.loop) && w.loop.length > 2);
+  if (!wall) return null;
+  // 找最近点
+  let best = null, bd = 1e18;
+  const loop = wall.loop, n = loop.length;
+  for (let i = 0; i < n; i++) {
+    const a = loop[i], b = loop[(i + 1) % n];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const L2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L2));
+    const px = a[0] + dx * t, py = a[1] + dy * t;
+    const d = Math.hypot(px - x, py - y);
+    if (d < bd) { bd = d; best = { px, py, dx, dy, a, b }; }
+  }
+  if (!best) return null;
+  let out = null;
+  const next = withDoc(doc, (d) => {
+    const w = (d.layers.walls || []).find((q) => q && q.id === wall.id);
+    if (!w) return;
+    const id = nextId(d, 'u-gate');
+    const tx = best.dx, ty = best.dy, L = Math.hypot(tx, ty) || 1;
+    // 法线朝外（loop 为逆时针时外法线 = (ty,-tx)；这里只要方向一致即可）
+    const cx = polyCentroid(w.loop);
+    let nx = ty / L, ny = -tx / L;
+    if ((best.px - cx[0]) * nx + (best.py - cx[1]) * ny < 0) { nx = -nx; ny = -ny; }
+    const g = {
+      gid: id, x: Math.round(best.px * 100) / 100, y: Math.round(best.py * 100) / 100,
+      ang: Math.atan2(ty, tx), nx, ny, bridge: w.moatKind === 'water', pav: null, custom: true,
+    };
+    w.gates = Array.isArray(w.gates) ? w.gates : [];
+    w.gates.push(g);
+    out = g;
+  });
+  return out ? { doc: next, kind: 'gate', id: out.gid, obj: out } : null;
+}
+
+export function addRiver(doc, pts, width = 10) {
+  if (!Array.isArray(pts) || pts.length < 2) return null;
+  const w = Math.max(2, num(width, 10));
+  let out = null;
+  const next = withDoc(doc, (d) => {
+    d.layers.water = d.layers.water || { rivers: [], lakes: [], tributaries: [] };
+    d.layers.water.rivers = Array.isArray(d.layers.water.rivers) ? d.layers.water.rivers : [];
+    const id = nextId(d, 'u-river');
+    out = {
+      id, pts: pts.map((p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100]),
+      ws: pts.map(() => w), w, custom: true,
+    };
+    d.layers.water.rivers.push(out);
+  });
+  return { doc: next, kind: 'river', id: out.id, obj: out };
+}
+
+export function addLake(doc, cx, cy, r = 14) {
+  const rr = Math.max(4, num(r, 14));
+  let out = null;
+  const next = withDoc(doc, (d) => {
+    d.layers.water = d.layers.water || { rivers: [], lakes: [], tributaries: [] };
+    d.layers.water.lakes = Array.isArray(d.layers.water.lakes) ? d.layers.water.lakes : [];
+    const id = nextId(d, 'u-lake');
+    const poly = [];
+    for (let i = 0; i < 20; i++) {
+      const th = (i / 20) * Math.PI * 2;
+      poly.push([Math.round((cx + Math.cos(th) * rr) * 100) / 100, Math.round((cy + Math.sin(th) * rr * 0.82) * 100) / 100]);
+    }
+    out = { id, cx: Math.round(cx * 100) / 100, cy: Math.round(cy * 100) / 100, r: rr, poly, custom: true };
+    d.layers.water.lakes.push(out);
+  });
+  return { doc: next, kind: 'lake', id: out.id, obj: out };
+}
+
+export function addGreen(doc, poly, cover = 'park') {
+  if (!Array.isArray(poly) || poly.length < 3) return null;
+  const cv = COVERS.includes(cover) ? cover : 'park';
+  let out = null;
+  const next = withDoc(doc, (d) => {
+    const id = nextId(d, 'u-green');
+    const polyR = poly.map((p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100]);
+    const c = polyCentroid(polyR);
+    let area = 0;
+    for (let i = 0; i < polyR.length; i++) {
+      const a = polyR[i], b = polyR[(i + 1) % polyR.length];
+      area += a[0] * b[1] - b[0] * a[1];
+    }
+    out = {
+      id, poly: polyR, center: [Math.round(c[0] * 100) / 100, Math.round(c[1] * 100) / 100],
+      area: Math.round(Math.abs(area) / 2), tone: 1, dens: 0.3, cover: cv, use: 'garden', custom: true,
+    };
+    d.layers.blocks = Array.isArray(d.layers.blocks) ? d.layers.blocks : [];
+    d.layers.blocks.push(out);
+  });
+  return { doc: next, kind: 'block', id: out.id, obj: out };
+}
+
+// ── 平移（原地）────────────────────────────────────────────────────────────
+
+function translatePts(pts, dx, dy, closed = false) {
+  if (!Array.isArray(pts)) return;
+  for (const p of pts) {
+    if (Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])) { p[0] = Math.round((p[0] + dx) * 100) / 100; p[1] = Math.round((p[1] + dy) * 100) / 100; }
+  }
+  void closed;
+}
+
+/** 原地平移对象（拖拽热路径用；doc 直接被改） */
+export function translateObjectInPlace(doc, kind, id, dx, dy) {
+  const found = findObject(doc, kind, id);
+  if (!found) return false;
+  const obj = (found.obj && found.owner) ? found.obj : found;
+  const L = doc.layers || {};
+  if (kind === 'road' || kind === 'river') { translatePts(obj.pts, dx, dy); return true; }
+  if (kind === 'house' || kind === 'parcel') {
+    translatePts(obj.poly, dx, dy);
+    if (Array.isArray(obj.ring)) translatePts(obj.ring, dx, dy);
+    return true;
+  }
+  if (kind === 'label' || kind === 'poi') {
+    obj.x = Math.round((obj.x + dx) * 100) / 100;
+    obj.y = Math.round((obj.y + dy) * 100) / 100;
+    return true;
+  }
+  if (kind === 'block' || kind === 'green') {
+    translatePts(obj.poly, dx, dy);
+    if (Array.isArray(obj.center)) { obj.center[0] = Math.round((obj.center[0] + dx) * 100) / 100; obj.center[1] = Math.round((obj.center[1] + dy) * 100) / 100; }
+    if (obj.estatePlan) {
+      translatePts(obj.estatePlan.yard, dx, dy);
+      for (const r of obj.estatePlan.roofs || []) translatePts(r, dx, dy);
+      for (const t of obj.estatePlan.trees || []) { t[0] += dx; t[1] += dy; }
+    }
+    // 随街区一起挪宗地
+    for (const p of L.parcels || []) if (p && p.blockId === obj.id) translatePts(p.poly, dx, dy);
+    return true;
+  }
+  if (kind === 'landmark') {
+    translatePts(obj.poly, dx, dy);
+    obj.x = Math.round((obj.x + dx) * 100) / 100;
+    obj.y = Math.round((obj.y + dy) * 100) / 100;
+    if (Number.isFinite(obj.cx)) obj.cx = Math.round((obj.cx + dx) * 100) / 100;
+    if (Number.isFinite(obj.cy)) obj.cy = Math.round((obj.cy + dy) * 100) / 100;
+    return true;
+  }
+  if (kind === 'gate') {
+    obj.x = Math.round((obj.x + dx) * 100) / 100;
+    obj.y = Math.round((obj.y + dy) * 100) / 100;
+    return true;
+  }
+  if (kind === 'wall') {
+    translatePts(obj.loop, dx, dy);
+    for (const g of obj.gates || []) { g.x = Math.round((g.x + dx) * 100) / 100; g.y = Math.round((g.y + dy) * 100) / 100; }
+    for (const t of obj.towers || []) { t.x = Math.round((t.x + dx) * 100) / 100; t.y = Math.round((t.y + dy) * 100) / 100; }
+    for (const wg of obj.waterGates || []) {
+      for (const k of ['ax', 'ay', 'bx', 'by', 'mx', 'my']) if (Number.isFinite(wg[k])) wg[k] = Math.round((wg[k] + dx) * 100) / 100;
+    }
+    for (const run of obj.moat || []) translatePts(run, dx, dy);
+    for (const bc of obj.barbicans || []) {
+      translatePts(bc.loop, dx, dy);
+      if (Array.isArray(bc.center)) { bc.center[0] = Math.round((bc.center[0] + dx) * 100) / 100; bc.center[1] = Math.round((bc.center[1] + dy) * 100) / 100; }
+      if (bc.gate) { bc.gate.x = Math.round((bc.gate.x + dx) * 100) / 100; bc.gate.y = Math.round((bc.gate.y + dy) * 100) / 100; }
+    }
+    return true;
+  }
+  if (kind === 'lake') {
+    obj.cx = Math.round((obj.cx + dx) * 100) / 100;
+    obj.cy = Math.round((obj.cy + dy) * 100) / 100;
+    translatePts(obj.poly, dx, dy);
+    translatePts(obj.ring, dx, dy);
+    translatePts(obj.belt, dx, dy);
+    return true;
+  }
+  if (kind === 'bridge') {
+    translatePts(obj.pts, dx, dy);
+    if (Array.isArray(obj.a)) obj.a = [obj.a[0] + dx, obj.a[1] + dy];
+    if (Array.isArray(obj.b)) obj.b = [obj.b[0] + dx, obj.b[1] + dy];
+    return true;
+  }
+  return false;
+}
+
+/** 返回新文档（拖拽落定 / 单测用） */
+export function moveObject(doc, kind, id, dx, dy) {
+  const next = clone(doc);
+  const ok = translateObjectInPlace(next, kind, id, dx, dy);
+  return ok ? next : doc;
+}
+
+// ── 改属性 / 删对象 ────────────────────────────────────────────────────────
+
+const PATCH_KEYS = {
+  label: ['text', 'kind', 'presetKey', 'size', 'color'],
+  poi: ['name', 'kind', 'icon', 'color', 'description'],
+  landmark: ['name', 'kind', 'icon', 'description'],
+  road: ['grade', 'name', 'description'],
+  house: ['floors', 'style', 'tone', 'court', 'name', 'description', 'flat'],
+  parcel: ['floors', 'style', 'tone', 'court', 'name', 'description', 'flat'],
+  block: ['cover', 'use', 'dens'],
+  green: ['cover', 'use', 'dens'],
+  gate: ['name'],
+  river: ['w', 'name'],
+  lake: ['r', 'name'],
+  bridge: ['grade', 'name'],
+  wall: ['era', 'name'],
+};
+
+export function updateObject(doc, kind, id, patch = {}) {
+  const found = findObject(doc, kind, id);
+  if (!found) return doc;
+  const keys = PATCH_KEYS[kind] || [];
+  const next = clone(doc);
+  const target = findObject(next, kind, id);
+  if (!target) return doc;
+  const o = target.obj || target;
+  for (const k of keys) {
+    if (Object.prototype.hasOwnProperty.call(patch, k) && patch[k] !== undefined) o[k] = patch[k];
+  }
+  if (kind === 'road' && patch.grade && !GRADES.includes(patch.grade)) delete o.grade;
+  return next;
+}
+
+export function deleteObject(doc, kind, id) {
+  const next = clone(doc);
+  const L = next.layers || {};
+  const drop = (arr) => (Array.isArray(arr) ? arr.filter((it) => !(it && it.id === id)) : arr);
+  if (kind === 'road') { L.roads = drop(L.roads); }
+  else if (kind === 'house' || kind === 'parcel') { L.parcels = drop(L.parcels); }
+  else if (kind === 'label') { L.labels = drop(L.labels); }
+  else if (kind === 'poi') { L.pois = drop(L.pois); }
+  else if (kind === 'landmark') { L.landmarks = drop(L.landmarks); }
+  else if (kind === 'block' || kind === 'green') {
+    L.blocks = drop(L.blocks);
+    L.parcels = (L.parcels || []).filter((p) => !(p && p.blockId === id));
+    for (const p of L.pois || []) if (p && p.blockId === id) p.blockId = '';
+  } else if (kind === 'wall') {
+    L.walls = drop(L.walls);
+  } else if (kind === 'gate') {
+    for (const w of L.walls || []) if (w && Array.isArray(w.gates)) w.gates = w.gates.filter((g) => g && g.gid !== id);
+  } else if (kind === 'river') {
+    if (L.water) L.water.rivers = drop(L.water.rivers);
+  } else if (kind === 'lake') {
+    if (L.water) L.water.lakes = drop(L.water.lakes);
+  } else if (kind === 'bridge') {
+    L.bridges = drop(L.bridges);
+  } else return doc;
+  // 清理锁定里的该对象 id
+  if (next.locks && Array.isArray(next.locks.objects)) next.locks.objects = next.locks.objects.filter((x) => x !== id);
+  return next;
+}
+
+/** 空白起手文档（可编辑全图层；有 frame 与 proto scale 供渲染/标注换算） */
+export function emptyEditableCityDoc({ id = 'city', name = '', extent = 300, era = 'stone', seed = '' } = {}) {
+  const ext = Math.max(100, num(extent, 300));
+  const e = ['stone', 'earth', 'ruin', 'open', 'modern'].includes(era) ? era : 'stone';
+  const eraNames = { stone: '砖石城', earth: '土城', ruin: '残城', open: '开城', modern: '现代城' };
+  let seedInt = 0;
+  for (let i = 0; i < String(seed || id || 'city').length; i++) seedInt = (Math.imul(seedInt, 31) + String(seed || id || 'city').charCodeAt(i)) >>> 0;
+  return emptyCityDoc({
+    id: String(id || 'city'), name: String(name || ''), seed: String(seed || id || 'city'),
+    frame: { w: ext * 2, h: ext * 2, origin: 'center' },
+    params: { seed: String(seed || id || 'city'), extent: ext, roadSep: 60, pop: 1, era: e, motif: e === 'modern' ? 'modern' : 'proto' },
+    layers: {
+      water: { rivers: [], lakes: [], tributaries: [] },
+      roads: [], blocks: [], parcels: [], districts: [], country: { blocks: [], hamlets: [] },
+      walls: [], landmarks: [], bridges: [], pois: [], labels: [],
+    },
+    meta: {
+      proto: { halfPx: 640, origin: [820, 560], scale: ext / 640 }, seedInt,
+      generator: 'blank', generatorVersion: 5, era: e, eraName: eraNames[e], rectified: true, pop: 1,
+    },
+  });
+}
+
+/** 给 UI 的对象摘要 */
+export function describeObject(kind, obj) {
+  if (!obj) return '';
+  const label = kind === 'gate' ? (obj.name || '城门')
+    : obj.name || obj.text || '';
+  const kindLabel = {
+    road: '道路', house: '房屋', parcel: '房屋', label: '标注', poi: 'POI', block: '街区', green: '绿地',
+    landmark: '地标', wall: '城墙', gate: '城门', river: '河流', lake: '湖泊', bridge: '桥',
+  }[kind] || kind;
+  return { kindLabel, name: label || kindLabel, sub: obj.description || '' };
+}
+
+export { polyBBox, polyCentroid, pointInPoly, segmentsIntersect };

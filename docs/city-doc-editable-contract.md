@@ -90,8 +90,18 @@
 
 ## 5. 契约里明确“未做”的（别当成已有）
 
-- 没有 cityDoc 原生编辑器（选/画曲线/画桥/画绿地/画房屋/局部重算围合面）；AreaMap 现有折线道路/描边区域只是投影层。
-- 没有编辑合并策略（用户改过的 citydoc 对象重生成会被覆盖）；没有城市级 undo/redo 与图层显隐。
-- 建筑仍是一宗地一矩形屋顶（没有 L/U 围合单体、没有合并/拆分地块）。
-- 时代档只换了城郭/壕/塔/门/宫城有无/时代地名/配色；**时代专属地标建筑形体、开城现代楼、街宽时代倍率**尚未移植。
-- 多城/跨城（跨区域道路、跨边界裁剪、城际连通）尚未做。
+> 2026-12-27 续：城市画布（CityCanvas）已落地；下面“未做”清单按现状更新。
+
+- cityDoc 原生编辑器已做（`CityCanvas.vue` + `cityEdit.js`）：浏览 / 生成 / 编辑三态；路、房屋、标注、POI、街区/绿地、地标、城墙与门、河湖桥均可选/增/删/拖动/改属性；左工具条（含画路/画房/画标注/加 POI/开门/画河/画湖/画绿地/加地标/橡皮）+ 右侧图层/属性抽屉（可收起）+ 底部选中条；撤销/重做（快照 20 步）；可从空白起手（`emptyEditableCityDoc`）。
+- 未做：路/房顶点逐点编辑与曲线笔刷（当前路=多点折线、房=矩形/多边形整体移动）；墙/河/桥的新画与布尔裁剪（可选中/移动/删除/开门/画河湖）；街区局部重算围合面；建筑 L/U 围合单体、地块合并/拆分。
+- 时代档：stone / earth / ruin / open 原有；**2026-12-27 新增 `modern` 现代/未来城**（无墙无壕、宽路大街区、平顶楼/高层、机动车道；`style` 选 `china / north-america / office / industrial` 四套 OFMP 模板子集（`ofmpStyles.js`，© OpenStreetMap contributors ODbL-1.0，经 OFMP building 整理），`auto` 按街区性格配。其余 4 套 OFMP 模板与科幻风格包未接）；土/残/开城专属地标形体仍沿用砖石院落 plan。
+- 锁定（`cityDoc.locks = { layers:[], objects:[], blocks:[] }`）：锁定对象/图层/街区，重生成走 `cityLock.mergeRegenerated` **硬锁**——锁住的不挪不删不改，新结果与锁定街区/对象冲突处丢弃并在 `meta.regen.conflicts` 留空标记（图上橙色斜线“留空”圈）；重生成前自动备份（`CityCanvas` 内存备份，可“恢复备份”）；锁定字段随 cityDoc 落盘。
+- 存档（`projectSchema.PROJECT_VERSION = '1.1.0'`，迁移器给旧项目补 `cities:{}`）：`project.cities[cityId] = { params, doc?, locks? }`。
+  - 没动过的城：**没有条目（0 字节）**；
+  - 生成/改参数但没手改：只存 `params`（**cityDoc 0 字节**；默认参数连条目都不写）；
+  - 手改过（或重生成合并了锁定旧物）：整份 cityDoc + locks 存 `project.cities[cityId]`（默认 520m 城约 1.8MB ≤ 2.5MB 红线）；`cities` 不进项目快照（与 `maps` 同口径），清空/还原用 `clearCityDoc` 回到只存参数。
+- 入口修订（对 12-22“城市=AreaMap 生成底稿预设”）：城市 / 城镇 / 村落节点（`city` / `town` / `village`）下钻一律进 **CityCanvas**（`viewLevel` 仍是 `area`，不新增层）；其它区域节点仍走 AreaMap。区域图（AreaMap）**多城简版**（`cityOverview.js`）：每座城画城墙轮廓/外环 + 主干路骨架 + 城名 + 城际路，几何按 `id|layer|seed|era|extent` 缓存、不生成整份 cityDoc、不落盘；双击城简版进 CityCanvas。AreaMap 里旧 `citydoc-*` 投影数据仍按普通区域对象显示（退场/迁移规则仍待定，暂保留旧“城市底稿”面板作兼容入口）。
+- 写实标注层：POI 带 `color` 彩色圆标 + Canvas 图标（`cityDocRender.paintCityDecor`）；`labels` 里 `kind:'street'` 带 `roadId`，渲染层沿路逐字排字；现代城/古城都生成 ≥100 条地名与路名；POI 小字做碰撞避让。
+- 名字当桥（CityCanvas 浏览/编辑态）：选中地点 → 只读全文搜三源 = Obsidian 知识库（`sitianAPI.vaultNoteSearch`，若可用）+ 司天文字（项目实体描述字段 + 当前城 POI/地标/标注备注）+ 外部文稿（`sitianAPI.ronghuaSearch` 若存在，或本会话只读选择本地文稿文件夹 `.md/.txt/.json`）；结果按来源分组、点一条看原文并高亮，不写回、不导入、不跑 AI。
+- 多城/跨城：区域图简版已做（100 城首屏实测 ≤0.2s、缩放不重算）；跨区域真实道路接线/城际几何网络尚未做（城际路目前按最近邻粗连）。
+- 未做：SVG/切片/交互图导出（当前仅 PNG，导出含图层可见性、POI 圆标、路名/地名，分辨率 1800px 目标宽）；现代/未来城细形制（高架/轨道/穹顶等科幻元素）与其余风格库。

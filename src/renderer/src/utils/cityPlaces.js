@@ -3,11 +3,11 @@
  *
  * ⚠️ 纯函数模块：无 DOM / 无 store / 无 IPC。输入 cityDoc，输出三条同构层数组。
  *
- * 口径（方寸问卷 1225-sitian-city-port-s2 批复，2026-12-25）：
- *   - T1=D：POI 数百个（带图标、可检索可快速跳转）+ 地名文字上百条 + 地标建筑 ≤50 个（重点，
- *     不是 4~10 个）；三层都写进 cityDoc 对应层，再由 cityDocToArea 落进 AreaMap 的
- *     markers/texts 容器，因此每一条都能单独点选/改名/删除，也能整表导出再导入。
- *   - T2=C：这些对象与手画对象同容器，导出 JSON/CSV 走 areaPointsIo.js。
+ * 口径（方寸问卷 1225-sitian-city-port-s2 批复，2026-12-25；2026-12-27 续：现代城 + 彩色 POI + 路名沿线）：
+ *   - T1=D：POI 数百个（带图标/颜色/可检索可快速跳转）+ 地名文字上百条 + 地标建筑 ≤50 个；
+ *     三层都写进 cityDoc 对应层，再由 cityDocToArea 落进 AreaMap 的 markers/texts 容器。
+ *   - 2026-12-27：POI 带 color（彩色圆标）；街名 labels 带 roadId（渲染层沿路排字“路名沿线”）；
+ *     现代/未来城（era=modern）用现代地标与 POI 词表。
  *
  * 命名：自有确定性词表（不读 Obsidian / OFMP 私有格式；产品模块只吃自家代码写出的数据形状）。
  * 坐标：cityDoc 局部米制、中心原点、y 向上（与 blocks/roads 同系）。
@@ -29,6 +29,8 @@ const PREFIX = ['东', '西', '南', '北', '中', '上', '下', '新', '古', '
   '云', '金', '玉', '白', '长', '安', '永', '定', '兴', '宁', '清', '明', '崇', '仁', '义', '礼', '智', '信'];
 const SURNAME = ['张', '李', '王', '陈', '赵', '刘', '孙', '周', '吴', '郑', '冯', '褚',
   '卫', '蒋', '沈', '韩', '杨', '朱', '秦', '尤', '许', '何', '吕', '施', '孔', '曹', '严', '华'];
+const MODERN_WORDS = ['望江', '云栖', '星河', '滨河', '曙光', '和平', '中山', '解放', '人民', '金融',
+  '科技', '临港', '朝阳', '长宁', '锦绣', '青禾', '环城', '北辰', '南湖', '东港'];
 
 /** 重点地标模板（带体量/职能；图标名 ∈ canvasIcon.js 的 CANVAS_ICON_PATHS） */
 const LANDMARK_TEMPLATES = [
@@ -74,31 +76,100 @@ const LANDMARK_TEMPLATES = [
   { kind: 'temple', name: '清真寺', icon: 'church', zone: 'mid' },
 ];
 
-/** POI 类别（数百个小图标点；图标名全部在 canvasIcon.js 有实现） */
-const POI_CATEGORIES = [
-  { kind: 'shop', label: '铺', icon: 'store', weight: 16 },
-  { kind: 'inn', label: '客栈', icon: 'bed', weight: 8 },
-  { kind: 'tavern', label: '酒肆', icon: 'table', weight: 10 },
-  { kind: 'tea', label: '茶肆', icon: 'shop', weight: 9 },
-  { kind: 'apothecary', label: '药铺', icon: 'package', weight: 7 },
-  { kind: 'smith', label: '铁匠铺', icon: 'factory', weight: 6 },
-  { kind: 'books', label: '书肆', icon: 'layers', weight: 5 },
-  { kind: 'grain', label: '粮行', icon: 'archive', weight: 7 },
-  { kind: 'cloth', label: '布庄', icon: 'shop', weight: 7 },
-  { kind: 'shrine', label: '小祠', icon: 'flame', weight: 6 },
-  { kind: 'well', label: '井亭', icon: 'droplet', weight: 6 },
-  { kind: 'house', label: '宅', icon: 'home', weight: 10 },
-  { kind: 'stable', label: '马厩', icon: 'fence', weight: 4 },
-  { kind: 'warehouse', label: '货栈', icon: 'package', weight: 5 },
-  { kind: 'bridge', label: '桥', icon: 'route', weight: 3 },
-  { kind: 'garden', label: '园', icon: 'tree', weight: 4 },
+/** 现代城地标（市政/文化/交通/医疗/体育/商业/公园） */
+const MODERN_LANDMARKS = [
+  { kind: 'civic', name: '市政厅', icon: 'building', zone: 'core' },
+  { kind: 'civic', name: '图书馆', icon: 'layers', zone: 'core' },
+  { kind: 'civic', name: '博物馆', icon: 'archive', zone: 'core' },
+  { kind: 'station', name: '中央车站', icon: 'route', zone: 'core' },
+  { kind: 'civic', name: '大剧院', icon: 'star', zone: 'core' },
+  { kind: 'civic', name: '美术馆', icon: 'gem', zone: 'core' },
+  { kind: 'civic', name: '科技馆', icon: 'sparkles', zone: 'core' },
+  { kind: 'civic', name: '会展中心', icon: 'building', zone: 'core' },
+  { kind: 'civic', name: '大学', icon: 'layers', zone: 'mid' },
+  { kind: 'hospital', name: '市立医院', icon: 'shield', zone: 'mid' },
+  { kind: 'hospital', name: '儿童医院', icon: 'shield', zone: 'mid' },
+  { kind: 'stadium', name: '体育场', icon: 'flag', zone: 'mid' },
+  { kind: 'tower', name: '电视塔', icon: 'castle', zone: 'core' },
+  { kind: 'mall', name: '中央商场', icon: 'store', zone: 'core' },
+  { kind: 'mall', name: '百货大楼', icon: 'store', zone: 'mid' },
+  { kind: 'hotel', name: '国际酒店', icon: 'bed', zone: 'core' },
+  { kind: 'mall', name: '步行街', icon: 'store', zone: 'core' },
+  { kind: 'civic', name: '警察局', icon: 'shield', zone: 'mid' },
+  { kind: 'civic', name: '消防站', icon: 'flame', zone: 'mid' },
+  { kind: 'civic', name: '邮政总局', icon: 'package', zone: 'mid' },
+  { kind: 'park', name: '中央公园', icon: 'tree', zone: 'mid' },
+  { kind: 'park', name: '滨河公园', icon: 'tree', zone: 'edge' },
+  { kind: 'park', name: '植物园', icon: 'tree', zone: 'edge' },
+  { kind: 'dock', name: '客运码头', icon: 'anchor', zone: 'edge' },
+  { kind: 'station', name: '东站', icon: 'route', zone: 'edge' },
+  { kind: 'station', name: '西站', icon: 'route', zone: 'edge' },
+  { kind: 'tower', name: '金融中心', icon: 'building', zone: 'core' },
+  { kind: 'tower', name: '国际中心', icon: 'building', zone: 'core' },
+  { kind: 'mall', name: '夜市', icon: 'store', zone: 'mid' },
+  { kind: 'civic', name: '文化宫', icon: 'building', zone: 'mid' },
 ];
 
-const POI_BAG = (() => {
-  const bag = [];
-  POI_CATEGORIES.forEach((c, i) => { for (let k = 0; k < c.weight; k++) bag.push(i); });
-  return bag;
+/** POI 类别（数百个小图标点；图标名全部在 canvasIcon.js 有实现；color = 彩色圆标底色） */
+const POI_CATEGORIES = [
+  { kind: 'shop', label: '铺', icon: 'store', weight: 16, color: '#d08a3e' },
+  { kind: 'inn', label: '客栈', icon: 'bed', weight: 8, color: '#7d6dc0' },
+  { kind: 'tavern', label: '酒肆', icon: 'table', weight: 10, color: '#c65a44' },
+  { kind: 'tea', label: '茶肆', icon: 'shop', weight: 9, color: '#4f9a6a' },
+  { kind: 'apothecary', label: '药铺', icon: 'package', weight: 7, color: '#3c8d8a' },
+  { kind: 'smith', label: '铁匠铺', icon: 'factory', weight: 6, color: '#6f7076' },
+  { kind: 'books', label: '书肆', icon: 'layers', weight: 5, color: '#4b6cb7' },
+  { kind: 'grain', label: '粮行', icon: 'archive', weight: 7, color: '#b18c3c' },
+  { kind: 'cloth', label: '布庄', icon: 'shop', weight: 7, color: '#b25a87' },
+  { kind: 'shrine', label: '小祠', icon: 'flame', weight: 6, color: '#9b6b3f' },
+  { kind: 'well', label: '井亭', icon: 'droplet', weight: 6, color: '#3f86b0' },
+  { kind: 'house', label: '宅', icon: 'home', weight: 10, color: '#8f8b7b' },
+  { kind: 'stable', label: '马厩', icon: 'fence', weight: 4, color: '#8c7452' },
+  { kind: 'warehouse', label: '货栈', icon: 'package', weight: 5, color: '#7d6b58' },
+  { kind: 'bridge', label: '桥', icon: 'route', weight: 3, color: '#5f7f95' },
+  { kind: 'garden', label: '园', icon: 'tree', weight: 4, color: '#4f8f5a' },
+];
+
+/** 现代城 POI 类别（咖啡/餐厅/地铁/医院/银行…） */
+const MODERN_POI_CATEGORIES = [
+  { kind: 'cafe', label: '咖啡', icon: 'table', weight: 12, color: '#8b5e3c' },
+  { kind: 'restaurant', label: '餐厅', icon: 'table', weight: 12, color: '#e07a5f' },
+  { kind: 'bakery', label: '面包房', icon: 'shop', weight: 6, color: '#d9a441' },
+  { kind: 'market', label: '超市', icon: 'store', weight: 8, color: '#3fa38a' },
+  { kind: 'bank', label: '银行', icon: 'building', weight: 7, color: '#3d6fb4' },
+  { kind: 'hotel', label: '酒店', icon: 'bed', weight: 6, color: '#7b61c9' },
+  { kind: 'hospital', label: '医院', icon: 'shield', weight: 4, color: '#d9534f' },
+  { kind: 'pharmacy', label: '药店', icon: 'package', weight: 5, color: '#2e9e6b' },
+  { kind: 'school', label: '学校', icon: 'layers', weight: 5, color: '#5b8def' },
+  { kind: 'bookstore', label: '书店', icon: 'layers', weight: 4, color: '#a06cd5' },
+  { kind: 'metro', label: '地铁站', icon: 'route', weight: 5, color: '#2c7be5' },
+  { kind: 'bus', label: '公交站', icon: 'route', weight: 6, color: '#1f9d9d' },
+  { kind: 'parking', label: '停车场', icon: 'pin', weight: 5, color: '#6b7280' },
+  { kind: 'police', label: '派出所', icon: 'shield', weight: 3, color: '#3454d1' },
+  { kind: 'post', label: '邮局', icon: 'package', weight: 3, color: '#e0a100' },
+  { kind: 'cinema', label: '影院', icon: 'star', weight: 4, color: '#c2185b' },
+  { kind: 'gym', label: '健身房', icon: 'swords', weight: 4, color: '#ef6c00' },
+  { kind: 'park', label: '公园', icon: 'tree', weight: 5, color: '#4e9a51' },
+  { kind: 'dock', label: '码头', icon: 'anchor', weight: 2, color: '#2a8fb8' },
+  { kind: 'office', label: '写字楼', icon: 'building', weight: 9, color: '#4a6fa5' },
+  { kind: 'factory', label: '工厂', icon: 'factory', weight: 5, color: '#8a6d3b' },
+  { kind: 'temple', label: '寺观', icon: 'church', weight: 3, color: '#b5651d' },
+];
+
+/** kind → 默认圆标颜色（手建 POI / 渲染兜底共用） */
+export const POI_KIND_COLOR = (() => {
+  const m = {};
+  for (const c of POI_CATEGORIES.concat(MODERN_POI_CATEGORIES)) if (!m[c.kind]) m[c.kind] = c.color;
+  return m;
 })();
+
+const makeBag = (cats) => {
+  const bag = [];
+  cats.forEach((c, i) => { for (let k = 0; k < c.weight; k++) bag.push(i); });
+  return bag;
+};
+const POI_BAG = makeBag(POI_CATEGORIES);
+const MODERN_POI_BAG = makeBag(MODERN_POI_CATEGORIES);
 
 function uniqName(base, used, idx) {
   if (!used.has(base)) { used.add(base); return base; }
@@ -136,8 +207,11 @@ function pointInBlock(b, h1, h2) {
   }
   const cx = Number.isFinite(b.center && b.center[0]) ? b.center[0] : (x0 + x1) / 2;
   const cy = Number.isFinite(b.center && b.center[1]) ? b.center[1] : (y0 + y1) / 2;
-  const dx = (h1 - 0.5) * Math.min(12, (x1 - x0) * 0.45);
-  const dy = (h2 - 0.5) * Math.min(12, (y1 - y0) * 0.45);
+  // 现代大街区要铺满整块（古城小街区只抖 ~12m，避免跨出街坊）
+  const capX = b.modern ? (x1 - x0) * 0.36 : 12;
+  const capY = b.modern ? (y1 - y0) * 0.36 : 12;
+  const dx = (h1 - 0.5) * Math.min(capX, (x1 - x0) * 0.45);
+  const dy = (h2 - 0.5) * Math.min(capY, (y1 - y0) * 0.45);
   if (pointInPoly(b.poly, cx + dx, cy + dy)) return [cx + dx, cy + dy];
   if (pointInPoly(b.poly, cx + dx * 0.4, cy + dy * 0.4)) return [cx + dx * 0.4, cy + dy * 0.4];
   if (pointInPoly(b.poly, cx, cy)) return [cx, cy];
@@ -146,6 +220,20 @@ function pointInBlock(b, h1, h2) {
   return [sx / b.poly.length, sy / b.poly.length];
 }
 
+function roadMidAndGrade(road) {
+  const pts = road.pts || [];
+  if (pts.length < 2) return [0, 0];
+  // 取最长可见段的中点附近（避免落在拐角）
+  let bi = 0, bl = -1;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const L = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+    if (L > bl) { bl = L; bi = i; }
+  }
+  return [(pts[bi][0] + pts[bi + 1][0]) / 2, (pts[bi][1] + pts[bi + 1][1]) / 2];
+}
+
+const GRADE_ORDER = { arterial: 0, main: 1, highway: 2, river: 3, outer: 4, lane: 5 };
+
 /**
  * 生成城市地点层。
  * @param {object} doc cityDoc（含 frame/params/layers.blocks/layers.roads）
@@ -153,15 +241,20 @@ function pointInBlock(b, h1, h2) {
  */
 export function generateCityPlaces(doc) {
   const L = (doc && doc.layers) || {};
-  const blocks = (Array.isArray(L.blocks) ? L.blocks : []).filter(b => b && Array.isArray(b.poly) && b.poly.length >= 3);
-  const roads = (Array.isArray(L.roads) ? L.roads : []).filter(r => r && Array.isArray(r.pts) && r.pts.length >= 2);
+  const era = (doc && doc.params && doc.params.era) || (doc && doc.meta && doc.meta.era) || 'stone';
+  const isModern = era === 'modern';
+  const allBlocks = Array.isArray(L.blocks) ? L.blocks : [];
+  const blocks = allBlocks.filter((b) => b && Array.isArray(b.poly) && b.poly.length >= 3 && !b.vacant);
+  const placeBlocks = (isModern ? blocks.filter((b) => (b.cover || 'built') === 'built') : blocks);
+  const useBlocks = placeBlocks.length ? placeBlocks : blocks;
+  const roads = (Array.isArray(L.roads) ? L.roads : []).filter((r) => r && Array.isArray(r.pts) && r.pts.length >= 2);
   const extent = Number(doc && doc.frame && doc.frame.w) / 2 || Number(doc && doc.params && doc.params.extent) || 300;
   const seedInt = parcelSeedInt(doc && doc.seed);
   const rnd = (i, j, t) => ihash(seedInt, i, j, t);
   const usedNames = new Set();
 
   // 按层次排街区（core → mid → edge），同层按距城心排序 → 重要地标总落在城心/城门合理位置
-  const ranked = blocks.map((b, idx) => ({
+  const ranked = useBlocks.map((b, idx) => ({
     b, idx,
     r: Math.hypot(b.center[0], b.center[1]),
     zone: zoneOf(b.center[0], b.center[1], extent),
@@ -169,9 +262,10 @@ export function generateCityPlaces(doc) {
   const byZone = { core: [], mid: [], edge: [] };
   for (const item of ranked) byZone[item.zone].push(item);
 
-  // ── 1. 重点地标（≤50，默认 min(36, 模板数)）──
+  // ── 1. 重点地标（≤50）──
   const order = { core: 0, mid: 1, edge: 2 };
-  const templates = LANDMARK_TEMPLATES.slice()
+  const tplSrc = isModern ? MODERN_LANDMARKS : LANDMARK_TEMPLATES;
+  const templates = tplSrc.slice()
     .sort((a, b) => order[a.zone] - order[b.zone])
     .slice(0, 48);
   const landmarks = [];
@@ -186,29 +280,40 @@ export function generateCityPlaces(doc) {
       id: sid('lm', x, y, i), kind: t.kind, name, icon: t.icon,
       x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100,
       blockId: slot.b.id,
+      ...(isModern ? { modern: true } : {}),
     });
   });
 
   // ── 2. POI（数百个；每街区 2~3 个，按城市规模封顶 120..480）──
-  const poiTarget = clamp(Math.round(blocks.length * 2.4), 120, 480);
+  const catList = isModern ? MODERN_POI_CATEGORIES : POI_CATEGORIES;
+  const bag = isModern ? MODERN_POI_BAG : POI_BAG;
+  const poiTarget = isModern
+    ? clamp(Math.round(useBlocks.length * 12), 220, 480)
+    : clamp(Math.round(useBlocks.length * 2.4), 120, 480);
   const pois = [];
-  for (let i = 0; i < poiTarget && blocks.length; i++) {
-    const idx = Math.floor(rnd(i, 23, 3) * blocks.length) % blocks.length;
-    const b = blocks[idx];
-    const cat = POI_CATEGORIES[POI_BAG[Math.floor(rnd(i, 29, 4) * POI_BAG.length) % POI_BAG.length]];
+  for (let i = 0; i < poiTarget && useBlocks.length; i++) {
+    const idx = Math.floor(rnd(i, 23, 3) * useBlocks.length) % useBlocks.length;
+    const b = useBlocks[idx];
+    const cat = catList[bag[Math.floor(rnd(i, 29, 4) * bag.length) % bag.length]];
     const [x, y] = pointInBlock(b, rnd(i, 31, 5), rnd(i, 31, 6));
-    const head = rnd(i, 37, 7) < 0.72
-      ? SURNAME[Math.floor(rnd(i, 41, 8) * SURNAME.length) % SURNAME.length]
-      : PREFIX[Math.floor(rnd(i, 43, 9) * PREFIX.length) % PREFIX.length];
-    const name = uniqName(head + cat.label, usedNames, i);
-    pois.push({
-      id: sid('poi', x, y, i), kind: cat.kind, name, icon: cat.icon,
+    let name;
+    if (isModern) {
+      name = uniqName(MODERN_WORDS[Math.floor(rnd(i, 43, 9) * MODERN_WORDS.length) % MODERN_WORDS.length] + cat.label, usedNames, i);
+    } else {
+      const head = rnd(i, 37, 7) < 0.72
+        ? SURNAME[Math.floor(rnd(i, 41, 8) * SURNAME.length) % SURNAME.length]
+        : PREFIX[Math.floor(rnd(i, 43, 9) * PREFIX.length) % PREFIX.length];
+      name = uniqName(head + cat.label, usedNames, i);
+    }
+    const p = {
+      id: sid('poi', x, y, i), kind: cat.kind, name, icon: cat.icon, color: cat.color,
       x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100,
       blockId: b.id,
-    });
+    };
+    pois.push(p);
   }
 
-  // ── 3. 地名文字（≥100：城名 + 坊名 + 街名 + 地标名 + POI 抽样）──
+  // ── 3. 地名文字（≥100：城名 + 坊名/片区名 + 路名（沿线）+ 地标名 + POI 抽样）──
   const labels = [];
   const placed = [];
   const minDist = Math.max(9, extent * 0.045);
@@ -217,39 +322,68 @@ export function generateCityPlaces(doc) {
     placed.push([x, y]);
     return true;
   };
-  const addLabel = (i, text, x, y, kind, presetKey, min = minDist) => {
-    if (!text || !declutter(x, y, min)) return;
-    labels.push({ id: sid('label', x, y, i), text, kind, presetKey, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 });
+  const addLabel = (i, text, x, y, kind, presetKey, min = minDist, extra = null) => {
+    if (!text) return;
+    if (!(extra && extra.along) && !declutter(x, y, min)) return;
+    labels.push({
+      id: sid('label', x, y, i), text, kind, presetKey,
+      x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100,
+      ...(extra || {}),
+    });
   };
 
-  const cityName = String(doc && doc.name || '').trim() || PREFIX[seedInt % PREFIX.length] + '城';
+  const cityName = String(doc && doc.name || '').trim()
+    || (isModern ? MODERN_WORDS[seedInt % MODERN_WORDS.length] + '市' : PREFIX[seedInt % PREFIX.length] + '城');
   addLabel(0, cityName, 0, extent * 0.82, 'city', 'city', 1); // 城名必落
 
   let n = 1;
-  // 坊名：按四个象限 + 街区采样，≈ 10~16 条
-  const wardTarget = clamp(Math.round(blocks.length / 9), 8, 16);
-  const wardStep = Math.max(1, Math.floor(ranked.length / wardTarget));
-  for (let i = 0; i < ranked.length && labels.length < 1 + wardTarget; i += wardStep) {
-    const b = ranked[i].b;
-    const name = uniqName(PREFIX[Math.floor(rnd(i, 53, 10) * PREFIX.length) % PREFIX.length] + '坊', usedNames, n);
-    addLabel(n++, name, b.center[0], b.center[1], 'ward', 'region', minDist * 1.3);
+  // 坊名/片区名
+  if (isModern) {
+    const wardTarget = clamp(Math.round(useBlocks.length / 4), 5, 10);
+    const wardStep = Math.max(1, Math.floor(ranked.length / wardTarget));
+    for (let i = 0; i < ranked.length && labels.length < 1 + wardTarget; i += wardStep) {
+      const b = ranked[i].b;
+      const name = uniqName(PREFIX[Math.floor(rnd(i, 53, 10) * PREFIX.length) % PREFIX.length] + '区', usedNames, n);
+      addLabel(n++, name, b.center[0], b.center[1], 'ward', 'region', minDist * 1.3);
+    }
+  } else {
+    const wardTarget = clamp(Math.round(blocks.length / 9), 8, 16);
+    const wardStep = Math.max(1, Math.floor(ranked.length / wardTarget));
+    for (let i = 0; i < ranked.length && labels.length < 1 + wardTarget; i += wardStep) {
+      const b = ranked[i].b;
+      const name = uniqName(PREFIX[Math.floor(rnd(i, 53, 10) * PREFIX.length) % PREFIX.length] + '坊', usedNames, n);
+      addLabel(n++, name, b.center[0], b.center[1], 'ward', 'region', minDist * 1.3);
+    }
   }
-  // 街名：在道路中点附近，≈ 12~24 条
-  const streetTarget = clamp(Math.round(roads.length * 1.2), 8, 24);
-  for (let i = 0; i < Math.min(roads.length, streetTarget); i++) {
-    const pts = roads[i].pts;
-    const mid = pts[Math.floor(pts.length / 2)];
-    const name = uniqName(PREFIX[Math.floor(rnd(i, 59, 11) * PREFIX.length) % PREFIX.length]
-      + (roads[i].grade === 'lane' ? '巷' : '街'), usedNames, n);
-    addLabel(n++, name, mid[0], mid[1], 'street', 'village', minDist * 1.1);
+  // 路名（带 roadId，渲染层沿路排字）：按等级优先挑主干与主街
+  const roadsForName = roads.slice().sort((a, b) => (GRADE_ORDER[a.grade] ?? 9) - (GRADE_ORDER[b.grade] ?? 9));
+  const namedRoadIds = new Set();
+  const streetBudget = isModern ? 46 : clamp(Math.round(roads.length * 1.2), 8, 24);
+  for (let i = 0; i < roadsForName.length && namedRoadIds.size < streetBudget; i++) {
+    const rd = roadsForName[i];
+    if (!rd || !rd.id || namedRoadIds.has(rd.id)) continue;
+    if (!isModern && rd.grade === 'outer') continue;
+    const mid = roadMidAndGrade(rd);
+    let text;
+    if (isModern) {
+      const w = MODERN_WORDS[Math.floor(rnd(i, 59, 11) * MODERN_WORDS.length) % MODERN_WORDS.length];
+      const suffix = rd.grade === 'arterial' ? '大道' : rd.grade === 'highway' ? '高速' : rd.grade === 'main' ? '路' : '街';
+      text = uniqName(w + suffix, usedNames, n);
+    } else {
+      text = uniqName(PREFIX[Math.floor(rnd(i, 59, 11) * PREFIX.length) % PREFIX.length]
+        + (rd.grade === 'lane' ? '巷' : rd.grade === 'arterial' ? '大街' : '街'), usedNames, n);
+    }
+    namedRoadIds.add(rd.id);
+    // 路名不需要 declutter（沿线排字不会和点标抢位置）
+    addLabel(n++, text, mid[0], mid[1], 'street', 'village', minDist * 0.5, { roadId: rd.id, roadClass: rd.grade });
   }
   // 地标名：全部重点地标（避让后通常 20~36 条）
   for (const m of landmarks) addLabel(n++, m.name, m.x, m.y, 'landmark', 'town', minDist * 0.8);
   // POI 名抽样：补足到 ≥100 条（上限 180，避免过度拥挤）
-  const labelTarget = clamp(Math.round(pois.length * 0.45), 110, 180);
-  for (let i = 0; i < pois.length && labels.length < labelTarget; i += (labels.length < 100 ? 1 : 2)) {
+  const labelTarget = clamp(Math.round(pois.length * (isModern ? 0.75 : 0.45)), isModern ? 130 : 110, 220);
+  for (let i = 0; i < pois.length && labels.length < labelTarget; i += (isModern || labels.length < 100 ? 1 : 2)) {
     const p = pois[i];
-    addLabel(n++, p.name, p.x, p.y, 'poi', 'building', minDist * 0.62);
+    addLabel(n++, p.name, p.x, p.y, 'poi', 'building', minDist * (isModern ? 0.36 : 0.62));
   }
 
   return { landmarks, pois, labels };

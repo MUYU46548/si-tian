@@ -18,7 +18,7 @@ const OUT = process.argv[3] || path.join(process.cwd(), '路穿房复测_出图'
 const SEEDS = (process.argv[4] || 'aurelia,thornwick,qsun,yuelling').split(',');
 fs.mkdirSync(OUT, { recursive: true });
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sitian-roadroof-'));
-for (const f of ['cityPlan.js', 'cityParcels.js', 'cityPlaces.js', 'cityProto.js', 'cityDoc.js']) fs.copyFileSync(path.join(ROOT, 'src/renderer/src/utils', f), path.join(tmp, f));
+for (const f of ['cityPlan.js', 'cityParcels.js', 'cityPlaces.js', 'cityProto.js', 'cityLock.js', 'cityModern.js', 'ofmpStyles.js', 'cityDoc.js']) fs.copyFileSync(path.join(ROOT, 'src/renderer/src/utils', f), path.join(tmp, f));
 fs.writeFileSync(path.join(tmp, 'package.json'), '{"type":"module"}');
 const imp = (f) => import(pathToFileURL(path.join(tmp, f)).href);
 const P = await imp('cityParcels.js');

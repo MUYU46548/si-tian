@@ -355,8 +355,17 @@
           @dirty="dirty = true"
         />
         
+        <!-- 2026-12-27（城市画布）：城市/城镇/村落节点 → 城市专用画布（不新增 viewLevel）；其它区域节点 → AreaMap。
+             §筹划 q6 A：面积图不再承载城市编辑器；点城市/城镇/村落实体即进它的完整城市画布。 -->
+        <city-canvas
+          v-if="store.viewLevel === 'area' && isCityNode(store.currentArea)"
+          ref="cityCanvasRef"
+          :city-node="store.currentArea"
+          @back="store.backToPlanet"
+          @dirty="dirty = true"
+        />
         <area-map
-          v-if="store.viewLevel === 'area'"
+          v-else-if="store.viewLevel === 'area'"
           ref="areaMapRef"
           :area-node="store.currentArea"
           @back="store.backToPlanet"
@@ -502,6 +511,7 @@ const GalaxyMap = defineAsyncComponent(() => import('./components/GalaxyMap.vue'
 const SystemDetail3DView = defineAsyncComponent(() => import('./components/SystemDetail3DView.vue'));
 const PlanetMap = defineAsyncComponent(() => import('./components/PlanetMap.vue'));
 const AreaMap = defineAsyncComponent(() => import('./components/AreaMap.vue'));
+const CityCanvas = defineAsyncComponent(() => import('./components/CityCanvas.vue'));
 const InteriorView = defineAsyncComponent(() => import('./components/InteriorView.vue'));
 const ScenarioMap = defineAsyncComponent(() => import('./components/ScenarioMap.vue'));
 const ScenarioPicker = defineAsyncComponent(() => import('./components/ScenarioPicker.vue'));
@@ -704,6 +714,12 @@ const systemDetailRef = ref(null);
 // 配套：三个组件补了 `defineExpose({ canvas, renderer })`（原先一个都没暴露）。
 const planetMapRef = ref(null);
 const areaMapRef = ref(null);
+const cityCanvasRef = ref(null);
+// 城市/城镇/村落节点 → 城市画布；其它（区域等）→ AreaMap（复用既有实体树下钻，不新增 viewLevel）
+const CITY_NODE_LAYERS = ['city', 'town', 'village'];
+function isCityNode(node) {
+  return !!(node && CITY_NODE_LAYERS.includes(node.layer));
+}
 const interiorViewRef = ref(null);
 const perfVisible = ref(false);
 const perfStats = ref({});
@@ -923,7 +939,9 @@ function getActiveRenderer() {
   // 2026-12-26：system_detail 换成 3D 主视图（System3DView）→ 没有 2D canvas renderer
   if (store.viewLevel === 'system_detail') return null;
   if (store.viewLevel === 'planet') return planetMapRef.value?.renderer || null;
-  if (store.viewLevel === 'area') return areaMapRef.value?.renderer || null;
+  if (store.viewLevel === 'area') {
+    return isCityNode(store.currentArea) ? (cityCanvasRef.value?.renderer || null) : (areaMapRef.value?.renderer || null);
+  }
   if (store.viewLevel === 'interior') return interiorViewRef.value?.renderer || null;
   return null;
 }
