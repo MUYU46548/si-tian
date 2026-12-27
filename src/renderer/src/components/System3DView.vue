@@ -13,7 +13,7 @@
       <div class="sys3d-card-head">
         <strong>{{ picked.name }}</strong>
         <span class="sys3d-card-sub">{{ classLabel(picked.classId) }}</span>
-        <button class="sys3d-card-x" title="取消选择（Esc 仍是返回 2D）" @click="picked = null">
+        <button class="sys3d-card-x" title="取消选择" @click="picked = null">
           <Icon name="x" :size="12" />
         </button>
       </div>
@@ -75,9 +75,10 @@
     </div>
 
     <div class="sys3d-hud">
-      <div class="sys3d-title">3D 观景</div>
+      <div class="sys3d-title">{{ mainView ? '恒星系 3D' : '3D 观景' }}</div>
       <div class="sys3d-sub">
-        拖拽旋转 · 滚轮缩放（0.5x–6x） · P 暂停公转 · Esc 返回 2D
+        <template v-if="mainView">拖拽旋转 · 滚轮缩放（0.5x–6x） · P 暂停公转</template>
+        <template v-else>拖拽旋转 · 滚轮缩放（0.5x–6x） · P 暂停公转 · Esc 返回 2D</template>
         <span class="sys3d-count">{{ countsText }}</span>
       </div>
     </div>
@@ -91,7 +92,7 @@
 
     <div ref="fpsEl" class="sys3d-fps">-- fps</div>
 
-    <button class="sys3d-close" data-testid="system-3d-close" @click="requestClose">
+    <button v-if="!mainView" class="sys3d-close" data-testid="system-3d-close" @click="requestClose">
       <Icon name="x" :size="14" /> 返回 2D
     </button>
 
@@ -100,7 +101,7 @@
     <div v-if="error" class="sys3d-error" data-testid="system-3d-error">
       <div class="sys3d-error-title">3D 观景不可用</div>
       <div class="sys3d-error-body">{{ error }}</div>
-      <button @click="requestClose">返回 2D</button>
+      <button v-if="!mainView" @click="requestClose">返回 2D</button>
     </div>
   </div>
 </template>
@@ -138,6 +139,9 @@ import { useGeodataStore } from '../store/geodata';
 const props = defineProps({
   // buildSystem3dScene() 的产物；父组件每次打开时现算
   spec: { type: Object, required: true },
+  // 2026-12-26（问卷 sitian-域内2D-SystemView-20261226-v2 · S1 选 A）：
+  // 单系 3D 升为主视图后没有“2D 可返回”→ 隐藏“返回 2D”按钮、HUD 文案去掉 Esc 返回 2D、Esc 不再关掉
+  mainView: { type: Boolean, default: false },
 });
 const emit = defineEmits(['close', 'select-node', 'set-class', 'set-colors']);
 
@@ -460,7 +464,7 @@ function requestClose() {
 }
 
 function onKey(e) {
-  if (e.code === 'Escape') { e.preventDefault(); requestClose(); return; }
+  if (e.code === 'Escape') { if (props.mainView) return; e.preventDefault(); requestClose(); return; }
   if (e.code === 'KeyP') {
     paused.value = !paused.value;
     status.value = paused.value ? '已暂停公转（P 继续）' : '';

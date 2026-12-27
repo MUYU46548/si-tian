@@ -20,18 +20,18 @@ def run(cdp):
     if level != 'domain':
         return False, f'点击世界卡片未进入 domain ({level}, world={world_id})'
 
-    # 星域 → 恒星系总览（通过 store 直接 selectDomain 验证层级切换）
+    # 星域 → 星域地图（2026-12-26 问卷 v2 · S1 选 A：域内 2D 的 system 层已删 → selectDomain 不再换屏，停在 domain）
     nav = cdp.eval("(() => { const s = document.querySelector('#app').__vue_app__._instance.setupState.store; const w = s.currentWorld; const d = s.currentWorldDomains[0]; if (!d) return 'no-domain'; s.selectDomain(d); return s.viewLevel; })()")
-    if nav != 'system':
-        return False, f'selectDomain 未进入 system ({nav})'
+    if nav != 'domain':
+        return False, f'selectDomain 未停在星域地图 domain（域内 2D 已删）({nav})'
 
     # 恒星系 → 行星地图（直接导航）
     r = goto_planet(cdp, A('曜川星'))
     if r != 'planet':
         return False, f'导航到行星失败 ({r})'
 
-    # 返回（行星 → 恒星系 → 星域 → 世界）
-    cdp.eval("(() => { const s = document.querySelector('#app').__vue_app__._instance.setupState.store; s.backToSystem(); return 'ok'; })()")
+    # 返回（行星 → 单系 3D 主视图 → 星域 → 世界）
+    cdp.eval("(() => { const s = document.querySelector('#app').__vue_app__._instance.setupState.store; s.selectSystem(s.currentSystem); return 'ok'; })()")
     time.sleep(0.5)
     l1 = view_level(cdp)
     cdp.eval("(() => { const s = document.querySelector('#app').__vue_app__._instance.setupState.store; s.backToDomain(); return 'ok'; })()")
@@ -40,6 +40,6 @@ def run(cdp):
     cdp.eval("(() => { const s = document.querySelector('#app').__vue_app__._instance.setupState.store; s.backToWorld(); return 'ok'; })()")
     time.sleep(0.5)
     l3 = view_level(cdp)
-    if not (l1 == 'system' and l2 == 'domain' and l3 == 'world'):
+    if not (l1 == 'system_detail' and l2 == 'domain' and l3 == 'world'):
         return False, f'返回链路异常 {l1}->{l2}->{l3}'
-    return True, f'导航链路完整 (planet→system→domain→world)'
+    return True, f'导航链路完整 (planet→system_detail→domain→world)'

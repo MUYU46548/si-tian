@@ -37,13 +37,14 @@ def run(cdp):
     if st['level'] != 'world' or st['selected'] != A('归岚星域') or not st['panel']:
         return False, f'单击应只选中不跳转 ({json.dumps(st, ensure_ascii=False)})'
 
-    # 2) 双击星域节点 → system 视图 + 面板保持打开（选中恢复）
+    # 2) 双击星域节点 → 星域地图（domain）+ 面板保持打开（选中恢复）
+    #    2026-12-26 问卷 v2 · S1 选 A：域内 2D 的 system 层已删 → selectDomain 落在 domain 层
     if not act_on_node(cdp, A('归岚星域'), 'dblclick'):
         return False, '双击星域节点失败'
     time.sleep(0.8)
     st = tree_state(cdp)
-    if st['level'] != 'system' or st['domain'] != A('归岚星域') or not st['panel']:
-        return False, f'双击星域应下钻 system 且面板保留 ({json.dumps(st, ensure_ascii=False)})'
+    if st['level'] != 'domain' or st['domain'] != A('归岚星域') or not st['panel']:
+        return False, f'双击星域应落在 domain（星域地图）且面板保留 ({json.dumps(st, ensure_ascii=False)})'
 
     # 3) 双击恒星系节点 → system_detail 视图（enterSystemDetail 补齐面包屑）
     if not act_on_node(cdp, A('曜川星系'), 'dblclick'):
@@ -61,4 +62,4 @@ def run(cdp):
     if st['level'] != 'planet' or st['planet'] != A('曜川星'):
         return False, f'双击行星应下钻 planet ({json.dumps(st, ensure_ascii=False)})'
 
-    return True, '树导航单击选中/双击下钻（星域→system·星系→system_detail·行星→planet）正常'
+    return True, '树导航单击选中/双击下钻（星域→domain·星系→system_detail·行星→planet）正常'

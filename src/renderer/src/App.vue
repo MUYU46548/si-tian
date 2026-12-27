@@ -63,20 +63,19 @@
                   v-for="d in store.currentWorldDomains" 
                   :key="d.id" 
                   :class="{ current: d.id === store.currentDomain?.id }"
-                  @click="store.selectDomain(d); dropdowns.domain = false"
+                  @click="jumpToDomain(d)"
                 >{{ d.displayName || d.name }}</div>
               </div>
             </div>
           </template>
           
           <!-- 恒星系（域名） -->
-          <template v-if="store.currentDomain && (store.viewLevel === 'system' || store.viewLevel === 'system_detail' || store.viewLevel === 'planet' || store.viewLevel === 'area' || store.viewLevel === 'interior')">
+          <template v-if="store.currentDomain && (store.viewLevel === 'system_detail' || store.viewLevel === 'planet' || store.viewLevel === 'area' || store.viewLevel === 'interior')">
             <span class="separator">›</span>
             <div class="breadcrumb-item">
               <button 
-                :class="{ active: store.viewLevel === 'system' }"
                 @click="handleBreadcrumbDomain"
-                :title="store.viewLevel === 'planet' ? '返回域内恒星系总览' : ''"
+                :title="store.viewLevel === 'planet' ? '返回星域地图' : ''"
               >{{ store.currentDomain?.displayName || store.currentDomain?.name }}</button>
               <span class="dropdown-arrow" @click.stop="toggleDropdown('system')">▾</span>
               <div v-if="dropdowns.system" class="dropdown-menu" @click.stop>
@@ -198,7 +197,9 @@
             <button class="hm-item" title="在 Obsidian 里打开当前知识库（打不开时改为在文件管理器打开库目录）" @click="runMoreAction(openVaultFromToolbar)">
               <Icon name="book" :size="14"/><span>打开知识库</span>
             </button>
-            <button v-if="store.viewLevel !== 'world'" class="hm-item" title="图层面板 (L)" @click="runMoreAction(toggleLayersPanel)">
+            <!-- 2026-12-26：单系 3D 主视图没有图层开关（3D 不吃 layers store）→ system_detail 隐藏入口，
+                 不放一个点了没反应的“图层”菜单项 -->
+            <button v-if="store.viewLevel !== 'world' && store.viewLevel !== 'system_detail'" class="hm-item" title="图层面板 (L)" @click="runMoreAction(toggleLayersPanel)">
               <Icon name="layers" :size="14"/><span>图层</span>
             </button>
             <button class="hm-item" title="快捷键 (Ctrl+?)" @click="runMoreAction(() => keyboardShortcutsRef?.open())">
@@ -336,18 +337,7 @@
           @select-node="store.selectNode"
         />
         
-        <system-view
-          v-if="store.viewLevel === 'system'"
-          ref="systemViewRef"
-          :domain="store.currentDomain"
-          :systems="store.currentDomainGalaxies"
-          :planets="store.planets"
-          :locations="store.locations"
-          @back="store.backToDomain"
-          @select-node="store.selectPlanetOrNode"
-        />
-        
-        <system-detail-view
+        <SystemDetail3DView
           v-if="store.viewLevel === 'system_detail'"
           ref="systemDetailRef"
           :system="store.currentSystem"
@@ -508,8 +498,8 @@ import StatusBar from './components/StatusBar.vue';
 // 七层视图动态导入：视图切换为 v-if，初始只需当前层，整体拆出主 bundle
 // （画布类视图体量大：PlanetMap/ScenarioMap/AreaMap/GalaxyMap/InteriorView/System*）
 const GalaxyMap = defineAsyncComponent(() => import('./components/GalaxyMap.vue'));
-const SystemView = defineAsyncComponent(() => import('./components/SystemView.vue'));
-const SystemDetailView = defineAsyncComponent(() => import('./components/SystemDetailView.vue'));
+// 2026-12-26（问卷 sitian-域内2D-SystemView-20261226-v2 · S1 选 A）：单系 2D 删掉 → 单系 3D 当唯一主视图
+const SystemDetail3DView = defineAsyncComponent(() => import('./components/SystemDetail3DView.vue'));
 const PlanetMap = defineAsyncComponent(() => import('./components/PlanetMap.vue'));
 const AreaMap = defineAsyncComponent(() => import('./components/AreaMap.vue'));
 const InteriorView = defineAsyncComponent(() => import('./components/InteriorView.vue'));
@@ -708,7 +698,6 @@ watch(lastRejection, (r) => {
 });
 const searchBar = ref(null);
 const galaxyMapRef = ref(null);
-const systemViewRef = ref(null);
 const systemDetailRef = ref(null);
 // R5：这三层此前**只在模板里写了 ref 名、脚本里没有声明** —— `<script setup>` 下模板 ref
 // 必须绑到声明的变量上，否则 ref 永远是 null（不报错，只是取不到）。
@@ -886,11 +875,19 @@ async function doImportFromVault() {
   statusKind.value = 'err';
 }
 
-// 面包屑点击星域：单系地图/行星地图/区域地图/建筑内部 → 返回域内恒星系总览（system 视图）
+// 面包屑点击星域：单系地图/行星地图/区域地图/建筑内部 → 返回星域地图（domain 视图）
+// 2026-12-26：域内 2D（system 层）已删 → 回的是 GalaxyMap 的星域图
 function handleBreadcrumbDomain() {
   if (store.viewLevel === 'system_detail' || store.viewLevel === 'planet' || store.viewLevel === 'area' || store.viewLevel === 'interior') {
-    store.backToSystem();
+    store.backToDomain();
   }
+}
+
+// 面包屑的星域下拉：选一个星域 = 回星域地图并聚焦它（域内 2D 已删 → 不再有“域内总览”这一屏）
+function jumpToDomain(d) {
+  store.selectDomain(d);
+  dropdowns.domain = false;
+  nextTick(() => window.dispatchEvent(new CustomEvent('sitian:focus-node', { detail: d })));
 }
 
 // 面包屑点击恒星系：行星地图/区域地图/建筑内部 → 返回该恒星系单系地图
@@ -903,7 +900,7 @@ function handleBreadcrumbSystem() {
 // 行星地图返回：来自单系视图（currentSystem 存在）→ 回该系；否则回域总览
 function handlePlanetBack() {
   if (store.currentSystem) store.selectSystem(store.currentSystem);
-  else store.backToSystem();
+  else store.backToDomain();
 }
 let cleanupNodeUpdated = null;
 let cleanupNodeRemoved = null;
@@ -923,8 +920,8 @@ function getActiveRenderer() {
   }
   if (store.viewLevel === 'world') return null;
   if (store.viewLevel === 'domain') return galaxyMapRef.value?.renderer || null;
-  if (store.viewLevel === 'system') return systemViewRef.value?.renderer || null;
-  if (store.viewLevel === 'system_detail') return systemDetailRef.value?.renderer || null;
+  // 2026-12-26：system_detail 换成 3D 主视图（System3DView）→ 没有 2D canvas renderer
+  if (store.viewLevel === 'system_detail') return null;
   if (store.viewLevel === 'planet') return planetMapRef.value?.renderer || null;
   if (store.viewLevel === 'area') return areaMapRef.value?.renderer || null;
   if (store.viewLevel === 'interior') return interiorViewRef.value?.renderer || null;
@@ -939,10 +936,9 @@ function getActiveRenderer() {
 function getActiveCanvas() {
   if (store.viewLevel === 'domain') {
     return galaxyMapRef.value?.canvas;
-  } else if (store.viewLevel === 'system') {
-    return systemViewRef.value?.canvas;
   } else if (store.viewLevel === 'system_detail') {
-    return systemDetailRef.value?.canvas;
+    // 3D 主视图没有 2D 画布可导出（viewExportSupported 也已不含 system_detail）
+    return null;
   }
   return null;
 }
@@ -953,7 +949,8 @@ function getActiveCanvas() {
 // （PlanetMap 与 ScenarioMap 各有自己的导出工具栏）。不可用时按钮置灰 + 说明去处，
 // 而不是点了静默 return —— 用户实测“点了没反应”（2026-09-24 修）。
 const VIEW_EXPORT_HINT = '当前层级没有整图导出：行星地图与历史剧本请用各自工具栏的导出按钮';
-const viewExportSupported = computed(() => ['domain', 'system', 'system_detail'].includes(store.viewLevel));
+// 2026-12-26：system_detail 换 3D 主视图（three canvas 不走 2D 导出链）、域内 2D（system）已删 → 只剩 domain 一层
+const viewExportSupported = computed(() => ['domain'].includes(store.viewLevel));
 
 async function handleExportPNG() {
   const canvas = getActiveCanvas();
@@ -1869,20 +1866,19 @@ function handleDeleteWorld(world) {
 //   ① `getActiveRenderer()` 只认三层 → 行星 / 区域 / 建筑内部拿到 null 就 `return`
 //      （**静默**：不跳转、不提示、不报错）；那三层也没被组件暴露出来。
 //   ② 后面那段“切换视图级别”用 `backToXxx()` —— 那是**往回退一层**，与书签记录的层级不是同一件事
-//      （书签记 planet，`backToSystem()` 退到的是 system）。它排在 `if (!renderer) return` 之后，
+//      （书签记 planet，`backToXxx()` 退到的是上一层）。它排在 `if (!renderer) return` 之后，
 //      实际一次都没跑到过。
 //   ③ 图层状态被记下来了却**从没应用过**（`addBookmark` 存了 layerState，App 里没读）。
 //
 // 现在：书签额外记一个**锚点实体 id**（该视图此刻"站在"哪个实体上）。层级不同就先
 // `focusEntityOnCanvas(anchorId)` 把视图切过去，再套相机；任何一步不成立都给**可见原因**。
 //
-// 层级 → 锚点节点的映射（与 store 的导航语义对齐；注意 `selectWorld` 落到的是 **domain** 层，
-// `selectDomain` 落到 **system** 层 —— 命名是历史包袱，锚点必须按"focus 后会到哪一层"来选）：
-//   domain → 世界节点 · system → 星域节点 · system_detail → 恒星系节点 · 其余 → 自身
+// 层级 → 锚点节点的映射（与 store 的导航语义对齐；`selectWorld` / `selectDomain` 都落到 **domain** 层
+// —— 2026-12-26 域内 2D 的 system 层已删 —— 锚点必须按“focus 后会到哪一层”来选）：
+//   domain → 世界节点 · system_detail → 恒星系节点 · 其余 → 自身
 const BOOKMARK_LEVEL_TEXT = {
   world: '世界选择页',
   domain: '星域总览',
-  system: '域内恒星系总览',
   system_detail: '恒星系详情',
   planet: '行星地图',
   area: '区域地图',
@@ -1897,7 +1893,6 @@ function levelText(lv) {
 function currentAnchorId() {
   switch (store.viewLevel) {
     case 'domain': return store.currentWorld?.id || null;
-    case 'system': return store.currentDomain?.id || null;
     case 'system_detail': return store.currentSystem?.id || null;
     case 'planet': return store.currentPlanet?.id || null;
     case 'area': return store.currentArea?.id || null;
@@ -2289,7 +2284,7 @@ function handleGlobalKeydown(e) {
     return;
   }
   if (e.key === 'l' || e.key === 'L') {
-    if (store.viewLevel === 'domain' || store.viewLevel === 'system' || store.viewLevel === 'system_detail' || store.viewLevel === 'planet') {
+    if (store.viewLevel === 'domain' || store.viewLevel === 'planet') {
       e.preventDefault();
       toggleLayersPanel();
     }

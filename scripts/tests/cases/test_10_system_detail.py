@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""用例 10：单恒星系详情视图（批次 B4 + B5）
-链路：GalaxyMap 点击恒星亮点 → system_detail → 邻系箭头渲染/点击跳转 → 行星下钻 → 智能返回
+"""用例 10：单恒星系 3D 主视图（2026-12-26 · 问卷 sitian-域内2D-SystemView-20261226-v2 · S1 选 A）
+
+链路：GalaxyMap 点击恒星亮点 → system_detail（挂 SystemDetail3DView = 单系 3D 主视图）
+      → 邻系面板（点行跳邻系）→ 行星下钻 → 行星地图返回 → 回星域地图
+原 2D 单系的“邻系箭头画在画布上”随 SystemDetailView 一起退场 → 这里守 3D 主视图壳里的邻系面板。
 """
 import sys, os, time, json
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from lib.cdp import wait_for
 from lib.helpers import A, view_level
-
-
-def setup_state(cdp, selector):
-    return json.loads(cdp.eval(f"(() => {{ const el = document.querySelector('{selector}'); return el ? '1' : '0'; }})()"))
 
 
 def click_canvas_at(cdp, selector, wx, wy):
@@ -43,7 +42,7 @@ def run(cdp):
     if view_level(cdp) != 'domain':
         return False, f'未进入 domain ({view_level(cdp)}, world={world_id})'
 
-    # 2. GalaxyMap 点击"曜川星系"恒星亮点 → 应直接下钻单系视图（跳过域总览）
+    # 2. GalaxyMap 点击"曜川星系"恒星亮点 → 直接下钻单系 3D 主视图
     star = cdp.eval("""(() => {
       const st = document.querySelector('.galaxy-map-container').__vueParentComponent.setupState;
       const g = st.galaxyNodes.find(n => n.id === __alias('曜川星系'));
@@ -62,7 +61,7 @@ def run(cdp):
     r = click_canvas_at(cdp, '.galaxy-map-container', sx, sy)
     if r != 'ok':
         return False, f'点击恒星亮点失败 ({r})'
-    time.sleep(0.6)
+    time.sleep(0.8)
     lv = view_level(cdp)
     if lv != 'system_detail':
         return False, f'点恒星未进入 system_detail ({lv})'
@@ -73,94 +72,78 @@ def run(cdp):
         system: s.currentSystem ? s.currentSystem.id : null,
         domain: s.currentDomain ? s.currentDomain.id : null,
         planets: s.currentSystemPlanets.length,
-        mounted: !!document.querySelector('.system-detail-container'),
+        mounted: !!document.querySelector('.system-detail-3d-container'),
+        root3d: !!document.querySelector('[data-testid="system-3d"]'),
       });
     })()""")
     st = json.loads(state)
-    if not (st['system'] == A('曜川星系') and st['domain'] and st['planets'] >= 1 and st['mounted']):
-        return False, f'单系视图状态异常 {state}'
+    if not (st['system'] == A('曜川星系') and st['domain'] and st['planets'] >= 1
+            and st['mounted'] and st['root3d']):
+        return False, f'单系 3D 主视图状态异常 {state}'
 
-    # 3. B5 邻系箭头：基于真实 hyperlanes 邻接渲染
+    # 3. 邻系（基于真实 hyperlanes 邻接；2D 画布箭头已随 SystemDetailView 退场 → 守 allNeighbors）
     arrows = cdp.eval("""(() => {
-      const el = document.querySelector('.system-detail-container');
+      const el = document.querySelector('.system-detail-3d-container');
       if (!el) return -1;
-      const a = el.__vueParentComponent.setupState.neighborArrows;
+      const a = el.__vueParentComponent.setupState.allNeighbors;
       return a ? a.length : -1;
     })()""")
     if not (isinstance(arrows, int) and arrows >= 1):
-        return False, f'邻系箭头异常 ({arrows})'
+        return False, f'邻系数据异常 ({arrows})'
 
     # 3b. 行星轨道顺序：按标准化命名罗马数字稳定排序（曜川星=衡佑Ⅲ、沧屿=衡佑Ⅲa，同号保持原序）
     order = cdp.eval("""(() => {
-      const el = document.querySelector('.system-detail-container');
+      const el = document.querySelector('.system-detail-3d-container');
       const ps = el.__vueParentComponent.setupState.planetLayouts.map(p => p.name);
       return JSON.stringify(ps);
     })()""")
     if json.loads(order)[:2] != [A('曜川星'), A('沧屿')]:
         return False, f'行星轨道顺序异常 ({order})'
 
-    # 3c. 邻系跳转面板：完整列表（含画布未显示的）+ 点击跳转
+    # 3c. 邻系面板：完整列表 + 点行跳转（3D 主视图里“邻系跳转”的入口）
     panel = cdp.eval("""(() => {
-      const el = document.querySelector('.system-detail-container');
+      const el = document.querySelector('.system-detail-3d-container');
       const st = el.__vueParentComponent.setupState;
-      const btn = Array.from(el.querySelectorAll('button')).find(b => b.textContent.includes('邻系'));
+      const btn = el.querySelector('[data-testid="system-neighbor-toggle"]');
       if (!btn) return 'no-btn';
       btn.click();
-      return JSON.stringify({ total: st.allNeighbors.length, limitShown: st.neighborArrows.length, omitted: st.omittedCount });
+      return JSON.stringify({ total: st.allNeighbors.length });
     })()""")
     if panel == 'no-btn':
         return False, '未找到邻系面板按钮'
     time.sleep(0.3)
     pn = json.loads(panel)
-    if not (pn['total'] >= 1 and pn['limitShown'] <= 10 and pn['limitShown'] <= pn['total']):
-        return False, f'邻系面板数据异常 {panel}'
     rows = cdp.eval("""(() => {
-      const el = document.querySelector('.system-detail-container .neighbor-list');
+      const el = document.querySelector('.system-detail-3d-container .neighbor-list');
       return el ? el.querySelectorAll('.neighbor-row').length : -1;
     })()""")
     if rows != pn['total']:
         return False, f'面板行数 ({rows}) 与邻接总数 ({pn["total"]}) 不符'
     first = cdp.eval("""(() => {
-      const st = document.querySelector('.system-detail-container').__vueParentComponent.setupState;
+      const st = document.querySelector('.system-detail-3d-container').__vueParentComponent.setupState;
       return st.allNeighbors[0].neighborId;
     })()""")
-    cdp.eval(f"""(() => {{
-      const st = document.querySelector('.system-detail-container').__vueParentComponent.setupState;
-      st.jumpTo({json.dumps(first)});
+    # 真点第一行 → 跳该邻系（仍停在单系 3D 主视图）
+    cdp.eval("""(() => {
+      const row = document.querySelector('.system-detail-3d-container .neighbor-list .neighbor-row');
+      if (row) row.click();
       return 'ok';
-    }})()""")
-    time.sleep(0.4)
+    })()""")
+    time.sleep(0.5)
     jumped2 = cdp.eval("document.querySelector('#app').__vue_app__._instance.setupState.store.currentSystem.id")
     if jumped2 != first:
         return False, f'面板跳转异常 (期望 {first}, 实际 {jumped2})'
+    if view_level(cdp) != 'system_detail':
+        return False, f'邻系跳转后应仍在 system_detail（{view_level(cdp)}）'
     # 关闭面板
     cdp.eval("""(() => {
-      const el = document.querySelector('.system-detail-container');
-      const btn = Array.from(el.querySelectorAll('button')).find(b => b.textContent.includes('邻系'));
+      const el = document.querySelector('.system-detail-3d-container');
+      const btn = el.querySelector('[data-testid="system-neighbor-toggle"]');
       if (btn) btn.click();
       return 'ok';
     })()""")
 
-    # 4. B5 点击箭头 → 跳转相邻恒星系（仍停留单系视图）
-    arrow0 = cdp.eval("""(() => {
-      const el = document.querySelector('.system-detail-container');
-      const a = el.__vueParentComponent.setupState.neighborArrows[0];
-      return JSON.stringify({ x: a.x, y: a.y, neighborId: a.neighborId });
-    })()""")
-    a0 = json.loads(arrow0)
-    r = click_canvas_at(cdp, '.system-detail-container', a0['x'], a0['y'])
-    if r != 'ok':
-        return False, f'点击箭头失败 ({r})'
-    time.sleep(0.5)
-    jumped = cdp.eval("""(() => {
-      const s = document.querySelector('#app').__vue_app__._instance.setupState.store;
-      return JSON.stringify({ level: s.viewLevel, system: s.currentSystem ? s.currentSystem.id : null });
-    })()""")
-    j = json.loads(jumped)
-    if not (j['level'] == 'system_detail' and j['system'] == a0['neighborId']):
-        return False, f'箭头跳转异常 {jumped} (期望 {a0["neighborId"]})'
-
-    # 5. 行星下钻 + 智能返回（行星地图返回按钮 → 回到来源单系视图）
+    # 4. 行星下钻 + 智能返回（行星地图返回按钮 → 回到来源单系 3D 主视图）
     nav = cdp.eval("""(() => {
       const s = document.querySelector('#app').__vue_app__._instance.setupState.store;
       const w = s.nodes.find(n => n.id === __alias('曜川星系'));
@@ -177,16 +160,9 @@ def run(cdp):
     back_lv = view_level(cdp)
     back_sys = cdp.eval("document.querySelector('#app').__vue_app__._instance.setupState.store.currentSystem.id")
     if not (back_lv == 'system_detail' and back_sys == A('曜川星系')):
-        return False, f'行星返回未回到单系视图 ({back_lv}, {back_sys})'
+        return False, f'行星返回未回到单系 3D 主视图 ({back_lv}, {back_sys})'
 
-    # 6. 面包屑星域段 → 域总览（system 级保留）；再 backToDomain → domain
-    cdp.eval("""(() => {
-      const s = document.querySelector('#app').__vue_app__._instance.setupState.store;
-      s.backToSystem(); return 'ok';
-    })()""")
-    time.sleep(0.4)
-    if view_level(cdp) != 'system':
-        return False, f'backToSystem 未回域总览 ({view_level(cdp)})'
+    # 5. 回星域地图（域内 2D 已删：backToDomain 直接回 GalaxyMap，不再有 system 层）
     cdp.eval("""(() => {
       const s = document.querySelector('#app').__vue_app__._instance.setupState.store;
       s.backToDomain(); return 'ok';
@@ -195,4 +171,4 @@ def run(cdp):
     if view_level(cdp) != 'domain':
         return False, f'backToDomain 未回星域地图 ({view_level(cdp)})'
 
-    return True, f'单系视图链路完整（下钻/箭头×{arrows}/跳转/行星返回/回退）'
+    return True, f'单系 3D 主视图链路完整（下钻/邻系×{arrows}/跳转/行星返回/回星域）'

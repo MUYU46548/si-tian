@@ -3,8 +3,10 @@ import { ref, computed } from 'vue';
 
 /**
  * 图层可见性管理 store
- * 每个视图（domain/system/planet）有独立的图层栈
+ * 每个视图（domain/planet/area/interior）有独立的图层栈
  * 支持跨视图共享图层状态
+ * 2026-12-26（问卷 v2 · S1 选 A）：域内 2D（system）与单系 2D（system_detail）两屏已删 →
+ * 对应图层栈一起作废（3D 主视图不吃 layers store，没有可切换的图层）
  */
 export const useLayersStore = defineStore('layers', () => {
   // 图层定义：视图 -> 图层ID -> { visible, label, order }
@@ -14,19 +16,6 @@ export const useLayersStore = defineStore('layers', () => {
       nodes: { visible: true, label: '恒星', order: 1 },
       hyperlanes: { visible: true, label: '航道', order: 2 },
       editHelpers: { visible: true, label: '编辑辅助', order: 3 },
-    },
-    system: {
-      orbits: { visible: true, label: '轨道', order: 0 },
-      nodes: { visible: true, label: '节点', order: 1 },
-      hyperlanes: { visible: true, label: '航道', order: 2 },
-      editHelpers: { visible: true, label: '编辑辅助', order: 3 },
-    },
-    system_detail: {
-      orbits: { visible: true, label: '轨道', order: 0 },
-      nodes: { visible: true, label: '节点', order: 1 },
-      hyperlanes: { visible: true, label: '邻系航道', order: 2 },
-      markers: { visible: true, label: '太空标记', order: 3 },     // B6：异常/资源点/古战场/太空兽群
-      fleetCards: { visible: true, label: '部队卡片', order: 4 },  // B7：太空舰队/行星军（信息卡片）
     },
     planet: {
       // “地形”= 地形**总开关**，内容由数据驱动（M2/A2 第二步）：
@@ -93,25 +82,13 @@ export const useLayersStore = defineStore('layers', () => {
     // 定义图层映射关系
     const layerMapping = {
       domain: {
-        hyperlanes: [['system', 'hyperlanes'], ['system_detail', 'hyperlanes']],
-        editHelpers: [['system', 'editHelpers'], ['area', 'editHelpers'], ['interior', 'editHelpers']],
-      },
-      system: {
-        hyperlanes: [['domain', 'hyperlanes'], ['system_detail', 'hyperlanes']],
-        orbits: [['system_detail', 'orbits']],
-        nodes: [['system_detail', 'nodes']],
-        editHelpers: [['domain', 'editHelpers'], ['area', 'editHelpers'], ['interior', 'editHelpers']],
-      },
-      system_detail: {
-        hyperlanes: [['domain', 'hyperlanes'], ['system', 'hyperlanes']],
-        orbits: [['system', 'orbits']],
-        nodes: [['system', 'nodes']],
+        editHelpers: [['area', 'editHelpers'], ['interior', 'editHelpers']],
       },
       area: {
-        editHelpers: [['domain', 'editHelpers'], ['system', 'editHelpers'], ['interior', 'editHelpers']],
+        editHelpers: [['domain', 'editHelpers'], ['interior', 'editHelpers']],
       },
       interior: {
-        editHelpers: [['domain', 'editHelpers'], ['system', 'editHelpers'], ['area', 'editHelpers']],
+        editHelpers: [['domain', 'editHelpers'], ['area', 'editHelpers']],
       },
     };
 

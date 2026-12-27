@@ -1,33 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""用例 163：星系 3D 观景（2026-10-27 计划 §1，独立一轮交付）
+"""用例 163：单系 3D 主视图（2026-10-27 计划 §1；2026-12-26 改：3D 升为 system_detail 的唯一主视图）
 
-验收判据（与 docs/plan/REMAINING_BACKLOG_20261027.md §1 一一对应）：
+背景：问卷 sitian-域内2D-SystemView-20261226-v2 · S1 选 A → 点恒星系直接进 System3DView（main-view），
+      原“2D 单系头部 3D 观景 按钮 / 关闭回 2D / Esc 返回 2D”那一套已不存在。
 
-  A. **入口**：`SystemDetailView` 头部有“3D 观景”；有 ≥1 颗行星时可用，
-     无行星时灰禁且 `title` 说明原因（只读态不禁 —— 3D 是纯查看，不写数据）。
-  B. **打开**：点一下 → 出现 3D canvas、无错误面板、渲染在跑（frames 增长），
-     three chunk 是**动态加载**的（dev 下按需 import，构建侧由单测 b2 守源码）。
-  C. **关闭**：Esc / “返回 2D”都能关；关掉后 3D 根节点消失、画布只剩 2D 那张、
-     2D 视图没有重建（canvas 引用不变 = "原样恢复"）。
-  D. **资源归零**：每次关闭后 `renderer.info.memory` 的 geometries / textures 都是 0
-     —— 这是"遍历 dispose + forceContextLoss"的直接证据。
-  E. **反复开关不涨**：连开连关 6 轮，每轮资源都归零、页面 canvas 数不增长。
-  F. **E1/E2（2026-10-29）**：点中一颗行星 → 出现操作卡片（类型下拉 + 下钻）；
-     改类型 → `node.planetClass` 落库（推断被显式值压过，单测 a4b 守优先级）；
-     点“进入行星地图”→ 3D 关闭且 `viewLevel === 'planet'` 且 `currentPlanet` 就是那颗。
-     （射线点选本身用真实鼠标坐标不好稳定复现：相机在动、行星在公转 —— 这里只喂"选中态"，
-      验证点中之后那两条链。）
-  G. **自定义类别（2026-11-25 第六轮）**：卡片“存为类别”→ 类别进项目载荷 + 类型下拉出现
-     → 选中后 `node.planetClass` 落库、球面贴图真的换成那套颜色（读贴图像素，不是看截图）
-     → 存盘/重开项目后类别与选择都还在（走 mock 的 projectSave/projectOpen 真载荷）
-     → 还有天体在用时删除被拒（回执写明原因），改成别的类型后可删、撤销能恢复。
+判据：
+  A 入口：store.enterSystemDetail → system_detail 挂 SystemDetail3DView → 3D 根节点直接出现；
+     没有“3D 观景”按钮 / 没有关闭按钮 / HUD 写“恒星系 3D”（不是“3D 观景 · Esc 返回 2D”）
+  B 渲染在跑：3D canvas 出现、无错误面板、frames 增长、geometries/textures > 0、行星名标 ≥1
+  C/D 离开即卸载 + 资源归零：backToDomain → 3D 根节点消失、memoryAtDispose 的 geometries/textures 都是 0
+  E 反复进出 6 轮：每轮渲染跑起来、离开后资源归零、页面 canvas 数不增长
+  F 点中行星 → 卡片 → 改类型落数据 / 下钻到行星地图（3D 卸载）
+  G 自定义类别：存类别→下拉→贴图换色→存盘重开→在用拒删/撤销恢复
 
 为什么用 store 直接进 system_detail：背包路径（点恒星亮点）已由 test_10 守；
 本用例只关心 3D，少一次画布命中就少一处会误红的依赖。
-
-⚠️ 无行星时的灰禁只能靠单测 `test_system3d_scene.js` 的 hasPlanets 判据覆盖 ——
-   合成 fixture 里每个恒星系都有行星，现场造一个空系会污染后续用例。
 """
 import sys, os, time, json
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
@@ -36,14 +24,13 @@ from lib.helpers import ensure_case_state  # noqa: E402
 
 ROOT_SEL = '[data-testid="system-3d"]'
 CANVAS_SEL = '[data-testid="system-3d-canvas"]'
-OPEN_SEL = '[data-testid="system-3d-open"]'
 
 # 每次都从 store 重取实例：组件被卸载后 `__vueParentComponent.exposed` 仍指向旧的 defineExpose 对象
 READ_ROOT_JS = r"""(() => {
   const el = document.querySelector('%s');
   if (!el) return JSON.stringify({ root: false });
   const inst = el.__vueParentComponent;
-  window.__s3d = inst;              // 关闭后还要读 getStats()
+  window.__s3d = inst;              // 卸载后还要读 getStats()
   const ex = (inst && inst.exposed) || {};
   const fn = (inst && inst.setupState && inst.setupState.getStats) || ex.getStats;
   const stats = typeof fn === 'function' ? fn() : null;
@@ -54,6 +41,7 @@ READ_ROOT_JS = r"""(() => {
     stats,
     error: (document.querySelector('[data-testid="system-3d-error"]') || {}).textContent || '',
     labels: document.querySelectorAll('.sys3d-label').length,
+    hud: (document.querySelector('.sys3d-title') || {}).textContent || '',
   });
 })()""" % (ROOT_SEL, CANVAS_SEL)
 
@@ -65,7 +53,8 @@ READ_CLOSED_JS = r"""(() => {
   return JSON.stringify({
     root: !!document.querySelector('%s'),
     canvases: document.querySelectorAll('canvas').length,
-    twoD: !!document.querySelector('.system-detail-container canvas'),
+    threeCanvas: !!document.querySelector('[data-testid="system-3d-canvas"]'),
+    galaxy: !!document.querySelector('.galaxy-map-container'),
     stats,
   });
 })()""" % ROOT_SEL
@@ -79,40 +68,40 @@ ENTER_SYSTEM_JS = r"""(() => {
   return JSON.stringify({ ok: true, system: sys.id, name: sys.displayName || sys.name });
 })()"""
 
-CLICK_OPEN_JS = r"""(() => {
-  const b = document.querySelector('%s');
-  if (!b) return JSON.stringify({ ok: false, why: 'no-button' });
-  const info = { disabled: !!b.disabled, title: b.title || '' };
-  if (b.disabled) return JSON.stringify({ ok: false, why: 'disabled', info });
-  b.click();
-  return JSON.stringify({ ok: true, info });
-})()""" % OPEN_SEL
-
-PRESS_ESC_JS = r"""(() => {
-  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true }));
-  return 'ok';
+ENTER_BY_ID_JS = r"""(() => {
+  const s = document.querySelector('#app').__vue_app__._instance.setupState.store;
+  const sys = s.nodes.find(n => n.id === %s);
+  if (!sys) return JSON.stringify({ ok: false });
+  s.enterSystemDetail(sys);
+  return JSON.stringify({ ok: true });
 })()"""
 
-CLICK_CLOSE_JS = r"""(() => {
-  const b = document.querySelector('[data-testid="system-3d-close"]');
-  if (!b) return 'no-button';
-  b.click();
+LEAVE_JS = r"""(() => {
+  const s = document.querySelector('#app').__vue_app__._instance.setupState.store;
+  s.backToDomain();
   return 'ok';
 })()"""
 
 
-def open_3d(cdp, timeout=40):
-    """点开 3D 并等到 canvas 出现（dev 首次要现编译 three，给足时间）"""
-    ok, obj = eval_json(cdp, CLICK_OPEN_JS, required=('ok',), desc='点 3D 观景')
-    if not ok:
-        return False, str(obj)
-    if not obj.get('ok'):
-        return False, f"按钮不可用：{obj}"
+def enter_3d(cdp, sysid, timeout=40):
+    """store.enterSystemDetail → 等 3D 根节点 + canvas 出现（dev 首次要现编译 three，给足时间）"""
+    ok, o = eval_json(cdp, ENTER_BY_ID_JS % json.dumps(sysid), required=('ok',), desc='进入恒星系')
+    if not ok or not o.get('ok'):
+        return False, f'enterSystemDetail 失败：{o}'
+    if not wait_for(cdp, f"!!document.querySelector('{ROOT_SEL}')", timeout=timeout, desc='3D 根节点出现'):
+        return False, '3D 根节点超时未出现'
     if not wait_for(cdp, f"!!document.querySelector('{CANVAS_SEL}')", timeout=timeout, desc='3D canvas 出现'):
-        # 区分"加载失败"与"根本没挂载"
         ok2, o2 = eval_json(cdp, READ_ROOT_JS, required=('root',), desc='3D 根节点')
         return False, f'3D canvas 超时未出现：{o2 if ok2 else o2}'
-    return True, obj.get('info')
+    return True, ''
+
+
+def leave_3d(cdp):
+    """离开单系视图（backToDomain）→ 3D 根节点卸载"""
+    cdp.eval(LEAVE_JS)
+    if not wait_for(cdp, f"!document.querySelector('{ROOT_SEL}')", timeout=12, desc='3D 卸载'):
+        return False, 'backToDomain 没能卸载 3D'
+    return True, ''
 
 
 def read_root(cdp):
@@ -120,55 +109,54 @@ def read_root(cdp):
     return (obj if ok else {'root': False, 'err': str(obj)}), ('' if ok else str(obj))
 
 
-def close_3d(cdp, how='esc'):
-    cdp.eval(PRESS_ESC_JS if how == 'esc' else CLICK_CLOSE_JS)
-    if not wait_for(cdp, f"!document.querySelector('{ROOT_SEL}')", timeout=12, desc='3D 关闭'):
-        return False, f'{how} 没能关掉 3D'
-    return True, ''
-
-
 def run(cdp):
     ensure_case_state(cdp)
 
-    # ---------- A. 入口 ----------
+    # ---------- A. 入口：进 system_detail 就是 3D 主视图（没有“3D 观景”按钮） ----------
     ok, info = eval_json(cdp, ENTER_SYSTEM_JS, required=('ok',), desc='进入单恒星系')
     if not ok:
         return False, f'进入 system_detail 失败：{info}'
     if not info.get('ok'):
         return False, f'找不到带行星的恒星系：{info}'
-    time.sleep(0.8)
+    sysid = info['system']
+    if not wait_for(cdp, f"!!document.querySelector('{ROOT_SEL}')", timeout=40, desc='3D 根节点出现'):
+        return False, '进 system_detail 后 3D 根节点没出现（3D 应是唯一主视图）'
+    if not wait_for(cdp, f"!!document.querySelector('{CANVAS_SEL}')", timeout=40, desc='3D canvas 出现'):
+        return False, '3D canvas 超时未出现'
+    time.sleep(0.5)
 
     ok, gate = eval_json(cdp, r"""(() => {
-      const b = document.querySelector('%s');
       const s = document.querySelector('#app').__vue_app__._instance.setupState.store;
+      const el = document.querySelector('.system-detail-3d-container');
+      const btns = el ? Array.from(el.querySelectorAll('button')).map(b => (b.textContent || '').trim()) : [];
       return JSON.stringify({
         level: s.viewLevel,
-        mounted: !!document.querySelector('.system-detail-container'),
-        button: !!b,
-        disabled: b ? !!b.disabled : null,
-        title: b ? (b.title || '') : '',
+        mounted: !!el,
+        hasOpenBtn: !!document.querySelector('[data-testid="system-3d-open"]'),
+        hasCloseBtn: !!document.querySelector('[data-testid="system-3d-close"]'),
+        hud: (document.querySelector('.sys3d-title') || {}).textContent || '',
+        sub: (document.querySelector('.sys3d-sub') || {}).textContent || '',
+        buttons: btns,
         planets: s.currentSystemPlanets.filter(p => p.layer === 'planet').length,
       });
-    })()""" % OPEN_SEL, required=('level', 'button'), desc='读入口按钮')
+    })()""", required=('level', 'mounted'), desc='读入口状态')
     if not ok:
         return False, f'入口读取失败：{gate}'
     if gate['level'] != 'system_detail' or not gate['mounted']:
         return False, f'没进 system_detail（{gate["level"]}, mounted={gate["mounted"]}）'
-    if not gate['button']:
-        return False, '头部没有“3D 观景”按钮'
-    if gate['planets'] < 1:
-        return False, f'该系行星数异常（{gate["planets"]}），用例前提不成立'
-    if gate['disabled']:
-        return False, f'有 {gate["planets"]} 颗行星时按钮却是灰禁的（title={gate["title"]!r}）'
+    if gate.get('hasOpenBtn'):
+        return False, '还留着“3D 观景”按钮（3D 已是主视图，不该再要按钮才进）'
+    if gate.get('hasCloseBtn'):
+        return False, '3D 主视图里还有关闭按钮（main-view 应隐藏它）'
+    if gate.get('hud') != '恒星系 3D':
+        return False, f'HUD 标题不对（应“恒星系 3D”）：{gate.get("hud")!r}'
+    if '返回 2D' in (gate.get('sub') or ''):
+        return False, f'HUD 副行还写着“返回 2D”：{gate.get("sub")!r}'
+    if gate.get('planets', 0) < 1:
+        return False, f'该系行星数异常（{gate.get("planets")}），用例前提不成立'
 
-    canvas_before = cdp.eval("document.querySelector('.system-detail-container canvas') ? '1' : '0'")
-
-    # ---------- B. 打开 ----------
-    ok, why = open_3d(cdp)
-    if not ok:
-        return False, f'打开 3D 失败：{why}'
-
-    time.sleep(1.4)  # 让 rAF 跑几十帧
+    # ---------- B. 渲染在跑 ----------
+    time.sleep(1.2)  # 让 rAF 跑几十帧
     root, err = read_root(cdp)
     if err:
         return False, f'读 3D 统计异常：{err}'
@@ -177,8 +165,8 @@ def run(cdp):
         return False, f'3D 报错面板：{root["error"]}'
     if st.get('error'):
         return False, f'3D 内部错误：{st["error"]}'
-    if not root.get('hasCanvas') or not root.get('canvases', 0) >= 2:
-        return False, f'3D canvas 未挂载（{root.get("canvases")} 张 canvas）'
+    if not root.get('hasCanvas'):
+        return False, '3D canvas 未挂载'
     if not (st.get('frames') or 0) >= 5:
         return False, f'3D 渲染没在跑（frames={st.get("frames")}）'
     if not (st.get('geometries') or 0) > 0 or not (st.get('textures') or 0) > 0:
@@ -188,34 +176,35 @@ def run(cdp):
     first = {'labels': root.get('labels'), 'frames': st.get('frames'),
              'geometries': st.get('geometries'), 'textures': st.get('textures')}
 
-    # ---------- C/D. 关闭（Esc）+ 资源归零 + 2D 原样 ----------
-    ok, why = close_3d(cdp, 'esc')
+    # ---------- C/D. 离开（backToDomain）→ 3D 卸载 + 资源归零 ----------
+    ok, why = leave_3d(cdp)
     if not ok:
         return False, why
     time.sleep(0.25)
-    ok, closed = eval_json(cdp, READ_CLOSED_JS, required=('root',), desc='关闭后状态')
+    ok, closed = eval_json(cdp, READ_CLOSED_JS, required=('root',), desc='离开后状态')
     if not ok:
-        return False, f'关闭后读取失败：{closed}'
+        return False, f'离开后读取失败：{closed}'
     cst = closed.get('stats') or {}
     mem = cst.get('memoryAtDispose') or {}
     if closed.get('root'):
-        return False, 'Esc 之后 3D 根节点还在'
-    if not closed.get('twoD'):
-        return False, '关掉 3D 后 2D 画布不见了'
-    if closed.get('canvases') != 1:
-        return False, f'关掉 3D 后页面 canvas 数应为 1，实得 {closed.get("canvases")}'
+        return False, 'backToDomain 之后 3D 根节点还在'
+    if closed.get('threeCanvas'):
+        return False, '离开后 3D canvas 还留在 DOM 里（dispose 没 remove）'
+    if not closed.get('galaxy'):
+        return False, '离开 3D 后没回到星域地图（GalaxyMap 不在）'
+    # 星域地图自带 2 张 canvas（主画布 + 鹰眼小图）—— 以离开后的数为基准，后面 6 轮不许增长
+    base_canvases = closed.get('canvases')
+    if not base_canvases or base_canvases > 3:
+        return False, f'离开 3D 后页面 canvas 数异常（{base_canvases}）'
     if mem.get('geometries') != 0 or mem.get('textures') != 0:
         return False, f'资源没归零：{mem}（遍历 dispose 漏了东西）'
-    canvas_after = cdp.eval("document.querySelector('.system-detail-container canvas') ? '1' : '0'")
-    if canvas_before != '1' or canvas_after != '1':
-        return False, f'2D 画布没恢复（前 {canvas_before} / 后 {canvas_after}）'
 
-    # ---------- E. 反复开关 6 轮（Esc / 按钮交替） ----------
+    # ---------- E. 反复进出 6 轮（enterSystemDetail / backToDomain 交替） ----------
     cycles = []
     for i in range(6):
-        ok, why = open_3d(cdp, timeout=25)
+        ok, why = enter_3d(cdp, sysid, timeout=25)
         if not ok:
-            return False, f'第 {i + 1} 轮打开失败：{why}'
+            return False, f'第 {i + 1} 轮进入失败：{why}'
         time.sleep(0.35)
         r, e = read_root(cdp)
         if e:
@@ -223,38 +212,36 @@ def run(cdp):
         s = r.get('stats') or {}
         if (s.get('frames') or 0) < 2:
             return False, f'第 {i + 1} 轮渲染没跑起来（frames={s.get("frames")}）'
-        how = 'esc' if i % 2 == 0 else 'button'
-        ok, why = close_3d(cdp, how)
+        ok, why = leave_3d(cdp)
         if not ok:
-            return False, f'第 {i + 1} 轮关闭失败（{how}）：{why}'
+            return False, f'第 {i + 1} 轮离开失败：{why}'
         time.sleep(0.18)
-        ok, c2 = eval_json(cdp, READ_CLOSED_JS, required=('root',), desc=f'第 {i + 1} 轮关闭后')
+        ok, c2 = eval_json(cdp, READ_CLOSED_JS, required=('root',), desc=f'第 {i + 1} 轮离开后')
         if not ok:
-            return False, f'第 {i + 1} 轮关闭后读取失败：{c2}'
+            return False, f'第 {i + 1} 轮离开后读取失败：{c2}'
         cs = c2.get('stats') or {}
         m = cs.get('memoryAtDispose') or {}
         cycles.append({
-            'how': how,
             'geometries': m.get('geometries'),
             'textures': m.get('textures'),
             'disposed': cs.get('disposed'),
             'canvases': c2.get('canvases'),
         })
         if c2.get('root'):
-            return False, f'第 {i + 1} 轮关掉后根节点还在'
-        if c2.get('canvases') != 1:
-            return False, f'第 {i + 1} 轮关掉后 canvas 数应为 1，实得 {c2.get("canvases")}'
+            return False, f'第 {i + 1} 轮离开后根节点还在'
+        if c2.get('canvases') != base_canvases:
+            return False, f'第 {i + 1} 轮离开后 canvas 数变了（基准 {base_canvases}，实得 {c2.get("canvases")}）'
         if m.get('geometries') != 0 or m.get('textures') != 0:
             return False, f'第 {i + 1} 轮资源没归零：{m}'
 
     detail = json.dumps({'first': first, 'cycles': cycles}, ensure_ascii=False)
 
-    # ---------- F. E1/E2（2026-10-29）：点中行星 → 改类型落数据 / 下钻到行星地图 ----------
+    # ---------- F. 点中行星 → 改类型落数据 / 下钻到行星地图 ----------
     # 射线点选用真实鼠标坐标不好稳定复现（相机在动、行星在公转），所以这里直接给组件喂
     # 一个"选中态"，只验证**点中之后那两条链**：改类型 → store.planetClass；下钻 → 进行星视图。
-    ok, why = open_3d(cdp, timeout=25)
+    ok, why = enter_3d(cdp, sysid, timeout=25)
     if not ok:
-        return False, f'F 段打开 3D 失败：{why}'
+        return False, f'F 段进入 3D 失败：{why}'
     time.sleep(0.4)
     ok, pick = eval_json(cdp, r""" (async () => {
       const s = document.querySelector('#app').__vue_app__._instance.setupState.store;
@@ -301,11 +288,11 @@ def run(cdp):
     if pick.get('level') != 'planet' or pick.get('currentPlanet') != pick.get('want'):
         return False, f"F 段下钻没进行星地图：{pick}"
     if not pick.get('rootGone'):
-        return False, f"F 段下钻后 3D 没关：{pick}"
+        return False, f"F 段下钻后 3D 没卸载：{pick}"
     detail += ' | F: 改类型落数据 + 下钻进行星地图'
 
     # ---------- G. 自定义类别（2026-11-25 第六轮）----------
-    # F 段结束停在行星视图（3D 已关）。回恒星系 → 再开 3D，用同一颗行星继续。
+    # F 段结束停在行星视图（3D 已卸载）。回恒星系 → 直接进 3D，用同一颗行星继续。
     want = pick.get('want')
     ok, back = eval_json(cdp, r"""(() => {
       const s = document.querySelector('#app').__vue_app__._instance.setupState.store;
@@ -317,10 +304,8 @@ def run(cdp):
     })()""" % json.dumps(want), required=('ok',), desc='G 段回到恒星系')
     if not ok or not back.get('ok'):
         return False, f'G 段回不到恒星系：{back}'
-    time.sleep(0.8)
-    ok, why = open_3d(cdp, timeout=25)
-    if not ok:
-        return False, f'G 段打开 3D 失败：{why}'
+    if not wait_for(cdp, f"!!document.querySelector('{CANVAS_SEL}')", timeout=40, desc='G 段 3D canvas'):
+        return False, 'G 段 3D 没起来'
     time.sleep(0.5)
 
     # G1 存类别 → 下拉出现 → 选中 → 贴图换色 → 删除闸门（全走界面入口）
@@ -538,4 +523,4 @@ def run(cdp):
     detail += (' | G: 存类别→下拉→贴图 #ff00ff→存盘重开→在用拒删/撤销恢复'
                f'（magenta={g1.get("magenta")}px）')
 
-    return True, f'3D 观景：开→渲染→关 6 轮，资源每次归零，2D 未重建 | {detail}'
+    return True, f'单系 3D 主视图：进 system_detail 直接 3D → 渲染 → 离开 6 轮资源每次归零 | {detail}'

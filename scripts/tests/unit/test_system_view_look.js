@@ -1,11 +1,17 @@
 #!/usr/bin/env node
 /**
- * Node 单元测试：② SystemView（域内恒星系 2D）的观感口径（2026-12-25 吸收群星）
+ * Node 单元测试：域内 2D（SystemView）已删 —— 闸门（2026-12-26）
  *
- *   ① 轨道 = 椭圆透视（`ORBIT_PERSPECTIVE` 同一常量管轨道环与行星位置）+ 近景更淡
- *   ② 行星 = 小圆盘（有明暗：左上高光 + 右下暗边）
- *   ③ 舰队 = 小三角 + 数字（按 `store.fleetCards` 的 systemId 汇总）
- *   ④ 航道颜色/线型走共享 `hyperlaneColor` + `hyperlaneStroke`（不许再自带蓝/紫两色）
+ * 背景：问卷 sitian-域内2D-SystemView-20261226-v2 · S1 选 A
+ *   “单系 2D 删掉，单系 3D 当唯一主视图”；卷面写明：域内 2D 那一层按“删”走，不再重问。
+ * 原 SystemView.vue（域内恒星系 2D 总览，1012 行）已删 —— 本文件原先测的 s1–s7 观感口径
+ * （椭圆透视轨道环 / 行星小圆盘 / 舰队三角 / 航道共享色）随 2D 一起退场；改守“删干净了”：
+ *
+ *   g1 组件没了：SystemView.vue 不在；App.vue 不再 import / 不再挂 <system-view>
+ *   g2 store 没了 'system' 层：selectDomain 落 domain；没有 viewLevel='system'；没有 backToSystem
+ *   g3 App.vue 不再认 'system' 层（viewLevel === 'system' 不出现）；导出只剩 domain
+ *   g4 layers store 不再有 system / system_detail 图层栈；LayerPanel 不再有 system 分支
+ *   g5 能力没丢：邻系 / 部队卡·太空标记 / ＋天体 已搬进 SystemDetail3DView（3D 主视图壳）
  *
  * 用法：node scripts/tests/unit/test_system_view_look.js
  */
@@ -15,7 +21,13 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
-const SV = path.join(ROOT, 'src', 'renderer', 'src', 'components', 'SystemView.vue');
+const SRC = path.join(ROOT, 'src', 'renderer', 'src');
+const SYSTEM_VIEW = path.join(SRC, 'components', 'SystemView.vue');
+const APP = path.join(SRC, 'App.vue');
+const STORE = path.join(SRC, 'store', 'geodata.js');
+const LAYERS = path.join(SRC, 'store', 'layers.js');
+const LAYER_PANEL = path.join(SRC, 'components', 'LayerPanel.vue');
+const HOST3D = path.join(SRC, 'components', 'SystemDetail3DView.vue');
 
 const results = [];
 function check(name, fn) {
@@ -28,70 +40,57 @@ function check(name, fn) {
 }
 function assert(cond, msg) { if (!cond) throw new Error(msg); }
 
-const src = fs.readFileSync(SV, 'utf8');
+const appSrc = fs.readFileSync(APP, 'utf8');
+const storeSrc = fs.readFileSync(STORE, 'utf8');
+const layersSrc = fs.readFileSync(LAYERS, 'utf8');
+const layerPanelSrc = fs.readFileSync(LAYER_PANEL, 'utf8');
+const host3dSrc = fs.readFileSync(HOST3D, 'utf8');
 
-check('s1 椭圆透视：轨道环与行星位置吃同一个共享 ORBIT_PERSPECTIVE 常量', () => {
-  const orbitSrc = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'composables', 'systemOrbit.js'), 'utf8');
-  assert(/export const ORBIT_PERSPECTIVE = 0\.\d+;/.test(orbitSrc), 'systemOrbit.js 缺 ORBIT_PERSPECTIVE（唯一来源）');
-  assert(/import \{[^}]*ORBIT_PERSPECTIVE[^}]*\} from '\.\.\/composables\/systemOrbit'/.test(src), 'SystemView 没从 systemOrbit 引共享透视常量');
-  assert(!/const ORBIT_PERSPECTIVE = 0\.\d+;/.test(src), 'SystemView 自己又写了一份 ORBIT_PERSPECTIVE（第二份实现，③ 会漂）');
-  assert(/ctx\.ellipse\(system\.x, system\.y, r, r \* ORBIT_PERSPECTIVE/.test(src), '轨道环没用椭圆（仍是正圆 arc）');
-  assert(/Math\.sin\(angle\) \* orbitRadius \* ORBIT_PERSPECTIVE/.test(src), '行星布局 y 没乘透视系数（环是椭圆、星是正圆 → 星不在环上）');
-  assert((src.match(/orbitRadius \* ORBIT_PERSPECTIVE/g) || []).length >= 2, 'applyLayout 与 createPlanet 两处都要乘透视');
+check('g1 组件没了：SystemView.vue 不在；App.vue 不再 import / 不再挂 <system-view>', () => {
+  assert(!fs.existsSync(SYSTEM_VIEW), 'SystemView.vue 还在（域内 2D 应已删）');
+  assert(!/components\/SystemView\.vue/.test(appSrc), 'App.vue 还在 import SystemView.vue');
+  assert(!/<system-view\b/i.test(appSrc), 'App.vue 模板里还挂着 <system-view>');
+  assert(!/systemViewRef/.test(appSrc), 'App.vue 还留着 systemViewRef');
   return 'ok';
 });
 
-check('s2 轨道环近景更淡 + 细虚线/细实线相间', () => {
-  assert(/const alpha = Math\.max\(0\.05, Math\.min\(0\.24, 0\.24 - \(scale - 0\.6\) \* 0\.16\)\)/.test(src), '缺近景更淡的 alpha 公式');
-  assert(/ring % 2 === 0 \? \[3, 4\] : \[\]/.test(src), '缺细虚线/细实线相间');
+check("g2 store 没了 'system' 层：selectDomain 落 domain；没有 viewLevel='system'；没有 backToSystem", () => {
+  assert(!/viewLevel\.value = 'system'/.test(storeSrc), "store 里还在把 viewLevel 设成 'system'");
+  assert(!/function backToSystem\b/.test(storeSrc), 'store 还留着 backToSystem（域内 2D 已删）');
+  assert(!/\bbackToSystem\b/.test(appSrc), 'App.vue 还在调 backToSystem');
+  const m = storeSrc.match(/function selectDomain\(domain\) \{[\s\S]*?\n  \}/);
+  assert(m, '找不到 selectDomain');
+  assert(/viewLevel\.value = 'domain'/.test(m[0]), 'selectDomain 没落到 domain（选星域 = 留在星域地图）');
   return 'ok';
 });
 
-check('s3 行星小圆盘有明暗（左上高光 + 右下暗边），不是纯色点', () => {
-  assert(/planet\.x - planetR \* 0\.35, planet\.y - planetR \* 0\.35/.test(src), '缺左上高光的径向渐变');
-  assert(/rgba\(0,0,0,0\.45\)/.test(src), '缺右下暗边');
+check("g3 App.vue 不再认 'system' 层（viewLevel === 'system' 不出现）；导出只剩 domain", () => {
+  assert(!/viewLevel === 'system'/.test(appSrc), "App.vue 还在判 viewLevel === 'system'");
+  assert(/viewExportSupported = computed\(\(\) => \['domain'\]\.includes\(store\.viewLevel\)\)/.test(appSrc),
+    'viewExportSupported 应只剩 domain（system_detail 是 3D、system 已删）');
+  assert(!/system: '域内恒星系总览'/.test(appSrc), '书签层级表里还留着 system（域内恒星系总览）');
   return 'ok';
 });
 
-check('s4 舰队 = 小三角 + 数字（按 fleetCards 的 systemId 汇总），并 watch 重绘', () => {
-  assert(/function drawSystemFleets\(/.test(src), '缺 drawSystemFleets');
-  assert(/drawSystemFleets\(ctx\)/.test(src), 'onRender 没调 drawSystemFleets');
-  assert(/store\.fleetCards/.test(src), '没读 store.fleetCards');
-  assert(/countBySystem/.test(src), '没按 systemId 汇总');
-  assert(/moveTo\(x, y - r\)/.test(src), '缺小三角');
-  assert(/watch\(\(\) => store\.fleetCards/.test(src), 'fleetCards 变化没触发重绘');
+check('g4 layers store 不再有 system / system_detail 图层栈；LayerPanel 不再有 system 分支', () => {
+  assert(!/^\s{4}system: \{/m.test(layersSrc), 'layers.js 里还有 system 图层栈');
+  assert(!/^\s{4}system_detail: \{/m.test(layersSrc), 'layers.js 里还有 system_detail 图层栈');
+  assert(!/level === 'system'/.test(layerPanelSrc), 'LayerPanel 还在认 system 层');
   return 'ok';
 });
 
-check('s5 航道走共享 hyperlaneColor + hyperlaneStroke（与星域视图同一份口径）', () => {
-  assert(/import \{ hyperlaneColor, hyperlaneStroke \} from '\.\.\/utils\/galaxyLayout'/.test(src), '没 import 共享航道色/线型');
-  assert(/hyperlaneColor\(h,/.test(src), 'drawHyperlanes 没调 hyperlaneColor');
-  assert(/hyperlaneStroke\(h,/.test(src), 'drawHyperlanes 没调 hyperlaneStroke');
-  assert(!/rgba\(170, 120, 240/.test(src), '旧的跨域紫线还写死在 SystemView 里（第二套实现）');
-  assert(!/rgba\(100, 180, 230/.test(src), '旧的同域蓝虚线还写死在 SystemView 里（第二套实现）');
-  return 'ok';
-});
-
-check('s6 舰队三角按 kind 分色：色值唯一来源 FLEET_KINDS.color（fleet=绿 / army=琥珀）', () => {
-  assert(/import \{ FLEET_KINDS \} from '\.\.\/store\/geodataModules\/spaceEditing'/.test(src), 'SystemView 没引 FLEET_KINDS');
-  assert(!/ctx\.fillStyle = 'rgba\(120, 230, 150, 0\.92\)'/.test(src), '三角还写死绿色（没按 kind 分色）');
-  assert(/ctx\.fillStyle = kind\.color/.test(src), '三角没用 kind.color 上色');
-  assert(/rec\.army > rec\.fleet \? 'army' : 'fleet'/.test(src), '两种都有时没按数量多的那种上色（并列→fleet）');
-  const se = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'store', 'geodataModules', 'spaceEditing.js'), 'utf8');
-  const colors = [...se.matchAll(/key: '(fleet|army)',[^}]*color: '([^']+)'/g)].map(m => m[2]);
-  assert(colors.length === 2 && colors[0] !== colors[1], `FLEET_KINDS 两类颜色应不同，实测 ${JSON.stringify(colors)}`);
-  return colors.join(' / ');
-});
-
-check('s7 userMoved 旧坐标走共享 legacyOrbitPoint 只读换算（与单系 2D 同口径）', () => {
-  assert(/legacyOrbitPoint/.test(src), 'SystemView 没接 legacyOrbitPoint');
-  assert(/plSaved \? legacyOrbitPoint\(planet\.coordinate\.x - sysX, planet\.coordinate\.y - sysY\) : null/.test(src), 'SystemView 没按相对恒星偏移判旧坐标');
-  assert(/x: leg \? sysX \+ leg\.x : sysX \+ Math\.cos\(angle\) \* orbitRadius/.test(src), 'x 没走换算结果');
-  assert(/y: leg \? sysY \+ leg\.y : sysY \+ Math\.sin\(angle\) \* orbitRadius \* ORBIT_PERSPECTIVE/.test(src), 'y 没走换算结果');
+check('g5 能力没丢：邻系 / 部队卡·太空标记 / ＋天体 已搬进 SystemDetail3DView（3D 主视图壳）', () => {
+  assert(/const allNeighbors = computed\(/.test(host3dSrc), '3D 主视图壳缺 allNeighbors（邻系）');
+  assert(/data-testid="system-neighbor-toggle"/.test(host3dSrc), '缺邻系面板开关');
+  assert(/const systemFleetCards = computed\(/.test(host3dSrc), '3D 主视图壳缺 systemFleetCards（部队卡）');
+  assert(/const systemSpaceMarkers = computed\(/.test(host3dSrc), '3D 主视图壳缺 systemSpaceMarkers（太空标记）');
+  assert(/data-testid="system-fleet-toggle"/.test(host3dSrc), '缺部队/标记面板开关');
+  assert(/data-testid="system-add-body"/.test(host3dSrc), '缺＋天体入口');
+  assert(/function createBody\(/.test(host3dSrc), '缺 createBody');
   return 'ok';
 });
 
 const failed = results.filter(r => !r.ok);
 for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.name}${r.detail ? '  —— ' + r.detail : ''}`);
-console.log(`\n=== 域内恒星系视图观感 ${results.length - failed.length}/${results.length} 通过 ===`);
+console.log(`\n=== 域内 2D 已删闸门 ${results.length - failed.length}/${results.length} 通过 ===`);
 process.exit(failed.length ? 1 : 0);

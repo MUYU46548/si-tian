@@ -67,7 +67,8 @@ export const useGeodataStore = defineStore('geodata', () => {
   const currentBuilding = ref(null); // 当前下钻建筑（第三层）
 
   // ===== 未来视图扩展点预留（批次 B2，仅注释、零副作用）=====
-  // 现有 viewLevel: 'world' | 'domain' | 'system' | 'system_detail' | 'planet' | 'area' | 'interior'
+  // 现有 viewLevel: 'world' | 'domain' | 'system_detail' | 'planet' | 'area' | 'interior'
+  //   （2026-12-26 问卷 v2 · S1 选 A：域内 2D 的 'system' 层已删，单系 3D 是唯一主视图）
   // 预留三个扩展方向（接入前不要提前建状态/路由，保持零副作用）：
   // 1. 'universe' 宇宙总览 —— 多世界之上的宏观层。接入步骤：
   //    a. App.vue 增加 v-if="store.viewLevel === 'universe'" 路由分支（新组件 UniverseView）
@@ -1886,7 +1887,10 @@ export const useGeodataStore = defineStore('geodata', () => {
   function selectDomain(domain) {
     currentDomain.value = domain;
     currentSystem.value = null;
-    viewLevel.value = 'system';
+    // 2026-12-26（问卷 sitian-域内2D-SystemView-20261226-v2 · S1 选 A）：
+    // 域内 2D（SystemView / viewLevel 'system'）已删 → 选星域 = 留在星域地图（GalaxyMap），
+    // 想“看这一个星域的全部恒星系”就在星域地图上缩放（原域内 2D 那一屏不再有）
+    viewLevel.value = 'domain';
     selectedNode.value = null;
   }
 
@@ -1953,14 +1957,6 @@ export const useGeodataStore = defineStore('geodata', () => {
     currentArea.value = null;
     currentBuilding.value = null;
     viewLevel.value = 'domain';
-    selectedNode.value = null;
-  }
-
-  function backToSystem() {
-    currentPlanet.value = null;
-    currentArea.value = null;
-    currentBuilding.value = null;
-    viewLevel.value = 'system';
     selectedNode.value = null;
   }
 
@@ -2504,10 +2500,10 @@ export const useGeodataStore = defineStore('geodata', () => {
   /**
    * 面板 → 画布的“聚焦某实体”（2026-09-21）：把画布切到该实体所在的视图并选中它。
    * 由 `canvasBridge.setGotoHandler` 调用（面板/向导禁止 import geodata）。
-   * 视图链：world → domain → system → system_detail → planet → area → interior。
+   * 视图链：world → domain → system_detail → planet → area → interior。
    */
   const VIEW_LABELS = {
-    world: '世界卡片', domain: '星域图', system: '恒星系视图', system_detail: '单恒星系',
+    world: '世界卡片', domain: '星域图', system_detail: '单恒星系',
     planet: '行星表面', area: '区域地图', interior: '建筑内部',
   };
 
@@ -2635,7 +2631,7 @@ export const useGeodataStore = defineStore('geodata', () => {
       selectNode, clearSelection, selectPlanetOrNode,
       performSearch, cycleSearchMatch, clearSearch, isNodeMatched, isCurrentMatch,
       undo, redo,
-      selectWorld, selectDomain, selectSystem, enterSystemDetail, selectPlanet, selectArea, selectBuilding, backToWorld, backToDomain, backToSystem, backToPlanet, backToArea,
+      selectWorld, selectDomain, selectSystem, enterSystemDetail, selectPlanet, selectArea, selectBuilding, backToWorld, backToDomain, backToPlanet, backToArea,
       handleNodeUpdated, handleNodeRemoved, setDragging,
       scheduleAutoSave, scheduleAutoSaveMap, scheduleAutoSaveScenarios, flushSave, autoSaveEnabled,
       loadMapData, saveMapData, getMapDataKey, saveMapDataImmediate,

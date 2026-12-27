@@ -296,13 +296,13 @@ async function main() {
   });
 
   check('b1 源码闸门：3D 组件必须 defineAsyncComponent + PascalCase 标签', () => {
-    const sdv = codeOnly(read('src/renderer/src/components/SystemDetailView.vue'));
+    // 2026-12-26：单系 2D 删掉 → 3D 主视图壳 = SystemDetail3DView（不再有 show3d 开关）
+    const sdv = codeOnly(read('src/renderer/src/components/SystemDetail3DView.vue'));
     assert(sdv.includes("defineAsyncComponent(() => import('./System3DView.vue'))"),
-      '缺 defineAsyncComponent(() => import(\'./System3DView.vue\'))');
-    assert(/<System3DView\s+v-if="show3d"/.test(sdv),
-      '模板里找不到 <System3DView v-if="show3d">（kebab 写法会 camelize 成 System3dView，组件解析不到）');
+      '缺 defineAsyncComponent 异步加载 System3DView');
+    assert(/<System3DView\b/.test(sdv), '模板里找不到 <System3DView>（kebab 写法会 camelize 成 System3dView）');
     assert(!/<system-3d-view/i.test(sdv), '模板里还有 kebab 写法 <system-3d-view>（会解析不到组件）');
-    assert(sdv.includes('show3d.value = false'), '换系时应关闭 3D（watch system.id）');
+    assert(/main-view/.test(sdv), '主视图壳没传 main-view（3D 还会显示“返回 2D”）');
     return 'ok';
   });
 
@@ -555,10 +555,9 @@ async function main() {
 
   check('b8 源码闸门：2D/3D 必须共用同一个取色口（不许各算一套）', () => {
     const three = codeOnly(read('src/renderer/src/components/System3DView.vue'));
-    const detail = codeOnly(read('src/renderer/src/components/SystemDetailView.vue'));
     assert(three.includes('getPlanetTexture(body.classId, body.palette)'), '3D 没把逐颗色板传下去');
     assert(three.includes('atmosphereForClass(classId, hit.body.palette)'), '改类型后大气色没跟着色板走');
-    assert(detail.includes('getPlanetDisc(classId, pxSize, planet.planetColors)'), '2D 圆盘没把色板传下去');
+    // 2026-12-26：单系 2D（SystemDetailView）已删（问卷 v2 · S1 选 A）→ 2D 圆盘那条断言随之退场
     assert(read('src/renderer/src/utils/planetArt.js').includes('paletteKey(palette)'), '缓存键没带色板');
     return 'ok';
   });

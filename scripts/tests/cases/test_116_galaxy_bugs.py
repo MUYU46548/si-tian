@@ -68,12 +68,13 @@ def source_gates():
     """f0：源码闸门（实现搬家/退化时最先红，且指出具体位置）"""
     fails, notes = [], []
     gm = _code_only(_read('src/renderer/src/components/GalaxyMap.vue'))
-    sv = _code_only(_read('src/renderer/src/components/SystemView.vue'))
     iv = _code_only(_read('src/renderer/src/components/InteriorView.vue'))
     cu = _code_only(_read('src/renderer/src/utils/colorUtil.js'))
 
-    # ① 右键 editMode 门控（三层；system_detail 是既有正确对照）
-    for name, src in (('GalaxyMap', gm), ('SystemView', sv)):
+    # ① 右键 editMode 门控（浏览态右键不许写数据）
+    # 2026-12-26（问卷 v2 · S1 选 A）：SystemView（域内 2D）与 SystemDetailView（单系 2D）两屏已删 →
+    # 只剩 GalaxyMap 这一处 onContextMenu 要守（SystemDetail3DView 没有右键菜单）
+    for name, src in (('GalaxyMap', gm),):
         seg = src.split('onContextMenu:', 1)
         if len(seg) < 2:
             fails.append(f'🔴 {name} 找不到 onContextMenu')
@@ -81,9 +82,6 @@ def source_gates():
         head = seg[1][:400]
         if 'if (!editMode.value) return;' not in head:
             fails.append(f'🔴 {name}.onContextMenu 没有 editMode 门控 —— 浏览态右键就能写数据（§bug 右键）')
-    sdv = _code_only(_read('src/renderer/src/components/SystemDetailView.vue'))
-    if 'if (!editMode.value) return;' not in sdv:
-        fails.append('🔴 SystemDetailView 的既有门控不见了（它是这条纪律的对照组）')
 
     # ② 势力改色：必须落库 + 重排 + 重绘，且取色单源
     if 'function setFactionColor(' in gm:

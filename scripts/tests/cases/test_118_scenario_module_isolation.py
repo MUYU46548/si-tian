@@ -312,8 +312,9 @@ def run(cdp):
     left = _layout(cdp)
     if left['scenarioBox'] or left['scenarioMode']:
         fails.append(f"点“退出剧本”后剧本域没有收干净（scenarioMode={left['scenarioMode']}）")
-    if left['viewLevel'] != 'system':
-        fails.append(f"退出剧本域后视口位置被改了（停在 {left['viewLevel']}，应保留在 system）"
+    # 2026-12-26 问卷 v2 · S1 选 A：域内 2D 的 system 层已删 → 行星地图返回后落在 domain（星域地图）
+    if left['viewLevel'] != 'domain':
+        fails.append(f"退出剧本域后视口位置被改了（停在 {left['viewLevel']}，应保留在 domain）"
                      f"—— 退出剧本不该顺带把视口复位")
     notes.append(f"f0 退出剧本域：scenarioMode=False / 视口保留在 {left['viewLevel']}")
     # 逐层返回世界选择页（产品路径：每层工具栏的“← 返回”）

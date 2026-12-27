@@ -136,8 +136,6 @@ async function main() {
       // GalaxyMap 的淡化值仍在组件里算（fadedAlpha），但**真正落 alpha 的绘制入口**已在
       // 2026-11-01 搬进 `galaxy/starArt.js#paintStar`（吸收 SP-1025 美术）。这条改守"接得上"：
       //   ① 组件确实算了 fade 并交给 paintStar；② starArt 的 save/restore 必须成对、alpha 来自 fade。
-      { file: 'src/renderer/src/components/SystemView.vue', fns: ['drawSystemStar', 'drawSystemPlanets'], save: 2, restore: 2 },
-      { file: 'src/renderer/src/components/SystemDetailView.vue', fns: ['drawStar', 'drawPlanets'], save: 2, restore: 2 },
       { file: 'src/renderer/src/components/AreaMap.vue', fns: ['drawNodes'], save: 1, restore: 1 },
     ];
     const SAVE = 'if (fade < 1) { ctx.save(); ctx.globalAlpha = fade; }';
@@ -178,8 +176,6 @@ async function main() {
     eq(count(geo, 'bumpStatus();'), 2, 'updateNode 的 undo/redo 应各递增一次');
     const CANVASES = [
       'src/renderer/src/components/GalaxyMap.vue',
-      'src/renderer/src/components/SystemView.vue',
-      'src/renderer/src/components/SystemDetailView.vue',
       'src/renderer/src/components/AreaMap.vue',
       'src/renderer/src/components/PlanetMap.vue',
     ];

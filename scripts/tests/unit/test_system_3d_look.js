@@ -16,7 +16,8 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const V3D = path.join(ROOT, 'src', 'renderer', 'src', 'components', 'System3DView.vue');
-const V2D = path.join(ROOT, 'src', 'renderer', 'src', 'components', 'SystemDetailView.vue');
+// 2026-12-26：单系 2D 删掉 → 这些 spec3d 口径改由 3D 主视图壳（SystemDetail3DView）来守
+const V2D = path.join(ROOT, 'src', 'renderer', 'src', 'components', 'SystemDetail3DView.vue');
 
 const results = [];
 function check(name, fn) {
@@ -65,7 +66,7 @@ check('t3 星系名移到底部横幅（nameplate），顶部 HUD 不再印星�
   return 'ok';
 });
 
-check('t4 SystemDetailView 把所属星域名（parentId → star_domain）塞进 spec3d.sectorName', () => {
+check('t4 SystemDetail3DView 把所属星域名（parentId → star_domain）塞进 spec3d.sectorName', () => {
   assert(/systemSectorName = computed\(/.test(src2d), '缺 systemSectorName computed');
   assert(/n\.id === sys\.parentId && n\.layer === 'star_domain'/.test(src2d), '没沿 parentId 找 star_domain');
   assert(/sectorName: systemSectorName\.value/.test(src2d), 'spec3d 没带 sectorName');
