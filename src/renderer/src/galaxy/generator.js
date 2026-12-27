@@ -1,4 +1,7 @@
-// galaxy/generator.js —— 示例星系生成器（**整包移植自原型 SP-1025 `core/generator.ts` + `topology.ts` + `metrics.ts`**，2026-11-02）
+// galaxy/generator.js —— 星图生成器（正式产品路径，2026-12-27 起；前身是 2026-11-02 的示例星系原型；
+// 整包移植自原型 SP-1025 `core/generator.ts` + `topology.ts` + `metrics.ts`）
+// 2026-12-27：命名风格 cn / translit / prefix（独立 nameRng，不动几何与航道）、星域名按风格生成、
+// 产物带正式来源标记 GENERATED_TAG / GENERATED_BY（toSiTianEntities）。
 //
 // 为什么要有它：司天一直只在“用户已有数据”上套美术（4 个星域 / 10 颗星），而原型的银河观感来自
 // `generateGalaxy()` —— 盘/螺旋采样 × 120 节点 × kNN 航道 × 量化自验。没有这一步，密度差一个数量级，
@@ -90,6 +93,7 @@ export function validateParams(p) {
     [Number.isInteger(p.edgeDegreeCap) && p.edgeDegreeCap >= 1 && p.edgeDegreeCap <= 32, 'edgeDegreeCap 必须是 1~32 的整数'],
     [p.margin >= 0 && p.margin * 2 < GEN_WORLD.width && p.margin * 2 < GEN_WORLD.height, 'margin 过大，生成区域为空'],
     [['disc', 'spiral', 'ring'].includes(shape), 'shape 必须是 disc / spiral / ring'],
+    [p.namingStyle == null || NAMING_STYLES.includes(p.namingStyle), 'namingStyle 必须是 cn / translit / prefix'],
   ];
   for (const [ok, msg] of checks) if (!ok) throw new Error(`生成参数非法：${msg}`);
 }
@@ -485,6 +489,61 @@ const PLANET_CLASS_POOLS = {
 };
 const PLANET_ROMAN = ['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ', 'Ⅶ', 'Ⅷ', 'Ⅸ', 'Ⅹ'];
 
+// ── 命名风格（2026-12-27）：中文古风（默认）/ 西式音译 / 自填前缀 ──────────────
+// 星域与恒星系按风格起名；行星名保持“主星 / 罗马数字”格式（见 planetBodies 的拼名）。
+// ⚠️ 命名走**独立的 nameRng**（不消费主 rng）：只改命名风格 / 前缀 → 名字变，几何、航道、
+//    光谱型与行星全部不变；同 seed + 同参数仍逐字节同图。
+export const NAMING_STYLES = ['cn', 'translit', 'prefix'];
+const DOMAIN_SUFFIX = ['岚', '野', '原', '海', '陆', '洲', '泽', '霄', '垣', '墟'];
+// 西式音译 = 中文音译串（音译音节池；与中式语义无关，不引外部依赖）
+const TR_START = ['瓦', '凯', '艾', '洛', '奥', '塞', '诺', '伊', '卡', '德', '梅', '塔', '菲', '维', '兰', '瑞', '希', '安', '贝', '罗'];
+const TR_TAIL = ['兰诺', '尔文', '瑟兰', '希亚', '瑞恩', '拉菲', '瓦拉', '利亚', '西恩', '米安', '托斯', '娜拉', '洛斯', '德尔'];
+
+/** 有效命名设置：未知风格回落 cn；前缀为空时 prefix 风格回落 cn（留空 = 默认中文古风） */
+export function resolveNaming(p = {}) {
+  const want = NAMING_STYLES.includes(p.namingStyle) ? p.namingStyle : 'cn';
+  const prefix = typeof p.namePrefix === 'string' ? p.namePrefix.trim() : '';
+  const style = want === 'prefix' && !prefix ? 'cn' : want;
+  // 前缀只属于 prefix 风格：cn / translit 下归一成空串（持久化的 genParams 也不带残留前缀）
+  return { style, prefix: style === 'prefix' ? prefix : '' };
+}
+
+function makeNamer(naming, seed) {
+  const rng = new Rng(((seed >>> 0) ^ 0x9e3779b9) >>> 0);
+  const usedStar = new Set();
+  const usedDomain = new Set();
+  const ordinal = (n) => CN_NUM[Math.min(n, 10)] ?? n;
+  const pickTranslit = () => `${rng.pick(TR_START)}${rng.pick(TR_TAIL)}`;
+  const cnStar = (suffixPool) => `${naming.prefix}${rng.pick(NAME_PREFIX)}${rng.pick(suffixPool)}`;
+  const cnDomain = () => `${naming.prefix}${rng.pick(NAME_PREFIX)}${rng.pick(DOMAIN_SUFFIX)}星域`;
+  function makeStar(type) {
+    const suffixPool = NAME_SUFFIX_BY_TYPE[type] ?? NAME_SUFFIX_BY_TYPE.default;
+    let name = naming.style === 'translit' ? pickTranslit() : cnStar(suffixPool);
+    let n = 0;
+    while (usedStar.has(name)) {
+      n += 1;
+      name = `${naming.style === 'translit' ? pickTranslit() : cnStar(suffixPool)}${ordinal(n)}`;
+    }
+    usedStar.add(name);
+    return name;
+  }
+  const freshDomain = () => (naming.style === 'translit' ? `${pickTranslit()}星域` : cnDomain());
+  function makeDomain() {
+    let name = freshDomain();
+    // 撞名先重抽（池子够大），抽满还在撞就在“星域”前补序数 —— 星域名始终以“星域”结尾
+    for (let attempt = 0; attempt < 12 && usedDomain.has(name); attempt++) name = freshDomain();
+    if (usedDomain.has(name)) {
+      const stem = name.replace(/星域$/, '');
+      let n = 1;
+      while (usedDomain.has(`${stem}${ordinal(n)}星域`)) n += 1;
+      name = `${stem}${ordinal(n)}星域`;
+    }
+    usedDomain.add(name);
+    return name;
+  }
+  return { makeStar, makeDomain };
+}
+
 function pickWeighted(rng, pool) {
   let total = 0;
   for (const [, w] of pool) total += w;
@@ -604,7 +663,9 @@ function attemptGenerate(p) {
     if (best) capitalIds.add(best);
   }
   const articulation = articulationNodeIds(rawNodes.map((n) => n.id), lanes.pairs);
-  const usedNames = new Set();
+  // 命名：独立 nameRng（见 makeNamer 注释），撞名补序数一直补到不撞为止
+  const naming = resolveNaming(p);
+  const namer = makeNamer(naming, p.seed);
   const nodes = pts.map((pt, i) => {
     const id = pt.id;
     let type;
@@ -614,15 +675,7 @@ function attemptGenerate(p) {
       const r = rng.next();
       type = r < 0.12 ? 'station' : r < 0.16 ? 'gateway' : 'default';
     }
-    const suffixPool = NAME_SUFFIX_BY_TYPE[type] ?? NAME_SUFFIX_BY_TYPE.default;
-    let name = `${rng.pick(NAME_PREFIX)}${rng.pick(suffixPool)}`;
-    // 防重：撞了就补序数，**一直补到不撞为止**（原型只补一次，120 节点时实测会重名 9 个）
-    let ordinal = usedNames.size;
-    while (usedNames.has(name)) {
-      name = `${rng.pick(NAME_PREFIX)}${rng.pick(suffixPool)}${CN_NUM[Math.min(ordinal, 10)] ?? ordinal}`;
-      ordinal += 1;
-    }
-    usedNames.add(name);
+    const name = namer.makeStar(type);
     const cluster = grown.factionOf.get(id);
     return {
       id,
@@ -638,7 +691,7 @@ function attemptGenerate(p) {
   for (let c = 0; c < p.clusterCount; c++) {
     regions.push({
       id: `r${c + 1}`,
-      name: `第${CN_NUM[c + 1] ?? c + 1}星域`,
+      name: namer.makeDomain(),
       nodeIds: nodes.filter((n) => n.cluster === c).map((n) => n.id),
       color: regionColor(c),
     });
@@ -664,7 +717,7 @@ function attemptGenerate(p) {
       planetBodies.push({ systemId: n.id, name: `${n.name}${PLANET_ROMAN[k] || k + 1}`, planetClass });
     }
   }
-  return { nodes, edges: lanes.pairs, regions, params: p, starBodies, planetBodies };
+  return { nodes, edges: lanes.pairs, regions, params: { ...p, namingStyle: naming.style, namePrefix: naming.prefix }, starBodies, planetBodies };
 }
 
 /**
@@ -703,13 +756,19 @@ export function generateGalaxy(pIn) {
 // 七、转成司天的实体形状（star_domain / galaxy / hyperlane）
 // ────────────────────────────────────────────────────────────────────────────
 
+// 正式来源标记（2026-12-27）：生成器是正式产品路径，不再是“示例星系（测试）”。
+// 生成出来的节点带 `tags: ['generated', …]` 与 `generatedBy: 'galaxy-workshop'`；
+// 重生成只替换带这个标记的节点，手建 / 手改 / 锁定的一律不动（见 store.generateWorldGalaxy）。
+export const GENERATED_TAG = 'generated';
+export const GENERATED_BY = 'galaxy-workshop';
+
 /**
  * @param {object} gen `generateGalaxy()` 的返回
  * @param {{worldId?:string, idPrefix?:string, targetRadius?:number}} [opts]
  * @returns {{domains:Array, galaxies:Array, lanes:Array, summary:object}}
  */
 export function toSiTianEntities(gen, opts = {}) {
-  const prefix = opts.idPrefix || `sample_${gen.params.seed}`;
+  const prefix = opts.idPrefix || `gen_${gen.params.seed}`;
   const worldId = opts.worldId || null;
   const domainIdOf = new Map();
 
@@ -741,7 +800,8 @@ export function toSiTianEntities(gen, opts = {}) {
       coordinate: { x: Math.round(cx * 100) / 100, y: Math.round(cy * 100) / 100 },
       userMoved: true,
       factionColor: r.color,
-      tags: ['sample'],
+      tags: [GENERATED_TAG],
+      generatedBy: GENERATED_BY,
       sourcePath: '',
       draft: true,
     };
@@ -776,7 +836,8 @@ export function toSiTianEntities(gen, opts = {}) {
       parentId: clusterToDomain.get(cluster) ?? worldId,
       coordinate: { x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 },
       userMoved: true,
-      tags: ['sample', n.type],
+      tags: [GENERATED_TAG, n.type],
+      generatedBy: GENERATED_BY,
       sourcePath: '',
       draft: true,
     };
@@ -793,7 +854,8 @@ export function toSiTianEntities(gen, opts = {}) {
       layer: 'star',
       parentId: galaxyIdOf.get(s.systemId),
       starType: s.starType,
-      tags: ['sample'],
+      tags: [GENERATED_TAG],
+      generatedBy: GENERATED_BY,
       sourcePath: '',
       draft: true,
     };
@@ -809,7 +871,8 @@ export function toSiTianEntities(gen, opts = {}) {
       layer: 'planet',
       parentId: galaxyIdOf.get(pb.systemId),
       planetClass: pb.planetClass,
-      tags: ['sample', 'planet'],
+      tags: [GENERATED_TAG, 'planet'],
+      generatedBy: GENERATED_BY,
       sourcePath: '',
       draft: true,
     };
@@ -843,4 +906,16 @@ export function toSiTianEntities(gen, opts = {}) {
       metrics: gen.metrics,
     },
   };
+}
+
+/**
+ * 生成物节点的“生成槽位”键（2026-12-26 · 问卷 sitian-星系编辑器P1-20261226 · S1 选 B）：
+ *   …_d3 → 'd3'　…_g12 → 'g12'　…_st12 → 'st12'　…_p12_1 → 'p12_1'
+ * 重生成（replace）时新旧节点按这个键配对：同一个槽位 = 同一个生成位，手改字段搬过去。
+ * 不是生成物形状的 id 返回 null（普通节点不参与配对）。
+ */
+export function generatedSlotOfId(id) {
+  const m = /_(d|g|st|p)(\d+)(?:_(\d+))?$/.exec(String(id || ''));
+  if (!m) return null;
+  return m[1] + m[2] + (m[3] ? '_' + m[3] : '');
 }

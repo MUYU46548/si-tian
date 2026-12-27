@@ -121,13 +121,16 @@ async function main() {
   check('b3 重生成保留锁定：replace 保留 locked 及其子树（keptIds）', () => {
     const fs = require('fs');
     const gd = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'store', 'geodata.js'), 'utf8');
-    const i = gd.indexOf('function generateSampleGalaxy(');
-    const body = gd.slice(i, i + 5200);
+    const i = gd.indexOf('function generateWorldGalaxy(');
+    // 2026-12-26：函数体加了「重生成属性级合并」变长 → 按函数边界取整段（不再用固定字符窗）
+    const iEnd = gd.indexOf('\n  function ', i + 10);
+    const body = gd.slice(i, iEnd > i ? iEnd : i + 12000);
     assert(/n\.locked === true/.test(body), 'replace 没认 locked');
     assert(/keptIds\.has\(n\.parentId\)/.test(body), 'locked 的后代没跟着留（只留了 locked 自己）');
     assert(/keptIds\.has\(n\.id\)/.test(body), 'nextNodes 过滤没把 keptIds 放行');
     assert(/keptIds\.has\(h\.fromId\) && keptIds\.has\(h\.toId\)/.test(body), '锁定节点之间的 auto_ 航道没保留');
     assert(/keptLocked: keptIds\.size/.test(body), '返回值缺 keptLocked 回执');
+    assert(/mergedEdits/.test(body), '返回值缺 mergedEdits 回执（重生成属性级合并）');
     return 'ok';
   });
 

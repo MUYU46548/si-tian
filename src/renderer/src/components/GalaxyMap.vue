@@ -1,288 +1,269 @@
 <template>
   <div class="galaxy-map-container">
-    <div class="map-header">
-      <div class="header-left">
-        <div class="header-title-row">
-          <button class="back-btn" @click="$emit('back')" title="返回世界选择">← 返回</button>
-          <h2>{{ world?.name }} — 星域总览</h2>
+    <!-- 星图页（2026-12-27 收口）：只留浏览 / 编辑。顶栏 返回 / 标题 / 编辑地图 / 星图工坊 / 筛选；
+         编辑态横向工具条沿用区域图（AreaMap 的 edit-toolbar-wrap）样式。 -->
+    <div v-show="!workshopPageOpen" class="galaxy-main">
+      <div class="map-header">
+        <div class="header-left">
+          <button class="back-btn" @click="$emit('back')" title="返回世界选择"><Icon name="chevron-left" :size="14" /> 返回</button>
+          <h2 class="galaxy-title">{{ world?.name }}<span class="title-dot">·</span><span class="title-sub">星图</span></h2>
         </div>
-        <p class="hint">
-          <span v-if="!editMode">点击恒星进入 · 滚动缩放 · 拖拽空白处平移 · <b>“移动”工具下拖拽恒星或星域编辑坐标</b>（默认拖手模式防误触）</span>
-          <span v-else class="edit-hint">编辑模式：拖拽恒星间创建航道 · 右键航道可标阻断/删除 · 拖拽边界顶点编辑势力范围 · Shift+拖动框选后可批量旋转/镜像/松弛/改归属 · 点击空白取消</span>
-        </p>
-      </div>
-      <div class="header-actions">
-        <!-- 浏览态的两种拖拽语义（与 SystemView 同一形态）：默认拖手防误触，“移动”才改坐标。
-             这条 UI 以前根本不存在，而提示文案却写着"拖拽恒星编辑坐标"（骗人，见 §bug1）。 -->
-        <template v-if="!editMode">
+        <div class="header-actions">
           <button
-            :class="{ active: interactionMode === 'pan' }"
-            @click="interactionMode = 'pan'"
-            title="拖手模式：拖拽空白处平移，恒星只选中不移动（防误触）"
-          ><Icon name="hand" :size="14"/> 拖手</button>
+            class="hdr-btn hdr-edit"
+            data-testid="galaxy-edit-toggle"
+            :class="{ active: editMode }"
+            :title="editMode ? '完成编辑，回到浏览态' : '进入编辑：改归属 / 位置 / 增删 / 改名 / 航道 / 撤销'"
+            @click="toggleEditMode"
+          ><Icon :name="editMode ? 'check' : 'pencil'" :size="14" /> {{ editMode ? '完成编辑' : '编辑地图' }}</button>
           <button
-            :class="{ active: interactionMode === 'move' }"
-            @click="interactionMode = 'move'"
-            title="移动模式：拖拽恒星或星域调整坐标（位置会持久化；星域的恒星跟着走）"
-            data-testid="galaxy-move-tool"
-          ><Icon name="move" :size="14"/> 移动</button>
-        </template>
-        <select 
-          v-if="editMode"
-          v-model="nextHyperlaneType" 
-          class="hyperlane-type-select"
-          title="选择要创建的航道类型"
-        >
-          <option value="local">域内航道</option>
-          <option value="cross_domain">跨域航道</option>
-          <option value="hyperjump">超空间跳跃</option>
-          <option value="trade">贸易路线</option>
-        </select>
-        <!-- 2026-12-26 P1：编辑态独立撤销/重做（原来只能靠全局 Ctrl+Z / 顶栏） -->
-        <template v-if="editMode">
-          <button
-            data-testid="galaxy-undo"
-            :disabled="!store.canUndo"
-            :title="undoTitle"
-            @click="doUndo"
-          ><Icon name="undo" :size="14"/> 撤销</button>
-          <button
-            data-testid="galaxy-redo"
-            :disabled="!store.canRedo"
-            title="重做 (Ctrl+Y)"
-            @click="doRedo"
-          ><Icon name="redo" :size="14"/> 重做</button>
-        </template>
-        <button 
-          :class="{ active: filterPanelOpen }" 
-          @click="filterPanelOpen = !filterPanelOpen"
-          title="节点筛选"
-        ><Icon name="filter" :size="14"/> 筛选</button>
-        <button 
-          :class="{ active: editMode }" 
-          @click="toggleEditMode"
-        >
-          <template v-if="editMode"><Icon name="check" :size="14"/> 完成编辑</template><template v-else><Icon name="pencil" :size="14"/> 编辑地图</template>
-        </button>
-        <button
-          :class="{ active: workshopOpen }"
-          data-testid="galaxy-workshop-toggle"
-          title="星图生成器与星域归属：参数生成星图、看指标；编辑地图后可新建/移除星域、调整恒星归属"
-          @click="workshopOpen = !workshopOpen"
-        ><Icon name="settings" :size="14"/> 生成器</button>
-        <button 
-          v-if="editMode"
-          @click="createGalaxy"
-          title="在当前视图中心创建恒星"
-        >＋ 恒星</button>
-        <!-- 生成示例星系（2026-11-02；2026-11-03 用户定调）：**这是测试夹具，不是产品生成路径**。
-             用户原话：生成进当前世界；实在不行测试自己创一个世界（反正都是测试项目），
-             别固化成软件本身的生成逻辑，只用于临时测试。所以：
-               · 行为保持“追加进当前世界”（会和已造出的星域叠加 —— 已知、可接受）；
-               · 要干净样例就在测试里自建项目/世界，**不要把这一步写进世界的创建/生成流程**；
-               · 按钮名带“（测试）”，代码里一眼能看出它不该长在产品主线上。 -->
-        <button
-          data-testid="gen-sample-galaxy"
-          :disabled="store.isReadOnly"
-          :title="store.isReadOnly ? (store.readOnlyReason || '只读：未打开项目') : '测试用：按原型生成器造一份示例星系（4 星域 / 120 恒星 / 航道网；追加进当前世界，一次 Ctrl+Z 可整体撤回）'"
-          @click="generateSample"
-        ><Icon name="sparkles" :size="14"/> 示例星系（测试）</button>
-      </div>
-    </div>
-
-    <!-- 右键菜单 → U3 统一框架（ContextMenu 组件挂在 canvas-wrapper 内） -->
-
-    <!-- 节点筛选面板 -->
-    <div v-if="filterPanelOpen" class="filter-panel-galaxy">
-      <div class="filter-section">
-        <div class="filter-section-title">按层级显示</div>
-        <label v-for="layer in availableFilterLayers" :key="layer" class="filter-chip" :class="{ active: layerFilter.includes(layer) }">
-          <input type="checkbox" :value="layer" v-model="layerFilter" />
-          <span>{{ layerLabels[layer] || layer }}</span>
-        </label>
-      </div>
-      <div class="filter-section" v-if="availableFilterTags.length > 0">
-        <div class="filter-section-title">按标签显示</div>
-        <label v-for="tag in availableFilterTags" :key="tag" class="filter-chip" :class="{ active: tagFilter.includes(tag) }">
-          <input type="checkbox" :value="tag" v-model="tagFilter" />
-          <span>{{ tag }}</span>
-        </label>
-      </div>
-      <div class="filter-section">
-        <button class="filter-reset" @click="layerFilter = []; tagFilter = []">重置</button>
-      </div>
-    </div>
-    
-    <!-- 势力图例：色板改的是**星域自己的颜色**（落库到节点 factionColor），
-         所以键必须是 domain.id —— 老实现用 `domain.faction` 当键，真实库该值是 undefined，
-         于是所有星域共用一个键“undefined”：改一个色 = 改全部（见 §bug2）。 -->
-    <div class="faction-legend">
-      <span 
-        v-for="domain in domains" 
-        :key="domain.id"
-        class="legend-item"
-        :style="{ '--faction-color': resolveDomainColor(domain) }"
-      >
-        <input 
-          type="color" 
-          class="legend-color-picker"
-          :value="toHex6(resolveDomainColor(domain)) || '#6b5b95'"
-          @input="previewFactionColor(domain, $event.target.value)"
-          @change="commitFactionColor(domain, $event.target.value)"
-          @click.stop
-          title="点击修改势力颜色"
-        />
-        <span class="legend-dot"></span>
-        <!-- 势力名 = `faction` 字段的**唯一写入入口**（§faction 写入路径）。
-             它决定图例/画布/边界的默认配色（`getFactionColor` 按名字推色）：真实库原先**没有任何写入口**
-             → 所有星域都落在同一个默认色 #6b5b95，"势力区分"能力为零。 -->
-        <input
-          type="text"
-          class="legend-faction-input"
-          :value="domain.faction || ''"
-          placeholder="势力名"
-          title="所属势力（决定默认配色；留空 = 未归属）"
-          @change="commitFaction(domain, $event.target.value)"
-          @click.stop
-        />
-        {{ domain.name }}
-      </span>
-    </div>
-    
-    <div class="canvas-wrapper">
-      <canvas ref="canvas"></canvas>
-      <transition name="skeleton-fade"><canvas-skeleton v-if="!skeletonReady" /></transition>
-      <eagle-eye
-        :view-bounds="galaxyViewBounds"
-        :elements="galaxyEyeElements"
-        :world-bounds="galaxyWorldBounds"
-        @navigate="handleGalaxyEagleNavigate"
-      />
-      <zoom-controls :renderer="renderer" :on-fit-all="fitAllGalaxy" />
-      <context-menu :state="ctxMenu.state" @close="closeCtxMenu" />
-      <!-- 星图工坊（2026-12-26）：生成器参数 + 指标 + 星域归属编辑。
-           数据写口全部走 store（addNode / reparentNode / removeNode / generateSampleGalaxy），
-           都带 guardWrite + 一条 undo，这里不直接改节点。 -->
-      <div
-        v-if="workshopOpen"
-        class="galaxy-workshop"
-        data-testid="galaxy-workshop-panel"
-        @pointerdown.stop
-        @wheel.stop
-        @contextmenu.stop
-      >
-        <div class="workshop-head">
-          <span class="workshop-title">星图生成器</span>
-          <button type="button" class="workshop-mini" @click="applyGenPreset('A')">预设 A</button>
-          <button type="button" class="workshop-mini" @click="applyGenPreset('B')">预设 B</button>
-          <button type="button" class="workshop-mini" @click="applyGenPreset('C')">预设 C</button>
-        </div>
-        <label class="workshop-row">
-          <span>种子</span>
-          <input type="number" data-testid="gen-seed" v-model.number="genForm.seed" />
-          <button type="button" class="workshop-mini" @click="rollGenSeed">随机</button>
-        </label>
-        <label class="workshop-row"><span>恒星数</span><input type="number" min="1" max="2000" v-model.number="genForm.nodeCount" /></label>
-        <label class="workshop-row"><span>星域数</span><input type="number" min="1" :max="genForm.nodeCount" v-model.number="genForm.clusterCount" /></label>
-        <label class="workshop-row">
-          <span>形态</span>
-          <select v-model="genForm.shape">
-            <option value="spiral">旋涡</option>
-            <option value="disc">盘状</option>
-            <option value="ring">环带</option>
-          </select>
-        </label>
-        <label class="workshop-row" v-if="genForm.shape === 'spiral'"><span>旋臂数</span><input type="number" min="1" max="6" v-model.number="genForm.arms" /></label>
-        <label class="workshop-row">
-          <span>连接规则</span>
-          <select v-model="genForm.edgeRule">
-            <option value="knn">近邻</option>
-            <option value="degree">平面图</option>
-          </select>
-        </label>
-        <label class="workshop-row"><span>度上限</span><input type="number" min="1" max="32" v-model.number="genForm.edgeDegreeCap" /></label>
-        <label class="workshop-check"><input type="checkbox" v-model="genReplace" /> 替换已有示例星图（不勾 = 追加）</label>
-        <button
-          type="button"
-          class="workshop-primary"
-          data-testid="gen-run"
-          :disabled="store.isReadOnly"
-          @click="runGenerator"
-        >{{ store.isReadOnly ? '只读：打开项目后可生成' : '生成星图（一次撤销）' }}</button>
-        <div v-if="genLast" class="workshop-metrics" data-testid="gen-metrics">
-          {{ genLast.domains }} 星域 · {{ genLast.stars }} 恒星 · {{ genLast.planets || 0 }} 行星 · {{ genLast.lanes }} 航道
-          <br />重叠对 {{ genLast.metrics?.overlapPairs ?? '?' }} · 平均度 {{ fmtDeg(genLast.metrics?.avgDegree) }} · 最大度 {{ genLast.metrics?.maxDegree ?? '?' }} · 连通分量 {{ genLast.metrics?.components ?? '?' }}
-        </div>
-        <div class="workshop-section">星域（{{ domains.length }}）</div>
-        <template v-if="editMode">
-          <button
-            type="button"
-            class="workshop-mini wide"
-            data-testid="galaxy-add-domain"
-            :disabled="store.isReadOnly"
-            @click="createDomainHere"
-          >＋ 新星域（视图中心）</button>
-          <div class="workshop-domain-list">
-            <div v-for="d in domains" :key="d.id" class="workshop-domain-row">
-              <span class="workshop-swatch" :style="{ background: resolveDomainColor(d) }"></span>
-              <!-- 2026-12-26 P1：星域内联改名（原先只能去节点详情面板改）；change 才落库 = 一条 undo -->
-              <input
-                class="workshop-domain-name-input"
-                :value="d.name"
-                :disabled="store.isReadOnly"
-                title="直接改星域名称（回车或失焦生效）"
-                :data-testid="'galaxy-domain-rename-' + d.id"
-                @change="renameDomain(d, $event)"
-              />
-              <span class="workshop-domain-count">{{ domainStarCount(d.id) }}</span>
-              <button
-                type="button"
-                class="workshop-link"
-                :disabled="store.isReadOnly || domains.length <= 1"
-                @click="removeDomain(d)"
-              >移除</button>
+            class="hdr-btn"
+            data-testid="galaxy-workshop-toggle"
+            title="星图工坊：按参数生成一张星图底稿，看预览与指标（不改项目）"
+            @click="openWorkshopPage"
+          ><Icon name="sparkles" :size="14" /> 星图工坊</button>
+          <div class="hdr-filter">
+            <button
+              class="hdr-btn"
+              data-testid="galaxy-filter-toggle"
+              :class="{ active: filterPanelOpen }"
+              title="按层级 / 标签筛选要显示的节点"
+              @click="filterPanelOpen = !filterPanelOpen"
+            ><Icon name="filter" :size="14" /> 筛选</button>
+            <div v-if="filterPanelOpen" class="filter-panel-galaxy" @pointerdown.stop>
+              <div class="filter-section">
+                <div class="filter-section-title">按层级显示</div>
+                <label v-for="layer in availableFilterLayers" :key="layer" class="filter-chip" :class="{ active: layerFilter.includes(layer) }">
+                  <input type="checkbox" :value="layer" v-model="layerFilter" />
+                  <span>{{ layerLabels[layer] || layer }}</span>
+                </label>
+              </div>
+              <div class="filter-section" v-if="availableFilterTags.length > 0">
+                <div class="filter-section-title">按标签显示</div>
+                <label v-for="tag in availableFilterTags" :key="tag" class="filter-chip" :class="{ active: tagFilter.includes(tag) }">
+                  <input type="checkbox" :value="tag" v-model="tagFilter" />
+                  <span>{{ tag }}</span>
+                </label>
+              </div>
+              <div class="filter-section">
+                <button class="filter-reset" @click="layerFilter = []; tagFilter = []">重置</button>
+              </div>
             </div>
           </div>
-          <label v-if="selectedGalaxyForEdit" class="workshop-row">
-            <span>选中恒星归属</span>
+        </div>
+      </div>
+
+      <!-- 编辑工具栏（对齐 AreaMap 的 .edit-toolbar-wrap：横向一行，分组之间用竖线隔开） -->
+      <div v-if="editMode" class="edit-toolbar-wrap" data-testid="galaxy-edit-toolbar">
+        <div class="edit-toolbar">
+          <div class="toolbar-group" title="工具">
+            <button :class="{ active: interactionMode === 'pan' }" @click="interactionMode = 'pan'" title="拖手模式：拖拽空白处平移；要把恒星 / 星域改坐标，请在“移动”工具下拖拽（防误触）"><Icon name="hand" :size="13" /> 拖手</button>
+            <button
+              data-testid="galaxy-move-tool"
+              :class="{ active: interactionMode === 'move' }"
+              @click="interactionMode = 'move'"
+              title="移动：拖拽恒星或星域调整坐标（位置会持久化；星域的恒星跟着走）"
+            ><Icon name="move" :size="13" /> 移动</button>
+            <button
+              data-testid="galaxy-brush-toggle"
+              :class="{ active: brushOn }"
+              title="归属笔刷：选一个星域，按住拖划过恒星系即归到它（松手 = 一条撤销）"
+              @click="toggleBrush"
+            ><Icon name="brush" :size="13" /> 归属笔刷</button>
+            <select
+              v-if="brushOn"
+              v-model="brushTargetId"
+              class="toolbar-select"
+              data-testid="galaxy-brush-target"
+              title="涂到哪个星域"
+            >
+              <option value="">涂到…</option>
+              <option v-for="d in domains" :key="d.id" :value="d.id">{{ d.name }}</option>
+            </select>
+          </div>
+
+          <div class="toolbar-group" title="新建">
+            <button @click="createGalaxy" title="在当前视图中心创建一颗恒星"><Icon name="plus" :size="13" /> 恒星</button>
+            <button
+              data-testid="galaxy-add-domain"
+              :disabled="store.isReadOnly"
+              @click="createDomainHere"
+              title="在当前视图中心新建星域"
+            ><Icon name="plus" :size="13" /> 星域</button>
+          </div>
+
+          <div class="toolbar-group" title="新建航道的类型">
+            <span class="toolbar-label">航道</span>
+            <select v-model="nextHyperlaneType" class="toolbar-select hyperlane-type-select" title="选择要创建的航道类型">
+              <option value="local">域内航道</option>
+              <option value="cross_domain">跨域航道</option>
+              <option value="hyperjump">超空间跳跃</option>
+              <option value="trade">贸易路线</option>
+            </select>
+          </div>
+
+          <div class="toolbar-group" v-if="selectedGalaxyForEdit" title="选中恒星归属">
+            <span class="toolbar-label">归属</span>
             <select
               :value="selectedGalaxyForEdit.domainId || ''"
+              class="toolbar-select"
               data-testid="galaxy-reassign-domain"
               :disabled="store.isReadOnly"
               @change="reassignSelectedGalaxy($event.target.value)"
             >
               <option v-for="d in domains" :key="d.id" :value="d.id">{{ d.name }}</option>
             </select>
-          </label>
-          <div v-else class="workshop-note">点选一颗恒星后可改它的所属星域（拖动仍改坐标）。</div>
-          <!-- 2026-12-26 P1 批量操作：Shift+拖动框选 ≥2 颗恒星后出现（旋转 / 镜像 / 间距松弛 / 批量归属） -->
-          <template v-if="selectedGalaxyNodes.length >= 2">
-            <div class="workshop-section">批量操作（已选 {{ selectedGalaxyNodes.length }} 颗）</div>
-            <div class="workshop-batch" data-testid="galaxy-batch-ops">
-              <button type="button" class="workshop-mini" data-testid="batch-rotate-90" @click="rotateSelection(90)">旋转 90°</button>
-              <button type="button" class="workshop-mini" @click="rotateSelection(-90)">旋转 -90°</button>
-              <button type="button" class="workshop-mini" data-testid="batch-mirror-x" @click="mirrorSelection('x')">左右镜像</button>
-              <button type="button" class="workshop-mini" @click="mirrorSelection('y')">上下镜像</button>
-              <button type="button" class="workshop-mini" data-testid="batch-relax" title="把彼此距离 < 90 世界单位的恒星推开（质心不变）" @click="relaxSelection()">间距松弛</button>
-            </div>
-            <label class="workshop-row">
-              <span>批量归属</span>
-              <select data-testid="galaxy-batch-reassign" :disabled="store.isReadOnly" @change="reassignSelection($event)">
-                <option value="">改到…</option>
-                <option v-for="d in domains" :key="d.id" :value="d.id">{{ d.name }}</option>
-              </select>
-            </label>
-          </template>
-        </template>
-        <div v-else class="workshop-note">切换到“编辑地图”后可新建/移除星域、调整恒星归属。</div>
+          </div>
+
+          <div class="toolbar-group" v-if="selectedGalaxyNodes.length >= 2" data-testid="galaxy-batch-ops" title="批量操作（Shift 拖动框选）">
+            <span class="toolbar-label">已选 {{ selectedGalaxyNodes.length }} 颗</span>
+            <button data-testid="batch-rotate-90" @click="rotateSelection(90)">旋转 90°</button>
+            <button @click="rotateSelection(-90)">旋转 -90°</button>
+            <button data-testid="batch-mirror-x" @click="mirrorSelection('x')">左右镜像</button>
+            <button @click="mirrorSelection('y')">上下镜像</button>
+            <button data-testid="batch-relax" title="把彼此距离 < 90 世界单位的恒星推开（质心不变）" @click="relaxSelection()">间距松弛</button>
+            <select data-testid="galaxy-batch-reassign" class="toolbar-select" :disabled="store.isReadOnly" @change="reassignSelection($event)">
+              <option value="">批量归属…</option>
+              <option v-for="d in domains" :key="d.id" :value="d.id">{{ d.name }}</option>
+            </select>
+          </div>
+
+          <div class="toolbar-group" title="撤销 / 重做">
+            <button data-testid="galaxy-undo" :disabled="!store.canUndo" :title="undoTitle" @click="doUndo"><Icon name="undo" :size="13" /> 撤销</button>
+            <button data-testid="galaxy-redo" :disabled="!store.canRedo" title="重做 (Ctrl+Y)" @click="doRedo"><Icon name="redo" :size="13" /> 重做</button>
+          </div>
+
+          <div class="toolbar-group">
+            <button
+              data-testid="galaxy-domain-list-toggle"
+              :class="{ active: domainListOpen }"
+              title="星域列表：改名 / 颜色 / 移除"
+              @click="domainListOpen = !domainListOpen"
+            ><Icon name="layers" :size="13" /> 星域（{{ domains.length }}）</button>
+          </div>
+        </div>
+
+        <!-- 星域列表（内联改名 / 颜色 / 数量 / 移除）：从工具条“星域（N）”展开 -->
+        <div v-if="domainListOpen" class="domain-list-panel" data-testid="galaxy-domain-list" @pointerdown.stop>
+          <div class="domain-list-head">
+            <span>星域（{{ domains.length }}）</span>
+            <span class="domain-list-note">改名 / 颜色 / 移除</span>
+          </div>
+          <div v-for="d in domains" :key="d.id" class="domain-row">
+            <input
+              type="color"
+              class="domain-color"
+              :value="toHex6(resolveDomainColor(d)) || '#6b5b95'"
+              title="改星域颜色（一条撤销）"
+              @input="previewFactionColor(d, $event.target.value)"
+              @change="commitFactionColor(d, $event.target.value)"
+            />
+            <input
+              class="domain-name-input"
+              :value="d.name"
+              :disabled="store.isReadOnly"
+              title="直接改星域名称（回车或失焦生效）"
+              :data-testid="'galaxy-domain-rename-' + d.id"
+              @change="renameDomain(d, $event)"
+            />
+            <span class="domain-count" title="该星域的恒星系数">{{ domainStarCount(d.id) }}</span>
+            <button
+              type="button"
+              class="domain-remove"
+              :disabled="store.isReadOnly || domains.length <= 1"
+              @click="removeDomain(d)"
+            >移除</button>
+          </div>
+          <p v-if="!domains.length" class="domain-list-note">还没有星域：点工具条里的“＋ 星域”。</p>
+        </div>
+      </div>
+
+      <div class="canvas-wrapper">
+        <canvas ref="canvas"></canvas>
+        <transition name="skeleton-fade"><canvas-skeleton v-if="!skeletonReady" /></transition>
+        <eagle-eye
+          :view-bounds="galaxyViewBounds"
+          :elements="galaxyEyeElements"
+          :world-bounds="galaxyWorldBounds"
+          @navigate="handleGalaxyEagleNavigate"
+        />
+        <zoom-controls :renderer="renderer" :on-fit-all="fitAllGalaxy" />
+        <context-menu :state="ctxMenu.state" @close="closeCtxMenu" />
+
+        <!-- 势力图例（浮在画布左下角）：色板改的是**星域自己的颜色**（落库到节点 factionColor），
+             所以键必须是 domain.id —— 老实现用 `domain.faction` 当键 → 所有星域共用一个键“undefined”：
+             改一个色 = 改全部（见 §bug2）。势力名 = `faction` 字段的唯一写入入口（§faction 写入路径）。 -->
+        <div v-if="domains.length" class="faction-legend" data-testid="galaxy-legend">
+          <span
+            v-for="domain in domains"
+            :key="domain.id"
+            class="legend-item"
+            :style="{ '--faction-color': resolveDomainColor(domain) }"
+          >
+            <span v-if="!editMode" class="legend-dot"></span>
+            <template v-if="editMode">
+              <input
+                type="color"
+                class="legend-color-picker"
+                :value="toHex6(resolveDomainColor(domain)) || '#6b5b95'"
+                @input="previewFactionColor(domain, $event.target.value)"
+                @change="commitFactionColor(domain, $event.target.value)"
+                @click.stop
+                title="点击修改星域颜色"
+              />
+              <span class="legend-name">{{ domain.name }}</span>
+              <input
+                type="text"
+                class="legend-faction-input"
+                :value="domain.faction || ''"
+                placeholder="势力名"
+                title="所属势力（决定默认配色；留空 = 未归属）"
+                @change="commitFaction(domain, $event.target.value)"
+                @click.stop
+              />
+            </template>
+            <template v-else>
+              <span class="legend-name">{{ domain.name }}</span>
+              <span v-if="domain.faction" class="legend-faction-text">{{ domain.faction }}</span>
+            </template>
+          </span>
+        </div>
+
+        <!-- 空世界空态：有文案 + 两条入口（去星图工坊 / 手动开始） -->
+        <div v-if="isEmptyWorld && !editMode" class="galaxy-empty" data-testid="galaxy-empty-state">
+          <div class="galaxy-empty-kicker">星图</div>
+          <h3 class="galaxy-empty-title">这片世界还没有星图</h3>
+          <p class="galaxy-empty-text">可以从星图工坊按参数生成一张底稿，再在图上少量手改；也可以自己从零画。</p>
+          <div class="galaxy-empty-actions">
+            <button type="button" class="empty-primary" data-testid="galaxy-empty-workshop" @click="openWorkshopPage">
+              <Icon name="sparkles" :size="14" /> 去星图工坊
+            </button>
+            <button type="button" class="empty-ghost" data-testid="galaxy-empty-manual" @click="startManualDrawing">
+              手动开始
+            </button>
+          </div>
+        </div>
+        <div v-if="isEmptyWorld && editMode" class="galaxy-empty-hint" data-testid="galaxy-empty-edit-hint">
+          空白世界：用工具条里的“＋ 星域”放第一块星域，再“＋ 恒星”加恒星系；也可以回星图工坊生成。
+        </div>
       </div>
     </div>
+
+    <!-- 星图工坊：独立页（参数 + 同源大预览 + 指标；预览只在内存里算，不写 store / 不进撤销） -->
+    <galaxy-workshop
+      v-if="workshopPageOpen"
+      :world="world"
+      :read-only="store.isReadOnly"
+      :read-only-reason="store.readOnlyReason || ''"
+      @close="closeWorkshopPage"
+      @applied="onWorkshopApplied"
+    />
   </div>
 </template>
 
 <script setup>
 import Icon from './Icon.vue';
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { useGeodataStore } from '../store/geodata';
 import { useLayersStore } from '../store/layers';
 // 叙事状态淡化（2026-09-24）：已毁灭/荒废/封印/失联的实体在画布上降视觉权重
@@ -303,7 +284,6 @@ import { paintDomainBorders, domainLabelBox, DOMAIN_LABEL_MAX_LOD } from '../gal
 import { distanceToLoop } from '../galaxy/territory';
 import { paintStar, starTypeBySystemMap } from '../galaxy/starArt';
 import { paintStarIcons } from '../galaxy/starIcons';
-import { presetParams as galaxyGenPreset } from '../galaxy/generator';
 import { rotatePoints, mirrorPoints, relaxPoints } from '../utils/galaxyBatchOps';
 import { FLEET_KINDS } from '../store/geodataModules/spaceEditing';
 import { collectStarLabels, cullStarLabels, paintStarLabels, labelLodFor } from '../galaxy/labels';
@@ -315,6 +295,7 @@ import CanvasSkeleton from './CanvasSkeleton.vue';
 import EagleEye from './EagleEye.vue';
 import ZoomControls from './ZoomControls.vue';
 import ContextMenu from './ContextMenu.vue';
+import GalaxyWorkshop from './GalaxyWorkshop.vue';
 
 const props = defineProps({
   world: { type: Object, default: null },
@@ -328,6 +309,8 @@ const store = useGeodataStore();
 const layers = useLayersStore();
 // 星域色块的浓度按主题分档（深底要更亮才看得出领土，浅底要更淡才不糊）
 const { currentTheme } = useTheme();
+
+// 2026-12-27 观感方向已由用户签字选定：① 深空群星（另一方向与地址栏方向开关已删）。
 
 const canvas = ref(null);
 // U4: 骨架屏显隐——首帧渲染后淡出
@@ -362,7 +345,7 @@ function openContextMenu(wx, wy, target) {
   }
   if (target?.type === 'galaxy' || target?.type === 'domain') {
     // 2026-12-26 P1：把 `node.locked` 接进右键（原先只防拖动、且只有节点详情面板能切）；
-    // 现在同时防重生成（generateSampleGalaxy 的 replace 会保留 locked 节点及其子树）。
+    // 现在同时防重生成（generateWorldGalaxy 的 replace 会保留 locked 节点及其子树）。
     const raw = (store.nodes || []).find(n => n.id === target.node.id);
     const lockedNow = !!(raw && raw.locked);
     items.push({
@@ -404,7 +387,7 @@ function ctxDeleteNode() {
   closeCtxMenu();
 }
 
-// 2026-12-26 P1：锁定/解锁节点（走 store.toggleNodeLock；locked 同时被 generateSampleGalaxy replace 认）
+// 2026-12-26 P1：锁定/解锁节点（走 store.toggleNodeLock；locked 同时被 generateWorldGalaxy replace 认）
 function ctxToggleNodeLock() {
   const node = ctxTarget.value?.node;
   if (node) {
@@ -479,17 +462,44 @@ const editMode = ref(false);
 // 与 SystemView / SystemDetailView 同一套语义（那两处早就有，只有这里漏了 ——
 // 而提示文案却一直写着"拖拽恒星编辑坐标"，属"文案承诺了不存在的能力"）。
 const interactionMode = ref('pan');
+
+// ===== 2026-12-26 P1-A · 星域笔刷涂成员（问卷 sitian-星系编辑器P1-20261226 · S2 选 A）=====
+// 选一个目标星域 → 在星域图上按住拖，划过的恒星系归到它（松手 = 一条 undo，走 store.reparentNodesBatch）
+const brushOn = ref(false);
+const brushTargetId = ref('');
+let isBrushing = false;
+let brushIds = new Set();
+const BRUSH_RADIUS_PX = 18;   // 笔刷半径（屏幕像素 → 世界半径 = px / scale）
+function brushAddAt(wx, wy) {
+  const scale = renderer.viewTransform.scale || 1;
+  const r = BRUSH_RADIUS_PX / scale;
+  let added = false;
+  for (const g of galaxyNodes.value) {
+    if (brushIds.has(g.id)) continue;
+    if (Math.hypot(g.x - wx, g.y - wy) <= r) { brushIds.add(g.id); added = true; }
+  }
+  return added;
+}
+function toggleBrush() {
+  brushOn.value = !brushOn.value;
+  isBrushing = false;
+  brushIds = new Set();
+  if (brushOn.value && !brushTargetId.value && props.domains.length) brushTargetId.value = props.domains[0].id;
+  setStatus(brushOn.value
+    ? '归属笔刷：先在“涂到…”选目标星域，再按住拖 —— 划过的恒星系归到它（松手一条 undo）'
+    : '已退出归属笔刷', 'info');
+  renderer.requestRender();
+}
 let dragSourceNode = null;
 let dragMousePos = { x: 0, y: 0 };
 let hoveredHyperlane = null;
 let targetNode = null;
 const nextHyperlaneType = ref('local');
 const filterPanelOpen = ref(false);
-// ===== 星图工坊（2026-12-26）：生成器参数 + 指标 + 星域归属 =====
-const workshopOpen = ref(false);
-const genReplace = ref(true);
-const genForm = ref({ ...galaxyGenPreset('A') });
-const genLast = ref(null);
+// ===== 星图工坊页（2026-12-27）：独立页（参数 + 同源预览 + 指标），不再在画布上浮 248px 生成器面板 =====
+const workshopPageOpen = ref(false);
+/** 编辑态“星域（N）”展开的星域列表（改名 / 颜色 / 移除） */
+const domainListOpen = ref(false);
 const layerFilter = ref([]);
 const tagFilter = ref([]);
 const factionColorOverrides = ref({});
@@ -662,7 +672,7 @@ function hitTest(wx, wy) {
     if (dx * dx + dy * dy < 16 * 16) return { type: 'galaxy', node: galaxy };
   }
   
-  // 星域名称标签命中（非编辑模式）→ 点击进入域内总览
+  // 星域名称标签命中（非编辑模式）→ 点击在星域地图上聚焦该星域（2026-12-26 起域内 2D 已删）
   // 2026-12-26：命中框走共享 `domainLabelBox`（与画出来的徽标+白字同口径）；近景不画星域名也不可点。
   if (!editMode.value) {
     const scale = renderer.getViewTransform().scale;
@@ -1146,7 +1156,7 @@ function drawGalaxyNodes(ctx, lod) {
       fleetColor: fleetColorOf(fleetRec),
       starType: starTypeBySystem.get(galaxy.id) || '',
       hovered: hoveredId === galaxy.id,
-      selected: selectedNodeIds.value.has(galaxy.id),
+      selected: selectedNodeIds.value.has(galaxy.id) || brushIds.has(galaxy.id),
       fade,
     };
     paintStar(ctx, star, { scale, lod, time: animationTime, exportMode: false });
@@ -1354,6 +1364,11 @@ const renderer = useCanvasRenderer(canvas, {
         canvas.value.style.cursor = 'grab';
       }
     }
+    // 编辑态移动工具下：可拖的恒星 / 星域显示 move 光标
+    if (editMode.value && interactionMode.value === 'move' && canvas.value
+      && (hit?.type === 'galaxy' || hit?.type === 'domain' || hit?.type === 'domain-label')) {
+      canvas.value.style.cursor = 'move';
+    }
 
     if (hit?.type === 'boundary-vertex') {
       hoveredBoundaryVertex.value = { domainId: hit.border.domainId, vertexIndex: hit.vertexIndex };
@@ -1367,6 +1382,16 @@ const renderer = useCanvasRenderer(canvas, {
     
     // panTry=true：pan 模式的顶点试探，本组件无顶点拖拽，直接允许平移
     if (panTry) return true;
+    
+    // 2026-12-26 P1-A · 归属笔刷：按住拖，划过的恒星系归到目标星域（松手一条 undo）
+    if (brushOn.value) {
+      if (!brushTargetId.value) { setStatus('归属笔刷：先在“涂到…”选一个目标星域', 'warn'); return true; }
+      isBrushing = true;
+      brushIds = new Set();
+      brushAddAt(wx, wy);
+      renderer.requestRender();
+      return false;
+    }
     
     // 控制点拖拽（最高优先级）
     if (editMode.value) {
@@ -1421,15 +1446,21 @@ const renderer = useCanvasRenderer(canvas, {
       return false;
     }
     
+    const isDomainHandle = hit.type === 'domain' || hit.type === 'domain-label';
+    const moveTool = interactionMode.value === 'move';
     if (editMode.value) {
-      if (hit.type === 'galaxy') {
-        dragSourceNode = hit.node;
-        dragMousePos = { x: wx, y: wy };
-        return false;
+      // 2026-12-27：编辑态工具条上的“拖手 / 移动 / 归属笔刷”各有其职 ——
+      //   移动工具下拖恒星 / 星域 = 改坐标（与浏览态同一段路径）；拖手模式保持编辑态原语义（拖星到星 = 建航道）。
+      if (!(moveTool && (hit.type === 'galaxy' || isDomainHandle))) {
+        if (hit.type === 'galaxy') {
+          dragSourceNode = hit.node;
+          dragMousePos = { x: wx, y: wy };
+          return false;
+        }
+        return true;
       }
-      return true;
     } else {
-      // 浏览态：先按旧语义选中（防误触），是否**移动**由工具决定。
+      // 浏览态：先按旧语义选中（防误触），是否**移动**由工具决定（浏览态没有工具条 → 拖动归画布平移）。
       if (hit.type === 'galaxy' || hit.type === 'domain') {
         if (!selectedNodeIds.value.has(hit.node.id)) {
           selectedNodeIds.value.clear();
@@ -1437,33 +1468,37 @@ const renderer = useCanvasRenderer(canvas, {
         }
         emit('select-node', hit.node);
       }
-      if (interactionMode.value === 'pan') return true;   // 拖手模式：本次拖动仍归画布平移
-      // “移动”工具（§bug1 的接通）：拖恒星 / 星域 = 改坐标。
-      // ✅ 星域**现在也能拖**了（§bug3 落地）：拖动写 `coordinate` 并在松手时置 `userMoved`，
-      //    布局从此认它；星域的**恒星**由 `applyStableLayout` 按父星域位置重算（未手动摆过的会跟着走）。
-      // ⚠️ 浏览态下"星域的手柄"是它中心的**名称标签**（`domain-label`），编辑态才是 `domain`（多边形命中）——
-      //    两个都要接，否则鼠标落在域中心时拖动会走成平移。
-      const isDomainHandle = hit.type === 'domain' || hit.type === 'domain-label';
-      if (hit.type !== 'galaxy' && !isDomainHandle) return true;
-      if (!hit.node.coordinate || !Number.isFinite(hit.node.coordinate.x)) {
-        setStatus('这个节点还没有坐标，先“编辑地图”里点一次“完成编辑”让它落到布局上', 'info');
-        return true;
-      }
-      // 多选状态下的拖动 = 整批移动（一次 undo）—— 这也是 `isDraggingMultiple` 这条死分支的接活点
-      const ids = (selectedNodeIds.value.has(hit.node.id) && selectedNodeIds.value.size > 1)
-        ? [...selectedNodeIds.value] : [hit.node.id];
-      if (ids.length > 1) {
-        store.beginMultiNodePositionCapture(ids);
-        isDraggingMultiple = true;
-      } else {
-        store.beginNodePositionCapture(hit.node.id);
-      }
-      if (isDomainHandle) draggingDomainId = hit.node.id;
-      dragMultipleStart = { x: wx, y: wy };
-      return { mode: 'node', nodeId: hit.node.id };
+      if (!moveTool) return true;   // 拖手模式：本次拖动仍归画布平移
     }
+    // “移动”工具（§bug1 的接通）：拖恒星 / 星域 = 改坐标。
+    // ✅ 星域**现在也能拖**了（§bug3 落地）：拖动写 `coordinate` 并在松手时置 `userMoved`，
+    //    布局从此认它；星域的**恒星**由 `applyStableLayout` 按父星域位置重算（未手动摆过的会跟着走）。
+    // 星域手柄：浏览态是中心名称标签（`domain-label`），编辑态是多边形命中（`domain`）—— 两个都接。
+    if (hit.type !== 'galaxy' && !isDomainHandle) return true;
+    if (!hit.node.coordinate || !Number.isFinite(hit.node.coordinate.x)) {
+      setStatus('这个节点还没有坐标，先“编辑地图”里点一次“完成编辑”让它落到布局上', 'info');
+      return true;
+    }
+    // 多选状态下的拖动 = 整批移动（一次 undo）—— 这也是 `isDraggingMultiple` 这条死分支的接活点
+    const ids = (selectedNodeIds.value.has(hit.node.id) && selectedNodeIds.value.size > 1)
+      ? [...selectedNodeIds.value] : [hit.node.id];
+    if (ids.length > 1) {
+      store.beginMultiNodePositionCapture(ids);
+      isDraggingMultiple = true;
+    } else {
+      store.beginNodePositionCapture(hit.node.id);
+    }
+    if (isDomainHandle) draggingDomainId = hit.node.id;
+    dragMultipleStart = { x: wx, y: wy };
+    return { mode: 'node', nodeId: hit.node.id };
   },
   onDragMove: (wx, wy, dragInfo) => {
+    // 2026-12-26 P1-A · 归属笔刷：沿着拖动路径把划过的恒星收进本次笔刷
+    if (isBrushing) {
+      brushAddAt(wx, wy);
+      renderer.requestRender();
+      return;
+    }
     // 星域边界顶点拖拽（最高优先级：拖住锚点时其他拖拽逻辑全部短路）
     if (editingBoundary.value) {
       const points = store.domainBorderOverrides[editingBoundary.value.domainId];
@@ -1547,6 +1582,24 @@ const renderer = useCanvasRenderer(canvas, {
     }
   },
   onDragEnd: (wx, wy, dragInfo) => {
+    // 2026-12-26 P1-A · 归属笔刷收笔：划过的恒星系一次性归到目标星域（一条 undo）
+    if (isBrushing) {
+      isBrushing = false;
+      const ids = [...brushIds];
+      brushIds = new Set();
+      renderer.requestRender();
+      if (!ids.length) return;
+      const targetId = brushTargetId.value;
+      const res = store.reparentNodesBatch(ids, targetId);
+      if (res && res.ok) {
+        const d = props.domains.find(x => x.id === targetId);
+        emit('dirty', true);
+        setStatus(`归属笔刷：${res.moved} 颗恒星归到“${d ? d.name : '目标星域'}” —— Ctrl+Z 可撤回`, 'info');
+      } else if (res) {
+        setStatus(res.reason || '笔刷没有改动任何恒星', 'warn');
+      }
+      return;
+    }
     // 拖动期预览开关先清掉：此后布局一律以 `userMoved`（由 endNodePositionCapture 写入）为准
     draggingDomainId = null;
     // 星域边界顶点拖拽结束：提交 override 并标记脏
@@ -1656,8 +1709,12 @@ const renderer = useCanvasRenderer(canvas, {
     if (hit?.type === 'galaxy') {
       emit('enter-system', hit.node);
     } else if (hit?.type === 'domain-label') {
-      // 点击星域名称标签 → 进入域内恒星系总览
+      // 2026-12-26（问卷 sitian-域内2D-SystemView-20261226-v2 · S1 选 A）：域内 2D（SystemView）已删 →
+      // 点星域名称不再换屏，改为在星域地图上聚焦这个星域（放大看它的全部恒星系）；currentDomain 照旧记下
       emit('select', hit.node);
+      if (hit.node && hit.node.x != null && hit.node.y != null) {
+        renderer.focusOn(hit.node.x, hit.node.y, 1.2);
+      }
     } else if (hit?.type === 'boundary-vertex') {
       editingBoundary.value = { domainId: hit.border.domainId, vertexIndex: hit.vertexIndex };
     }
@@ -1797,6 +1854,8 @@ watch([() => props.galaxies, () => props.domains], () => {
 
 // 换世界 = 换一片天（背景种子按世界 id 派生）：不重绘的话新世界会顶着上一个世界的那片天。
 watch(() => props.world && props.world.id, () => {
+  workshopPageOpen.value = false;
+  domainListOpen.value = false;
   renderer.requestRender();
 });
 
@@ -1827,8 +1886,65 @@ function toggleEditMode() {
   hoveredHyperlane = null;
   editingBoundary.value = null;
   hoveredBoundaryVertex.value = null;
+  // 2026-12-26 P1-A：退出编辑时把归属笔刷一并收掉（笔刷只在编辑态用）
+  if (!editMode.value) {
+    brushOn.value = false; isBrushing = false; brushIds = new Set();
+    domainListOpen.value = false;
+  }
   if (canvas.value) canvas.value.style.cursor = 'default';
   renderer.requestRender();
+}
+
+// ===== 星图工坊页 / 空态入口（2026-12-27）=====
+// store.galaxies 是**全项目**的星系列表（不止当前世界）→ 空态只认挂在本世界 / 本世界星域下的星系
+const isEmptyWorld = computed(() => {
+  if ((props.domains || []).length > 0) return false;
+  const worldId = props.world && props.world.id;
+  const domainIds = new Set((props.domains || []).map(d => d.id));
+  return !(props.galaxies || []).some(g => g && (g.parentId === worldId || domainIds.has(g.parentId)));
+});
+
+function openWorkshopPage() {
+  filterPanelOpen.value = false;
+  domainListOpen.value = false;
+  workshopPageOpen.value = true;
+}
+
+function closeWorkshopPage() {
+  workshopPageOpen.value = false;
+  // 画布在 v-show 后台保持尺寸；回来时重排一次再重绘（防止隐藏期间 store 有变化）
+  applyStableLayout();
+  nextTick(() => renderer.requestRender());
+}
+
+/** 工坊“用这张 / 重新生成”成功落库后：关工坊页 → 进星图编辑态 → 重排取景 → 状态栏回执 */
+function onWorkshopApplied(res) {
+  workshopPageOpen.value = false;
+  domainListOpen.value = false;
+  if (!editMode.value) toggleEditMode();
+  applyStableLayout();
+  nextTick(() => {
+    applyStableLayout();
+    fitAllGalaxy();
+    renderer.requestRender();
+    if (!res) return;
+    const parts = [
+      `${res.replaced > 0 ? '已重新生成' : '已生成'}星图：${res.domains} 星域 / ${res.stars} 恒星 / ${res.planets} 行星 / ${res.lanes} 航道`,
+      res.mode === 'append' ? '追加到现有星图' : '',
+      res.keptLocked ? `保留锁定 ${res.keptLocked} 个节点` : '',
+      res.mergedEdits ? `带回 ${res.mergedEdits} 个节点的手改` : '',
+      '一条撤销可撤回',
+    ].filter(Boolean);
+    setStatus({ snap: parts.join(' · ') });
+  });
+}
+
+/** 空世界 →“手动开始”：进编辑态，用工具条的 ＋星域 / ＋恒星 从零画（不生成也能用） */
+function startManualDrawing() {
+  if (!editMode.value) toggleEditMode();
+  setStatus(store.isReadOnly
+    ? (store.readOnlyReason || '只读：打开项目后才能编辑星图')
+    : '手动开始：用工具条里的“＋ 星域”放第一块星域，再“＋ 恒星”加恒星系', store.isReadOnly ? 'warn' : 'info');
 }
 
 // ===== 创建恒星 =====
@@ -1870,69 +1986,6 @@ function createGalaxyAt(wx, wy) {
 function createGalaxy() {
   const vt = renderer.getViewTransform();
   createGalaxyAt(-vt.x / vt.scale, -vt.y / vt.scale);
-}
-
-/**
- * 生成示例星系（2026-11-02）：调 store 的唯一写口 `generateSampleGalaxy`（一条 undo），
- * 成功后重算布局 + 适应全图 + 重绘，并把回执写进状态栏（星域/恒星/航道/指标）。
- */
-function generateSample() {
-  const r = store.generateSampleGalaxy({ worldId: props.world?.id });
-  if (!r || r.ok === false) {
-    setStatus((r && r.message) || '生成失败：未知原因', 'warn');
-    return;
-  }
-  genLast.value = r;
-  applyStableLayout();
-  setTimeout(() => { try { fitAllGalaxy(); } catch (e) { /* 视图还没挂上就只重绘 */ } }, 0);
-  const m = r.metrics || {};
-  setStatus(
-    `已生成示例星系：${r.domains} 星域 / ${r.stars} 恒星 / ${r.planets || 0} 行星 / ${r.lanes} 条航道`
-    + `（跨域 ${r.crossDomainLanes}；重叠对 ${m.overlapPairs ?? '?'} · 最大度 ${m.maxDegree ?? '?'} · 分量 ${m.components ?? '?'}）`
-    + (r.keptLocked ? `（锁定保留 ${r.keptLocked} 个）` : '')
-    + ` —— 一次 Ctrl+Z 可整体撤回`,
-    'info',
-  );
-  renderer.requestRender();
-}
-
-// ===== 星图工坊动作（全部经 store 写口：带只读闸门 + undo）=====
-function fmtDeg(v) {
-  return Number.isFinite(v) ? v.toFixed(2) : '?';
-}
-
-function applyGenPreset(group) {
-  genForm.value = { ...galaxyGenPreset(group) };
-  setStatus(`已载入生成预设 ${group}`, 'info');
-}
-
-function rollGenSeed() {
-  // 只是给输入框一个随机初值；生成过程本身仍只用带种子的 mulberry32
-  genForm.value = { ...genForm.value, seed: Math.floor(Math.random() * 2147483647) };
-}
-
-function runGenerator() {
-  const r = store.generateSampleGalaxy({
-    worldId: props.world?.id,
-    params: { ...genForm.value },
-    replace: genReplace.value,
-  });
-  if (!r || r.ok === false) {
-    setStatus((r && r.message) || '生成失败：未知原因', 'warn');
-    return;
-  }
-  genLast.value = r;
-  applyStableLayout();
-  setTimeout(() => { try { fitAllGalaxy(); } catch (e) { /* 视图还没挂上就只重绘 */ } }, 0);
-  const m = r.metrics || {};
-  setStatus(
-    `已生成星图：${r.domains} 星域 / ${r.stars} 恒星 / ${r.planets || 0} 行星 / ${r.lanes} 条航道`
-    + `（重叠对 ${m.overlapPairs ?? '?'} · 最大度 ${m.maxDegree ?? '?'} · 分量 ${m.components ?? '?'}）`
-    + (r.keptLocked ? `（锁定保留 ${r.keptLocked} 个）` : '')
-    + ' —— 一次 Ctrl+Z 可整体撤回',
-    'info',
-  );
-  renderer.requestRender();
 }
 
 const selectedGalaxyForEdit = computed(() => {
@@ -2192,438 +2245,480 @@ defineExpose({ canvas, renderer });
 </script>
 
 <style scoped>
+/* ────────────────────────────────────────────────────────────────────────────
+   2026-12-27 星图页外壳：深空群星（用户 2026-12-27 签字选定；另一方向已删）
+   深空蓝黑 + 星光蓝点缀 + 玻璃浮层 + 圆角
+   ──────────────────────────────────────────────────────────────────────────── */
 .galaxy-map-container {
+  --gx-bg: #070b16;
+  --gx-chrome: #0a1020;
+  --gx-chrome-2: #0d1528;
+  --gx-line: rgba(116, 148, 210, 0.18);
+  --gx-line-strong: rgba(126, 160, 230, 0.4);
+  --gx-text: #e6eefb;
+  --gx-muted: #93a4bf;
+  --gx-btn-bg: rgba(22, 34, 60, 0.72);
+  --gx-btn-line: rgba(116, 148, 210, 0.26);
+  --gx-btn-hover: rgba(40, 60, 104, 0.85);
+  --gx-accent: #8ec5ff;
+  --gx-accent-soft: rgba(88, 166, 255, 0.16);
+  --gx-accent-line: rgba(88, 166, 255, 0.55);
+  --gx-primary-bg: #2f6fe0;
+  --gx-primary-text: #ffffff;
+  --gx-radius: 8px;
+  --gx-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--map-bg);
+  min-height: 0;
+  background: var(--gx-bg);
+  color: var(--gx-text);
+  font-size: 13px;
 }
 
-.map-header {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--map-header-border);
-  background: var(--map-header-bg);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
 
-.header-left {
+.galaxy-main {
   display: flex;
   flex-direction: column;
-  min-width: 0;
   flex: 1;
+  min-height: 0;
+  height: 100%;
 }
-.header-title-row {
+
+/* ===== 顶栏：返回 / 标题 / 编辑地图 / 星图工坊 / 筛选 ===== */
+.map-header {
+  flex: 0 0 50px;
+  min-height: 50px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 14px;
+  background: var(--gx-chrome);
+  border-bottom: 1px solid var(--gx-line);
 }
-.header-title-row h2 { margin-bottom: 0; }
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
 .back-btn {
-  padding: 3px 10px;
-  border: 1px solid var(--map-btn-border);
-  border-radius: var(--radius-sm);
-  background: var(--map-btn-bg);
-  color: var(--map-btn-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 8px 0 4px;
+  border: none;
+  border-radius: var(--gx-radius);
+  background: none;
+  color: var(--gx-muted);
+  font: inherit;
+  font-size: 13px;
   cursor: pointer;
-  font-size: 12px;
-  transition: all 0.2s;
+  white-space: nowrap;
 }
-.back-btn:hover { background: var(--map-btn-hover); }
+.back-btn:hover { color: var(--gx-text); background: var(--gx-btn-hover); }
+.back-btn:focus-visible { outline: 2px solid var(--gx-accent); outline-offset: 1px; }
+.galaxy-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--gx-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.title-dot { margin: 0 6px; color: var(--gx-muted); font-weight: 400; }
+.title-sub { font-weight: 400; color: var(--gx-muted); }
 
 .header-actions {
   display: flex;
-  gap: 8px;
   align-items: center;
-  flex-shrink: 0;
+  gap: 6px;
+  flex: 0 0 auto;
 }
-
-.hyperlane-type-select {
-  padding: 5px 10px;
-  border: 1px solid var(--map-btn-border);
-  border-radius: var(--radius-sm);
-  background: var(--map-btn-bg);
-  color: var(--map-btn-text);
-  cursor: pointer;
-  font-size: 12px;
-  outline: none;
-}
-
-.hyperlane-type-select:focus {
-  border-color: var(--map-accent-blue);
-}
-
-.header-actions button {
-  padding: 6px 14px;
-  border: 1px solid var(--map-btn-border);
-  border-radius: var(--radius-sm);
-  background: var(--map-btn-bg);
-  color: var(--map-btn-text);
-  cursor: pointer;
-  font-size: 12px;
+.hdr-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--gx-btn-line);
+  border-radius: var(--gx-radius);
+  background: var(--gx-btn-bg);
+  color: var(--gx-text);
+  font: inherit;
+  font-size: 13px;
   white-space: nowrap;
-  transition: all 0.2s;
-}
-
-.header-actions button:hover {
-  background: var(--map-btn-hover);
-}
-
-.header-actions button.active {
-  background: var(--map-accent-green-bg);
-  border-color: var(--map-accent-green-border);
-  color: var(--map-accent-green);
-}
-
-.map-header h2 {
-  font-size: 14px;
-  color: var(--map-text-heading);
-  margin-bottom: 4px;
-}
-
-.hint {
-  font-size: 11px;
-  color: var(--map-text-hint);
-}
-
-.edit-hint {
-  color: var(--map-accent-green);
-}
-
-/* 势力图例 */
-.faction-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  padding: 10px 16px;
-  background: var(--map-header-bg);
-  border-bottom: 1px solid var(--map-header-border);
-  font-size: 12px;
-  color: var(--map-btn-text);
-}
-
-.legend-item {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  text-shadow: 0 0 10px var(--faction-color);
-  font-weight: 500;
-}
-
-.legend-color-picker {
-  width: 14px;
-  height: 14px;
-  border: none;
-  border-radius: 50%;
   cursor: pointer;
-  padding: 0;
-  background: none;
-  -webkit-appearance: none;
-  appearance: none;
-  overflow: hidden;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
+.hdr-btn:hover { background: var(--gx-btn-hover); border-color: var(--gx-line-strong); }
+.hdr-btn.active { background: var(--gx-accent-soft); border-color: var(--gx-accent-line); color: var(--gx-accent); }
+.hdr-btn:focus-visible { outline: 2px solid var(--gx-accent); outline-offset: 1px; }
+.hdr-edit { font-weight: 600; }
+.hdr-edit {
+  border-color: var(--gx-accent-line);
+  color: var(--gx-accent);
+}
+.hdr-edit.active {
+  background: rgba(126, 224, 170, 0.12);
+  border-color: rgba(126, 224, 170, 0.5);
+  color: #8ef0b8;
+}
+.hdr-filter { position: relative; }
 
-.legend-color-picker::-webkit-color-swatch-wrapper {
-  padding: 0;
-}
-
-.legend-color-picker::-webkit-color-swatch {
-  border: none;
-  border-radius: 50%;
-}
-
-.legend-color-picker::-moz-color-swatch {
-  border: none;
-  border-radius: 50%;
-}
-
-.legend-dot {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--faction-color);
-  box-shadow: 0 0 10px var(--faction-color), 0 0 20px var(--faction-color);
-}
-
-/* 势力名输入（`faction` 的唯一写入入口）—— 窄、透明底，不抢图例的视觉 */
-.legend-faction-input {
-  width: 68px;
-  padding: 1px 4px;
-  font-size: 11px;
-  font-family: inherit;
-  color: var(--map-btn-text);
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 4px;
-}
-.legend-faction-input::placeholder {
-  color: rgba(255, 255, 255, 0.35);
-}
-.legend-faction-input:focus {
-  outline: none;
-  border-color: var(--faction-color);
-}
-
-/* ===== 星图工坊（生成器 + 星域归属）===== */
-.galaxy-workshop {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  z-index: 180;
-  width: 248px;
-  max-height: calc(100% - 24px);
-  overflow-y: auto;
-  padding: 10px 12px;
-  background: var(--map-header-bg);
-  border: 1px solid var(--map-header-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
-  font-size: 12px;
-  color: var(--map-btn-text);
-}
-.workshop-head {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-bottom: 8px;
-}
-.workshop-title {
-  flex: 1;
-  font-size: 12px;
-  font-weight: 600;
-}
-.workshop-mini {
-  padding: 2px 6px;
-  font-size: 11px;
-  color: var(--map-btn-text);
-  background: var(--map-btn-bg);
-  border: 1px solid var(--map-btn-border);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-.workshop-mini:hover { background: var(--map-btn-hover); }
-.workshop-mini:disabled, .workshop-link:disabled, .workshop-primary:disabled { opacity: 0.45; cursor: not-allowed; }
-.workshop-mini.wide { width: 100%; margin-bottom: 6px; padding: 4px 6px; }
-.workshop-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 4px 0;
-}
-.workshop-row > span {
-  flex: 0 0 52px;
-  font-size: 11px;
-  color: var(--map-text-hint);
-}
-.workshop-row input[type="number"],
-.workshop-row select {
-  flex: 1;
-  min-width: 0;
-  padding: 2px 4px;
-  font-size: 11px;
-  color: var(--map-btn-text);
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 4px;
-}
-.workshop-check {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 6px 0;
-  font-size: 11px;
-  color: var(--map-text-hint);
-  cursor: pointer;
-}
-.workshop-primary {
-  width: 100%;
-  padding: 6px;
-  margin-top: 2px;
-  font-size: 12px;
-  color: var(--map-btn-text);
-  background: rgba(88, 166, 255, 0.18);
-  border: 1px solid var(--map-accent-blue);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-.workshop-primary:hover:not(:disabled) { background: rgba(88, 166, 255, 0.3); }
-.workshop-metrics {
-  margin-top: 8px;
-  padding: 6px 8px;
-  font-size: 11px;
-  line-height: 1.5;
-  color: var(--map-text-hint);
-  background: rgba(255, 255, 255, 0.04);
-  border-radius: var(--radius-sm);
-}
-.workshop-section {
-  margin: 10px 0 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--map-header-border);
-  font-size: 11px;
-  color: var(--map-text-hint);
-  letter-spacing: 0.5px;
-}
-.workshop-domain-list { margin-bottom: 6px; }
-.workshop-domain-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 0;
-}
-.workshop-swatch {
-  width: 8px;
-  height: 8px;
-  flex: 0 0 8px;
-  border-radius: 50%;
-}
-.workshop-domain-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-}
-/* 2026-12-26 P1：星域内联改名输入框（与工坊其它输入同款，透明底不抢眼） */
-.workshop-domain-name-input {
-  flex: 1;
-  min-width: 0;
-  padding: 1px 4px;
-  font-size: 11px;
-  font-family: inherit;
-  color: var(--map-btn-text);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 4px;
-}
-.workshop-domain-name-input:hover,
-.workshop-domain-name-input:focus {
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.25);
-  outline: none;
-}
-/* 2026-12-26 P1：批量操作按钮组 */
-.workshop-batch {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 4px 0 6px;
-}
-.workshop-domain-count {
-  font-size: 11px;
-  color: var(--map-text-hint);
-}
-.workshop-link {
-  padding: 1px 5px;
-  font-size: 11px;
-  color: var(--map-text-hint);
-  background: none;
-  border: 1px solid var(--map-filter-border);
-  border-radius: 4px;
-  cursor: pointer;
-}
-.workshop-link:hover:not(:disabled) { color: #f07178; border-color: #f07178; }
-.workshop-note {
-  margin-top: 4px;
-  font-size: 11px;
-  line-height: 1.5;
-  color: var(--map-text-hint);
-}
-
+/* ===== 筛选面板（从筛选按钮向下展开）===== */
 .filter-panel-galaxy {
   position: absolute;
-  top: 100%;
+  top: calc(100% + 6px);
   right: 0;
-  margin-top: 8px;
-  background: var(--map-header-bg);
-  border: 1px solid var(--map-header-border);
-  border-radius: var(--radius-md);
-  padding: 12px;
+  z-index: 220;
   min-width: 220px;
-  z-index: 200;
-  box-shadow: var(--shadow-md);
-  max-height: 400px;
+  max-height: 360px;
   overflow-y: auto;
+  padding: 10px 12px;
+  background: var(--gx-chrome-2);
+  border: 1px solid var(--gx-line-strong);
+  border-radius: var(--gx-radius);
+  box-shadow: var(--gx-shadow);
+  color: var(--gx-text);
 }
-
-.filter-section {
-  margin-bottom: 12px;
-}
-
-.filter-section:last-child {
-  margin-bottom: 0;
-}
-
+.filter-section { margin-bottom: 10px; }
+.filter-section:last-child { margin-bottom: 0; }
 .filter-section-title {
-  font-size: 11px;
-  color: var(--map-text-hint);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--gx-muted);
 }
-
 .filter-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
-  margin: 3px;
-  border-radius: var(--radius-xl);
-  background: var(--map-btn-bg);
-  border: 1px solid var(--map-btn-border);
-  color: var(--map-btn-text);
-  font-size: 11px;
+  min-height: 28px;
+  padding: 2px 10px;
+  margin: 2px;
+  border-radius: 999px;
+  background: var(--gx-btn-bg);
+  border: 1px solid var(--gx-btn-line);
+  color: var(--gx-text);
+  font-size: 13px;
   cursor: pointer;
   user-select: none;
-  transition: all 0.15s;
 }
-
-.filter-chip:hover {
-  background: var(--map-btn-hover);
-}
-
-.filter-chip.active {
-  background: rgba(88, 166, 255, 0.2);
-  border-color: var(--map-accent-blue);
-  color: var(--map-accent-blue);
-}
-
-.filter-chip input {
-  display: none;
-}
-
+.filter-chip:hover { background: var(--gx-btn-hover); }
+.filter-chip.active { background: var(--gx-accent-soft); border-color: var(--gx-accent-line); color: var(--gx-accent); }
+.filter-chip input { display: none; }
 .filter-reset {
-  background: none;
-  border: 1px solid var(--map-filter-border);
-  color: var(--map-text-hint);
-  font-size: 11px;
-  padding: 4px 12px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
   width: 100%;
-  text-align: center;
-  transition: all 0.15s;
+  min-height: 28px;
+  background: none;
+  border: 1px solid var(--gx-btn-line);
+  border-radius: var(--gx-radius);
+  color: var(--gx-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
 }
+.filter-reset:hover { border-color: var(--gx-accent); color: var(--gx-accent); }
 
-.filter-reset:hover {
-  border-color: var(--map-accent-blue);
-  color: var(--map-accent-blue);
+/* ===== 编辑态横向工具条（对齐 AreaMap 的 .edit-toolbar-wrap / .toolbar-group）===== */
+.edit-toolbar-wrap {
+  position: relative;
+  flex: 0 0 auto;
+  padding: 5px 12px;
+  background: var(--gx-chrome);
+  border-bottom: 1px solid var(--gx-line);
+  overflow-x: auto;
 }
+.edit-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: max-content;
+}
+.toolbar-group { display: flex; align-items: center; gap: 4px; }
+.toolbar-group + .toolbar-group { padding-left: 10px; border-left: 1px solid var(--gx-line); }
+.toolbar-group button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--gx-btn-line);
+  border-radius: var(--gx-radius);
+  background: var(--gx-btn-bg);
+  color: var(--gx-text);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.toolbar-group button:hover:not(:disabled) { background: var(--gx-btn-hover); }
+.toolbar-group button.active {
+  background: var(--gx-accent-soft);
+  border-color: var(--gx-accent-line);
+  color: var(--gx-accent);
+}
+.toolbar-group button:disabled { opacity: 0.4; cursor: not-allowed; }
+.toolbar-group button:focus-visible,
+.toolbar-select:focus-visible { outline: 2px solid var(--gx-accent); outline-offset: 1px; }
+.toolbar-label { font-size: 12px; color: var(--gx-muted); white-space: nowrap; }
+.toolbar-select {
+  height: 28px;
+  padding: 0 4px;
+  border: 1px solid var(--gx-btn-line);
+  border-radius: var(--gx-radius);
+  background: var(--gx-btn-bg);
+  color: var(--gx-text);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+  cursor: pointer;
+}
+.toolbar-select:disabled { opacity: 0.45; cursor: not-allowed; }
 
+/* 编辑态“星域（N）”展开的星域列表（内联改名 / 颜色 / 数量 / 移除） */
+.domain-list-panel {
+  position: absolute;
+  left: 12px;
+  top: calc(100% + 4px);
+  z-index: 210;
+  width: 320px;
+  padding: 8px 10px;
+  background: var(--gx-chrome-2);
+  border: 1px solid var(--gx-line-strong);
+  border-radius: var(--gx-radius);
+  box-shadow: var(--gx-shadow);
+}
+.domain-list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--gx-text);
+}
+.domain-list-note { font-size: 12px; color: var(--gx-muted); }
+.domain-row { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.domain-color {
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+  flex: 0 0 28px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+  overflow: hidden;
+}
+.domain-color::-webkit-color-swatch-wrapper { padding: 0; }
+.domain-color::-webkit-color-swatch { border: none; border-radius: 50%; }
+.domain-name-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--gx-text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--gx-radius);
+}
+.domain-name-input:hover,
+.domain-name-input:focus { background: var(--gx-btn-hover); border-color: var(--gx-line-strong); outline: none; }
+.domain-count {
+  min-width: 24px;
+  text-align: right;
+  font-size: 12px;
+  color: var(--gx-muted);
+  font-variant-numeric: tabular-nums;
+}
+.domain-remove {
+  height: 28px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--gx-muted);
+  background: none;
+  border: 1px solid var(--gx-btn-line);
+  border-radius: var(--gx-radius);
+  cursor: pointer;
+}
+.domain-remove:hover:not(:disabled) { color: #f07178; border-color: #f07178; }
+.domain-remove:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* ===== 画布 ===== */
 .canvas-wrapper {
   flex: 1;
+  min-height: 0;
   position: relative;
   overflow: hidden;
 }
-
 canvas {
   display: block;
   width: 100%;
   height: 100%;
-  background: var(--map-bg);
+  background: var(--gx-bg);
 }
-/* ===== 右键菜单已迁移到统一 ContextMenu 组件（U3） ===== */
+
+/* ===== 势力图例（浮在画布左下角，不再占一整行）===== */
+.faction-legend {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  max-width: min(74%, 780px);
+  padding: 5px 12px;
+  border: 1px solid var(--gx-line);
+  border-radius: var(--gx-radius);
+  background: rgba(10, 16, 32, 0.82);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--gx-shadow);
+  font-size: 12px;
+  color: var(--gx-text);
+}
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  font-weight: 500;
+}
+.legend-color-picker {
+  width: 28px;
+  height: 28px;
+  padding: 7px;
+  flex: 0 0 28px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+  overflow: hidden;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.legend-color-picker::-webkit-color-swatch-wrapper { padding: 0; }
+.legend-color-picker::-webkit-color-swatch { border: none; border-radius: 50%; }
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--faction-color);
+  box-shadow: 0 0 8px var(--faction-color);
+}
+.legend-faction-input {
+  width: 72px;
+  height: 28px;
+  padding: 0 4px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--gx-text);
+  background: var(--gx-btn-bg);
+  border: 1px solid var(--gx-btn-line);
+  border-radius: 4px;
+}
+.legend-faction-input::placeholder { color: var(--gx-muted); opacity: 0.7; }
+.legend-faction-input:hover { border-color: var(--gx-line-strong); }
+.legend-faction-input:focus { outline: none; border-color: var(--gx-accent); }
+.legend-name { color: var(--gx-text); white-space: nowrap; }
+.legend-faction-text { color: var(--gx-muted); white-space: nowrap; }
+
+/* ===== 空世界空态：文案 + 两条入口 ===== */
+.galaxy-empty {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 30;
+  width: min(440px, calc(100% - 48px));
+  padding: 24px 28px 22px;
+  text-align: center;
+  background: rgba(10, 16, 32, 0.88);
+  border: 1px solid var(--gx-line-strong);
+  border-radius: var(--gx-radius);
+  box-shadow: var(--gx-shadow);
+  backdrop-filter: blur(10px);
+}
+.galaxy-empty-kicker {
+  margin-bottom: 8px;
+  font-size: 12px;
+  letter-spacing: 0.22em;
+  color: var(--gx-accent);
+}
+.galaxy-empty-title {
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--gx-text);
+}
+.galaxy-empty-text {
+  margin: 0 0 18px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--gx-muted);
+}
+.galaxy-empty-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.empty-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--gx-radius);
+  background: var(--gx-primary-bg);
+  color: var(--gx-primary-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.empty-primary:hover { filter: brightness(1.08); }
+.empty-primary:focus-visible,
+.empty-ghost:focus-visible { outline: 2px solid var(--gx-accent); outline-offset: 2px; }
+.empty-ghost {
+  height: 32px;
+  padding: 0 16px;
+  border: 1px solid var(--gx-line-strong);
+  border-radius: var(--gx-radius);
+  background: transparent;
+  color: var(--gx-text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.empty-ghost:hover { background: var(--gx-btn-hover); }
+.galaxy-empty-hint {
+  position: absolute;
+  left: 50%;
+  top: 14px;
+  transform: translateX(-50%);
+  z-index: 16;
+  max-width: calc(100% - 32px);
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--gx-muted);
+  background: rgba(10, 16, 32, 0.86);
+  border: 1px solid var(--gx-line);
+  border-radius: var(--gx-radius);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 </style>

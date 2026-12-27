@@ -213,7 +213,8 @@ JS_METRICS = """
 const el = document.querySelector('.galaxy-map-container');
 const st = el.__vueParentComponent.setupState;
 const c = st.canvas;
-const r = c.getBoundingClientRect();
+let r = c.getBoundingClientRect();
+const refreshRect = () => { r = c.getBoundingClientRect(); };
 const vt = st.renderer.viewTransform;
 const toScreen = (wx, wy) => [wx * vt.scale + vt.x + c.clientWidth / 2, wy * vt.scale + vt.y + c.clientHeight / 2];
 const evAt = (sx, sy, type, extra) => new MouseEvent(type, Object.assign({
@@ -221,6 +222,23 @@ const evAt = (sx, sy, type, extra) => new MouseEvent(type, Object.assign({
 const menuCount = () => document.querySelectorAll('.sitian-context-menu .menu-item:not(.menu-header)').length;
 const tick = () => new Promise(res => setTimeout(res, 0));
 const raf2 = () => new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+// 2026-12-27：星图页收口后，移动工具 / 图例色板 / 势力输入框都在编辑态（横向工具条）里
+const enterEdit = async () => {
+  if (st.editMode) return true;
+  const b = Array.from(el.querySelectorAll('button')).find(x => (x.textContent || '').includes('编辑地图'));
+  if (!b) return false;
+  b.click();
+  await tick(); await tick(); await raf2();
+  refreshRect();
+  return !!st.editMode;
+};
+const exitEdit = async () => {
+  if (!st.editMode) return;
+  const b = Array.from(el.querySelectorAll('button')).find(x => (x.textContent || '').includes('完成编辑'));
+  if (b) b.click();
+  await tick(); await tick(); await raf2();
+  refreshRect();
+};
 """
 
 
@@ -306,6 +324,7 @@ def run(cdp):
   const domains = (st.props && st.props.domains) || st.domainNodes || [];
   const domain = domains[0];
   if (!domain) return { fails: ['取不到星域（props.domains / domainNodes 都是空）'], keys: Object.keys(st).slice(0, 60) };
+  if (!(await enterEdit())) return { fails: ['进不了编辑模式（色板只在编辑态图例里）'] };
   const node = store.nodes.find(n => n.id === domain.id);
   const before = node ? node.factionColor : undefined;
   const pickers = document.querySelectorAll('.legend-color-picker');
@@ -352,6 +371,7 @@ def run(cdp):
   const nodeUndone = store.nodes.find(n => n.id === domain.id);
   const backOk = (nodeUndone ? nodeUndone.factionColor : undefined) === before;
   if (!backOk) fails.push(`一次 undo 没把颜色还原：${nodeUndone && nodeUndone.factionColor}（期望 ${before}）`);
+  await exitEdit();
   return { fails, diff, diffPreview, beforeColor: before === undefined ? '(空)' : before, midColor };
 """, 'f2 改色')
     if r2.get('fails'):
@@ -364,11 +384,7 @@ def run(cdp):
     r3 = _probe(cdp, """
   const fails = [];
   const store = document.querySelector('#app').__vue_app__._instance.setupState.store;
-  const editBtn = Array.from(el.querySelectorAll('button')).find(b => b.textContent.includes('编辑地图'));
-  if (!editBtn) return { fails: ['找不到“编辑地图”按钮'] };
-  editBtn.click();
-  await tick(); await tick();
-  if (!st.editMode) return { fails: ['进不了编辑模式'] };
+  if (!(await enterEdit())) return { fails: ['进不了编辑模式'] };
 
   // 星域边界多边形的重心一定在多边形内（凸包/覆盖点），且远离恒星（恒星的 hit 半径 16）
   const borders = st.computeFactionBorders();
@@ -407,9 +423,7 @@ def run(cdp):
   if (n2 !== n0) fails.push(`一次 undo 没复原节点数（${n0} → ${n1} → ${n2}）`);
 
   // 收尾：退出编辑模式
-  const done = Array.from(el.querySelectorAll('button')).find(b => b.textContent.includes('完成编辑'));
-  if (done) done.click();
-  await tick();
+  await exitEdit();
   return { fails, hitType, items: items.length, n0, n1, n2 };
 """, 'f3 星域命中')
     if r3.get('fails'):
@@ -424,6 +438,7 @@ def run(cdp):
   const store = document.querySelector('#app').__vue_app__._instance.setupState.store;
   const g = st.galaxyNodes.find(n => !n.locked) || st.galaxyNodes[0];
   if (!g) return { fails: ['没有可拖的恒星'], note: 'no-galaxy' };
+  if (!(await enterEdit())) return { fails: ['进不了编辑模式（移动工具在编辑态工具条里）'] };
   const coordOf = () => {
     const n = store.nodes.find(x => x.id === g.id);
     return n && n.coordinate ? { x: n.coordinate.x, y: n.coordinate.y, moved: !!n.userMoved } : null;
@@ -492,6 +507,7 @@ def run(cdp):
   const panBtn = Array.from(el.querySelectorAll('button')).find(b => (b.textContent || '').trim() === '拖手');
   if (panBtn) panBtn.click();
   await tick();
+  await exitEdit();
   return { fails, tool: st.interactionMode, dxWorld, dyWorld, wantX, wantY, scale, diag };
 """, 'f4 拖拽')
     if r4.get('fails'):
@@ -507,6 +523,7 @@ def run(cdp):
   const store = document.querySelector('#app').__vue_app__._instance.setupState.store;
   const domainsProp = (st.props && st.props.domains) || [];
   if (st.domainNodes.length < 2) return { fails: ['星域不足 2 个，用例前提不成立'], note: 'few-domains' };
+  if (!(await enterEdit())) return { fails: ['进不了编辑模式（移动工具在编辑态工具条里）'] };
   // ⚠️ 先把布局**规范化**再取基线：前一段（f4）拖动过恒星并撤销，而撤销只改数据、不会自己重排
   //    （组件没有 watch 撤销栈）→ 布局副本里还留着那次的拖动位置。拿它当基线会得出假红（本轮实测踩到）。
   st.applyStableLayout();
@@ -621,6 +638,7 @@ def run(cdp):
   const panBtn = Array.from(el.querySelectorAll('button')).find(b => (b.textContent || '').trim() === '拖手');
   if (panBtn) panBtn.click();
   await tick();
+  await exitEdit();
   return { fails, ringR, closest, dx, dy, wantX, wantY, galDx, galDiag, userMoved: !!nodeAfter.userMoved, coordBefore: coord };
 """, 'f5 星域')
     if r5.get('fails'):
@@ -634,6 +652,7 @@ def run(cdp):
   const fails = [];
   const store = document.querySelector('#app').__vue_app__._instance.setupState.store;
   const domainsProp = (st.props && st.props.domains) || [];
+  if (!(await enterEdit())) return { fails: ['进不了编辑模式（势力输入框在编辑态图例里）'] };
   const inputs = document.querySelectorAll('.legend-faction-input');
   if (inputs.length < 2 || domainsProp.length < 2) return { fails: ['图例里没有势力输入框或星域不足'], note: 'no-input' };
   const domain = domainsProp[1];
@@ -663,6 +682,7 @@ def run(cdp):
   if ((nodeUndo.faction || undefined) !== (before || undefined)) {
     fails.push(`一次 undo 没复原 faction（${nodeUndo.faction} vs ${before}）`);
   }
+  await exitEdit();
   return { fails, col0, col1, diff, faction: nodeAfter.faction };
 """, 'f6 势力写入')
     if r6.get('fails'):

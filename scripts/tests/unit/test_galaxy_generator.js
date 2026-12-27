@@ -26,7 +26,8 @@ function assert(cond, msg) { if (!cond) throw new Error(msg); }
 async function main() {
   const mod = await import(pathToFileURL(path.join(ROOT, 'src', 'renderer', 'src', 'galaxy', 'generator.js')).href);
   const GL = await import(pathToFileURL(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'galaxyLayout.js')).href);
-  const { generateGalaxy, presetParams, toSiTianEntities, computeMetrics, buildLanes, Rng } = mod;
+  const { generateGalaxy, presetParams, toSiTianEntities, computeMetrics, buildLanes, Rng, generatedSlotOfId,
+    GENERATED_TAG, GENERATED_BY, resolveNaming } = mod;
   const genA = generateGalaxy(presetParams('A'));
 
   check('a1 默认档：4 星域 / 120 恒星 / 有航道 / 名字不重', () => {
@@ -109,18 +110,22 @@ async function main() {
     assert(ent.domains.length === 4, '星域应为 4，实测 ' + ent.domains.length);
     assert(ent.galaxies.length === 120, '恒星应为 120，实测 ' + ent.galaxies.length);
     assert(ent.lanes.length === genA.edges.length, '航道数应与边数一致');
+    const entDefault = toSiTianEntities(genA, { worldId: 'w1' });
+    assert(entDefault.domains[0].id.startsWith('gen_'), '默认 id 前缀应是 gen_（旧的 sample_ 已退役）');
     const domIds = new Set(ent.domains.map((d) => d.id));
     for (const d of ent.domains) {
       assert(d.layer === 'star_domain', '星域 layer 不对');
       assert(d.parentId === 'w1', '星域的父级必须是世界');
       assert(Number.isFinite(d.coordinate.x) && Number.isFinite(d.coordinate.y), '星域坐标必须是有限数');
-      assert(d.tags.includes('sample'), '生成物必须带 sample 标签');
+      assert(d.tags.includes(GENERATED_TAG), '生成物必须带正式来源标签 generated');
+      assert(d.generatedBy === GENERATED_BY, '星域缺 generatedBy 来源标记');
     }
     const ids = new Set();
     for (const g of ent.galaxies) {
       assert(!ids.has(g.id), '恒星 id 重复：' + g.id);
       ids.add(g.id);
       assert(g.layer === 'galaxy', '恒星 layer 不对');
+      assert(g.tags.includes(GENERATED_TAG) && g.generatedBy === GENERATED_BY, '恒星系缺 generated 来源标记');
       assert(domIds.has(g.parentId), '恒星的父级 ' + g.parentId + ' 不是星域（边域的星也应落到最近星域）');
       assert(Number.isFinite(g.coordinate.x) && Number.isFinite(g.coordinate.y), '恒星坐标必须是有限数');
     }
@@ -170,7 +175,7 @@ async function main() {
       assert(s.layer === 'star', '主恒星 layer 不对：' + s.layer);
       assert(gIds.has(s.parentId), '主恒星的父级必须是本次生成的恒星');
       assert(SPECTRAL.has(s.starType), '光谱型非法：' + s.starType);
-      assert(s.tags.includes('sample'), '主恒星要带 sample 标签（一次 undo 才收得掉）');
+      assert(s.tags.includes(GENERATED_TAG) && s.generatedBy === GENERATED_BY, '主恒星要带 generated 来源标记（一次 undo 才收得掉）');
       starBySystem.set(s.parentId, s.starType);
     }
     const ids = new Set();
@@ -180,7 +185,7 @@ async function main() {
       ids.add(p.id);
       assert(p.layer === 'planet' && gIds.has(p.parentId), '行星的父级必须是本次生成的恒星');
       assert(CLASSES.has(p.planetClass), '行星类别非法：' + p.planetClass);
-      assert(p.tags.includes('sample'), '行星要带 sample 标签');
+      assert(p.tags.includes(GENERATED_TAG) && p.tags.includes('planet') && p.generatedBy === GENERATED_BY, '行星要带 generated 来源标记');
       if (!bySystem.has(p.parentId)) bySystem.set(p.parentId, []);
       bySystem.get(p.parentId).push(p);
     }
@@ -210,19 +215,108 @@ async function main() {
     return 'ok';
   });
 
-  check('f1 store 写口：过闸门 + 登记 writeGate + 一条 execute', () => {
+  check('f1 store 写口：过闸门 + 登记 writeGate + 一条 execute + genParams 落世界节点', () => {
     const gd = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'store', 'geodata.js'), 'utf8');
-    const i = gd.indexOf('function generateSampleGalaxy(');
-    assert(i > 0, 'geodata.js 里没有 generateSampleGalaxy');
-    const body = gd.slice(i, i + 2600);
+    const i = gd.indexOf('function generateWorldGalaxy(');
+    assert(i > 0, 'geodata.js 里没有 generateWorldGalaxy');
+    // 2026-12-26：函数体加了重生成属性级合并变长 → 按函数边界取整段（不再用固定字符窗）
+    const iEnd = gd.indexOf('\n  function ', i + 10);
+    const body = gd.slice(i, iEnd > i ? iEnd : i + 12000);
     const firstGuard = body.indexOf('guardWrite(');
     const firstExec = body.indexOf('execute({');
     assert(firstGuard > 0, '函数体里没有 guardWrite');
     assert(firstExec > 0, '函数体里没有 execute');
     assert(firstGuard < firstExec, 'guardWrite 必须在 execute 之前');
-    assert(/type: 'generate-sample-galaxy'/.test(body), 'execute 的 type 不是 generate-sample-galaxy');
+    assert(/type: 'generate-world-galaxy'/.test(body), 'execute 的 type 不是 generate-world-galaxy');
+    assert(/w\.genParams = JSON\.parse\(JSON\.stringify\(genParams\)\)/.test(body), 'redo 里没把 genParams 写在世界节点上');
+    assert(/mode === 'append'/.test(body), '缺显式追加（mode=append）分支');
+    assert(!/generateSampleGalaxy/.test(gd), '旧的 generateSampleGalaxy 应已改名，不保留第二份实现');
     const wg = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'store', 'writeGate.js'), 'utf8');
-    assert(/fns:\s*\['generateSampleGalaxy'\]/.test(wg), 'writeGate 没登记 generateSampleGalaxy');
+    assert(/fns:\s*\['generateWorldGalaxy'\]/.test(wg), 'writeGate 没登记 generateWorldGalaxy');
+    return 'ok';
+  });
+
+  check('g1 generatedSlotOfId：槽位键（d/g/st/p 四类；非生成物形状 → null）', () => {
+    assert(generatedSlotOfId('gen_123_ab_d3') === 'd3', 'd 槽位');
+    assert(generatedSlotOfId('gen_123_ab_g12') === 'g12', 'g 槽位');
+    assert(generatedSlotOfId('gen_123_ab_st12') === 'st12', 'st 槽位');
+    assert(generatedSlotOfId('gen_123_ab_p12_1') === 'p12_1', 'p 槽位');
+    assert(generatedSlotOfId('planet_1735_abc') === null, '普通节点不该有槽位');
+    assert(generatedSlotOfId('') === null, '空串 → null');
+    return 'ok';
+  });
+
+  check('g2 重生成属性级合并接线：手改账本 + 写口打标 + replace 按槽位搬字段', () => {
+    const gd = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'store', 'geodata.js'), 'utf8');
+    assert(/const GENERATED_EDIT_FIELDS = \['name', 'coordinate', 'parentId', 'starType', 'planetClass', 'planetColors'\]/.test(gd),
+      'geodata.js 缺 GENERATED_EDIT_FIELDS 手改字段表');
+    assert(/function isGeneratedNode\(/.test(gd), '缺 isGeneratedNode');
+    assert(/n\.tags\.includes\('generated'\) \|\| n\.tags\.includes\('sample'\)/.test(gd), 'isGeneratedNode 应同时认正式标签与旧 sample 标签');
+    // 四个写口都要打标（updateNode / updateNodePosition / applyNodePositionsBatch / reparentNodesBatch）
+    assert(/if \(isGeneratedNode\(node\)\) \{[\s\S]{0,160}generatedEditMarks\(Object\.keys\(updates\)\)/.test(gd), 'updateNode 没打手改标记');
+    assert(/if \(isGeneratedNode\(node\)\) node\.userEdited = \{ \.\.\.\(node\.userEdited \|\| \{\}\), coordinate: true \}/.test(gd),
+      'updateNodePosition 没打 coordinate 标记');
+    assert(/if \(isGeneratedNode\(n\)\) n\.userEdited = \{ \.\.\.\(n\.userEdited \|\| \{\}\), coordinate: true \}/.test(gd),
+      'applyNodePositionsBatch 没打 coordinate 标记');
+    assert(/if \(isGeneratedNode\(n\)\) n\.userEdited = \{ \.\.\.\(n\.userEdited \|\| \{\}\), parentId: true \}/.test(gd),
+      'reparentNodesBatch 没打 parentId 标记');
+    const i = gd.indexOf('function generateWorldGalaxy(');
+    const iEnd = gd.indexOf('\n  function ', i + 10);
+    const body = gd.slice(i, iEnd > i ? iEnd : i + 12000);
+    assert(/generatedSlotOfId\(n\.id\)/.test(body), 'replace 没用 generatedSlotOfId 配对');
+    assert(/oldToNewId\.get\(old\.parentId\)/.test(body), 'parentId 手改没按槽位换成新父节点');
+    assert(/nn\.userEdited = \{ \.\.\.marks \}/.test(body), '合并后没把账本搬到新节点');
+    assert(/\{\s*\.\.\.n,\s*parentId: np\s*\}/.test(body), '用户＋天体（非生成物子节点）没改挂到新恒星系');
+    return 'ok';
+  });
+
+  check('h1 命名风格：只换风格/前缀 → 名字变，几何、航道、光谱型、行星类别不变', () => {
+    const base = presetParams('A');
+    const gCn = generateGalaxy({ ...base, namingStyle: 'cn' });
+    const gTr = generateGalaxy({ ...base, namingStyle: 'translit' });
+    const gPr = generateGalaxy({ ...base, namingStyle: 'prefix', namePrefix: '星海' });
+    const geo = (g) => JSON.stringify({
+      n: g.nodes.map((x) => [x.x, x.y, x.type, x.cluster, x.rho]),
+      e: g.edges,
+      sb: g.starBodies.map((s) => [s.starType, s.systemId]),
+      pb: g.planetBodies.map((p) => [p.planetClass, p.systemId]),
+    });
+    assert(geo(gCn) === geo(gTr) && geo(gCn) === geo(gPr), '只改命名风格却改了几何/航道/天体');
+    assert(gCn.nodes[0].name !== gTr.nodes[0].name && gCn.nodes[0].name !== gPr.nodes[0].name, '换风格后恒星名没变');
+    assert(gCn.regions[0].name !== gTr.regions[0].name && gCn.regions[0].name !== gPr.regions[0].name, '换风格后星域名没变');
+    return gCn.nodes[0].name + ' / ' + gTr.nodes[0].name + ' / ' + gPr.nodes[0].name;
+  });
+
+  check('h2 命名风格：默认中文古风、西式音译是中文音译串、自填前缀加在名前、行星名保持“主星 / 罗马数字”', () => {
+    const base = presetParams('A');
+    const gDef = generateGalaxy(base);
+    assert(gDef.params.namingStyle === 'cn' && gDef.params.namePrefix === '', '默认命名风格应为 cn 且无前缀');
+    assert(gDef.nodes.every((n) => /^[\u4e00-\u9fa5]+$/.test(n.name)), '中文古风恒星名应为纯中文');
+    assert(gDef.regions.every((r) => /^[\u4e00-\u9fa5]+星域$/.test(r.name)), '中文古风星域名应以“星域”结尾');
+    const gTr = generateGalaxy({ ...base, namingStyle: 'translit' });
+    assert(gTr.params.namingStyle === 'translit', 'translit 没回显到 params');
+    assert(gTr.regions.every((r) => /^[\u4e00-\u9fa5]+星域$/.test(r.name)), '西式音译星域名应为中文音译串 + 星域');
+    const gPr = generateGalaxy({ ...base, namingStyle: 'prefix', namePrefix: '星海' });
+    assert(gPr.nodes.every((n) => n.name.startsWith('星海')), '自填前缀没加到恒星名上');
+    assert(gPr.regions.every((r) => r.name.startsWith('星海') && r.name.endsWith('星域')), '自填前缀没加到星域名的星域后缀前');
+    for (const g of [gDef, gTr, gPr]) {
+      assert(g.starBodies.every((s) => s.name.endsWith('主星')), '主星名应以“主星”结尾');
+      assert(g.planetBodies.every((p) => /[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]$/.test(p.name)), '行星名应以罗马数字结尾');
+      assert(new Set(g.nodes.map((n) => n.name)).size === g.nodes.length, '恒星名重名');
+      assert(new Set(g.regions.map((r) => r.name)).size === g.regions.length, '星域名重名');
+    }
+    return 'ok';
+  });
+
+  check('h3 命名边界：未知风格回落 cn；prefix 风格前缀为空 → 回落 cn；同 seed 同参数逐字节同图', () => {
+    const r0 = resolveNaming({ namingStyle: 'nope', namePrefix: 'x' });
+    assert(r0.style === 'cn' && r0.prefix === '', '未知风格应回落 cn 且不带前缀');
+    const r1 = resolveNaming({ namingStyle: 'prefix', namePrefix: '   ' });
+    assert(r1.style === 'cn', 'prefix 风格但前缀为空应回落 cn');
+    const base = presetParams('A');
+    const a = generateGalaxy({ ...base, namingStyle: 'translit' });
+    const b = generateGalaxy({ ...base, namingStyle: 'translit' });
+    assert(JSON.stringify(a) === JSON.stringify(b), '同 seed 同参数不一致');
     return 'ok';
   });
 

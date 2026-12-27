@@ -17,8 +17,8 @@ import { createProvinceEditingModule } from './geodataModules/provinceEditing';
 import { createChannelBrushModule } from './geodataModules/channelBrush';
 // 读料桥写口（N3a-3）：节点 ↔ 笔记的稳定绑定 / 解绑 / 候选导入（一条 undo；首行 guardWrite）
 import { createLoreBindingModule } from './geodataModules/loreBinding';
-// 示例星系生成器（原型 SP-1025 的 generator/topology/metrics 整包移植，2026-11-02）
-import { generateGalaxy, presetParams as genPresetParams, toSiTianEntities } from '../galaxy/generator';
+// 星图生成器（正式产品路径，2026-12-27；原型 SP-1025 的 generator/topology/metrics 整包移植，2026-11-02）
+import { generateGalaxy, presetParams as genPresetParams, toSiTianEntities, generatedSlotOfId } from '../galaxy/generator';
 // 项目文件接线（Phase 2.4）：画布事实源可在“知识库缓存”与“.sitian 项目文件”之间切换。
 // 与 projectStore 之间**不互相 import**，只经本注册表通信（防循环依赖，见该文件头注释）。
 import { setCanvasAdapter, getProjectSink, setGotoHandler } from './canvasBridge';
@@ -823,6 +823,8 @@ export const useGeodataStore = defineStore('geodata', () => {
     if (node) {
       node.coordinate.x = x;
       node.coordinate.y = y;
+      // 2026-12-26 P1-B：拖动 = 手改坐标（重生成属性级合并时照旧生效）
+      if (isGeneratedNode(node)) node.userEdited = { ...(node.userEdited || {}), coordinate: true };
       scheduleAutoSave();
     }
   }
@@ -976,6 +978,7 @@ export const useGeodataStore = defineStore('geodata', () => {
       before.set(mv.id, {
         coord: node.coordinate ? { x: node.coordinate.x, y: node.coordinate.y } : null,
         userMoved: !!node.userMoved,
+        edited: node.userEdited ? { ...node.userEdited } : null,
       });
       after.set(mv.id, { x: mv.x, y: mv.y });
     }
@@ -990,6 +993,7 @@ export const useGeodataStore = defineStore('geodata', () => {
           if (!n) continue;
           if (b.coord) n.coordinate = { ...b.coord }; else delete n.coordinate;
           n.userMoved = b.userMoved;
+          if (b.edited) n.userEdited = { ...b.edited }; else delete n.userEdited;
         }
       },
       redo: () => {
@@ -998,6 +1002,7 @@ export const useGeodataStore = defineStore('geodata', () => {
           if (!n) continue;
           n.coordinate = { x: a.x, y: a.y };
           n.userMoved = true;
+          if (isGeneratedNode(n)) n.userEdited = { ...(n.userEdited || {}), coordinate: true };
         }
       },
     });
@@ -1030,7 +1035,11 @@ export const useGeodataStore = defineStore('geodata', () => {
         cursor = cursor.parentId ? nodes.value.find(n => n.id === cursor.parentId) : null;
       }
       if (cyclic) continue;
-      moved.push({ id, from: node.parentId === undefined ? null : node.parentId });
+      moved.push({
+        id,
+        from: node.parentId === undefined ? null : node.parentId,
+        edited: node.userEdited ? { ...node.userEdited } : null,
+      });
     }
     if (!moved.length) return { ok: false, reason: '没有可改归属的节点（已在目标星域或非法）' };
     execute({
@@ -1040,13 +1049,17 @@ export const useGeodataStore = defineStore('geodata', () => {
       undo: () => {
         for (const m of moved) {
           const n = nodes.value.find(nn => nn.id === m.id);
-          if (n) n.parentId = m.from;
+          if (!n) continue;
+          n.parentId = m.from;
+          if (m.edited) n.userEdited = { ...m.edited }; else delete n.userEdited;
         }
       },
       redo: () => {
         for (const m of moved) {
           const n = nodes.value.find(nn => nn.id === m.id);
-          if (n) n.parentId = newParentId;
+          if (!n) continue;
+          n.parentId = newParentId;
+          if (isGeneratedNode(n)) n.userEdited = { ...(n.userEdited || {}), parentId: true };
         }
       },
     });
@@ -1281,6 +1294,13 @@ export const useGeodataStore = defineStore('geodata', () => {
     if (!guardWrite('编辑节点').ok) return null;
     const node = nodes.value.find(n => n.id === nodeId);
     if (!node) return null;
+
+    // 2026-12-26 P1-B：sample 节点被手改的字段记进 userEdited 账本（重生成属性级合并用）。
+    // 放进 updates 里一起走 undo：撤销时 oldState 会把账本一起还原。
+    if (isGeneratedNode(node)) {
+      const marks = generatedEditMarks(Object.keys(updates));
+      if (Object.keys(marks).length) updates = { ...updates, userEdited: { ...(node.userEdited || {}), ...marks } };
+    }
 
     const oldState = {};
     for (const key of Object.keys(updates)) {
@@ -1667,23 +1687,54 @@ export const useGeodataStore = defineStore('geodata', () => {
     redoCmd();
   }
 
+  // ===== 重生成 = 属性级合并（2026-12-26 · 问卷 sitian-星系编辑器P1-20261226 · S1 选 B）=====
+  // 用户手改过的字段记在生成物节点的 `userEdited` 账本里（{ 字段名: true }）；
+  // replace 时按“生成槽位”（generatedSlotOfId：…_g12 → 'g12'）把旧节点配到新生成节点上，
+  // 只把账本里点到的字段搬过去 —— 拓扑（id / 航道 / 父子）是新的，手改字段照旧生效。
+  const GENERATED_EDIT_FIELDS = ['name', 'coordinate', 'parentId', 'starType', 'planetClass', 'planetColors'];
+  // 正式来源标记 'generated'（2026-12-27）；早先示例数据的旧标签 'sample' 同样认作生成物（不迁移旧项目）。
+  function isGeneratedNode(n) {
+    return !!(n && Array.isArray(n.tags) && (n.tags.includes('generated') || n.tags.includes('sample')));
+  }
+  /** 从一批被改的字段名里挑出可合并的手改字段（返回 { 字段: true }） */
+  function generatedEditMarks(keys) {
+    const marks = {};
+    for (const k of keys || []) if (GENERATED_EDIT_FIELDS.includes(k)) marks[k] = true;
+    return marks;
+  }
+  // 随世界节点落库的生成参数（工坊重开回显 / 重生成默认同参）：只收这些纯量字段。
+  const GEN_PARAM_KEYS = ['seed', 'nodeCount', 'clusterCount', 'shape', 'arms', 'clusterSpread',
+    'minDistance', 'margin', 'edgeRule', 'edgeDegreeCap', 'namingStyle', 'namePrefix'];
+
   /**
-   * 生成示例星系（2026-11-02）：把原型 SP-1025 的 generator/topology/metrics 整包用起来 ——
-   * 一次 undo 造出 N 个星域 + M 颗恒星 + kNN 航道（120/4/175 是 A 档默认）。
+   * 生成世界星图（正式写口 · 2026-12-27）：星图工坊的参数 → 一片星域 / 恒星系 / 主恒星 / 行星 / 航道。
    *
-   * 为什么要有：司天原先只能在用户已有数据上套美术，密度差一个数量级，观感与原型/群星差得远。
-   * 这里只**产出实体**（节点的父级、坐标、航道类型都是普通字段），不引入第二套数据模型；
-   * 生成物带 `tags: ['sample']` 且 id 前缀固定，用户要撤/要删都能认出来。
+   * 和旧的“示例星系（测试）”是同一个生成器，但这里是正式产品路径：
+   *   · 产物带 `tags: ['generated']` + `generatedBy: 'galaxy-workshop'`，重生成靠它认出生成器自己的部分；
+   *   · 参数（含命名风格、自填前缀）写在世界节点的 `genParams` 上，随项目保存、重开回显；
+   *   · 一条 undo 同时回滚节点 / 航道 / 世界节点的 genParams。
+   *
+   * ⚠️ 写纪律：首行 guardWrite；数据修改全部在 execute 的 redo 回调内（execute 首次就会调 redo）。
+   *
+   * @param {{worldId?:string, preset?:string, params?:object, mode?:'replace'|'append', idPrefix?:string, append?:boolean}} [opts]
+   *   mode='replace'（默认）：只动生成器自己生成的节点（isGeneratedNode）；手建节点原样保留；
+   *     生成物按槽位配对做属性级合并（userEdited 账本），locked 节点及其子树整棵保留。
+   *   mode='append'：旧节点一律不动，再追加一份新生成物。
    */
-  function generateSampleGalaxy(opts = {}) {
-    if (!guardWrite('生成示例星系').ok) {
+  function generateWorldGalaxy(opts = {}) {
+    if (!guardWrite('生成星图').ok) {
       return { ok: false, rejected: 'readonly', message: '只读态不能生成（先打开或新建一个项目）' };
     }
     const worldId = opts.worldId || (worlds.value[0] && worlds.value[0].id) || null;
     if (!worldId) {
       return { ok: false, rejected: 'no-world', message: '还没有世界：先在“世界选择”里建一个世界' };
     }
-    const params = { ...genPresetParams(opts.preset || 'A'), ...(opts.params || {}) };
+    const worldNode = nodes.value.find(n => n.id === worldId) || null;
+    const prevGen = worldNode && worldNode.genParams && typeof worldNode.genParams === 'object' ? worldNode.genParams : null;
+    const prevPreset = prevGen && ['A', 'B', 'C'].includes(prevGen.preset) ? prevGen.preset : null;
+    const preset = ['A', 'B', 'C'].includes(opts.preset) ? opts.preset : (prevPreset || 'A');
+    const params = { ...genPresetParams(preset), ...(opts.params || {}) };
+    delete params.preset;
     let gen;
     try {
       gen = generateGalaxy(params);
@@ -1691,22 +1742,37 @@ export const useGeodataStore = defineStore('geodata', () => {
       // “参数无解”是原型就有的合法结局（三次换种子都不达标），如实回给 UI，不吞
       return { ok: false, rejected: 'no-solution', message: (e && e.message) || String(e) };
     }
+    // 落库参数：用生成器归一化后的值（命名风格未知 → cn；前缀留空 → cn；种子偏移后 → 实际生效的种子）
+    const genParams = { preset };
+    for (const k of GEN_PARAM_KEYS) if (gen.params[k] !== undefined) genParams[k] = gen.params[k];
     const ent = toSiTianEntities(gen, {
       worldId,
-      idPrefix: opts.idPrefix || `sample_${params.seed}_${Date.now().toString(36)}`,
+      idPrefix: opts.idPrefix || `gen_${params.seed}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
     });
     const newNodes = [...ent.domains, ...ent.galaxies, ...(ent.stars || []), ...(ent.planets || [])];
     const nodeIds = new Set(newNodes.map(n => n.id));
     const laneIds = new Set(ent.lanes.map(l => l.id));
-    // replace：先移掉本世界已有的示例星系（tags 含 sample）再写入新的一份 —— 仍是一条 undo。
-    const replacing = !!opts.replace;
+    const mode = (opts.mode === 'append' || opts.append === true) ? 'append' : 'replace';
+    const replacing = mode === 'replace';
     const prevNodes = replacing ? nodes.value.slice() : null;
     const prevLanes = replacing ? hyperlanes.value.slice() : null;
+    // 2026-12-27：replace 只动**本世界**的生成物 —— 同一项目里的别的世界（节点 / 航道 / 锁）一律不碰。
+    // 本世界子树 = 世界节点 + 沿 parentId 向下的全部后代（生成物与手建节点都算）。
+    const subtree = new Set([worldId]);
+    {
+      let grew = true;
+      while (grew) {
+        grew = false;
+        for (const n of nodes.value) {
+          if (n && n.parentId && subtree.has(n.parentId) && !subtree.has(n.id)) { subtree.add(n.id); grew = true; }
+        }
+      }
+    }
     // 2026-12-26 P1：replace **保留锁定节点**（locked 的子树一起留）—— `node.locked` 原先只防拖动，
     // 这里把它接成“防重生成”的同一把锁：用户锁了的星域/恒星，重生成不会把它抹掉。
     const keptIds = new Set();
     if (replacing) {
-      for (const n of nodes.value) if (n && n.locked === true) keptIds.add(n.id);
+      for (const n of nodes.value) if (n && n.locked === true && subtree.has(n.id)) keptIds.add(n.id);
       let grew = keptIds.size > 0;
       while (grew) {
         grew = false;
@@ -1715,30 +1781,107 @@ export const useGeodataStore = defineStore('geodata', () => {
         }
       }
     }
-    const nextNodes = replacing
-      ? [...nodes.value.filter(n => !(Array.isArray(n.tags) && n.tags.includes('sample')) || keptIds.has(n.id)), ...newNodes]
-      : null;
+    // 2026-12-26 P1-B（问卷 sitian-星系编辑器P1-20261226 · S1 选 B）：重生成 = **属性级合并**。
+    //   ① 旧生成物按“生成槽位”配到新生成节点上；账本 userEdited 里点到的字段搬过去
+    //      （名字 / 坐标 / 归属 / 光谱型 / 行星类别·配色）；
+    //   ② 挂在旧生成恒星系下的**手建子节点**（用户＋天体 / 新创建的行星）改挂到新恒星系；
+    //   ③ 拓扑（id / 航道 / 未手改的父子）一律是新生成的；locked 节点照旧整棵保留（keptIds）。
+    let mergedEdits = 0;
+    let oldToNewId = null;
+    if (replacing) {
+      const oldBySlot = new Map();
+      for (const n of nodes.value) {
+        if (!isGeneratedNode(n) || keptIds.has(n.id) || !subtree.has(n.id)) continue;
+        const slot = generatedSlotOfId(n.id);
+        if (slot) oldBySlot.set(slot, n);
+      }
+      const newBySlot = new Map();
+      for (const n of newNodes) {
+        const slot = generatedSlotOfId(n.id);
+        if (slot) newBySlot.set(slot, n);
+      }
+      oldToNewId = new Map();
+      for (const [slot, old] of oldBySlot) {
+        const nn = newBySlot.get(slot);
+        if (nn) oldToNewId.set(old.id, nn.id);
+      }
+      for (const [slot, old] of oldBySlot) {
+        const nn = newBySlot.get(slot);
+        const marks = old.userEdited;
+        if (!nn || !marks) continue;
+        const keys = Object.keys(marks).filter(k => GENERATED_EDIT_FIELDS.includes(k));
+        if (!keys.length) continue;
+        for (const k of keys) {
+          if (k === 'parentId') {
+            // 归属：旧父节点是生成物 → 按槽位换成新父节点；不是生成物（用户自建星域）→ 原样留
+            const np = oldToNewId.get(old.parentId);
+            nn.parentId = np || old.parentId;
+          } else if (k === 'coordinate' && old.coordinate) {
+            nn.coordinate = { x: old.coordinate.x, y: old.coordinate.y };
+          } else if (k === 'name' && old.name) {
+            nn.name = old.name;
+          } else if (k === 'starType' && old.starType) {
+            nn.starType = old.starType;
+          } else if (k === 'planetClass' && old.planetClass) {
+            nn.planetClass = old.planetClass;
+          } else if (k === 'planetColors' && old.planetColors) {
+            nn.planetColors = JSON.parse(JSON.stringify(old.planetColors));
+          }
+        }
+        nn.userEdited = { ...marks };
+        mergedEdits++;
+      }
+    }
+    let nextNodes = null;
+    if (replacing) {
+      const keep = [];
+      for (const n of nodes.value) {
+        if (!subtree.has(n.id)) { keep.push(n); continue; }   // 别的世界原样保留
+        if (isGeneratedNode(n)) {
+          if (keptIds.has(n.id)) keep.push(n);
+          continue;
+        }
+        // 非生成物的子节点（用户＋天体）：父节点被新生成取代 → 改挂到新槽位对应的节点上
+        const np = oldToNewId && n.parentId ? oldToNewId.get(n.parentId) : null;
+        keep.push(np ? { ...n, parentId: np } : n);
+      }
+      nextNodes = [...keep, ...newNodes];
+    }
     const nextLanes = replacing
       ? [...hyperlanes.value.filter(h => !String(h.id || '').startsWith('auto_')
+          || !(subtree.has(h.fromId) && subtree.has(h.toId))
           || (keptIds.has(h.fromId) && keptIds.has(h.toId))), ...ent.lanes]
       : null;
+    const removedGenerated = replacing
+      ? nodes.value.filter(n => subtree.has(n.id) && isGeneratedNode(n) && !keptIds.has(n.id)).length : 0;
+    const snapGen = prevGen ? JSON.parse(JSON.stringify(prevGen)) : null;
+    // 数据修改全部放在 execute 的 redo 回调内（execute() 内部立即调用 redo 完成首次写入）。
     execute({
-      type: 'generate-sample-galaxy',
-      label: `生成示例星系：${ent.domains.length} 星域 / ${ent.galaxies.length} 恒星 / ${(ent.planets || []).length} 行星`,
+      type: 'generate-world-galaxy',
+      label: `${removedGenerated > 0 ? '重生成' : '生成'}星图：${ent.domains.length} 星域 / ${ent.galaxies.length} 恒星 / ${(ent.planets || []).length} 行星`,
       category: 'property',
       undo: () => {
-        if (replacing) { nodes.value = prevNodes; hyperlanes.value = prevLanes; return; }
-        nodes.value = nodes.value.filter(n => !nodeIds.has(n.id));
-        hyperlanes.value = hyperlanes.value.filter(h => !laneIds.has(h.id));
+        if (replacing) { nodes.value = prevNodes; hyperlanes.value = prevLanes; } else {
+          nodes.value = nodes.value.filter(n => !nodeIds.has(n.id));
+          hyperlanes.value = hyperlanes.value.filter(h => !laneIds.has(h.id));
+        }
+        const w = nodes.value.find(n => n.id === worldId);
+        if (w) { if (snapGen) w.genParams = JSON.parse(JSON.stringify(snapGen)); else delete w.genParams; }
       },
       redo: () => {
-        if (replacing) { nodes.value = nextNodes; hyperlanes.value = nextLanes; return; }
-        nodes.value.push(...newNodes);
-        hyperlanes.value.push(...ent.lanes);
+        if (replacing) { nodes.value = nextNodes; hyperlanes.value = nextLanes; } else {
+          nodes.value.push(...newNodes);
+          hyperlanes.value.push(...ent.lanes);
+        }
+        const w = nodes.value.find(n => n.id === worldId);
+        if (w) w.genParams = JSON.parse(JSON.stringify(genParams));
       },
     });
     scheduleAutoSave();
-    return { ok: true, worldId, ...ent.summary, keptLocked: keptIds.size };
+    return {
+      ok: true, worldId, mode, ...ent.summary, keptLocked: keptIds.size, mergedEdits,
+      replaced: removedGenerated, added: newNodes.length, genParams,
+    };
   }
 
   function addHyperlane(fromId, toId, type = 'local') {
@@ -2625,7 +2768,7 @@ export const useGeodataStore = defineStore('geodata', () => {
       addNode, removeNode, updateNode, changeNodeId, reparentNode, reparentNodes,
       // 聚落 ↔ 场景节点绑定（2026-12-24）：一条 undo；写口登记在 writeGate#MEMORY_WRITE_CALLSITES
       bindBaseMapBurgToNode, createNodeForBurg,
-  generateSampleGalaxy,
+  generateWorldGalaxy,
       addHyperlane, removeHyperlane, updateHyperlane, getHyperlaneById,
       setDomainBorderPoints,
       selectNode, clearSelection, selectPlanetOrNode,

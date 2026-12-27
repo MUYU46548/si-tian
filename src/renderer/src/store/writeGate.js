@@ -259,11 +259,12 @@ export const MEMORY_WRITE_CALLSITES = [
   { id: 12, file: 'src/renderer/src/store/geodataModules/loreBinding.js',
     fns: ['bindNodeToNote', 'unbindNodeNote', 'importVaultCandidate'],
     what: '读料桥写口：节点 ↔ 笔记稳定绑定 / 解绑 / 候选导入草稿节点（一条 undo；导入复用 addNode）' },
-  // ── 示例星系生成（N3b-3，2026-11-02）：原型 generator/topology/metrics 整包用起来 ──────
-  // 一次生成 = N 个星域 + M 颗恒星 + kNN 航道，**一条 undo 收掉**；首行 guardWrite。
+  // ── 世界星图生成（2026-12-27 正式化；前身是 N3b-3 的“示例星系”）────────────
+  // 一次生成 = N 个星域 + M 颗恒星系 + 主恒星 + 行星 + kNN 航道，**一条 undo 收掉**
+  // （含世界节点上的 genParams）；首行 guardWrite。
   { id: 13, file: 'src/renderer/src/store/geodata.js',
-    fns: ['generateSampleGalaxy'],
-    what: '示例星系生成（星域/恒星/航道批量入库，一条 undo；只读态拒绝并给可读回执）' },
+    fns: ['generateWorldGalaxy'],
+    what: '世界星图生成（星域/恒星/行星/航道入库 + 世界 genParams，一条 undo；只读态拒绝并给可读回执）' },
   // 2026-12-01：test_54 的 a2（反向：有守卫就必须登记）抓到的两个漏登记写口 ——
   // `planetClasses` 随项目文件往返，只读态改了 = 静默丢数据，两行都已 guardWrite。
   { id: 14, file: 'src/renderer/src/store/geodata.js',
