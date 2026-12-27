@@ -106,6 +106,54 @@ async function main() {
     assert(r.cells[1].color === B.BIOME_COLORS.hot_desert, '第 1 格 hot_desert');
   });
 
+  check('空间索引：规律网格 O(可见格) 与全表扫描逐字段一致（含 padding / 边界 / 大网格）', () => {
+    const idx = T.buildTerrainCellIndex(hm);
+    assert(idx.kind === 'regular', '3×3 规律网格应走 regular 索引');
+    const views = [
+      { minX: 5, minY: 5, maxX: 15, maxY: 15 },
+      { minX: -1, minY: -1, maxX: 1, maxY: 1 },
+      { minX: -50, minY: -50, maxX: 100, maxY: 100 },
+      { minX: 1000, minY: 1000, maxX: 2000, maxY: 2000 },
+      { minX: 10, minY: 0, maxX: 20, maxY: 20 },
+    ];
+    for (const vp of views) {
+      for (const pad of [0, 1, 10]) {
+        const a = T.cropPlanetTerrain(hm, vp, { padding: pad, noIndex: true });
+        const b = T.cropPlanetTerrainIndexed(idx, vp, { padding: pad });
+        assert(JSON.stringify(a) === JSON.stringify(b), `索引与全表扫描不一致：${JSON.stringify(vp)} pad=${pad}`);
+      }
+    }
+    // 大网格：512×512（262144 点）只裁 4800 格，输出一致且 total 仍报全量
+    const cols = 512, rows = 512, sp = 14.4, n = cols * rows;
+    const pts = new Array(n), bio = new Uint8Array(n);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const i = r * cols + c; pts[i] = [c * sp, r * sp]; bio[i] = (r + c) % 7;
+    }
+    const big = { h: null, biome: bio, grid: { points: pts, spacing: sp, cellsX: cols, cellsY: rows, count: n } };
+    const vp = { minX: 2000, minY: 2000, maxX: 2000 + 80 * sp, maxY: 2000 + 60 * sp };
+    const a = T.cropPlanetTerrain(big, vp, { padding: 1, noIndex: true });
+    const b = T.cropPlanetTerrain(big, vp, { padding: 1 });
+    assert(a.total === n && a.visible === 4800, '大网格裁切读数');
+    assert(JSON.stringify(a) === JSON.stringify(b), '大网格索引与全表扫描逐字段一致');
+    return `3×3×15 组 + 512²→${b.visible} 格全一致`;
+  });
+
+  check('空间索引：非规律点集退回空间哈希，输出与全表扫描同序；biome 换引用自动重建', () => {
+    const irr = { biome: [0, 1, 2, 3], grid: { points: [[0, 0], [10, 3], [3, 10], [17, 21]], spacing: 10 } };
+    const idx = T.buildTerrainCellIndex(irr);
+    assert(idx.kind === 'hash', '非规律点集应走 hash 索引');
+    const vp = { minX: -5, minY: -5, maxX: 30, maxY: 30 };
+    assert(JSON.stringify(T.cropPlanetTerrain(irr, vp, { noIndex: true })) === JSON.stringify(T.cropPlanetTerrain(irr, vp)), 'hash 输出应逐字段一致');
+    // 自动缓存：同 heightmap 换 biome 引用 → 颜色跟着变（不读旧索引）
+    const hm2 = { h: hm.h, biome: hm.biome, grid: hm.grid };
+    const before = T.cropPlanetTerrain(hm2, vp).cells[0].color;
+    hm2.biome = hm2.biome.map(() => 0);
+    const after = T.cropPlanetTerrain(hm2, vp).cells[0].color;
+    assert(before === B.BIOME_COLORS.ocean && after === B.BIOME_COLORS.ocean, 'biome 变化缓存不失效的基线');
+    hm2.biome = hm2.biome.map(() => 6);
+    assert(T.cropPlanetTerrain(hm2, vp).cells[0].color === B.BIOME_COLORS.temperate_deciduous, '换 biome 引用后应重建索引，颜色更新');
+  });
+
   const pass = results.filter((r) => r.ok).length;
   const fail = results.length - pass;
   for (const r of results) console.log(`${r.ok ? '  ok  ' : '  FAIL'} ${r.name}${r.detail ? '  — ' + r.detail : ''}`);
