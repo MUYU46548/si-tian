@@ -1,6 +1,6 @@
 # SiTian (司天)
 
-为世界构建者设计的本地桌面应用（Electron 28），以 Obsidian 库（默认 `<库根>/`）为事实源之一，通过七层视图呈现世界观地理层级，为 Markdown 附加可编辑的坐标元数据，实现画布与笔记的双向同步。
+为世界构建者设计的本地桌面应用（Electron 28），以 Obsidian 库（默认 `<库根>/`）为事实源之一，通过六层视图呈现世界观地理层级，为 Markdown 附加可编辑的坐标元数据，实现画布与笔记的双向同步。
 
 > **独立运行化（Phase 1 已落地 2026-09-18；Phase 2.4 接线 + 终态翻开 2026-09-20）**：司天另有一套自有项目文件（`.sitian`，JSON 单文件：实体树 + 剧本 + 地图 + 自动快照），目标是脱离知识库也能新建/编辑/保存世界观。
 > 接线已完成：**打开项目 → 画布事实源切到项目文件；关闭项目 → 还原打开前的知识库工作态**（`store/canvasBridge.js` 是唯一接线点）；**无项目 = 只读**（`READONLY_WITHOUT_PROJECT = true`，UI 已灰禁且灰禁带能力说明）。细节（写闸门 / 接线 / 快照 / 退出落盘）见 [`docs/agents-archive/project-save.md`](docs/agents-archive/project-save.md)。
@@ -58,11 +58,11 @@
 
 **日常（改一处代码）**：只跑 `node scripts/tests/unit/<改到的那个>.js` + 相关闸门（秒级）+
 真机 A/B 截图。**不跑全量。**
-**验收 / 发版点**：`python scripts/tests/run_tests.py` 全量 **187 用例**（用户 2026-12-07 拍板：
+**验收 / 发版点**：`python scripts/tests/run_tests.py` 全量 **189 用例**（用户 2026-12-07 拍板：
 “全量全绿几万回都没用，该烂还是烂……浪费的大量时间和钱甚至能占总消耗的 30% 以上”）。
 
 - 全量跑法：`python scripts/tests/run_tests.py [test_47 …]`，必须用系统 Python（Hermes 自带 venv 缺
-  `websocket-client`）；它会先跑 `scripts/tests/unit/*.js`（**205 个**），失败计 1 个失败用例
+  `websocket-client`）；它会先跑 `scripts/tests/unit/*.js`（**256 个**），失败计 1 个失败用例
   - 数据源默认是仓库内合成 fixture（用户改自己的世界观数据不会让用例变红）；对真实库跑加 `--real-data`
   - **退出码 3 = 环境没起来**（`store.nodes` 恒 0 / 页面被关掉 / 基线项目打不开），整轮中止并印横幅，
     不是产品结论；`--retry-env 1` 让它自己重建浏览器重来一次
@@ -77,7 +77,7 @@
 
 | 命令 | 什么时候用 |
 |---|---|
-| `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare a b]` | 像素基线对拍。**只在验收/发版点重立**（见下「基线政策」）。**最近一次 = `v20261219a`**（`hash a3c74094` / `hashNoLabels 83d3b10` / `riverHash c256286c`；2026-12-19 验收点重立：正式地图图框 + 图外桌面色（南北极线/字只在全球图 `heightmap.mapScope=1` 画）+ `fitToView` 改按 heightmap 整幅图幅取景 + 政治档海区线；这枚 fixture 不跑 cells 生成器，边缘摆动/高纬破碎不进基线）。**2026-12-19 晚国界带改画法后已作废，待下次验收点重立**（同一天不立第二个 tag）。作废：`v20261216a` / `v20261210a` / `v20261207d` / `v20261207c` / `v20261207a` / `v20261206f` 及更早。 |
+| `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare a b]` | 像素基线对拍。**只在验收/发版点重立**（见下「基线政策」）。**最近一次 = `v20261227a`**（`hash 3acc1984` / `hashNoLabels 1b85ac58` / `riverHash 6e56568c`；2026-12-27 发版点重立：星图工坊闭环验收后同机位重拍，主帧 1080×445 / 河层 1080×485，riverCount 1290）。`v20261219a` 已于 2026-12-19 晚作废。作废：`v20261219a` / `v20261216a` / `v20261210a` / `v20261207d` / `v20261207c` / `v20261207a` / `v20261206f` 及更早。 |
 | `python scripts/tests/tools/shot_real_project.py --zoom N --focus center` | 真实项目截图（只读）。**日常观感验收的主力**：同机位拍改前/改后两串，自己 `read_image` 看 |
 | `python scripts/tests/tools/probe_scale_frames.py --project <f> --key <k>` | 规模帧时间（开图 / 暖帧 / 平移 / 放大），性能账唯一入口 |
 | `python scripts/tests/tools/probe_toolbar_row_styles.py [--compare]` | 动工具栏 CSS 前留底、改完对拍（84 个按钮 computedStyle） |
@@ -92,7 +92,7 @@
 
 > 只放**慢变量**（几个月才变一次的事实）。历史条目在 `docs/agents-archive/`（见文末索引）。
 
-- **七层视图链**（全部已实现）: world → domain → system → system_detail → planet → area → interior，对应组件 WorldSelector → GalaxyMap → SystemView → SystemDetailView → PlanetMap → AreaMap → InteriorView
+- **六层视图链**（2026-12-26 删 domain 内的 system 层；单系 2D 详情已删，单系 3D 当唯一主视图）: world → domain → system_detail → planet → area → interior，对应组件 WorldSelector → GalaxyMap → SystemDetail3DView（3D 主视图壳，内嵌 System3DView）→ PlanetMap → AreaMap → InteriorView
 
 - **store 结构**: `store/geodata.js` 是壳（defineStore + 装配），真实逻辑在 `store/geodataModules/` 9 个模块：mapDataEditing（最大）/ areaEditing / scenarioEditing / provinceEditing（省份归属标签网格）/ interior / search / spaceEditing / channelBrush（文化·宗教逐格通道笔刷）/ loreBinding（笔记↔节点稳定绑定，2026-11-02）
 
@@ -147,6 +147,7 @@
 - **对账 / 重连层（C2）保留**：砍联动时不许连带删 `vaultRelink.js` / `scanBrokenLinks`（见归档 §六）。
 - **空值不落盘 + 实体上没有完成态字段**（`test_entity_empty_values.js` 守）。
 - **判湖要读降水**，别只看几何（`test_lake_climate.js` 守）。
+- **动界面前先读样板房**：先读 `src/renderer/src/showroom/README.md`，再读对应样板 `.vue` 的文件头（唯一真源），以样板为准；旧 `docs/plan/UI_BASE_20261227.md` 只作历史。
 - **不要整读大文件**：`ScenarioMap.vue` / `PlanetMap.vue` 先 `grep` 定位再读窗口。
 
 ### 索引：历史条目去哪了
@@ -175,13 +176,13 @@
 
 | 锚点 | 期望值 | 核对方式 |
 |---|---|---|
-| 测试用例数 | 187 | `ls scripts/tests/cases/test_*.py \| wc -l` |
-| Node 单测文件数 | 205 | `ls scripts/tests/unit/*.js \| wc -l` |
+| 测试用例数 | 189 | `ls scripts/tests/cases/test_*.py \| wc -l` |
+| Node 单测文件数 | 256 | `ls scripts/tests/unit/*.js \| wc -l` |
 | store 模块数 | 9 | `ls src/renderer/src/store/geodataModules/` |
-| App.vue 异步面板 | 25 | `grep -c defineAsyncComponent src/renderer/src/App.vue` |
-| IPC handle 数 | 49 | `grep -c "ipcMain.handle" src/main/index.js` |
+| App.vue 异步面板 | 27 | `grep -c defineAsyncComponent src/renderer/src/App.vue` |
+| IPC handle 数 | 51 | `grep -c "ipcMain.handle" src/main/index.js` |
 
-> 其余锚点（项目文件 IPC 10 / 同步 IPC 7 / 七层视图 7 / AGENTS 体积闸）见
+> 其余锚点（项目文件 IPC 10 / 同步 IPC 7 / 六层视图 6 / AGENTS 体积闸）见
 > [commands-and-gates](docs/agents-archive/commands-and-gates.md)。
 
 
@@ -194,14 +195,15 @@
 5. **世界生成只走 cells**（2026-12-03 用户拍板）：世界级入口只有 `store.generateWorld` → `generateCellsProvinces`；`generateLandmass` 只留 store 内部做局部重切，组件不得直接调（`test_single_world_generator.js` 4/4 守）。
 6. **浮雕装载期解码**：`baseMaps[key].reliefCache` 的双档图在 `applyScenarioState`（装载期）就发起解码，不等画布第一帧；开图整幅浮雕烘焙应为 0 条（实测小档 17ms / 清晰版 20ms；退回“第一帧才解码”= 1568ms 起）。
 
-## 七层视图架构
+## 六层视图架构
 
-world→WorldSelector（世界卡片）· domain→GalaxyMap（星域，深空风格）· system→SystemView（域内星系）·
-system_detail→SystemDetailView（单恒星系）· planet→PlanetMap（行星表面，GIS 风格 `#1a2a3a`）·
+world→WorldSelector（世界卡片）· domain→GalaxyMap（星域，深空风格）·
+system_detail→SystemDetail3DView（单恒星系，3D 主视图壳；内嵌 System3DView）·
+planet→PlanetMap（行星表面，GIS 风格 `#1a2a3a`）·
 area→AreaMap（区域多边形/道路/标记/建筑）· interior→InteriorView（楼层+家具）。
 
 **两套绘制风格独立维护，禁止互相套用**：GalaxyMap 用 `galaxy/{sky,starArt,labels}.js` + `utils/galaxyLayout.js`
-（画布与导出共用同一份，`test_117` 守）；SystemView / SystemDetailView 用 `composables/spaceBackground.js`；
+（画布与导出共用同一份，`test_117` 守）；SystemDetail3DView / System3DView 用 three（`spec3d`，按需动态加载 three@0.128.0）；
 PlanetMap 用 `composables/planetDrawing.js`。层说明见 [views](docs/agents-archive/views.md)。
 
 ## 数据模型

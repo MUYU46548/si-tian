@@ -32,6 +32,9 @@ dist + 主进程 + 示例**。两侧差的不是“同一份代码”，而是**
 
 ⚠️ 会开一个真实窗口（与其它真机演练同规矩：别在有人正画图时跑）。
 ⚠️ 需要先出包：`npm run dist`（本脚本**不替你打包**，只验包）。
+⚠️ 受限运行时（禁 Chromium sandbox 的容器 / 沙箱 shell）里打包版起不来 → 可设
+   `SITIAN_DRILL_NO_SANDBOX=1` 让本脚本给打包版加 `--no-sandbox`（只影响演练启动参数，
+   不改产品代码；2026-12-27 在 box-agent 沙箱 shell 里实测：不加它 CDP 永远等不到）。
 
 用法：python scripts/tests/drill_packaged_app.py [--keep]
 退出码：0 = 通过；非 0 = 失败（逐条打印）。
@@ -314,9 +317,10 @@ def main():
         env = dict(os.environ)
         env.pop('ELECTRON_RUN_AS_NODE', None)
         env.pop('NODE_ENV', None)          # 不能让打包版误入 dev 分支
+        extra_args = ['--no-sandbox'] if os.environ.get('SITIAN_DRILL_NO_SANDBOX') == '1' else []
         el = subprocess.Popen([exe, '--user-data-dir=%s' % profile,
                                '--remote-debugging-port=%d' % CDP_PORT,
-                               '--disable-gpu', '--disable-software-rasterizer'],
+                               '--disable-gpu', '--disable-software-rasterizer'] + extra_args,
                               cwd=unpacked, env=env, stdout=logf, stderr=subprocess.STDOUT)
         if not wait_port(CDP_PORT, timeout=180):
             print('打包版 CDP 未就绪（见 %s）' % os.path.join(OUT, 'electron.log'))
