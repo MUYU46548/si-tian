@@ -50,6 +50,14 @@
   --ui-overlay: rgba(3, 6, 10, 0.72);
   --ui-font-sans: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
   --ui-font-serif: "Noto Serif SC", "Source Han Serif SC", "STSong", "SimSun", serif;
+  /* 通用尺度 token（2026-12-27 从 App.vue 收口到这里）：样板房脱离应用壳也能继承 */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.2);
+  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.5);
 }
 
 .theme-light {
@@ -83,6 +91,14 @@
   --ui-overlay: rgba(28, 22, 14, 0.45);
   --ui-font-sans: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
   --ui-font-serif: "Noto Serif SC", "Source Han Serif SC", "STSong", "SimSun", serif;
+  /* 通用尺度 token（2026-12-27 从 App.vue 收口到这里）：样板房脱离应用壳也能继承 */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.15);
+  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.18);
+  --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.25);
 }
 
 /* ---------- preflight 缺席时的 border 修补（R4 同族） ----------

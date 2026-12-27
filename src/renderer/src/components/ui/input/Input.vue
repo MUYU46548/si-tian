@@ -15,7 +15,7 @@ const props = defineProps({
 });
 
 const classes = computed(() => cn(
-  'flex h-8 w-full min-w-0 rounded-md border border-solid border-input bg-field px-2.5 py-1 text-[13px] leading-5 text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+  'flex h-8 w-full min-w-0 rounded-md border border-solid border-input bg-field px-3 py-1 text-[13px] leading-5 text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
   props.class,
 ));
 </script>

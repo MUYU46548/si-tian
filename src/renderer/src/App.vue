@@ -1,5 +1,7 @@
 <template>
   <div class="app-layout" :class="`theme-${currentTheme}`">
+    <ShowroomShell v-if="showroomDevActive && ShowroomShell" />
+    <template v-else>
     <!-- 顶部栏常驻（2026-10-21 模块壳第二轮）：卡片墙打开时也保留 ——
          用户实测“点历史剧本后再也没有地方点世界观，最接近的是返回世界”。
          模块页签必须永远在手边，而不是藏在卡片墙的退出按钮里。 -->
@@ -214,6 +216,7 @@
             <button class="hm-item" :title="`切换到${currentTheme === 'dark' ? '亮色' : '暗色'}主题`" @click="runMoreAction(toggleTheme)">
               <Icon :name="currentTheme === 'dark' ? 'moon' : 'sun'" :size="14"/><span>切换主题</span>
             </button>
+            <ShowroomMenuEntry v-if="ShowroomMenuEntry" @open="openShowroom" />
           </div>
         </div>
         <span class="status"><Icon v-if="statusKind === 'ok'" name="check-circle" :size="12" style="margin-right:4px"/><Icon v-else-if="statusKind === 'err'" name="x-circle" :size="12" style="margin-right:4px"/><Icon v-else-if="statusKind === 'warn'" name="info" :size="12" style="margin-right:4px"/>{{ statusText }}</span>
@@ -462,6 +465,7 @@
          放在最后、z-index 最高 —— 大图打开要几秒，这期间用户必须看见“在做什么”，
          而不是一张白屏（原话：“打开时就不该白屏，应该有加载画面”）。 -->
     <project-loading-overlay />
+    </template>
   </div>
 </template>
 
@@ -539,6 +543,13 @@ const SimpleMode = defineAsyncComponent(() => import('./components/SimpleMode.vu
 const GitSyncPanel = defineAsyncComponent(() => import('./components/GitSyncPanel.vue'));
 // 免责声明（UI 基座试点）：首启强制确认 + 关于/设置面板随时可查
 const DisclaimerDialog = defineAsyncComponent(() => import('./components/DisclaimerDialog.vue'));
+// 开发专用：界面样板房（仅 import.meta.env.DEV 下存在；生产构建不能有入口、也不能有样板房分包）
+const ShowroomShell = import.meta.env.DEV
+  ? defineAsyncComponent(() => import('./showroom/ShowroomShell.vue'))
+  : null;
+const ShowroomMenuEntry = import.meta.env.DEV
+  ? defineAsyncComponent(() => import('./showroom/ShowroomMenuEntry.vue'))
+  : null;
 import { planetToGeoJSON, geoJSONToPlanet } from './utils/geojson';
 // 退出确认（2026-10-09）：Ctrl+Q 的“要不要退”由渲染层用这个模态问用户
 import { usePromptDialog } from './composables/usePromptDialog';
@@ -562,6 +573,21 @@ const panelsStore = usePanelsStore();
 // 所以主力动作（历史/提取/保存/项目/同步/书签/导出/设置）带文字常驻，低频动作收进这个浮层。
 // ⚠️ 浮层内容是 `v-show`（常驻 DOM、display:none）：既有那几个按 title 找按钮的用例不必改。
 const headerMoreOpen = ref(false);
+// 开发专用：visiting #/showroom/... 时整屏切到样板房（生产构建里这段被静态替换成 false）
+const showroomDevActive = ref(false);
+function syncShowroomDev() {
+  if (!import.meta.env.DEV) {
+    showroomDevActive.value = false;
+    return;
+  }
+  showroomDevActive.value = /^#\/showroom(?:\/|$)/.test(window.location.hash || '');
+}
+function openShowroom() {
+  if (!import.meta.env.DEV) return;
+  headerMoreOpen.value = false;
+  window.location.hash = '#/showroom/catalog';
+}
+syncShowroomDev();
 /** 浮层里点一项：**先收起菜单、再执行**（反序会让菜单盖住刚打开的面板） */
 function runMoreAction(fn) {
   headerMoreOpen.value = false;
@@ -2044,6 +2070,7 @@ onMounted(async () => {
   // 顶栏“更多”浮层：点外面 / 按 Esc 收起
   document.addEventListener('mousedown', onDocMouseDownForMore, true);
   window.addEventListener('keydown', onGlobalKeyForMore);
+  window.addEventListener('hashchange', syncShowroomDev);
   // 免责声明：未确认**当前版本**条款 → 立刻阻断（必须在数据加载与新手引导之前）
   if (!hasAckedDisclaimer()) {
     window.__sitianDisclaimerGate = true;
@@ -2245,6 +2272,7 @@ function openProjectFromSync() {
 onUnmounted(() => {
   document.removeEventListener('mousedown', onDocMouseDownForMore, true);
   window.removeEventListener('keydown', onGlobalKeyForMore);
+  window.removeEventListener('hashchange', syncShowroomDev);
   window.removeEventListener('keydown', handleGlobalKeydown);
   window.removeEventListener('keydown', handlePerfKeydown);
   cleanupNodeUpdated?.();
@@ -2267,6 +2295,7 @@ function handleBeforeUnload(e) {
 }
 
 function handleGlobalKeydown(e) {
+  if (showroomDevActive.value) return;
   // 免责声明阻断态：Esc 与 F1 一律吞掉。弹窗自己已拦住“Esc 关闭”，
   // 这里再挡一次是为了不让全局 Escape 去 closeAll() 别的面板、
   // 也不让 F1 在模态后面把关于面板打开（两层浮层同屏）。
@@ -2550,13 +2579,6 @@ async function clearCoordinateCache() {
   --space-4: 16px;
   --space-5: 24px;
   --space-6: 32px;
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
-  --radius-xl: 12px;
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.2);
-  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.35);
-  --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.5);
   --z-eagle: 20;
   --z-panel: 30;
   --z-context-menu: 100;
@@ -2627,13 +2649,6 @@ async function clearCoordinateCache() {
   --space-4: 16px;
   --space-5: 24px;
   --space-6: 32px;
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
-  --radius-xl: 12px;
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.15);
-  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.18);
-  --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.25);
   --z-eagle: 20;
   --z-panel: 30;
   --z-context-menu: 100;
