@@ -194,6 +194,8 @@ function lmRect(ctx, u, v, w, h, fill, stroke, lw) {
 function lmRoof(ctx, u, v, w, h, tone, ridge, S, palSet) {
   const set = palSet || CITY_DOC_PALETTE.lmRoof;
   const pal = set[tone] || set.mid;
+  // 2026-12-29 观感：地标/殿宇屋顶加淡影（右下偏移），体量更“立”得住
+  if (typeof ctx.fillRect === 'function') { ctx.fillStyle = 'rgba(86,78,62,0.16)'; ctx.fillRect(u - w / 2 + 0.55 * S, v - h / 2 - 0.7 * S, w, h); }
   ctx.fillStyle = pal.fill; ctx.fillRect(u - w / 2, v - h / 2, w, h);
   ctx.strokeStyle = pal.stroke; ctx.lineWidth = Math.max(1e-5, 0.9 * S); ctx.strokeRect(u - w / 2, v - h / 2, w, h);
   if (ridge !== false) {
@@ -519,8 +521,12 @@ function drawSuburb(ctx, doc, S, seed) {
     strokeOne(ctx, lane, 'rgba(236,231,219,0.94)', 27 * S);
   }
   ctx.restore();
-  for (const b of B.blocks || []) {
-    fillPoly(ctx, b.poly, b.gap ? '#eaeae5' : '#e8e5dc');
+  // 2026-12-29 观感：关厢后排院落与沿街铺面不再画成“内缩一圈描边的规整小方格”（像现代封闭小区），
+  // 改成院地 + 一两间带屋脊/淡影的小屋（+ 偶尔一棵树）；沿街铺面 85% 画成小屋顶、其余留作敞院。
+  const STP = CITY_DOC_PALETTE;
+  (B.blocks || []).forEach((b, bi) => {
+    if (!b || !Array.isArray(b.poly) || b.poly.length < 4) return;
+    fillPoly(ctx, b.poly, b.gap ? '#e9e9e4' : '#e5e1d4');
     let lx = 0, ly = 0;
     for (const p of b.poly) { lx += p[0] / b.poly.length; ly += p[1] / b.poly.length; }
     const inner = b.poly.map((p) => {
@@ -528,13 +534,42 @@ function drawSuburb(ctx, doc, S, seed) {
       const k2 = Math.max(0, 1 - (0.9 * S) / r);
       return [lx + (p[0] - lx) * k2, ly + (p[1] - ly) * k2];
     });
-    fillPoly(ctx, inner, b.gap ? '#e7e4dd' : '#dcd8cc');
-    strokePoly(ctx, inner, 'rgba(160,152,132,0.6)', 0.6 * S, true);
-  }
-  for (const poly of B.lots || []) {
-    fillPoly(ctx, poly, '#dcd8cc');
-    strokePoly(ctx, poly, 'rgba(160,152,132,0.55)', 0.55 * S, true);
-  }
+    fillPoly(ctx, inner, b.gap ? '#e2e2db' : '#ddd8c6');
+    strokePoly(ctx, inner, 'rgba(156,146,124,0.42)', 0.5 * S, true);
+    const r = lotRoofRect(inner, 1.1 * S);
+    if (r) {
+      const cx = (r[0][0] + r[1][0] + r[2][0] + r[3][0]) / 4, cy = (r[0][1] + r[1][1] + r[2][1] + r[3][1]) / 4;
+      const mkRoof = (sc, ox, oy) => r.map((p) => [cx + (p[0] - cx) * sc + ox, cy + (p[1] - cy) * sc + oy]);
+      const k = 0.5 + ihash(seed, bi, 7, 961) * 0.22;
+      const roof1 = mkRoof(k, (ihash(seed, bi, 11, 962) - 0.5) * 1.8 * S, (ihash(seed, bi, 13, 963) - 0.5) * 1.8 * S);
+      fillPoly(ctx, roof1.map((q) => [q[0] + 0.45 * S, q[1] - 0.55 * S]), 'rgba(96,86,68,0.12)');
+      fillPoly(ctx, roof1, STP.roof[bi % 3]);
+      strokePoly(ctx, roof1, STP.roofEdge, 0.55 * S, true);
+      if (roof1.length === 4) drawRoofRidges(ctx, roof1, S);
+      if (ihash(seed, bi, 19, 965) < 0.55) {
+        const roof2 = mkRoof(k * 0.52, (ihash(seed, bi, 23, 966) - 0.5) * 4.2 * S, (ihash(seed, bi, 29, 967) - 0.5) * 3.2 * S);
+        fillPoly(ctx, roof2, STP.roof[(bi + 1) % 3]);
+        strokePoly(ctx, roof2, STP.roofEdge, 0.5 * S, true);
+      }
+      if (ihash(seed, bi, 31, 968) < 0.5) {
+        drawTreeDisc(ctx, lx + (ihash(seed, bi, 37, 969) - 0.5) * 5.5 * S, ly + (ihash(seed, bi, 41, 970) - 0.5) * 5.5 * S,
+          (1.25 + ihash(seed, bi, 43, 971) * 0.5) * S, S, true);
+      }
+    }
+  });
+  (B.lots || []).forEach((poly, li) => {
+    if (!Array.isArray(poly) || poly.length < 3) return;
+    const r = lotRoofRect(poly, 1.05 * S);
+    if (!r || ihash(seed, li, 3, 977) < 0.13) {
+      fillPoly(ctx, poly, '#dedac9');
+      strokePoly(ctx, poly, 'rgba(156,146,124,0.42)', 0.5 * S, true);
+      return;
+    }
+    fillPoly(ctx, r.map((q) => [q[0] + 0.42 * S, q[1] - 0.52 * S]), 'rgba(96,86,68,0.11)');
+    fillPoly(ctx, r, STP.roof[(li + 1) % 3]);
+    strokePoly(ctx, r, STP.roofEdge, 0.55 * S, true);
+    if (r.length === 4) drawRoofRidges(ctx, r, S);
+  });
   for (const pk of B.parks || []) {
     fillPoly(ctx, pk.poly, '#d5e6c3');
     strokePoly(ctx, pk.poly, '#b7cba2', 1.1 * S, true);
@@ -544,8 +579,7 @@ function drawSuburb(ctx, doc, S, seed) {
     for (let k = 0; k < 6; k++) {
       const a = (ihash(seed, k, 31, 953) - 0.5) * 2, bb = (ihash(seed, k, 37, 954) - 0.5) * 1.2;
       const q = P2(cx + a * 14, cy + bb * 10);
-      ctx.beginPath(); ctx.arc(q[0], q[1], (1.8 + ihash(seed, k, 41, 955) * 1.2) * S, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(150,182,124,0.65)'; ctx.fill();
+      drawTreeDisc(ctx, q[0], q[1], (1.8 + ihash(seed, k, 41, 955) * 1.2) * S * 1.02, S, true);
     }
   }
   ctx.save();
@@ -718,7 +752,9 @@ function drawRoofRidges(ctx, rect, S) {
   let wid = 0;
   const cx = rect.reduce((s, p) => s + p[0] / 4, 0), cy = rect.reduce((s, p) => s + p[1] / 4, 0);
   for (const p of rect) wid = Math.max(wid, Math.abs((p[0] - cx) * nx + (p[1] - cy) * ny));
-  const h = Math.max(0, L / 2 - wid);
+  // 2026-12-29：近方形屋顶（L≈2·wid）时 L/2-wid→0，屋脊缩成一个点、4 条戗脊变成画叉“X”。
+  // 给屋脊留最小长度（0.16L）→ 方形屋也是“短屋脊 + 4 戗脊”的正常四坡顶。
+  const h = Math.max(L * 0.16, L / 2 - wid);
   const ridge = [[cx - ux * h, cy - uy * h], [cx + ux * h, cy + uy * h]];
   ctx.save();
   ctx.strokeStyle = 'rgba(96,82,62,0.5)'; ctx.lineWidth = Math.max(1e-5, 0.55 * S); ctx.lineCap = 'round';
@@ -844,14 +880,17 @@ function drawBlocksAndRoofs(ctx, doc, S, seed, origin, opts = {}) {
       pathPoly(ctx, b.poly, true);
       if (typeof ctx.clip === 'function') ctx.clip();
       fillPoly(ctx, ep.yard, ep.yardFill || '#e9e3d2');
-      const ER = lmRoofPalOf(doc).mid;
-      for (const r0 of ep.roofs || []) {
+      const EPAL = lmRoofPalOf(doc);
+      (ep.roofs || []).forEach((r0, ri) => {
         const r = clipRoofOfRoads(r0, corridor, 8 * S * S);
-        if (!r || r.length < 3) continue;
-        fillPoly(ctx, r, ER.fill);
-        strokePoly(ctx, r, ER.stroke, 0.6 * S, true);
+        if (!r || r.length < 3) return;
+        // 2026-12-29 观感：院房屋顶加淡影 + 主屋（较大）用深一档，杂屋浅一档
+        const ERt = EPAL[(ri + (ep.roofs.length > 2 ? 1 : 0)) % 3 === 0 ? 'dark' : ri % 3 === 1 ? 'light' : 'mid'] || EPAL.mid;
+        fillPoly(ctx, r.map((q) => [q[0] + 0.5 * S, q[1] - 0.62 * S]), 'rgba(96,86,68,0.13)');
+        fillPoly(ctx, r, ERt.fill);
+        strokePoly(ctx, r, ERt.stroke, 0.6 * S, true);
         if (r.length === 4) drawRoofRidges(ctx, r, S);
-      }
+      });
       for (const [x, y, rr] of ep.trees || []) drawTreeDisc(ctx, x, y, rr * 1.05, S, true);
       ctx.restore();
       continue;
@@ -1487,17 +1526,31 @@ function drawWall(ctx, doc, S) {
 function drawBridges(ctx, doc, S) {
   const list = Array.isArray(doc.layers.bridges) ? doc.layers.bridges : [];
   ctx.lineCap = 'butt';
-  // 跨江配对桥（原型 drawBridges 第一段）
+  // 跨江配对桥（原型 drawBridges 第一段 + 2026-12-29 加落影 / 桥墩横档 / 桥头石墩，让桥一眼是桥）
   for (const b of list) {
     if (!b || b.kind !== 'pair' || !Array.isArray(b.a) || !Array.isArray(b.b)) continue;
     const dx = b.b[0] - b.a[0], dy = b.b[1] - b.a[1], L = Math.hypot(dx, dy) || 1;
-    const px = -dy / L, py = dx / L;
+    const ux = dx / L, uy = dy / L, px = -dy / L, py = dx / L;
+    // 桥下水面落影（往右下偏一点）
+    strokeOne(ctx, [[b.a[0] + 0.85 * S, b.a[1] - 1.05 * S], [b.b[0] + 0.85 * S, b.b[1] - 1.05 * S]], 'rgba(46,74,92,0.22)', 6.2 * S);
     strokeOne(ctx, [b.a, b.b], '#cbc6b8', 6.2 * S);
     strokeOne(ctx, [b.a, b.b], '#fdfcf7', 4.0 * S);
-    const a0 = [b.a[0] + (dx / L) * 4 * S, b.a[1] + (dy / L) * 4 * S];
-    const a1 = [b.b[0] - (dx / L) * 4 * S, b.b[1] - (dy / L) * 4 * S];
+    const a0 = [b.a[0] + ux * 4 * S, b.a[1] + uy * 4 * S];
+    const a1 = [b.b[0] - ux * 4 * S, b.b[1] - uy * 4 * S];
     for (const s of [1, -1]) {
       strokeOne(ctx, [[a0[0] + px * 2.3 * S * s, a0[1] + py * 2.3 * S * s], [a1[0] + px * 2.3 * S * s, a1[1] + py * 2.3 * S * s]], '#a89f8c', 0.8 * S);
+    }
+    // 桥墩横档（3 道短横）
+    for (const t of [0.28, 0.5, 0.72]) {
+      const qx = b.a[0] + dx * t, qy = b.a[1] + dy * t;
+      strokeOne(ctx, [[qx - px * 2.4 * S, qy - py * 2.4 * S], [qx + px * 2.4 * S, qy + py * 2.4 * S]], 'rgba(140,130,110,0.75)', 1.0 * S);
+    }
+    // 桥头石墩（两端各一对小圆石）
+    for (const e of [b.a, b.b]) {
+      for (const s of [1, -1]) {
+        const qx = e[0] + px * 3.1 * S * s, qy = e[1] + py * 3.1 * S * s;
+        ctx.beginPath(); ctx.arc(qx, qy, 1.5 * S, 0, Math.PI * 2); ctx.fillStyle = '#8f8876'; ctx.fill();
+      }
     }
   }
   // 过水桥（原型 findWaterCrossings 的桥：按路等级同款线宽 + 两侧栏杆）
@@ -1509,7 +1562,7 @@ function drawBridges(ctx, doc, S) {
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     strokeOne(ctx, b.pts, R.edge, wCase * S);
     strokeOne(ctx, b.pts, R.fill, wFill * S);
-    ctx.strokeStyle = '#a89f8c'; ctx.lineWidth = Math.max(1e-5, 0.7 * S); ctx.lineCap = 'butt';
+    ctx.strokeStyle = '#948b78'; ctx.lineWidth = Math.max(1e-5, 0.85 * S); ctx.lineCap = 'butt';
     for (const side of [1, -1]) {
       ctx.beginPath();
       for (let i = 0; i < b.pts.length; i++) {
@@ -1520,6 +1573,15 @@ function drawBridges(ctx, doc, S) {
         if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
       }
       ctx.stroke();
+    }
+    // 桥头端柱（首尾各画一对小石墩，桥与陆上路段的接缝就有了“桥头”）
+    for (const e of [b.pts[0], b.pts[b.pts.length - 1]]) {
+      const nx = -(b.pts[1][1] - e[1]) || 0, ny = (b.pts[1][0] - e[0]) || 0;
+      const nl = Math.hypot(nx, ny) || 1;
+      for (const s of [1, -1]) {
+        ctx.beginPath(); ctx.arc(e[0] + (nx / nl) * (wFill / 2 + 0.6) * S * s, e[1] + (ny / nl) * (wFill / 2 + 0.6) * S * s, 1.15 * S, 0, Math.PI * 2);
+        ctx.fillStyle = '#8f8876'; ctx.fill();
+      }
     }
   }
 }

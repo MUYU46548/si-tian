@@ -113,6 +113,13 @@
 - 装饰层全景圆标（2026-12-29）：`pxPerM < 1.6` 时 POI 圆标用 6.4px（不画图标、避让半径也按 6.4 算），放大 ≥1.6px/m 恢复 8.2px + 图标；`layoutCityDecor` 返回 `rPx` 供绘制/测试同源。全景露出 POI 192→211（石城）/ 现代城 94，底图屋顶不再被 200 个大圆点盖住。
 - 存档量化（2026-12-29）：落盘前 `compactCityDoc(doc)`（`cityDoc.js`）把数值压到 2~3 位小数（坐标 1cm；角/单位向量/密度 3 位；`meta.proto.scale` 与 `seedInt` 原样保留），结构/id/字符串不变；`cityProject.cityRecordForSave` 与 `projectStore.saveCityDoc` 两处落盘入口都走它。默认 520m 石城整份 JSON 1.87MB → 1.01MB（-46%）。运行期内存文档仍是全精度。
 - 生成性能（2026-12-29）：街区级预判 `faceGeo { wet, wall }`（`nearWaterBlock` 用精确距水距离，避免大 pad 调格索引漏判）——离水/离墙远的街区跳过逐屋基 `wetPoly`/`clearOfWall`。
+  **2026-12-29 二批纯性能优化（生成结果逐字节不变：SHA1 ecc89c4b3a49 前后一致）**：
+  `PtHash` 格子表 Map→扁平数组（`near` 占时 210→62ms/4 次）；`buildRoadFacesPx` 边/访问键数值化（不再拼字符串）+ 线段 ts 数组相交才创建 + 共用比较器；`findJunctionsPx` 接触点聚类改 5px 网格邻域（原 O(n²) 全扫）；`buildStreetDetailPx.blockedByRoof` 屋顶盒 24px 网格索引；`nearWaterBlock` 每段包围盒快筛 + 平方距离；`segPolyDist` 去闭包/数组（`pdPoint` 提到模块级）；`makeFieldDistrict` 逐格内联（不再每格建闭包/segDist 对象）。实测（Node，4 次预热后中位）：单次生成 700~950ms → **300~460ms**；`node --cpu-prof` 总耗时 2320→1540ms/4 次。真机 `drill_city_canvas`：重生成 1094→**450ms**（含锁定合并+底图烘焙）、编辑帧 avg 2.27→**0.65ms**、底图烘焙 676→**125ms**。
+- 渲染细节二批（2026-12-29）：
+  - `drawRoofRidges`：近方形屋顶 `L/2-wid→0` 会把屋脊缩成一个点、4 条戗脊变成“画叉 X” → 屋脊长度给下限 `0.16L`；
+  - 地标/殿宇屋顶 `lmRoof` 加淡影（右下 0.55/0.7px×S，rgba(86,78,62,0.16)）；大院 `estatePlan.roofs` 加淡影并按序号分主屋/杂屋三档色（`lmRoofPalOf(doc)` 的 dark/mid/light）；
+  - 关厢 `drawSuburb`：后排院落不再画“内缩一圈描边的规整小方框”，改成院地 + 1~2 间带屋脊/淡影小屋（+ 偶尔一棵 drawTreeDisc 树）；沿街铺面（`suburb.lots`）约 87% 改画成小屋顶（屋脊+描边），其余留敞院；关厢公园树改 drawTreeDisc；
+  - 桥 `drawBridges`：跨江配对桥加水面落影 + 3 道桥墩横档 + 桥头一对石墩；过水桥栏杆加深（`#948b78` 0.85×S）+ 首尾桥头端柱。
 - 锁定（`cityDoc.locks = { layers:[], objects:[], blocks:[] }`）：锁定对象/图层/街区，重生成走 `cityLock.mergeRegenerated` **硬锁**——锁住的不挪不删不改，新结果与锁定街区/对象冲突处丢弃并在 `meta.regen.conflicts` 留空标记（图上橙色斜线“留空”圈）；重生成前自动备份（`CityCanvas` 内存备份，可“恢复备份”）；锁定字段随 cityDoc 落盘。
 - 存档（`projectSchema.PROJECT_VERSION = '1.1.0'`，迁移器给旧项目补 `cities:{}`）：`project.cities[cityId] = { params, doc?, locks? }`。
   - 没动过的城：**没有条目（0 字节）**；

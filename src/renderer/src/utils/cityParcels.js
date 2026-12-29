@@ -273,33 +273,44 @@ export function lotRoofRect(lot, gap = 0.8) {
 //   `segPolyDist(路中线, 屋顶) < half` 才算碰路廊；裁剪后用同一判据复核，仍碰廊的整栋不画。
 //   所有等级（含巷）都适用同一判据，不再分 removable。
 
+/** 点到线段距离（旧 segPolyDist 里的 pd 闭包提到模块级：每轮生成调上万次，不再每次建闭包） */
+function pdPoint(p, s0, s1) {
+  const dx = s1[0] - s0[0], dy = s1[1] - s0[1];
+  const L2 = dx * dx + dy * dy;
+  let t = L2 > 1e-12 ? ((p[0] - s0[0]) * dx + (p[1] - s0[1]) * dy) / L2 : 0;
+  t = clamp(t, 0, 1);
+  const ex = p[0] - (s0[0] + t * dx), ey = p[1] - (s0[1] + t * dy);
+  return Math.sqrt(ex * ex + ey * ey);
+}
+
 /** 线段到凸多边形的最近距离（0 = 相交或端点落在多边形内） */
 function segPolyDist(a, b, poly) {
   let best = Infinity;
-  // 端点在多边形内（射线法）
-  for (const q of [a, b]) {
-    let inside = false;
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+  // 端点在多边形内（射线法）——2026-12-29 性能：不再建 [a,b] 数组 / pd / cross 闭包
+  {
+    let insideA = false, insideB = false;
+    const n = poly.length;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
       const p = poly[i], r = poly[j];
-      if (((p[1] > q[1]) !== (r[1] > q[1])) && (q[0] < ((r[0] - p[0]) * (q[1] - p[1])) / (r[1] - p[1]) + p[0])) inside = !inside;
+      if ((p[1] > a[1]) !== (r[1] > a[1]) && (a[0] < ((r[0] - p[0]) * (a[1] - p[1])) / (r[1] - p[1]) + p[0])) insideA = !insideA;
+      if ((p[1] > b[1]) !== (r[1] > b[1]) && (b[0] < ((r[0] - p[0]) * (b[1] - p[1])) / (r[1] - p[1]) + p[0])) insideB = !insideB;
     }
-    if (inside) return 0;
+    if (insideA || insideB) return 0;
   }
-  const pd = (p, s0, s1) => {
-    const dx = s1[0] - s0[0], dy = s1[1] - s0[1];
-    const L2 = dx * dx + dy * dy;
-    let t = L2 > 1e-12 ? ((p[0] - s0[0]) * dx + (p[1] - s0[1]) * dy) / L2 : 0;
-    t = clamp(t, 0, 1);
-    const ex = p[0] - (s0[0] + t * dx), ey = p[1] - (s0[1] + t * dy);
-    return Math.sqrt(ex * ex + ey * ey);
-  };
-  const cross = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
-  for (let i = 0; i < poly.length; i++) {
-    const c = poly[i], d = poly[(i + 1) % poly.length];
-    // 线段 ab 与多边形边 cd 相交 → 0
-    const d1 = cross(a, b, c), d2 = cross(a, b, d), d3 = cross(c, d, a), d4 = cross(c, d, b);
+  const ax = a[0], ay = a[1], bx = b[0], by = b[1];
+  const abx = bx - ax, aby = by - ay;
+  const n = poly.length;
+  for (let i = 0; i < n; i++) {
+    const c = poly[i], d = poly[(i + 1) % n];
+    const cx = c[0], cy = c[1], dx = d[0], dy = d[1];
+    // 线段 ab 与多边形边 cd 相交 → 0（cross(p,q,r) = (q0-p0)(r1-p1) - (q1-p1)(r0-p0)，逐项同旧式）
+    const d1 = abx * (cy - ay) - aby * (cx - ax);
+    const d2 = abx * (dy - ay) - aby * (dx - ax);
+    const cdx = dx - cx, cdy = dy - cy;
+    const d3 = cdx * (ay - cy) - cdy * (ax - cx);
+    const d4 = cdx * (by - cy) - cdy * (bx - cx);
     if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return 0;
-    const dd = Math.min(pd(c, a, b), pd(d, a, b), pd(a, c, d), pd(b, c, d));
+    const dd = Math.min(pdPoint(c, a, b), pdPoint(d, a, b), pdPoint(a, c, d), pdPoint(b, c, d));
     if (dd < best) best = dd;
   }
   return best;
@@ -365,20 +376,33 @@ export function buildWaterCorridor(water, pad = 5, cell = 24) {
   return indexCorridor(segs, cell);
 }
 
+// 2026-12-29 性能：复用戳记数组代替每次 new Set（corridorOverlap 一轮生成要调上万次，Set 分配占 GC 大头）。
+// 返回的是共享数组——调用方只能立即遍历，不要存起来跨调用用（现仅 corridorOverlap / clipPolyOutOfCorridor 即时遍历）。
+let _cvStamp = null, _cvId = 0;
+const _cvOut = [];
 function corridorSegsNear(corridor, poly) {
-  const set = new Set();
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
   for (const p of poly) {
     x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]);
     x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]);
   }
+  const n = corridor.segs.length;
+  if (!_cvStamp || _cvStamp.length < n) _cvStamp = new Int32Array(n + 64);
+  if (++_cvId > 2000000000) { _cvStamp.fill(0); _cvId = 1; }
+  const out = _cvOut; out.length = 0;
+  const stamp = _cvStamp, id = _cvId;
   const C = corridor.cell;
   for (let gx = Math.floor(x0 / C); gx <= Math.floor(x1 / C); gx++) {
     for (let gy = Math.floor(y0 / C); gy <= Math.floor(y1 / C); gy++) {
-      for (const i of corridor.grid.get(gx * 100003 + gy) || []) set.add(i);
+      const arr = corridor.grid.get(gx * 100003 + gy);
+      if (!arr) continue;
+      for (let k = 0; k < arr.length; k++) {
+        const i = arr[k];
+        if (stamp[i] !== id) { stamp[i] = id; out.push(i); }
+      }
     }
   }
-  return set;
+  return out;
 }
 
 /** 多边形压进廊道的最大深度（米）；0 = 完全在廊道外。测试/复核用同一把尺 */

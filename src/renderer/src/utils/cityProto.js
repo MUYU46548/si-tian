@@ -252,36 +252,58 @@ function voronoi(sites, bounds) {
 
 // ── 街道场（原型 buildField：fbm 片区朝向 + 环向 + 顺江 + 官道引导）──
 const STEP = 5, GRAIN0 = 0.42;
+// 2026-12-29 性能：格子表从 Map 换成“扁平数组（世界范围留 320px 余量）”——near 是生成最热函数之一，
+// Map.get 换数组下标后快一截；结果与格子大小无关（near/scan 半径覆盖整格，点只落一格）。
 class PtHash {
-  constructor(cs) { this.cs = cs; this.m = new Map(); }
-  key(i, j) { return j * 100003 + i; }
+  constructor(cs) {
+    this.cs = cs;
+    this.x0 = -320; this.y0 = -320;
+    this.nx = Math.ceil((PROTO.W + 640) / cs);
+    this.ny = Math.ceil((PROTO.H + 640) / cs);
+    this.g = new Array(this.nx * this.ny);
+  }
   add(x, y, id) {
-    const k = this.key(Math.floor(x / this.cs), Math.floor(y / this.cs));
-    let a = this.m.get(k); if (!a) this.m.set(k, (a = []));
+    const cs = this.cs;
+    const i = Math.floor((x - this.x0) / cs), j = Math.floor((y - this.y0) / cs);
+    if (i < 0 || j < 0 || i >= this.nx || j >= this.ny) return;
+    const k = i * this.ny + j;
+    let a = this.g[k]; if (!a) this.g[k] = (a = []);
     a.push(x, y, id);
   }
   scan(x, y, r, self, visit) {
-    const n = Math.ceil(r / this.cs);
-    const ci = Math.floor(x / this.cs), cj = Math.floor(y / this.cs);
-    for (let j = cj - n; j <= cj + n; j++) for (let i = ci - n; i <= ci + n; i++) {
-      const a = this.m.get(this.key(i, j)); if (!a) continue;
-      for (let t = 0; t < a.length; t += 3) {
-        if (a[t + 2] === self) continue;
-        const dx = a[t] - x, dy = a[t + 1] - y;
-        if (visit(dx * dx + dy * dy, a, t)) return;
+    const cs = this.cs, n = Math.ceil(r / cs);
+    const ci = Math.floor((x - this.x0) / cs), cj = Math.floor((y - this.y0) / cs);
+    const g = this.g, nx = this.nx, ny = this.ny;
+    const i0 = ci - n < 0 ? 0 : ci - n, i1 = ci + n >= nx ? nx - 1 : ci + n;
+    const j0 = cj - n < 0 ? 0 : cj - n, j1 = cj + n >= ny ? ny - 1 : cj + n;
+    for (let i = i0; i <= i1; i++) {
+      const base = i * ny;
+      for (let j = j0; j <= j1; j++) {
+        const a = g[base + j]; if (!a) continue;
+        for (let t = 0; t < a.length; t += 3) {
+          if (a[t + 2] === self) continue;
+          const dx = a[t] - x, dy = a[t + 1] - y;
+          if (visit(dx * dx + dy * dy, a, t)) return;
+        }
       }
     }
   }
   near(x, y, r, self = -1) {
     // 2026-12-27 性能：内联扫描（原实现每次查询都建闭包 + scan 回调，占生成 5%）
-    const r2 = r * r, n = Math.ceil(r / this.cs);
-    const ci = Math.floor(x / this.cs), cj = Math.floor(y / this.cs);
-    for (let j = cj - n; j <= cj + n; j++) for (let i = ci - n; i <= ci + n; i++) {
-      const a = this.m.get(this.key(i, j)); if (!a) continue;
-      for (let t = 0; t < a.length; t += 3) {
-        if (a[t + 2] === self) continue;
-        const dx = a[t] - x, dy = a[t + 1] - y;
-        if (dx * dx + dy * dy < r2) return true;
+    const cs = this.cs, r2 = r * r, n = Math.ceil(r / cs);
+    const ci = Math.floor((x - this.x0) / cs), cj = Math.floor((y - this.y0) / cs);
+    const g = this.g, nx = this.nx, ny = this.ny;
+    const i0 = ci - n < 0 ? 0 : ci - n, i1 = ci + n >= nx ? nx - 1 : ci + n;
+    const j0 = cj - n < 0 ? 0 : cj - n, j1 = cj + n >= ny ? ny - 1 : cj + n;
+    for (let i = i0; i <= i1; i++) {
+      const base = i * ny;
+      for (let j = j0; j <= j1; j++) {
+        const a = g[base + j]; if (!a) continue;
+        for (let t = 0; t < a.length; t += 3) {
+          if (a[t + 2] === self) continue;
+          const dx = a[t] - x, dy = a[t + 1] - y;
+          if (dx * dx + dy * dy < r2) return true;
+        }
       }
     }
     return false;
@@ -445,6 +467,7 @@ function makeFieldDistrict(CFG, F, dgrid) {
   const fx = new Float32Array(W * H), fy = new Float32Array(W * H);
   const guideSegs = [];
   for (const h of HIGHWAYS) for (let i = 0; i + 1 < h.pts.length; i++) guideSegs.push([h.pts[i], h.pts[i + 1]]);
+  // 2026-12-29 性能：逐格内联（不再每格建 add 闭包 / segDist 不建数组与对象）——结果与旧式逐位一致
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const x = (i - 0.35) * C, y = (j - 0.35) * C;
     const d = dgrid.at(x, y);
@@ -453,19 +476,31 @@ function makeFieldDistrict(CFG, F, dgrid) {
       + (fbm(x / 300, y / 300, 1701, 3) - 0.5) * 0.42 * (0.6 + CFG.curvature)
       + (fbm(x / 92, y / 92, 1703, 2) - 0.5) * 0.26 * CFG.curvature;
     let sx = Math.cos(2 * th), sy = Math.sin(2 * th);
-    const add = (w, a) => { sx += w * Math.cos(2 * a); sy += w * Math.sin(2 * a); };
     const nr = nearRiver(x, y);
     if (nr.d < nr.half + 110) {
       const a = RIVER_SAMPLES[Math.max(0, nr.i - 3)];
       const b = RIVER_SAMPLES[Math.min(RIVER_SAMPLES.length - 1, nr.i + 3)];
-      add(2.6 * Math.exp(-(nr.d - nr.half) / 42), Math.atan2(b[1] - a[1], b[0] - a[0]));
+      const w = 2.6 * Math.exp(-(nr.d - nr.half) / 42);
+      const a2 = 2 * Math.atan2(b[1] - a[1], b[0] - a[0]);
+      sx += w * Math.cos(a2); sy += w * Math.sin(a2);
     }
-    let bd = 1e9, bx = 0, by = 0;
-    for (const [ga, gb] of guideSegs) {
-      const sd = segDist([x, y], ga, gb);
-      if (sd.d < bd) { bd = sd.d; bx = gb[0] - ga[0]; by = gb[1] - ga[1]; }
+    let bd2 = 1e18, bx = 0, by = 0;
+    for (let gi = 0; gi < guideSegs.length; gi++) {
+      const g = guideSegs[gi], ga = g[0], gb = g[1];
+      const gdx = gb[0] - ga[0], gdy = gb[1] - ga[1];
+      const L2 = gdx * gdx + gdy * gdy;
+      let tt = L2 > 1e-12 ? ((x - ga[0]) * gdx + (y - ga[1]) * gdy) / L2 : 0;
+      tt = tt < 0 ? 0 : tt > 1 ? 1 : tt;
+      const ex = x - (ga[0] + gdx * tt), ey = y - (ga[1] + gdy * tt);
+      const dd = ex * ex + ey * ey;
+      if (dd < bd2) { bd2 = dd; bx = gdx; by = gdy; }
     }
-    if (bd < 190) add(1.6 * Math.exp(-bd / 85), Math.atan2(by, bx));
+    const bd = Math.sqrt(bd2);
+    if (bd < 190) {
+      const w = 1.6 * Math.exp(-bd / 85);
+      const a2 = 2 * Math.atan2(by, bx);
+      sx += w * Math.cos(a2); sy += w * Math.sin(a2);
+    }
     fx[j * W + i] = sx; fy[j * W + i] = sy;
   }
   blurArr(fx, W, H, 2, 3); blurArr(fy, W, H, 2, 3);
@@ -2362,12 +2397,33 @@ function findJunctionsPx(groups) {
       }
     }
   }
+  // 2026-12-29 性能：接触点聚类用 5px 网格邻域（原来 O(n²) 全扫）；每步候选仍按原始下标升序检查 → 顺序与旧实现一致
+  const CCLUS = 5, cgrid = new Map();
+  for (let i = 0; i < contacts.length; i++) {
+    const c = contacts[i];
+    const k = Math.floor(c.x / CCLUS) * 100003 + Math.floor(c.y / CCLUS);
+    let a = cgrid.get(k); if (!a) cgrid.set(k, (a = [])); a.push(i);
+  }
+  const ctmp = [];
   const used = new Array(contacts.length).fill(false), nodes = [];
   for (let i = 0; i < contacts.length; i++) {
     if (used[i]) continue;
     const q = [contacts[i]]; used[i] = true;
-    for (let h = 0; h < q.length; h++) for (let j = 0; j < contacts.length; j++) {
-      if (!used[j] && (q[h].x - contacts[j].x) ** 2 + (q[h].y - contacts[j].y) ** 2 <= 25) { used[j] = true; q.push(contacts[j]); }
+    for (let h = 0; h < q.length; h++) {
+      const qx = q[h].x, qy = q[h].y;
+      const gx = Math.floor(qx / CCLUS), gy = Math.floor(qy / CCLUS);
+      ctmp.length = 0;
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        const a = cgrid.get((gx + dx) * 100003 + (gy + dy));
+        if (a) for (let k = 0; k < a.length; k++) ctmp.push(a[k]);
+      }
+      ctmp.sort((a, b) => a - b);
+      for (let k = 0; k < ctmp.length; k++) {
+        const j = ctmp[k];
+        if (used[j]) continue;
+        const ddx = qx - contacts[j].x, ddy = qy - contacts[j].y;
+        if (ddx * ddx + ddy * ddy <= 25) { used[j] = true; q.push(contacts[j]); }
+      }
     }
     let cx = 0, cy = 0; const rs = new Set();
     for (const c of q) { cx += c.x; cy += c.y; c.r.forEach((ri) => rs.add(ri)); }
@@ -2381,7 +2437,8 @@ function findJunctionsPx(groups) {
       const r = runs[ri].r;
       let i0 = -1, i1 = -1;
       for (let i = 0; i < r.length; i++) {
-        if ((r[i][0] - nd.x) ** 2 + (r[i][1] - nd.y) ** 2 <= 72.25) { if (i0 < 0) i0 = i; i1 = i; }
+        const dx = r[i][0] - nd.x, dy = r[i][1] - nd.y;
+        if (dx * dx + dy * dy <= 72.25) { if (i0 < 0) i0 = i; i1 = i; }
       }
       if (i0 < 0) continue;
       const dirAt = (from, step) => {
@@ -2448,7 +2505,24 @@ function buildStreetDetailPx(groups, roofBoxes, landmarks) {
     if (inTribPx(x, y) || inLakePx(x, y)) return false;
     return !inLandmark(x, y);
   };
-  const blockedByRoof = (x, y, pad = 1.6) => roofBoxes.some(([x0, y0, x1, y1]) => x > x0 - pad && x < x1 + pad && y > y0 - pad && y < y1 + pad);
+  // 2026-12-29 性能：屋顶包围盒建 24px 网格，blockedByRoof 只查一格（原来每棵树都扫全部 2600 个屋顶盒）
+  const RB_CELL = 24, rbGrid = new Map();
+  for (const b of roofBoxes) {
+    const gx0 = Math.floor((b[0] - 2.6) / RB_CELL), gx1 = Math.floor((b[2] + 2.6) / RB_CELL);
+    const gy0 = Math.floor((b[1] - 2.6) / RB_CELL), gy1 = Math.floor((b[3] + 2.6) / RB_CELL);
+    for (let gx = gx0; gx <= gx1; gx++) for (let gy = gy0; gy <= gy1; gy++) {
+      const k = gx * 100003 + gy; let a = rbGrid.get(k); if (!a) rbGrid.set(k, (a = [])); a.push(b);
+    }
+  }
+  const blockedByRoof = (x, y, pad = 1.6) => {
+    const arr = rbGrid.get(Math.floor(x / RB_CELL) * 100003 + Math.floor(y / RB_CELL));
+    if (!arr) return false;
+    for (let i = 0; i < arr.length; i++) {
+      const b = arr[i];
+      if (x > b[0] - pad && x < b[2] + pad && y > b[1] - pad && y < b[3] + pad) return true;
+    }
+    return false;
+  };
   const treeGroups = groups.filter((g) => g.cls === 'trunk');
   const step = 13;
   const RW = { trunk: { w: 4.0 }, major: { w: 2.8 } };
@@ -2549,7 +2623,7 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
     for (let i = 0; i + 1 < ln.length; i++) {
       const a = ln[i], b = ln[i + 1];
       if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.08) continue;
-      segs.push({ a, b, ts: [0, 1] });
+      segs.push({ a, b, ts: null });   // 2026-12-29 性能：相交才建 ts=[0,1,…]（原来每条 2 万段都建数组、还排一次序）
     }
     if (segs.length > firstSeg) {
       lineEnds.push({ p: ln[0], si: firstSeg });
@@ -2590,6 +2664,8 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
       const qx = t.a[0] - s.a[0], qy = t.a[1] - s.a[1];
       const u = (qx * sy - qy * sx) / den, v = (qx * ry - qy * rx) / den;
       if (u >= -0.01 && u <= 1.01 && v >= -0.01 && v <= 1.01) {
+        if (!s.ts) s.ts = [0, 1];
+        if (!t.ts) t.ts = [0, 1];
         s.ts.push(Math.max(0, Math.min(1, u)));
         t.ts.push(Math.max(0, Math.min(1, v)));
       }
@@ -2617,6 +2693,7 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
         const ex = p[0] - (t.a[0] + dx2 * tt), ey = p[1] - (t.a[1] + dy2 * tt);
         const d2 = ex * ex + ey * ey;
         if (d2 < TOL2) {
+          if (!t.ts) t.ts = [0, 1];
           t.ts.push(tt);
           // 0.45px 内的点会被 getNode 并成同一节点（补短边会自连），不必进 ties
           if (d2 > MERGE2) ties.push([p, t, tt]);
@@ -2643,16 +2720,30 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
     const k = gkey(gx, gy); let arr = nodeGrid.get(k); if (!arr) nodeGrid.set(k, (arr = [])); arr.push(id);
     return id;
   };
+  // 2026-12-29 性能：边/访问集合的键改成数值（u*1048576+v），不再拼 'a,b' 字符串（省很多短命字符串与 GC）
+  const EKEY = (a, b) => (a < b ? a * 1048576 + b : b * 1048576 + a);
   const edges = [], edgeSeen = new Set();
+  const numCmp = (a, b) => a - b;
   for (const s of segs) {
-    s.ts.sort((a, b) => a - b);
+    const ts = s.ts;
+    if (!ts) {
+      // 没有交点的整段：直接两端成边（原路径 sort([0,1]) 后再取 0/1，等价）
+      const id0 = getNode(s.a[0], s.a[1]);
+      const id1 = getNode(s.b[0], s.b[1]);
+      if (id0 !== id1) {
+        const key = EKEY(id0, id1);
+        if (!edgeSeen.has(key)) { edgeSeen.add(key); edges.push([id0, id1]); }
+      }
+      continue;
+    }
+    ts.sort(numCmp);
     let prev = -1;
-    for (let k = 0; k < s.ts.length; k++) {
-      const t = s.ts[k];
-      if (k > 0 && t - s.ts[k - 1] < 1e-6) continue;
+    for (let k = 0; k < ts.length; k++) {
+      const t = ts[k];
+      if (k > 0 && t - ts[k - 1] < 1e-6) continue;
       const id = getNode(s.a[0] + (s.b[0] - s.a[0]) * t, s.a[1] + (s.b[1] - s.a[1]) * t);
       if (prev >= 0 && id !== prev) {
-        const key = prev < id ? prev + ',' + id : id + ',' + prev;
+        const key = EKEY(prev, id);
         if (!edgeSeen.has(key)) { edgeSeen.add(key); edges.push([prev, id]); }
       }
       prev = id;
@@ -2660,7 +2751,7 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
   }
   const addEdge = (a, b) => {
     if (a === b) return;
-    const key = a < b ? a + ',' + b : b + ',' + a;
+    const key = EKEY(a, b);
     if (!edgeSeen.has(key)) { edgeSeen.add(key); edges.push([a, b]); }
   };
   for (const [p, t, tt] of ties) {
@@ -2728,12 +2819,12 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
       let prev = a;
       for (const [, nid] of sp) {
         if (nid === prev) continue;
-        const key = prev < nid ? prev + ',' + nid : nid + ',' + prev;
+        const key = EKEY(prev, nid);
         if (!ns.has(key)) { ns.add(key); nextEdges.push([prev, nid]); }
         prev = nid;
       }
       if (prev !== b) {
-        const key = prev < b ? prev + ',' + b : b + ',' + prev;
+        const key = EKEY(prev, b);
         if (!ns.has(key)) { ns.add(key); nextEdges.push([prev, b]); }
       }
     }
@@ -2756,11 +2847,11 @@ function buildRoadFacesPx(groups, loop, extraLines = []) {
   const faces = [];
   for (let u0 = 0; u0 < nodes.length; u0++) {
     for (const v0 of adj[u0]) {
-      if (visited.has(u0 + '>' + v0)) continue;
+      if (visited.has(u0 * 1048576 + v0)) continue;
       const poly = [];
       let a = u0, b = v0, ok = true, guard = 0;
       while (true) {
-        const key = a + '>' + b;
+        const key = a * 1048576 + b;
         if (visited.has(key)) { if (a === u0 && b === v0) break; ok = false; break; }
         visited.add(key);
         poly.push(nodes[a]);
@@ -3121,16 +3212,55 @@ export function generateProtoCity(input = {}) {
   };
   // 街区级预判（2026-12-29 性能）：离水/离墙远的街区不必逐个屋基做 wetPoly / clearOfWall（它们占宗地循环一半以上）。
   // 注意不能用 wetPad(cx,cy, fr+pad) 这种大 pad 调格子索引（格子只按 half+8 挂段，pad 大了会漏判 → 水压房）。
+  // 2026-12-29 再优化：每个水体段先做包围盒快筛 + 用平方距离（不再每次 segDist 建数组/开方）——距水判定原 8ms/次生成
+  const segD2 = (x, y, a, b) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy;
+    let tt = L2 > 1e-12 ? ((x - a[0]) * dx + (y - a[1]) * dy) / L2 : 0;
+    tt = tt < 0 ? 0 : tt > 1 ? 1 : tt;
+    const ex = x - (a[0] + dx * tt), ey = y - (a[1] + dy * tt);
+    return ex * ex + ey * ey;
+  };
+  const waterSegBB = (segs) => segs.map((sg) => {
+    const x0 = Math.min(sg.a[0], sg.b[0]), x1 = Math.max(sg.a[0], sg.b[0]);
+    const y0 = Math.min(sg.a[1], sg.b[1]), y1 = Math.max(sg.a[1], sg.b[1]);
+    return { a: sg.a, b: sg.b, h: sg.half, x0, y0, x1, y1 };
+  });
+  const riverBB = [];
+  for (let i = 0; i + 1 < RIVER_SAMPLES.length; i++) {
+    const a = RIVER_SAMPLES[i], b = RIVER_SAMPLES[i + 1];
+    riverBB.push({ a, b, h: Math.max(riverWidth(i), riverWidth(i + 1)) / 2, x0: Math.min(a[0], b[0]), x1: Math.max(a[0], b[0]), y0: Math.min(a[1], b[1]), y1: Math.max(a[1], b[1]) });
+  }
+  const lakeBB = lakePolysPx.map((lp) => {
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const q of lp) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
+    return { lp, x0, y0, x1, y1 };
+  });
+  const tribBB = waterSegBB(wTribSegs);
+  const moatBB = waterSegBB(wMoatSegs);
   const nearWaterBlock = (x, y, pad) => {
-    for (let i = 0; i + 1 < RIVER_SAMPLES.length; i++) {
-      if (segDist([x, y], RIVER_SAMPLES[i], RIVER_SAMPLES[i + 1]).d < Math.max(riverWidth(i), riverWidth(i + 1)) / 2 + pad) return true;
+    const pad2 = pad * pad;
+    for (let i = 0; i < riverBB.length; i++) {
+      const s = riverBB[i], hw = s.h + pad;
+      if (x < s.x0 - hw || x > s.x1 + hw || y < s.y0 - hw || y > s.y1 + hw) continue;
+      if (segD2(x, y, s.a, s.b) < hw * hw) return true;
     }
-    for (const lp of lakePolysPx) {
+    for (let li = 0; li < lakeBB.length; li++) {
+      const b = lakeBB[li];
+      if (x < b.x0 - pad || x > b.x1 + pad || y < b.y0 - pad || y > b.y1 + pad) continue;
+      const lp = b.lp;
       if (pointInPoly(lp, x, y)) return true;
-      for (let i = 0; i < lp.length; i++) if (segDist([x, y], lp[i], lp[(i + 1) % lp.length]).d < pad) return true;
+      for (let i = 0; i < lp.length; i++) if (segD2(x, y, lp[i], lp[(i + 1) % lp.length]) < pad2) return true;
     }
-    for (const sg of wTribSegs) if (segDist([x, y], sg.a, sg.b).d < sg.half + pad) return true;
-    for (const sg of wMoatSegs) if (segDist([x, y], sg.a, sg.b).d < sg.half + pad) return true;
+    for (let i = 0; i < tribBB.length; i++) {
+      const s = tribBB[i], hw = s.h + pad;
+      if (x < s.x0 - hw || x > s.x1 + hw || y < s.y0 - hw || y > s.y1 + hw) continue;
+      if (segD2(x, y, s.a, s.b) < hw * hw) return true;
+    }
+    for (let i = 0; i < moatBB.length; i++) {
+      const s = moatBB[i], hw = s.h + pad;
+      if (x < s.x0 - hw || x > s.x1 + hw || y < s.y0 - hw || y > s.y1 + hw) continue;
+      if (segD2(x, y, s.a, s.b) < hw * hw) return true;
+    }
     return false;
   };
   let faceGeo = { wet: true, wall: true };
