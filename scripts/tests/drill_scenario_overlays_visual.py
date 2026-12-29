@@ -215,7 +215,7 @@ CLICK_BTN_JS = """(() => {
 })()"""
 
 OPEN_MORE_JS = """(() => {
-  const b = document.querySelector('button[title^="更多"]');
+  const b = document.querySelector('[data-testid="scenario-more"]');
   if (!b) return JSON.stringify({ ok: false });
   if (!document.querySelector('[data-testid="basemap-terrain-params"]')) b.click();
   return JSON.stringify({ ok: true, expanded: !!document.querySelector('[data-testid="basemap-terrain-params"]') });
@@ -300,7 +300,9 @@ def main():
         cdp.navigate()
         wait_for(cdp, "!!document.querySelector('.app-layout')", timeout=90, desc='首次导航')
         rt.apply_viewport(cdp)
-        cdp.eval("localStorage.setItem('sitian-first-run-complete', 'true')")
+        cdp.eval("localStorage.setItem('sitian-first-run-complete', 'true');"
+                 "localStorage.setItem('sitian-clean-shutdown', 'true');"
+                 "localStorage.removeItem('sitian-session-backup');")
         cdp.navigate()
         wait_for(cdp, "!!document.querySelector('.app-layout')", timeout=90, desc='整页加载')
         wait_for(cdp, "!document.querySelector('.onboarding-overlay')", timeout=30, desc='引导层关闭')

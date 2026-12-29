@@ -170,7 +170,9 @@ def main():
         cdp.navigate()
         wait_for(cdp, "!!document.querySelector('.app-layout')", timeout=90, desc='首次导航')
         rt.apply_viewport(cdp)
-        cdp.eval("localStorage.setItem('sitian-first-run-complete', 'true')")
+        cdp.eval("localStorage.setItem('sitian-first-run-complete', 'true');"
+                 "localStorage.setItem('sitian-clean-shutdown', 'true');"
+                 "localStorage.removeItem('sitian-session-backup');")
         # ⚠️ 关键：再来一次**整页加载**（不是 HMR 补丁）——"状态真 / DOM 空"的旧观测是在 HMR 页上做的
         cdp.navigate()
         wait_for(cdp, "!!document.querySelector('.app-layout')", timeout=90, desc='整页加载')
@@ -199,7 +201,7 @@ def main():
         bad += 0 if ck('开局：面板不在 DOM 里', not state(cdp).get('panel'), json.dumps(state(cdp), ensure_ascii=False)) else 1
 
         # ① 从“更多 → 外交”点开（先展开“更多”，否则那个按钮不在 DOM 里）
-        ok_more, rm = click_sel(cdp, 'button[title^="更多"]', '展开“更多”')
+        ok_more, rm = click_sel(cdp, '[data-testid="scenario-more"]', '展开“更多”')
         bad += 0 if ck('展开了“更多”下拉', ok_more, json.dumps(rm, ensure_ascii=False)[:60]) else 1
         has = eval_json(cdp, HAS_JS, required=('more',), desc='查两条入口')[1]
         bad += 0 if ck('“更多”里能看到外交按钮', bool(has.get('more')), json.dumps(has, ensure_ascii=False)) else 1
@@ -212,7 +214,7 @@ def main():
         bad += 0 if ck('开：DOM 里只有一份面板', st.get('panels') == 1, f"panels={st.get('panels')}") else 1
 
         # ①b 关键回归：把“更多”收起，面板**必须还在**（2026-11-03 的 bug 就是它跟着下拉一起消失）
-        click_sel(cdp, 'button[title^="更多"]', '收起“更多”')
+        click_sel(cdp, '[data-testid="scenario-more"]', '收起“更多”')
         time.sleep(0.3)
         st_after_more = state(cdp)
         bad += 0 if ck('收起“更多”后面板仍在（面板不再挂在下拉里）', st_after_more.get('panel') is True,
@@ -270,7 +272,7 @@ def main():
             bad += 0 if ck('关掉后零节点·' + label, not (q2 or {}).get('inDom'),
                            json.dumps(q2 or {}, ensure_ascii=False)) else 1
 
-        click_sel(cdp, 'button[title^="更多"]', '展开「更多」（生成类浮层入口都在里面）')
+        click_sel(cdp, '[data-testid="scenario-more"]', '展开「更多」（生成类浮层入口都在里面）')
         for btn, wrap, state_key, label in [
             ('basemap-terrain-params', 'terrain-gen-wrap', 'terrainGenOpen', '地形生成参数'),
             ('basemap-fmg-terrain', 'fmg-wrap', 'fmgOpen', 'FMG 模板地形'),

@@ -64,7 +64,7 @@ OPEN_JS = r"""(async () => {
   if (tryClick('[data-testid="diplomacy-open-palette"]')) {
     how = 'palette';
   } else {
-    tryClick('button[title^="更多"]');
+    tryClick('[data-testid="scenario-more"]');
     await sleep(250);
     if (tryClick('[data-testid="diplomacy-open"]')) how = 'more';
   }
