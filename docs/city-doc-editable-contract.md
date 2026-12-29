@@ -91,7 +91,8 @@
 - `bridges[]`：`kind:'cross'`（道路×水面湿段 → `pts` 沿路中线）或 `kind:'pair'`（`{a,b}` 跨江配对）。
 - `pois[]` / `labels[]`：带 `blockId`（POI）与 `presetKey`（标注档位）。
 - `country { blocks[], hamlets[] }` / `suburb { lanes, lots, blocks, parks, steles }` / `street { trees, crosswalks, channel:{flares,islands} }` / `palace { cx,cy,ang,side,w,d,plan }`。
-- 小树渲染（2026-12-29，`cityDocRender.drawTreeDisc`）：行道树（`street.trees`，613 棵，主干两侧每 13px×S 一棵）、公园/大院树共用同一画法 —— 软阴影 + 三瓣错位圆的不规则冠形（冠底 `rgba(76,100,58,0.92)`、树冠 `rgba(112,140,82,0.95)`、冠缘 + 左上受光），不再是单颗半透明亮绿平涂圆点（用户反馈“绿色圆点很奇怪”）。
+- 小树渲染（2026-12-29，`cityDocRender.drawTreeDisc`）：公园/大院树改成软阴影 + 三瓣错位圆的不规则冠形（冠底 `rgba(76,100,58,0.92)`、树冠 `rgba(104,132,76,0.95)`、冠缘 + 左上受光）。
+  **行道树（`street.trees`，613 棵，主干两侧每 13px×S 一棵）不再画在底图层**——1.2px/m 全景里只是直径 3~4px 的绿点，用户反馈“绿色圆点很奇怪，是行道树吗？”；数据保留在 cityDoc 里，留给以后按放大层级单独叠加。
 
 ## 4. 生成器版本
 

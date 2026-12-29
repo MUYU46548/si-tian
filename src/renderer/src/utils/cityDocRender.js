@@ -960,11 +960,12 @@ function drawRoads(ctx, doc, S) {
     ctx.lineWidth = Math.max(1e-5, spec.w * S);
     for (const r of list) if (pathPoly(ctx, r.pts, false, !!r.smooth)) ctx.stroke();
   }
-  // 街道细节（原型 drawStreets 渲染层）：行道树 → 斑马线 → 路口渠化（进口展宽 + 导流岛）
+  // 街道细节（原型 drawStreets 渲染层）：斑马线 → 路口渠化（进口展宽 + 导流岛）
+  // 2026-12-29：行道树圆点不再画在底图上 —— 1.2px/m 的全景里 613 颗直径 3~4px 的绿点只会读成“绿糖豆/图钉”
+  // （用户反馈“绿色圆点很奇怪，是行道树吗？”）；`street.trees` 数据保留在 cityDoc 里，留给以后按放大层级单独叠加。
   const ST = doc.layers && doc.layers.street;
   if (!ST) return;
   ctx.save();
-  for (const t of ST.trees || []) drawTreeDisc(ctx, t.x, t.y, t.r * 1.06, S);
   for (const x of ST.crosswalks || []) {
     const nx = -Math.sin(x.ang || 0), ny = Math.cos(x.ang || 0);
     ctx.beginPath();
