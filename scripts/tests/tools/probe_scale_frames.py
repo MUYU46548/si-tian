@@ -173,6 +173,75 @@ def summarize(frames):
     return lines
 
 
+def _frame_max_ms(frames, prefix, exclude=()):
+    vals = []
+    for f in frames or []:
+        lab = f.get('label') or ''
+        if not (lab == prefix or lab.startswith(prefix + '-')):
+            continue
+        if any(lab == ex or lab.startswith(ex + '-') for ex in exclude):
+            continue
+        ms = f.get('ms')
+        if isinstance(ms, (int, float)):
+            vals.append(float(ms))
+    return max(vals) if vals else None
+
+
+def perf_metrics(res):
+    """性能闸的少数几个指标（同机同项目可比）：
+
+    warm/pan/zoom 各组最慢帧、停稳帧、心跳最长空洞、开图到画布出现秒数、页面错误数。
+    只认“最大值”（不是均值）——回退往往先出现在最慢那一帧。
+    """
+    frames = res.get('frames') or []
+    hb = [float(g.get('gapMs') or 0) for g in (res.get('heartbeatGaps') or [])]
+    ow = (res.get('openWall') or {}).get('scenarioToCanvasSec')
+    errs = res.get('pageErrors') or []
+    return {
+        'warm_max_ms': _frame_max_ms(frames, 'warm'),
+        'pan_max_ms': _frame_max_ms(frames, 'pan', exclude=('pan-settle',)),
+        'pan_settle_ms': _frame_max_ms(frames, 'pan-settle'),
+        'zoom_max_ms': _frame_max_ms(frames, 'zoom', exclude=('zoom-settle',)),
+        'zoom_settle_ms': _frame_max_ms(frames, 'zoom-settle'),
+        'heartbeat_max_ms': max(hb) if hb else None,
+        'open_to_canvas_sec': float(ow) if isinstance(ow, (int, float)) else None,
+        'page_errors': len(errs),
+    }
+
+
+def compare_perf(cur, base, tolerance):
+    """对照基线；返回 (rows, fails)。rows: [(名称, 基线, 本次, 上限, 是否过)]。"""
+    rows, fails = [], []
+    for key, bval in base.items():
+        cval = cur.get(key)
+        if key == 'page_errors':
+            ok = (cval or 0) == 0
+            rows.append((key, bval, cval, 0, ok))
+            if not ok:
+                fails.append('%s: 本次 %s 个页面错误（必须 0）' % (key, cval))
+            continue
+        if bval is None:
+            continue
+        if cval is None:
+            rows.append((key, bval, None, None, False))
+            fails.append('%s: 基线有读数 (%s) 本次缺指标（没量到不能算过）' % (key, bval))
+            continue
+        # 绝对值很小（亚毫秒/几毫秒）时纯百分比会把噪声判成回退 → 每项带一个绝对容差兜底
+        if key == 'heartbeat_max_ms':
+            floor = 50.0          # 心跳空洞受机器负载影响大；50ms 绝对兜底防假红
+        elif key.endswith('_sec'):
+            floor = 0.15
+        else:
+            floor = 2.0
+        limit = float(bval) * (1.0 + tolerance) + floor
+        ok = float(cval) <= limit
+        rows.append((key, bval, cval, limit, ok))
+        if not ok:
+            fails.append('%s: 基线 %s → 本次 %s（上限 %.2f，超出 %+.1f%%）' % (
+                key, bval, cval, limit, (float(cval) / max(1e-9, float(bval)) - 1.0) * 100.0))
+    return rows, fails
+
+
 def layer_line(frame):
     if not frame or not frame.get('layers'):
         return ''
@@ -213,6 +282,11 @@ def main():
     key = arg('key', 'sample_land')
     tag = arg('tag', 'p3000')
     out_dir = os.path.join(ROOT, arg('out', os.path.join('build', 'eu4-scale', 'frames')))
+    assert_baseline = arg('assert', '')
+    try:
+        tolerance = float(arg('tolerance', '0.25'))
+    except ValueError:
+        tolerance = 0.25
     if not os.path.isfile(project):
         log('项目不存在：%s' % project)
         return 1
@@ -345,7 +419,8 @@ def main():
         cdp.eval("""(() => { const b = Array.from(document.querySelectorAll('button'))
           .find(x => (x.textContent || '').includes('历史剧本')); if (b) b.click(); return 'ok'; })()""")
         wait_for(cdp, "!!document.querySelector('.scenario-canvas-wrap canvas')", timeout=90, desc='剧本画布')
-        log('点历史剧本 → 画布出现：%.1fs' % (time.time() - t_scn))
+        scenario_to_canvas = round(time.time() - t_scn, 2)
+        log('点历史剧本 → 画布出现：%.1fs' % scenario_to_canvas)
         # 选底图 + 适屏（与真实"打开这个项目"同一条路）
         # ⚠️ `--key` 给了不存在的底图（换项目忘了改）时不要静默空画布：回落到当前/第一张。
         fit, _ = ask(cdp, """(() => {
@@ -456,7 +531,11 @@ def main():
         # 全序列留底（画“开图心跳图”用：100ms 一个采样点，空洞一眼能看见）
         res['hbRaw'] = arr
         res['pageErrors'] = json.loads(ask(cdp, "JSON.stringify(window.__errs || [])")[0] or '[]')
-        res['openWall'] = {'scenarioToCanvasSec': None}
+        res['openWall'] = {'scenarioToCanvasSec': scenario_to_canvas}
+        res['probeMeta'] = {
+            'project': os.path.relpath(project, ROOT).replace('\\', '/'),
+            'key': key, 'tag': tag,
+        }
         out_path = os.path.join(out_dir, '%s.json' % tag)
         with open(out_path, 'w', encoding='utf-8') as f:
             json.dump(res, f, ensure_ascii=False, indent=1)
@@ -479,6 +558,36 @@ def main():
             worst = max(fl, key=lambda x: x.get('ms') or 0)
             log('帧日志最慢一帧：%s' % json.dumps(worst, ensure_ascii=False))
         log('读数 → %s' % os.path.relpath(out_path, ROOT))
+        if assert_baseline:
+            bpath = assert_baseline if os.path.isabs(assert_baseline) else os.path.join(ROOT, assert_baseline)
+            if not os.path.isfile(bpath):
+                log('🔴 性能基线不存在：%s（先立基线：同一条命令不带 --assert，--out 指到基线目录）' % bpath)
+                return 5
+            with open(bpath, 'r', encoding='utf-8') as f:
+                base = json.load(f)
+            base_m = perf_metrics(base)
+            cur_m = perf_metrics(res)
+            rows, fails = compare_perf(cur_m, base_m, tolerance)
+            log('性能闸：基线 %s（容差 %.0f%% + 绝对兜底）' % (os.path.relpath(bpath, ROOT), tolerance * 100))
+            for name, bv, cv, lim, ok in rows:
+                def fmt(x, _name=name):
+                    if x is None:
+                        return '—'
+                    return ('%.2fs' % x) if _name.endswith('_sec') else ('%.2fms' % x)
+                log('  %s %-20s 基线 %-9s 本次 %-9s%s' % (
+                    '✅' if ok else '🔴', name, fmt(bv), fmt(cv),
+                    '' if lim is None or name == 'page_errors' else ('  上限 ' + fmt(lim))))
+            bcounts = (base.get('counts') or {})
+            ccounts = (res.get('counts') or {})
+            if bcounts and ccounts and bcounts != ccounts:
+                log('⚠️ 计数变了（基线 %s / 本次 %s）—— 项目/底图不一致时读数不可比，先确认同一份输入'
+                    % (json.dumps(bcounts, ensure_ascii=False), json.dumps(ccounts, ensure_ascii=False)))
+            if fails:
+                log('🔴 性能闸未过：')
+                for x in fails:
+                    log('   - ' + x)
+                return 1
+            log('✅ 性能闸通过')
         return 0
     finally:
         if cdp is not None:

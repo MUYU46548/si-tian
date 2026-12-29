@@ -7,6 +7,8 @@
  *   node scripts/check-branch-state.mjs --publish           # 发布前闸：要出门的必须是“跑过的那一份”
  *   node scripts/check-branch-state.mjs --record-verified --suite "unit:11/11 + drill_relief" --pixel v20261207c
  *                                                          # 记发布凭据（sha = 当前 HEAD）
+ *   node scripts/check-branch-state.mjs --record-verified --suite "..." --pixel v20261207c --perf v20261229a
+ *                                                          # 改了性能热路径时必须带 --perf（性能基线 tag）
  *
  * 退出码：0 = 通过；1 = 有阻塞项（会打印每一条的编号与原文）。
  *
@@ -21,6 +23,9 @@ import { assessBranchTruth } from './lib/branchTruth.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VERIFIED = path.join(ROOT, 'build', 'release', 'verified.json');
+
+// 性能热路径（改了就得跑性能闸：probe_scale_frames.py --assert ...）。依据 1217/1218/1222 的性能定位。
+const HOT_PATH_RE = /^src\/renderer\/src\/(?:components\/(?:ScenarioMap|ScenarioTimeline|ScenarioPicker)\.vue|scenario\/|store\/geodataModules\/(?:scenarioEditing|mapDataEditing)\.js|store\/projectStore\.js|utils\/scenarioThumb\.js|composables\/useCanvasRenderer\.js)/;
 
 const argv = process.argv.slice(2);
 const has = (f) => argv.includes('--' + f);
@@ -70,12 +75,15 @@ function collect() {
     } catch { descends = false; }
   }
   const dirty = git(['status', '--porcelain', '--untracked-files=no']) !== '';
+  const changed = git(['diff', '--name-only', 'origin/main..HEAD']).split('\n').map((s) => s.trim()).filter(Boolean);
+  const hotChanged = changed.filter((f) => HOT_PATH_RE.test(f));
   return {
     head: { sha: headSha, branch: branchName === 'HEAD' ? null : branchName },
     branches,
     originMain: { sha: originMainSha, exists: !!originMainSha },
     headDescendsFromOriginMain: descends,
     dirty,
+    hotChanged,
     publish: has('publish'),
     verified: readVerified(),
   };
@@ -88,6 +96,7 @@ if (has('record-verified')) {
     suite: val('suite', '(未填)'),
     pixelTag: val('pixel', '(未填)'),
     privacy: Number(val('privacy', '0')),
+    perfTag: val('perf', ''),
     at: new Date().toISOString(),
   };
   fs.mkdirSync(path.dirname(VERIFIED), { recursive: true });

@@ -28,7 +28,8 @@ export const BRANCH_WHITELIST = Object.freeze({
  * @param {boolean} s.headDescendsFromOriginMain
  * @param {boolean} s.dirty 有 tracked 改动
  * @param {boolean} [s.publish] 发布模式（要出门，判据更严）
- * @param {{sha:string, suite:string, pixelTag:string, privacy:number, at:string}|null} [s.verified]
+ * @param {string[]} [s.hotChanged] 本次相对 origin/main 改过的“性能热路径”文件（只用于发布模式提醒）
+ * @param {{sha:string, suite:string, pixelTag:string, privacy:number, perfTag?:string, at:string}|null} [s.verified]
  * @param {Object} [s.whitelist]
  * @returns {{ok:boolean, fails:Array<{code:string,msg:string}>, warnings:string[],
  *            inventory:Array<{name:string, sha:string, role:string}>}}
@@ -112,6 +113,14 @@ export function assessBranchTruth(s, opts = {}) {
       }
       if (!v.pixelTag) fail('P5', '发布凭据里没有像素基线 tag —— 观感改过就必须在验收点重立基线再出门');
       if (Number(v.privacy) !== 0) fail('P6', `隐私扫描不是 0 命中（${String(v.privacy)}）—— 发布门槛③ 没过`);
+      // P7：改了性能热路径就必须在凭据里留下性能基线 tag（跑过 perf 闸的记号）。
+      // 不改热路径的提交不用付这份成本；改了却不量 = 回了“修好又坏”的老路。
+      if (Array.isArray(state.hotChanged) && state.hotChanged.length && !String(v.perfTag || '').trim()) {
+        const shown = state.hotChanged.slice(0, 3).join(' / ');
+        fail('P7', `本次改了性能热路径（${shown}${state.hotChanged.length > 3 ? ' 等 ' + state.hotChanged.length + ' 个' : ''}）`
+          + '但发布凭据里没有性能基线 tag —— 先跑性能闸（probe_scale_frames.py --assert build/perf-baseline/<tag>-*.json），'
+          + '再 --record-verified --perf <基线 tag>');
+      }
     }
   }
 

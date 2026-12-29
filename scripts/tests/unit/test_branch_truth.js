@@ -206,6 +206,20 @@ async function main() {
     return '红得正确';
   });
 
+  check('t13 发布模式：改了性能热路径但凭据没有 perfTag → 红 P7；有 perfTag → 绿', () => {
+    const s = clean();
+    s.publish = true;
+    s.branches = [{ name: 'main', sha: s.head.sha, isHead: true, isAncestorOfHead: true }];
+    s.hotChanged = ['src/renderer/src/scenario/layers/labels.js'];
+    s.verified = { sha: s.head.sha, suite: '184/185', pixelTag: 'v20261207a', privacy: 0 };
+    const r = assessBranchTruth(s);
+    assert(!r.ok && r.fails.some((x) => x.code === 'P7'), `缺 P7：${JSON.stringify(r.fails)}`);
+    s.verified.perfTag = 'v20261229a';
+    const r2 = assessBranchTruth(s);
+    assert(r2.ok, `有 perfTag 应绿：${JSON.stringify(r2.fails)}`);
+    return '红得正确 / 有 perfTag 放行';
+  });
+
   // ---------- 汇总 ----------
   const failed = results.filter((r) => !r.ok);
   for (const r of results) console.log(`${r.ok ? '  ✓' : '  ✗'} ${r.name}${r.detail ? ' — ' + r.detail : ''}`);

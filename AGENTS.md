@@ -80,6 +80,7 @@
 | `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare a b]` | 像素基线对拍。**只在验收/发版点重立**（见下「基线政策」）。**最近一次 = `v20261228a`**（`hash db5bb5c1` / `hashNoLabels 5947255d` / `riverHash cd38b1d4`；2026-12-28 发版点重立：UI 迁移落地后同机位重拍，主帧 1080×421 / 河层 1080×461，riverCount 1290）。`v20261227a` 于 12-28 作废（并行 UI 改布局失配）。作废：`v20261227a` / `v20261219a` / `v20261216a` / `v20261210a` / `v20261207d` / `v20261207c` / `v20261207a` / `v20261206f` 及更早。 |
 | `python scripts/tests/tools/shot_real_project.py --zoom N --focus center` | 真实项目截图（只读）。**日常观感验收的主力**：同机位拍改前/改后两串，自己 `read_image` 看 |
 | `python scripts/tests/tools/probe_scale_frames.py --project <f> --key <k>` | 规模帧时间（开图 / 暖帧 / 平移 / 放大），性能账唯一入口 |
+| `python scripts/tests/tools/probe_scale_frames.py --project <f> --key <k> --assert build/perf-baseline/v20261229a-<sample\|p3000>.json` | **性能闸**（2026-12-29 首立）：超基线 25%+2ms 或页面错误即退出码 1；改了渲染热路径 / 验收点必跑。基线 tag **v20261229a**（sample 360 省 / p3000 3000 省）；`--tolerance 0.25` 可调；重立只在验收/发版点。热路径改动推送时凭据要带 `--perf v20261229a`（分支真身闸 P7 守） |
 | `python scripts/tests/tools/probe_toolbar_row_styles.py [--compare]` | 动工具栏 CSS 前留底、改完对拍（84 个按钮 computedStyle） |
 | `python scripts/tests/drill_visual_suite.py`（= `npm run test:visual`） | 浮雕 / 星域 / 六浮层 / 像素基线，验收点一条命令五步 |
 

@@ -140,6 +140,9 @@ prototype/*.png
 
 # N1 像素基线（drill_scenario_pixels.py 的产物：同机位截图 + 指纹，本地证据）
 build/pixel-baseline/
+# 性能基线（2026-12-29 首立，机器相关、只在同机可比；tag 记在 AGENTS.md，产物本地留）
+build/perf-baseline/
+build/perf-gate/
 
 # 本地参看图库（2026-11-01 用户要求）：只留清单与说明，图/截图/对照产物一律不入库
 # 为什么：参看图多是用户截图或第三方软件画面（含用户数据 / 版权风险）

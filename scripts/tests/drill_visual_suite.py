@@ -10,6 +10,8 @@
   ③ 六个浮层**在不在**  drill_diplomacy_overlay.py
   ④ 六个浮层**看得清吗** drill_scenario_overlays_visual.py（层级/遮挡/暗色对比度/截图）
   ⑤ 像素基线            drill_scenario_pixels.py --tag <本轮> + --compare <基线> <本轮>
+  ⑥ 性能闸              tools/probe_scale_frames.py --assert build/perf-baseline/<tag>-sample.json
+                        （改了渲染热路径 / 验收点必跑；超基线 25%+2ms 即红）
 
 用法：
   python scripts/tests/drill_visual_suite.py                 # 全跑（默认比像素基线）
@@ -58,6 +60,10 @@ CDP_PORT = 9222
 # 更早 v20261108k（已作废）：视口块默认开，只有河层帧变（riverHash b7c599ef）。
 DEFAULT_BASELINE = 'v20261228a'
 
+# 当前性能基线（2026-12-29 首立）：build/perf-baseline/v20261229a-{sample,p3000}.json
+#   只在验收/发版点或改渲染热路径后重立；基线值见 AGENTS.md 命令表与 build/perf-baseline/。
+PERF_BASELINE = 'v20261229a'
+
 STEPS = [
     dict(key='relief', title='浮雕底开/关（同机位两帧必须不同）',
          script='drill_scenario_relief.py', args=[]),
@@ -69,6 +75,11 @@ STEPS = [
          script='drill_scenario_overlays_visual.py', args=[]),
     dict(key='pixels', title='像素基线（同机位逐像素 + 关标注几何层）',
          script='drill_scenario_pixels.py', args=['__SHOT__']),
+    dict(key='perf', title='性能闸（示例世界 360 省：开图 / 暖帧 / 平移 / 放大 vs 性能基线）',
+         script='tools/probe_scale_frames.py',
+         args=['--project', 'sample/示例世界.sitian', '--key', 'sample_land',
+               '--out', 'build/perf-gate', '--assert',
+               'build/perf-baseline/%s-sample.json' % PERF_BASELINE, '__SHOT__']),
 ]
 
 
