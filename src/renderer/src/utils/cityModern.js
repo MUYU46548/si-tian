@@ -145,6 +145,16 @@ export function generateModernCity(input = {}) {
   const ca = Math.cos(baseAng), sa = Math.sin(baseAng);
   const rot = (u, v) => [u * ca - v * sa, u * sa + v * ca];
   const inv = (x, y) => [x * ca + y * sa, -x * sa + y * ca];
+  // 2026-12-29 观感：给正交网格加一个低频平滑位移场——街道是缓弯、街块是歪斜四边形，不再是尺子画的棋盘。
+  // 只作用在“网格 (u,v) → 文档坐标”这一层（roads / blocks / parcels 都走 toDoc）；河道湖面保持原位，
+  // 建筑避河避湖仍用变形后的坐标判（nearRiver/nearLake 不变）。
+  const wAmp = extent * 0.055;
+  const wPh = rnd(6, 7, 8) * TAU;
+  const warp = (x, y) => [
+    x + wAmp * (0.82 * Math.sin(y / (extent * 0.40) + wPh) + 0.34 * Math.sin((x + y) / (extent * 0.26) + 1.7)),
+    y + wAmp * (0.82 * Math.sin(x / (extent * 0.44) + 2.1 + wPh * 0.5) + 0.34 * Math.cos((x - y) / (extent * 0.28) + 0.8)),
+  ];
+  const toDoc = (u, v) => { const p = rot(u, v); return warp(p[0], p[1]); };
 
   // 网格线（局部坐标）：pitch 比古城大（大街区，但不至于空荡），随 extent 等比缩放保持街区数稳定
   const pitch = clamp(roadSep * 0.95, 52, 84) * (extent / 300);
@@ -176,9 +186,12 @@ export function generateModernCity(input = {}) {
       const a = baseAng + dAngs[k];
       const ox = -Math.sin(a) * offs[k], oy = Math.cos(a) * offs[k];
       const L = extent * 2.4;
-      const p0 = [ox - Math.cos(a) * L, oy - Math.sin(a) * L];
-      const p1 = [ox + Math.cos(a) * L, oy + Math.sin(a) * L];
-      for (const seg of clipPolyline([p0, p1], [-frame, -frame, frame, frame])) {
+      const line = [];
+      for (let j = 0; j <= 16; j++) {
+        const s = -L + (j / 16) * 2 * L;
+        line.push(warp(ox + Math.cos(a) * s, oy + Math.sin(a) * s));
+      }
+      for (const seg of clipPolyline(line, [-frame, -frame, frame, frame])) {
         if (seg.length >= 2) diagonals.push({ pts: seg, grade: 'arterial', id: fnvId('road', [seg[0][0], seg[0][1], seg[seg.length - 1][0], seg[seg.length - 1][1], 9001]) });
       }
     }
@@ -227,12 +240,14 @@ export function generateModernCity(input = {}) {
     roadRuns.push({ id, grade, pts });
   };
   for (const l of linesU) {
-    const p0 = rot(l.pos, -frame * 1.25), p1 = rot(l.pos, frame * 1.25);
-    for (const seg of clipPolyline([p0, p1], [-frame, -frame, frame, frame])) pushRoad(seg, l.grade);
+    const pts = [];
+    for (let j = 0; j <= 12; j++) pts.push(toDoc(l.pos, -frame * 1.25 + (j / 12) * frame * 2.5));
+    for (const seg of clipPolyline(pts, [-frame, -frame, frame, frame])) pushRoad(seg, l.grade);
   }
   for (const l of linesV) {
-    const p0 = rot(-frame * 1.25, l.pos), p1 = rot(frame * 1.25, l.pos);
-    for (const seg of clipPolyline([p0, p1], [-frame, -frame, frame, frame])) pushRoad(seg, l.grade);
+    const pts = [];
+    for (let j = 0; j <= 12; j++) pts.push(toDoc(-frame * 1.25 + (j / 12) * frame * 2.5, l.pos));
+    for (const seg of clipPolyline(pts, [-frame, -frame, frame, frame])) pushRoad(seg, l.grade);
   }
   for (const d of diagonals) pushRoad(d.pts, d.grade);
 
@@ -385,10 +400,12 @@ export function generateModernCity(input = {}) {
       const iu0 = u0 + padU0, iu1 = u1 - padU1, iv0 = v0 + padV0, iv1 = v1 - padV1;
       if (iu1 - iu0 < 14 || iv1 - iv0 < 14) continue;
       const cu = (iu0 + iu1) / 2, cv = (iv0 + iv1) / 2;
-      const [cx, cy] = rot(cu, cv);
+      const [cx, cy] = toDoc(cu, cv);
       if (Math.abs(cx) > frame || Math.abs(cy) > frame) continue;
       const polyLocal = [[iu0, iv0], [iu1, iv0], [iu1, iv1], [iu0, iv1]];
-      const poly = polyLocal.map(([u, v]) => rot(u, v)).map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
+      const poly = polyLocal.map(([u, v]) => toDoc(u, v)).map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
+      // 位移后四角仍须落在画幅内（否则整块不要；建筑也不会越出 frame）
+      if (poly.some(([x, y]) => Math.abs(x) > frame || Math.abs(y) > frame)) continue;
       const area = polyArea2(poly);
       const bi = ui * 100 + vi;
       const ringN = clamp(Math.hypot(cx, cy) / Math.max(1, extent), 0, 1);
@@ -443,9 +460,9 @@ export function generateModernCity(input = {}) {
             pick.t.buildings.forEach((b, bj) => {
               const ring = b.ring.map((p) => { const q = tRot(p); return [scx + jx + q[0] * sc, scy + jy + q[1] * sc]; });
               const cLocal = bboxOfRings([ring]);
-              const [bx, by] = rot(cLocal.cx, cLocal.cy);
+              const [bx, by] = toDoc(cLocal.cx, cLocal.cy);
               if (nearRiver(bx, by, 2) || nearLake(bx, by, 1)) return;
-              const ringDoc = ring.map(([u, v]) => rot(u, v)).map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
+              const ringDoc = ring.map(([u, v]) => toDoc(u, v)).map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
               const barea = polyArea2(ringDoc);
               if (barea < 4) return;
               let floors = b.levels && b.levels > 0 ? b.levels : 0;
@@ -468,7 +485,7 @@ export function generateModernCity(input = {}) {
         if (!placed) {
           const lx0 = sx0 + sW * 0.14, lx1 = sx1 - sW * 0.14, ly0 = sy0 + sH * 0.14, ly1 = sy1 - sH * 0.14;
           if (lx1 - lx0 < 4 || ly1 - ly0 < 4) return false;
-          const ring = [[lx0, ly0], [lx1, ly0], [lx1, ly1], [lx0, ly1]].map(([u, v]) => rot(u, v));
+          const ring = [[lx0, ly0], [lx1, ly0], [lx1, ly1], [lx0, ly1]].map(([u, v]) => toDoc(u, v));
           const c0 = bboxOfRings([ring]);
           if (nearRiver(c0.cx, c0.cy, 3) || nearLake(c0.cx, c0.cy, 2)) return false;
           const fh = rnd(salt, 108, 109);

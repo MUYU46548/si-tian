@@ -94,7 +94,8 @@ async function main() {
     assert(styles.includes('#f2e9d4'), '应画城墙');
     assert(styles.includes('#f0e8d4'), '应画地标院落地面');
     assert(styles.includes('#ecefd3') || styles.includes('#bcd4a4') || styles.includes('#d8e5c1') || styles.includes('#e2ecc8'), '应画郊野田块');
-    assert(styles.includes('rgba(126,160,96,0.82)'), '应画行道树');
+    // 2026-12-29：行道树从单颗平涂绿点改成 drawTreeDisc（冠底 rgba(76,100,58,0.92) + 树冠 rgba(112,140,82,0.95) + 受光）
+    assert(styles.includes('rgba(112,140,82,0.95)') && styles.includes('rgba(76,100,58,0.92)'), '应画行道树（树冠 + 冠底）');
     assert(styles.includes('#dcd6c6'), '应画路缘石/人行道带');
     assert(styles.includes('#a88f73'), '应画城楼/水门屋顶');
   });

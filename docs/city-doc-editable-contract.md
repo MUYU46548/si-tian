@@ -65,7 +65,8 @@
 `{ id, blockId, poly, tone(0..2), court?, courtGreen?, birth }`
 - `poly` 为矩形（朝街区 OBB 主轴或转 90°，与街区最长边夹角 < 5°）。
 - 渲染屋顶 = `lotRoofRect(poly, gap)`，`gap` 由所属 block.dens 推出（渲染/测试/生成同源）。
-  2026-12-29 起每块屋顶加极淡投影（右下 0.5/0.65px×S，rgba(96,86,68,0.13)）+ 四坡屋脊线（`drawRoofRidges`，与地标/大院屋顶同一套画法）。
+  2026-12-29 起每块屋顶加极淡投影（右下 0.5/0.65px×S，rgba(96,86,68,0.13)）+ 四坡屋脊线（`drawRoofRidges`，与地标/大院屋顶同一套画法）；
+  屋顶填充色从 `#e0ded7/#dddbd3/#e2e0d9` 压深一档为 `#d9d6cd/#d5d2c8/#dcd9d1`（描边 `#bab8b0` 不变），屋顶与街区底 `#e9e9e4` 分层更清楚。
 - `court:true` → 屋顶用浅绿 `roofCourt`（院中绿化）；`courtGreen` 只是色调变化位。
 - `birth ∈ (0,1]`：该户入住人口（pop ≥ birth 才出现在 parcels 里）。
 
@@ -90,6 +91,7 @@
 - `bridges[]`：`kind:'cross'`（道路×水面湿段 → `pts` 沿路中线）或 `kind:'pair'`（`{a,b}` 跨江配对）。
 - `pois[]` / `labels[]`：带 `blockId`（POI）与 `presetKey`（标注档位）。
 - `country { blocks[], hamlets[] }` / `suburb { lanes, lots, blocks, parks, steles }` / `street { trees, crosswalks, channel:{flares,islands} }` / `palace { cx,cy,ang,side,w,d,plan }`。
+- 小树渲染（2026-12-29，`cityDocRender.drawTreeDisc`）：行道树（`street.trees`，613 棵，主干两侧每 13px×S 一棵）、公园/大院树共用同一画法 —— 软阴影 + 三瓣错位圆的不规则冠形（冠底 `rgba(76,100,58,0.92)`、树冠 `rgba(112,140,82,0.95)`、冠缘 + 左上受光），不再是单颗半透明亮绿平涂圆点（用户反馈“绿色圆点很奇怪”）。
 
 ## 4. 生成器版本
 
@@ -105,6 +107,7 @@
 - 顶点级编辑（2026-12-27 下午接力新增，`cityEdit.js`）：选中道路 / 河流 / 房屋后显示顶点手柄——拖白点改形状（`setVertexInPlace`）；双击线上加点（`nearestEdge` + `insertVertexInPlace`，路/河至少留 2 点、闭合多边形至少 3 点）；Alt+点顶点或选中顶点后按 Delete 删点（`removeVertexInPlace`）；“线型 → 平滑曲线”勾选 = `smooth:true`（弯道）。画桥工具：按住从一岸拖到另一岸 → `bridges[]` 增 `{ id:'u-bridge-N', kind:'pair', a, b, grade, custom:true }`（自动上锁）。
 - 未做：贝塞尔手柄（自由控制柄/拖柄调曲率，当前是过点 Catmull-Rom 样条）；房屋旋转/缩放/自由多边形画；城墙新画；河/湖布尔裁剪；桥的类型除 `pair` 外的手画过水桥；街区局部重算围合面；建筑 L/U 围合单体、地块合并/拆分。
 - 时代档：stone / earth / ruin / open 原有；**2026-12-27 新增 `modern` 现代/未来城**（无墙无壕、宽路大街区、平顶楼/高层、机动车道；`style` 选 8 套 OFMP 模板子集（`ofmpStyles.js`，© OpenStreetMap contributors ODbL-1.0，经 OFMP building 整理）：`china 中式住宅 / north-america 北美住宅 / europe 欧式住宅 / japan 日式町屋 / office 高层办公 / industrial 工业 / commercial 商业街区 / mixed-residential 混合住宅`，`auto` 按街区性格配（居住 5 套混合、market 在 office/commercial 间取、civic→office、craft→industrial）；科幻风格包未接）；土/残/开城专属地标形体仍沿用砖石院落 plan。
+  **2026-12-29 现代城路网“去棋盘化”**（`cityModern.js`）：网格 (u,v)→文档坐标那一层加了低频平滑位移场 `warp`（±0.055×extent，缓弯），道路按 12 段折线采样后裁剪、街块四角/宗地顶点都走 `toDoc`（同一套网格拓扑不变）；河道/湖保持原位，建筑避水仍用变形后坐标判；变形后四角越出 frame 的街块整块丢弃（保画幅断言）。
 - 装饰层避让（2026-12-27 下午接力新增，`cityDocRender.layoutCityDecor`）：POI 圆标 / 地名 / 路名按“优先级 → 确定性哈希”做**屏幕像素空间**占位（城名/选中/自建 > 地标 > 坊名 > 路名沿线 > POI 圆标 > POI 小字），相撞的后放置者跳过——全景只露出一部分 POI（520m 石城约 190/480），放大后逐步露出（6px/m 约 400/480）；POI 小字只有 ≥2.0px/m 才出，贴在圆标右侧（不再压在圆标上）；路名沿整条折线按弧长逐字排（支持多段弯路，过急弯不硬排）。选中对象强制可见。导出 PNG 走同一布局。
 - 装饰层全景圆标（2026-12-29）：`pxPerM < 1.6` 时 POI 圆标用 6.4px（不画图标、避让半径也按 6.4 算），放大 ≥1.6px/m 恢复 8.2px + 图标；`layoutCityDecor` 返回 `rPx` 供绘制/测试同源。全景露出 POI 192→211（石城）/ 现代城 94，底图屋顶不再被 200 个大圆点盖住。
 - 存档量化（2026-12-29）：落盘前 `compactCityDoc(doc)`（`cityDoc.js`）把数值压到 2~3 位小数（坐标 1cm；角/单位向量/密度 3 位；`meta.proto.scale` 与 `seedInt` 原样保留），结构/id/字符串不变；`cityProject.cityRecordForSave` 与 `projectStore.saveCityDoc` 两处落盘入口都走它。默认 520m 石城整份 JSON 1.87MB → 1.01MB（-46%）。运行期内存文档仍是全精度。
@@ -113,7 +116,7 @@
 - 存档（`projectSchema.PROJECT_VERSION = '1.1.0'`，迁移器给旧项目补 `cities:{}`）：`project.cities[cityId] = { params, doc?, locks? }`。
   - 没动过的城：**没有条目（0 字节）**；
   - 生成/改参数但没手改：只存 `params`（**cityDoc 0 字节**；默认参数连条目都不写）；
-  - 手改过（或重生成合并了锁定旧物）：整份 cityDoc + locks 存 `project.cities[cityId]`（默认 520m 城约 1.8MB ≤ 2.5MB 红线）；`cities` 不进项目快照（与 `maps` 同口径），清空/还原用 `clearCityDoc` 回到只存参数。
+  - 手改过（或重生成合并了锁定旧物）：整份 cityDoc + locks 存 `project.cities[cityId]`（量化后默认 520m 城约 1.0MB，未量化 1.8MB，均 ≤ 2.5MB 红线）；`cities` 不进项目快照（与 `maps` 同口径），清空/还原用 `clearCityDoc` 回到只存参数。
 - 入口修订（对 12-22“城市=AreaMap 生成底稿预设”）：城市 / 城镇 / 村落节点（`city` / `town` / `village`）下钻一律进 **CityCanvas**（`viewLevel` 仍是 `area`，不新增层）；其它区域节点仍走 AreaMap。区域图（AreaMap）**多城简版**（`cityOverview.js`）：每座城画城墙轮廓/外环 + 主干路骨架 + 城名 + 城际路，几何按 `id|layer|seed|era|extent` 缓存、不生成整份 cityDoc、不落盘；双击城简版进 CityCanvas。AreaMap 里旧 `citydoc-*` 投影数据仍按普通区域对象显示（退场/迁移规则仍待定，暂保留旧“城市底稿”面板作兼容入口）。
 - 写实标注层：POI 带 `color` 彩色圆标 + Canvas 图标（`cityDocRender.paintCityDecor`）；`labels` 里 `kind:'street'` 带 `roadId`，渲染层沿路逐字排字；现代城/古城都生成 ≥100 条地名与路名；POI 小字做碰撞避让。
 - 名字当桥（CityCanvas 浏览/编辑态）：选中地点 → 只读全文搜三源 = Obsidian 知识库（`sitianAPI.vaultNoteSearch`，若可用）+ 司天文字（项目实体描述字段 + 当前城 POI/地标/标注备注）+ 外部文稿（`sitianAPI.ronghuaSearch` 若存在，或本会话只读选择本地文稿文件夹 `.md/.txt/.json`）；结果按来源分组、点一条看原文并高亮，不写回、不导入、不跑 AI。

@@ -19,7 +19,8 @@ export const CITY_DOC_PALETTE = {
   urbanTint: 'rgba(243,242,237,0.58)',
   block: ['#e9e9e4', '#eaeae5', '#e9e9e4', '#eaeae5'],
   blockCover: { built: '#e9e9e4', park: '#d5e6c3', garden: '#d7e5bd', green: '#d9e5c4', orchard: '#d7e5bd' },
-  roof: ['#e0ded7', '#dddbd3', '#e2e0d9'],
+  // 2026-12-29：屋顶比街区底再压深一档（#e0ded7→#d9d6cd 系）——屋顶/街区分层更清楚，仍保持中性浅灰的 Bing/OSM 纸面调
+  roof: ['#d9d6cd', '#d5d2c8', '#dcd9d1'],
   roofCourt: '#d6e1c7',
   roofEdge: '#bab8b0',
   road: {
@@ -209,6 +210,31 @@ function lmTree(ctx, u, v, r) {
   ctx.beginPath(); ctx.arc(u, v, r, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(142,174,110,0.94)'; ctx.fill();
   ctx.strokeStyle = 'rgba(104,136,82,0.8)'; ctx.lineWidth = Math.max(1e-5, r * 0.22); ctx.stroke();
+}
+
+/**
+ * 俯视小树（行道树 / 院内树 / 园中树共用，2026-12-29）：软阴影 + 深一档树冠 + 细冠缘 + 左上受光小高光。
+ * 之前是单颗半透明亮绿平涂圆点，全景里像“绿糖豆”；加冠缘和受光后小尺寸也读得出是树。
+ */
+function drawTreeDisc(ctx, x, y, r, S, darker) {
+  if (!(r > 0)) return;
+  const TAU = Math.PI * 2;
+  ctx.beginPath(); ctx.arc(x + 0.42 * S, y - 0.55 * S, r * 0.95, 0, TAU);
+  ctx.fillStyle = 'rgba(74,86,58,0.20)'; ctx.fill();
+  // 三瓣错位圆合并成不规则冠形（不是标准正圆）；角度按位置散列，确定性
+  const a = ((((x * 0.371) % 1) + ((y * 0.613) % 1) + 2) % 1) * TAU;
+  const dx = Math.cos(a) * r * 0.34, dy = Math.sin(a) * r * 0.34;
+  const L = [[dx, dy, r * 0.80], [-dx * 0.9, -dy * 0.9, r * 0.78], [0, 0, r * 0.86]];
+  for (const [ox, oy, rr] of L) {
+    ctx.beginPath(); ctx.arc(x + ox, y + oy, rr * 1.14, 0, TAU);
+    ctx.fillStyle = 'rgba(76,100,58,0.92)'; ctx.fill();
+  }
+  for (const [ox, oy, rr] of L) {
+    ctx.beginPath(); ctx.arc(x + ox, y + oy, rr, 0, TAU);
+    ctx.fillStyle = darker ? 'rgba(104,132,76,0.95)' : 'rgba(112,140,82,0.95)'; ctx.fill();
+  }
+  ctx.beginPath(); ctx.arc(x - r * 0.26, y + r * 0.26, r * 0.46, 0, TAU);
+  ctx.fillStyle = 'rgba(156,184,116,0.55)'; ctx.fill();
 }
 
 /** 地标院落 op 计划（局部坐标已是文档米） */
@@ -639,8 +665,7 @@ function drawCellGreen(ctx, doc, b, S, seed, origin) {
     const treeAt = (x, y, rr) => {
       if (!inCell(x, y)) return;
       const q = P2(x, y);
-      ctx.beginPath(); ctx.arc(q[0], q[1], rr * S, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(132,166,100,0.68)'; ctx.fill();
+      drawTreeDisc(ctx, q[0], q[1], rr * S * 1.04, S, true);
     };
     const nCl = 1 + (ihash(seed, ci, 3, 1113) < 0.55 ? 1 : 0);
     for (let c = 0; c < nCl; c++) {
@@ -827,9 +852,7 @@ function drawBlocksAndRoofs(ctx, doc, S, seed, origin, opts = {}) {
         strokePoly(ctx, r, ER.stroke, 0.6 * S, true);
         if (r.length === 4) drawRoofRidges(ctx, r, S);
       }
-      for (const [x, y, rr] of ep.trees || []) {
-        ctx.beginPath(); ctx.arc(x, y, rr, 0, Math.PI * 2); ctx.fillStyle = 'rgba(132,164,100,0.78)'; ctx.fill();
-      }
+      for (const [x, y, rr] of ep.trees || []) drawTreeDisc(ctx, x, y, rr * 1.05, S, true);
       ctx.restore();
       continue;
     }
@@ -941,12 +964,7 @@ function drawRoads(ctx, doc, S) {
   const ST = doc.layers && doc.layers.street;
   if (!ST) return;
   ctx.save();
-  for (const t of ST.trees || []) {
-    ctx.beginPath(); ctx.arc(t.x + 0.5 * S, t.y + 0.7 * S, t.r * 0.92, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(90,100,78,0.20)'; ctx.fill();
-    ctx.beginPath(); ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(126,160,96,0.82)'; ctx.fill();
-  }
+  for (const t of ST.trees || []) drawTreeDisc(ctx, t.x, t.y, t.r * 1.06, S);
   for (const x of ST.crosswalks || []) {
     const nx = -Math.sin(x.ang || 0), ny = Math.cos(x.ang || 0);
     ctx.beginPath();
