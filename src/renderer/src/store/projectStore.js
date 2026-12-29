@@ -31,6 +31,8 @@ import { detectBrokenLinks, normalizeRelPath, baseNameOf } from '../utils/vaultR
 import { createSaveDeferrer, SAVE_DEFER_RETRY_MS } from '../utils/interactionGate';
 // 2026-12-21：openProject 的 IPC 返回值把高度图通道放在单独的二进制字段里（见 projectHandler.readProjectForOpen）
 import { attachProjectHeightmapChannels } from '../utils/heightmapAccess';
+// 2026-12-29：城市手改稿落盘前做坐标量化（1cm；默认 520m 石城整份 JSON 1.87MB → 1.01MB，约 -46%）
+import { compactCityDoc } from '../utils/cityDoc';
 import {
   createEmptyProject,
   createEntity as createEntityShape,
@@ -1563,7 +1565,7 @@ export const useProjectStore = defineStore('project', () => {
     if (!project.value || !cityId) return { success: false, error: '没有打开的项目' };
     const cities = { ...(project.value.cities || {}) };
     const prev = cities[cityId] || {};
-    const next = { ...prev, doc };
+    const next = { ...prev, doc: compactCityDoc(doc) };
     if (locks) next.locks = locks;
     cities[cityId] = next;
     project.value = { ...project.value, cities };

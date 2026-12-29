@@ -52,6 +52,12 @@
 - `use / style`：`style ∈ { dense 连排密铺, court 围院留芯, sparse 疏落 }`，由 `use + 街区种子` 决定；
   小街区/窄楔形（面积 <560px² 或短边 <2.7×行高）强制 dense 并取消随机留空（不产出“空块 + 孤儿房”）。
 - `dens`：街区密度（决定 `gap = dens>0.62?0.7: dens>0.32?0.8:0.9` px × S 与行距/面宽）。
+- **2026-12-29 观感/密度修订**：`BUILD_USE` 面宽/行距加大（res 行距 7.4~9.4px、面宽 6.6~9.8px，屋顶 p50≈5.3×4.5m），屋顶在宗地槽内贴到 0.25px 留缝（此前留 0.9px 导致小方块）；
+  `court` 围院内芯**封顶**（≤ 两排进深+6px，小街区按 50% 缩），不再让大街区只围一圈房、留出巨大空芯；
+  小街区按可用宽度等比收小行高/面宽；沿江带状大块（采样水面 >24%，面积 >1500px²）判 `cover:'park'` 滨水绿带（不再是“空可建街区 + 孤儿房”）；
+  garden/civic/craft/墙根/外圈的 park/orchard 概率下调（耕/绿占比降到约 1/3 街区面积，原来近一半）。
+  实测（aurelia 520m stone）：parcels 2278→2560，屋顶覆盖率（屋顶面积/建成街区面积）11.6%→26.9%，屋顶像素数 67k→121k（+80%），
+  `city_parity` 门禁 roadOnRoof / waterOnRoof / waterOnRoadUnbridged 仍为 0/0/0。
 - `vacant:true`：人口生长下还没到入住人口（整块空园地，无 parcels / 无 estatePlan）。
 - `grow:'partial'`：部分建成（沿街连片推进的前沿）。
 
@@ -59,6 +65,7 @@
 `{ id, blockId, poly, tone(0..2), court?, courtGreen?, birth }`
 - `poly` 为矩形（朝街区 OBB 主轴或转 90°，与街区最长边夹角 < 5°）。
 - 渲染屋顶 = `lotRoofRect(poly, gap)`，`gap` 由所属 block.dens 推出（渲染/测试/生成同源）。
+  2026-12-29 起每块屋顶加极淡投影（右下 0.5/0.65px×S，rgba(96,86,68,0.13)）+ 四坡屋脊线（`drawRoofRidges`，与地标/大院屋顶同一套画法）。
 - `court:true` → 屋顶用浅绿 `roofCourt`（院中绿化）；`courtGreen` 只是色调变化位。
 - `birth ∈ (0,1]`：该户入住人口（pop ≥ birth 才出现在 parcels 里）。
 
@@ -99,6 +106,9 @@
 - 未做：贝塞尔手柄（自由控制柄/拖柄调曲率，当前是过点 Catmull-Rom 样条）；房屋旋转/缩放/自由多边形画；城墙新画；河/湖布尔裁剪；桥的类型除 `pair` 外的手画过水桥；街区局部重算围合面；建筑 L/U 围合单体、地块合并/拆分。
 - 时代档：stone / earth / ruin / open 原有；**2026-12-27 新增 `modern` 现代/未来城**（无墙无壕、宽路大街区、平顶楼/高层、机动车道；`style` 选 8 套 OFMP 模板子集（`ofmpStyles.js`，© OpenStreetMap contributors ODbL-1.0，经 OFMP building 整理）：`china 中式住宅 / north-america 北美住宅 / europe 欧式住宅 / japan 日式町屋 / office 高层办公 / industrial 工业 / commercial 商业街区 / mixed-residential 混合住宅`，`auto` 按街区性格配（居住 5 套混合、market 在 office/commercial 间取、civic→office、craft→industrial）；科幻风格包未接）；土/残/开城专属地标形体仍沿用砖石院落 plan。
 - 装饰层避让（2026-12-27 下午接力新增，`cityDocRender.layoutCityDecor`）：POI 圆标 / 地名 / 路名按“优先级 → 确定性哈希”做**屏幕像素空间**占位（城名/选中/自建 > 地标 > 坊名 > 路名沿线 > POI 圆标 > POI 小字），相撞的后放置者跳过——全景只露出一部分 POI（520m 石城约 190/480），放大后逐步露出（6px/m 约 400/480）；POI 小字只有 ≥2.0px/m 才出，贴在圆标右侧（不再压在圆标上）；路名沿整条折线按弧长逐字排（支持多段弯路，过急弯不硬排）。选中对象强制可见。导出 PNG 走同一布局。
+- 装饰层全景圆标（2026-12-29）：`pxPerM < 1.6` 时 POI 圆标用 6.4px（不画图标、避让半径也按 6.4 算），放大 ≥1.6px/m 恢复 8.2px + 图标；`layoutCityDecor` 返回 `rPx` 供绘制/测试同源。全景露出 POI 192→211（石城）/ 现代城 94，底图屋顶不再被 200 个大圆点盖住。
+- 存档量化（2026-12-29）：落盘前 `compactCityDoc(doc)`（`cityDoc.js`）把数值压到 2~3 位小数（坐标 1cm；角/单位向量/密度 3 位；`meta.proto.scale` 与 `seedInt` 原样保留），结构/id/字符串不变；`cityProject.cityRecordForSave` 与 `projectStore.saveCityDoc` 两处落盘入口都走它。默认 520m 石城整份 JSON 1.87MB → 1.01MB（-46%）。运行期内存文档仍是全精度。
+- 生成性能（2026-12-29）：街区级预判 `faceGeo { wet, wall }`（`nearWaterBlock` 用精确距水距离，避免大 pad 调格索引漏判）——离水/离墙远的街区跳过逐屋基 `wetPoly`/`clearOfWall`。
 - 锁定（`cityDoc.locks = { layers:[], objects:[], blocks:[] }`）：锁定对象/图层/街区，重生成走 `cityLock.mergeRegenerated` **硬锁**——锁住的不挪不删不改，新结果与锁定街区/对象冲突处丢弃并在 `meta.regen.conflicts` 留空标记（图上橙色斜线“留空”圈）；重生成前自动备份（`CityCanvas` 内存备份，可“恢复备份”）；锁定字段随 cityDoc 落盘。
 - 存档（`projectSchema.PROJECT_VERSION = '1.1.0'`，迁移器给旧项目补 `cities:{}`）：`project.cities[cityId] = { params, doc?, locks? }`。
   - 没动过的城：**没有条目（0 字节）**；

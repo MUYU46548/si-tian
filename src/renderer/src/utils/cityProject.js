@@ -7,7 +7,7 @@
  *   - 未动过的城：project.cities 里没有这个 id（0 字节）；
  *   - 打开城市页：doc 已存则读回；否则用 params 现场生成（同 seed 同参数逐字节一致）。
  */
-import { CITY_ERAS, CITY_STYLES, generateCityDoc, normalizeCityDoc, validateCityDoc, cityDocStats } from './cityDoc.js';
+import { CITY_ERAS, CITY_STYLES, generateCityDoc, normalizeCityDoc, validateCityDoc, cityDocStats, compactCityDoc } from './cityDoc.js';
 import { normalizeLocks, emptyLocks } from './cityLock.js';
 
 export const CITY_DOC_MAX_BYTES = 2.5 * 1024 * 1024;
@@ -68,7 +68,7 @@ export function cityRecordDocBytes(record) {
 export function cityRecordForSave(record) {
   const params = normalizeCityParams(record && record.params);
   if (!record || !record.doc) return { params };
-  const doc = normalizeCityDoc(record.doc);
+  const doc = compactCityDoc(normalizeCityDoc(record.doc));
   doc.locks = normalizeLocks(record.locks || doc.locks);
   return { params, doc, locks: doc.locks };
 }

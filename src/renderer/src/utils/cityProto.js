@@ -3042,6 +3042,20 @@ export function generateProtoCity(input = {}) {
     for (const l of LAKES) if (Math.hypot(x - l.x, (y - l.y) / 0.8) < l.r + pad) return true;
     return false;
   };
+  // 街区内水面占比（采样）：沿江/湖的带状大块（质心不在河上、躲过了 riverEdge 判定）会变成
+  // “又长又空的可建街区”——判成滨水绿带（park），不再按可建街区硬排行（2026-12-29）。
+  const wetShareOf = (poly) => {
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const q of poly) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
+    const st = Math.max(4, Math.max(x1 - x0, y1 - y0) / 18);
+    let n = 0, w = 0;
+    for (let x = x0 + st * 0.5; x < x1; x += st) for (let y = y0 + st * 0.5; y < y1; y += st) {
+      if (!pointInPoly(poly, x, y)) continue;
+      n++;
+      if (wetPad(x, y, 0)) w++;
+    }
+    return n ? w / n : 0;
+  };
   const lmPolysPx = ((city.landmarks && city.landmarks.items) || []).filter((it) => Array.isArray(it.poly) && it.poly.length >= 3);
   const wallLoopPx = city.wall && city.wall.loop && city.wall.loop.length > 3 ? city.wall.loop : null;
   const wallClr = wallLoopPx ? (city.wall.thick || 4) * 0.5 + 1.4 : 0;
@@ -3105,28 +3119,51 @@ export function generateProtoCity(input = {}) {
     }
     return out;
   };
+  // 街区级预判（2026-12-29 性能）：离水/离墙远的街区不必逐个屋基做 wetPoly / clearOfWall（它们占宗地循环一半以上）。
+  // 注意不能用 wetPad(cx,cy, fr+pad) 这种大 pad 调格子索引（格子只按 half+8 挂段，pad 大了会漏判 → 水压房）。
+  const nearWaterBlock = (x, y, pad) => {
+    for (let i = 0; i + 1 < RIVER_SAMPLES.length; i++) {
+      if (segDist([x, y], RIVER_SAMPLES[i], RIVER_SAMPLES[i + 1]).d < Math.max(riverWidth(i), riverWidth(i + 1)) / 2 + pad) return true;
+    }
+    for (const lp of lakePolysPx) {
+      if (pointInPoly(lp, x, y)) return true;
+      for (let i = 0; i < lp.length; i++) if (segDist([x, y], lp[i], lp[(i + 1) % lp.length]).d < pad) return true;
+    }
+    for (const sg of wTribSegs) if (segDist([x, y], sg.a, sg.b).d < sg.half + pad) return true;
+    for (const sg of wMoatSegs) if (segDist([x, y], sg.a, sg.b).d < sg.half + pad) return true;
+    return false;
+  };
+  let faceGeo = { wet: true, wall: true };
   const faceAllowsRoof = (face, rect) => {
     if (!rect || rect.length < 3 || polyArea(rect) < 8) return false;
     if (corridorOverlap(rect, corridorPx) > 0.02) return false;
-    // 外扩 1.1px 仍全在街区内 → 反推宗地（屋顶四边 +gap≤0.9px）也不会越出街区
+    // 外扩 1px 仍全在街区内 → 反推宗地（屋顶四边 +gap≤0.9px）也不会越出街区
     if (!sampleInPoly(face.poly, rectSamples(expandRect(rect, 1.0)))) return false;
-    if (!clearOfWall(rect)) return false;
+    if (faceGeo.wall && !clearOfWall(rect)) return false;
     if (hitsLm(rect)) return false;
-    if (wetPoly(rect)) return false;
+    if (faceGeo.wet && wetPoly(rect)) return false;
     return true;
   };
   function sampleInPoly(poly, pts) { for (const p of pts) if (!pointInPoly(poly, p[0], p[1])) return false; return true; }
 
   // 建筑形态按片区性格分化（2026-12-26）：商市临街窄开间深铺、居住院落留空、官署寺观疏朗大屋、仓储大作坊、园圃最疏
   const BUILD_USE = {
-    market: { rowMin: 3.9, rowMax: 4.8, lotMin: 3.3, lotMax: 4.6, fill: 0.96, gap: 0.3, hole: 0.03, courtP: 0.04, suMin: 0.86, suRnd: 0.10, svMin: 0.64, svRnd: 0.22, bigP: 0.0 },
-    res: { rowMin: 5.0, rowMax: 7.0, lotMin: 4.6, lotMax: 7.4, fill: 0.92, gap: 0.7, hole: 0.07, courtP: 0.07, suMin: 0.64, suRnd: 0.28, svMin: 0.50, svRnd: 0.30, bigP: 0.07 },
-    civic: { rowMin: 8.0, rowMax: 11.5, lotMin: 6.2, lotMax: 9.6, fill: 0.70, gap: 1.7, hole: 0.20, courtP: 0.03, suMin: 0.56, suRnd: 0.30, svMin: 0.42, svRnd: 0.24, bigP: 0.16 },
-    craft: { rowMin: 6.2, rowMax: 8.8, lotMin: 5.4, lotMax: 8.2, fill: 0.86, gap: 1.3, hole: 0.13, courtP: 0.02, suMin: 0.68, suRnd: 0.24, svMin: 0.48, svRnd: 0.26, bigP: 0.06 },
-    garden: { rowMin: 6.8, rowMax: 9.4, lotMin: 5.2, lotMax: 8.0, fill: 0.76, gap: 2.0, hole: 0.20, courtP: 0.06, suMin: 0.60, suRnd: 0.28, svMin: 0.46, svRnd: 0.26, bigP: 0.05 },
+    market: { rowMin: 5.2, rowMax: 6.4, lotMin: 4.6, lotMax: 6.0, fill: 0.97, gap: 0.2, hole: 0.015, courtP: 0.04, suMin: 0.94, suRnd: 0.06, svMin: 0.84, svRnd: 0.14, bigP: 0.0 },
+    res: { rowMin: 7.4, rowMax: 9.4, lotMin: 6.6, lotMax: 9.8, fill: 0.97, gap: 0.35, hole: 0.02, courtP: 0.07, suMin: 0.88, suRnd: 0.10, svMin: 0.76, svRnd: 0.18, bigP: 0.07 },
+    civic: { rowMin: 10.0, rowMax: 13.5, lotMin: 8.0, lotMax: 12.0, fill: 0.82, gap: 1.1, hole: 0.11, courtP: 0.03, suMin: 0.76, suRnd: 0.18, svMin: 0.62, svRnd: 0.20, bigP: 0.16 },
+    craft: { rowMin: 8.4, rowMax: 11.0, lotMin: 6.6, lotMax: 9.8, fill: 0.93, gap: 0.7, hole: 0.06, courtP: 0.02, suMin: 0.86, suRnd: 0.10, svMin: 0.74, svRnd: 0.16, bigP: 0.06 },
+    garden: { rowMin: 8.6, rowMax: 11.6, lotMin: 6.8, lotMax: 9.8, fill: 0.87, gap: 1.2, hole: 0.09, courtP: 0.06, suMin: 0.78, suRnd: 0.16, svMin: 0.64, svRnd: 0.18, bigP: 0.05 },
   };
   faces.forEach((face, fi) => {
     const cx = face.cx, cy = face.cy;
+    {
+      let fr = 0;
+      for (const q of face.poly) { const dd = Math.hypot(q[0] - cx, q[1] - cy); if (dd > fr) fr = dd; }
+      faceGeo = {
+        wet: nearWaterBlock(cx, cy, fr + 2.5),
+        wall: !!wallLoopPx && loopDistTo([cx, cy], wallLoopPx) < fr + wallClr + 2,
+      };
+    }
     const d = dgridCity ? dgridCity.at(cx, cy) : null;
     const use = d ? d.use : 'res';
     const ring = ringNorm(cx, cy);
@@ -3144,12 +3181,14 @@ export function generateProtoCity(input = {}) {
     else if (riverEdge < 10 + 7 * h10) blkCover = h9 < 0.58 ? 'park' : 'orchard';
     else if (dw < 9) blkCover = h9 < 0.5 ? 'park' : 'orchard';
     else if (face.area < 150) blkCover = 'green';
-    else if (use === 'garden') blkCover = h9 < 0.14 ? 'park' : h9 < 0.48 ? 'orchard' : 'built';
-    else if (use === 'civic') blkCover = h9 < 0.05 ? 'park' : h9 < 0.23 ? 'orchard' : 'built';
-    else if (use === 'craft') blkCover = h9 < 0.03 ? 'park' : h9 < 0.15 ? 'orchard' : 'built';
+    else if (use === 'garden') blkCover = h9 < 0.07 ? 'park' : h9 < 0.22 ? 'orchard' : 'built';
+    else if (use === 'civic') blkCover = h9 < 0.03 ? 'park' : h9 < 0.12 ? 'orchard' : 'built';
+    else if (use === 'craft') blkCover = h9 < 0.02 ? 'park' : h9 < 0.08 ? 'orchard' : 'built';
     else if (use === 'market') blkCover = h9 < 0.015 ? 'park' : 'built';
-    else if (ring > 0.68) blkCover = h9 < 0.05 ? 'park' : h9 < 0.24 ? 'orchard' : 'built';
+    else if (ring > 0.68) blkCover = h9 < 0.03 ? 'park' : h9 < 0.12 ? 'orchard' : 'built';
     else blkCover = h9 < 0.025 ? 'park' : 'built';
+    // 沿江带状大块（水面占 1/4 以上）→ 滨水绿带；不再按可建街区处理（否则只剩稀疏孤儿房 + 大片空白）
+    if (blkCover === 'built' && face.area > 1500 && faceGeo.wet && wetShareOf(face.poly) > 0.24) blkCover = 'park';
     const dens = clamp((0.42 + 0.58 * clamp(1 - ring * 0.72, 0, 1)) * (0.72 + 0.30 * (d ? d.dens : 0.8)) * (0.80 + 0.40 * h10), 0.18, 1);
     const polyDoc = TP(face.poly);
     const blk = {
@@ -3199,12 +3238,17 @@ export function generateProtoCity(input = {}) {
       : o0;
     const gapPx = dens > 0.62 ? 0.7 : dens > 0.32 ? 0.8 : 0.9;
     const P = BUILD_USE[use] || BUILD_USE.res;
-    const rowH = P.rowMax - (P.rowMax - P.rowMin) * dens;
-    const lotWBase = P.lotMax - (P.lotMax - P.lotMin) * dens;
+    let rowH = P.rowMax - (P.rowMax - P.rowMin) * dens;
+    let lotWBase = P.lotMax - (P.lotMax - P.lotMin) * dens;
     // 街区形态（2026-12-26）：dense 连排密铺 / court 围院（街区内芯留院，四周一圈房） / sparse 疏落大院
     // ——同一个片区里也有三种肌理，不再全城一种等距阵列
     const spanU = o.u1 - o.u0, spanV = o.v1 - o.v0;
     const smallBlk = face.area < 560 || Math.min(spanU, spanV) < rowH * 2.7;   // 小街区/窄楔形：不搞围院疏落，排满
+    // 小街区/窄块按可用宽度等比收小行高与面宽（不再“大屋放不下 → 整块变空/变公园”）
+    if (smallBlk) {
+      const kFit = clamp(Math.min(spanU / (lotWBase * 2.4), spanV / (rowH * 2.4)), 0.52, 1);
+      rowH *= kFit; lotWBase *= kFit;
+    }
     const styleRoll = ihash(fi * 7 + 1, 41, 1193);
     let bStyle = 'dense';
     if (use === 'market') bStyle = styleRoll < 0.80 ? 'dense' : 'court';
@@ -3219,8 +3263,11 @@ export function generateProtoCity(input = {}) {
     if (bStyle === 'court') {
       const needU = lotWBase * 0.95 + 3.2, needV = rowH + 3.2;
       if (spanU > needU * 2 + 3 && spanV > needV * 2 + 3) {
-        const yiU = clamp(needU / spanU, 0.12, 0.28), yiV = clamp(needV / spanV, 0.12, 0.30);
-        yard = { u0: o.u0 + spanU * yiU, u1: o.u1 - spanU * yiU, v0: o.v0 + spanV * yiV, v1: o.v1 - spanV * yiV };
+        // 2026-12-29 观感：内院按“外圈两排房 + 院子”反推，并给院子封顶——大街区不再只围一圈房留出巨大空芯，
+        // 中心只留一个规整小院（最多约两排进深 + 9px），其余照常排屋；小街区仍按比例缩。
+        const yardU = Math.min(spanU * 0.50, needU * 2 + 6), yardV = Math.min(spanV * 0.50, needV * 2 + 6);
+        const midU = (o.u0 + o.u1) / 2, midV = (o.v0 + o.v1) / 2;
+        yard = { u0: midU - yardU / 2, u1: midU + yardU / 2, v0: midV - yardV / 2, v1: midV + yardV / 2 };
       } else bStyle = 'dense';
     }
     blk.style = bStyle;
@@ -3261,10 +3308,10 @@ export function generateProtoCity(input = {}) {
         if ((a[1] > v) !== (b[1] > v)) xs.push(a[0] + (b[0] - a[0]) * ((v - a[1]) / (b[1] - a[1])));
       }
       xs.sort((a, b) => a - b);
-      const edgeI = 0.35 + 0.5 * ihash(fi * 13 + rowIdx, 9, 1191);
+      const edgeI = 0.25 + 0.4 * ihash(fi * 13 + rowIdx, 9, 1191);
       for (let ii = 0; ii + 1 < xs.length; ii += 2) {
-        const a = xs[ii] + Math.max(edgeI, corrHalfAt(Puv(xs[ii] + 0.5, v)) + 1.06);
-        const b = xs[ii + 1] - Math.max(edgeI, corrHalfAt(Puv(xs[ii + 1] - 0.5, v)) + 1.06);
+        const a = xs[ii] + Math.max(edgeI, corrHalfAt(Puv(xs[ii] + 0.5, v)) + 0.92);
+        const b = xs[ii + 1] - Math.max(edgeI, corrHalfAt(Puv(xs[ii + 1] - 0.5, v)) + 0.92);
         if (b - a < 2.6) continue;
         let u = a + ihash(fi * 31 + rowIdx, 7, 1185) * lwB * 0.22;
         while (u < b) {
@@ -3280,22 +3327,23 @@ export function generateProtoCity(input = {}) {
           if (h1 > fillS) continue;
           const h2 = ihash(Math.round(cu * 2) + fi * 17, Math.round(v * 3), 1183);
           const h3 = ihash(Math.round(cu * 3), Math.round(v * 2) + fi * 19, 1184);
-          const suCap = Math.max(1.8, lotW - 0.9);
+          const suCap = Math.max(1.8, lotW + gapS - 0.25);
           let su = Math.min(suCap, lotW * (P.suMin + P.suRnd * h2));
           let sv = Math.max(2.2, rowHj * (P.svMin + P.svRnd * h3));
           if (h3 < P.bigP) { su = Math.min(suCap, lotW * 0.9); sv = rowHj * 0.82; }   // 偶发大屋/厅堂
           let hu = su / 2, hv = sv / 2;
-          let rect = [Puv(cu - hu, v - hv), Puv(cu + hu, v - hv), Puv(cu + hu, v + hv), Puv(cu - hu, v + hv)];
-          if (!faceAllowsRoof(face, rect)) {
-            // 贴边地块缩一圈再试一次（避免边界整排丢掉）
-            hu *= 0.78; hv *= 0.78;
-            rect = [Puv(cu - hu, v - hv), Puv(cu + hu, v - hv), Puv(cu + hu, v + hv), Puv(cu - hu, v + hv)];
-            if (!faceAllowsRoof(face, rect)) continue;
+          let ok = false;
+          // 贴边/斜边地块：逐级内收再试（1 → 0.8 → 0.64 → 0.52），别整块丢成空白
+          for (const sc of [1, 0.8, 0.64, 0.52]) {
+            const hu2 = hu * sc, hv2 = hv * sc;
+            const r2 = [Puv(cu - hu2, v - hv2), Puv(cu + hu2, v - hv2), Puv(cu + hu2, v + hv2), Puv(cu - hu2, v + hv2)];
+            if (faceAllowsRoof(face, r2)) { hu = hu2; hv = hv2; ok = true; break; }
           }
+          if (!ok) continue;
           const lu = hu + gapPx, lv = hv + gapPx;
           const lotPx = [Puv(cu - lu, v - lv), Puv(cu + lu, v - lv), Puv(cu + lu, v + lv), Puv(cu - lu, v + lv)];
           const roof0 = lotRoofRect(lotPx, gapPx);
-          if (!roof0 || corridorOverlap(roof0, corridorPx) > 0.02 || !sampleInPoly(face.poly, rectSamples(roof0)) || wetPoly(roof0)) continue;
+          if (!roof0 || corridorOverlap(roof0, corridorPx) > 0.02 || !sampleInPoly(face.poly, rectSamples(roof0)) || (faceGeo.wet && wetPoly(roof0))) continue;
           pushRoofBox(lotRoofRect(lotPx, 1.0));
           const cw = Puv(cu, v);
           const item = {

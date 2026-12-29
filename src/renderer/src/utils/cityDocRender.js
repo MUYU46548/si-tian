@@ -846,8 +846,11 @@ function drawBlocksAndRoofs(ctx, doc, S, seed, origin, opts = {}) {
       for (const q of p.poly) { cx += q[0] / p.poly.length; cy += q[1] / p.poly.length; }
       const toneP = Number.isFinite(p.tone) ? p.tone : (Math.round(cx * 2 + cy * 3) & 1);
       const isCourt = p.court && (p.courtGreen !== undefined ? p.courtGreen : false);
+      // 2026-12-29 观感：屋顶加极淡投影 + 四坡屋脊线 —— 全景时屋顶从“浅灰小方块”读成成排房屋
+      if (!isCourt) fillPoly(ctx, roof.map((q) => [q[0] + 0.5 * S, q[1] - 0.65 * S]), 'rgba(96,86,68,0.13)');
       fillPoly(ctx, roof, isCourt ? P.roofCourt : P.roof[((toneP % 3) + 3) % 3]);
       strokePoly(ctx, roof, P.roofEdge, 0.6 * S, true);
+      if (roof.length === 4) drawRoofRidges(ctx, roof, S);
     }
   }
   // 墙根绿带（贴墙碎单元：裁在墙内 + 树点；原型 drawBlocks belt 段）
@@ -1738,7 +1741,9 @@ export function layoutCityDecor(doc, pxPerM, opts = {}) {
   const L = doc.layers;
   const vis = opts.layers || {};
   const grid = makeDecorGrid();
-  const rPx = Number(opts.poiPx) > 0 ? Number(opts.poiPx) : 8.2;
+  // 2026-12-29：全景（<1.6 px/m）用较小圆标（6.4px，不画图标）—— 别让 200 个彩色圆点盖住屋顶肌理；放大后恢复 8.2px + 图标
+  const rPx = Number(opts.poiPx) > 0 ? Number(opts.poiPx) : (k < 1.6 ? 6.4 : 8.2);
+  out.rPx = rPx;
   const sel = opts.selection || null;
   const selId = sel && sel.id ? String(sel.id) : '';
   const selLayer = sel && sel.layer ? String(sel.layer) : '';
@@ -1865,7 +1870,7 @@ export function layoutCityDecor(doc, pxPerM, opts = {}) {
 function drawPoiBadges(ctx, layout, opts) {
   const pxPerM = Number(opts.pxPerM) > 0 ? Number(opts.pxPerM) : 0;
   if (!pxPerM || typeof ctx.arc !== 'function') return;
-  const rPx = opts.poiPx || 8.2;
+  const rPx = layout.rPx || opts.poiPx || 8.2;
   const r = rPx / pxPerM;
   if (r <= 0 || r > 500) return;
   const iconOk = typeof Path2D !== 'undefined' && rPx >= 6.5;

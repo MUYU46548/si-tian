@@ -259,6 +259,29 @@ async function main() {
     return `未改 doc 0 字节 · 手改整份 ${Math.round(reading.docBytes / 1024)} KB（≤2.5MB）`;
   });
 
+  check('存档量化（2026-12-29）：落盘前坐标压到 1cm，整份体积 ≥40% 下降；id/scale 不变、往返校验通过', () => {
+    const raw = D.generateCityDoc({ seed: 'aurelia', extent: 520, roadSep: 60, pop: 1, era: 'stone' });
+    const rawBytes = JSON.stringify(raw).length;
+    const compact = D.compactCityDoc(raw);
+    const compactBytes = JSON.stringify(compact).length;
+    assert(compactBytes <= rawBytes * 0.6, `量化后体积应 ≤60%：${rawBytes} → ${compactBytes}`);
+    assert(compact.meta.proto.scale === raw.meta.proto.scale, 'meta.proto.scale 必须原样保留（坐标换算基准）');
+    assert(D.validateCityDoc(compact).ok, '量化后仍应通过校验：' + D.validateCityDoc(compact).errors.slice(0, 2).join('; '));
+    const ids = (d) => d.layers.parcels.slice(0, 50).map((p) => p.id).join(',');
+    assert(ids(compact) === ids(raw), '城市对象 id 不应受量化影响');
+    // 坐标最大偏差 ≤ 1cm（浮点表示误差外）；同输入两次量化逐字节一致
+    let maxD = 0;
+    const raw0 = raw.layers.parcels[0].poly[0], cmp0 = compact.layers.parcels[0].poly[0];
+    maxD = Math.max(Math.abs(raw0[0] - cmp0[0]), Math.abs(raw0[1] - cmp0[1]));
+    assert(maxD <= 0.0051, '坐标量化偏差应 ≤1cm，实际 ' + maxD);
+    assert(JSON.stringify(D.compactCityDoc(raw)) === JSON.stringify(compact), '量化应确定（同输入逐字节一致）');
+    assert(JSON.stringify(D.normalizeCityDoc(JSON.parse(JSON.stringify(compact)))) === JSON.stringify(compact), '量化稿往返规范化后应等价');
+    // 存档入口（cityProject.cityRecordForSave）确实走量化：体积读数与 compact 一致
+    const rec = CP.cityRecordForSave({ params: { seed: 'aurelia', extent: 520 }, doc: raw });
+    assert(JSON.stringify(rec.doc).length === compactBytes, 'cityRecordForSave 应输出量化后的 doc');
+    return `${Math.round(rawBytes / 1024)} KB → ${Math.round(compactBytes / 1024)} KB（-${Math.round((1 - compactBytes / rawBytes) * 100)}%）`;
+  });
+
   check('projectSchema：1.0.0 旧项目迁移到 1.1.0 自动补 cities；cities 透传且坏条目被清', () => {
     assert(PS.PROJECT_VERSION === '1.1.0', 'PROJECT_VERSION 应为 1.1.0');
     const old = { version: '1.0.0', meta: { id: 'm', name: '旧项目' }, entities: {}, hyperlanes: [], scenarios: { version: 2, baseMaps: {}, scenarios: {} }, maps: {}, snapshots: [] };

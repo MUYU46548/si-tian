@@ -169,7 +169,7 @@ async function main() {
       const lay = R.layoutCityDecor(stone, k, {});
       const shapes = [];
       for (const b of lay.badges) {
-        const rr = 8.2; // 不做 AABB 近似：圆用圆心距判
+        const rr = lay.rPx || 8.2; // 不做 AABB 近似：圆用圆心距判（全景圆标更小，用布局给出的半径）
         shapes.push({ t: 'c', cx: b.sx, cy: b.sy, r: rr, x0: b.sx - rr, x1: b.sx + rr, y0: b.sy - rr, y1: b.sy + rr, tag: 'poi' });
       }
       for (const l of lay.labels) {
@@ -221,7 +221,7 @@ async function main() {
       const sx = l.x * 2.6, sy = l.y * 2.6;   // 布局后的标签位置（不是 doc 里原坐标）
       let near = 1e9;
       for (const b of zoom.badges) near = Math.min(near, Math.hypot(b.sx - sx, b.sy - sy));
-      assert(near >= 8.2 + 2, `POI 小字“${l.l.text}”离圆心只有 ${near.toFixed(1)}px，压在圆标上了`);
+      assert(near >= (zoom.rPx || 8.2) + 2, `POI 小字“${l.l.text}”离圆心只有 ${near.toFixed(1)}px，压在圆标上了`);
     }
     return `全景地标 ${lmShown}/${lmAll} · 2.6px/m 时 POI 小字 ${poiLabels.length}`;
   });

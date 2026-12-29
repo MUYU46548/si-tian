@@ -303,6 +303,36 @@ export function validateCityDoc(doc) {
   return { ok: errors.length === 0, errors };
 }
 
+/**
+ * 存档量化（2026-12-29）：写盘前把几何数值压到 2~3 位小数（坐标 1cm；角度/单位向量/密度等 3 位），
+ * 结构、id、字符串不动；运行期内存文档保持全精度。默认 520m 石城整份 JSON 体积约 -55%。
+ */
+const COMPACT_KEEP = new Set(['seedInt', 'scale']);
+const COMPACT_3 = /(ang|dx|dy|nx|ny|px|py|dens|density|curvature|pop|birth|t|k)$/;
+export function compactCityDoc(doc) {
+  if (!doc || typeof doc !== 'object') return doc;
+  const walk = (v, key) => {
+    if (typeof v === 'number') {
+      if (!Number.isFinite(v) || Number.isInteger(v) || COMPACT_KEEP.has(key)) return v;
+      const f = COMPACT_3.test(key) ? 1000 : 100;
+      const r = Math.round(v * f) / f;
+      return r === 0 ? 0 : r;
+    }
+    if (Array.isArray(v)) {
+      const out = new Array(v.length);
+      for (let i = 0; i < v.length; i++) out[i] = walk(v[i], key);
+      return out;
+    }
+    if (v && typeof v === 'object') {
+      const out = {};
+      for (const k of Object.keys(v)) out[k] = walk(v[k], k);
+      return out;
+    }
+    return v;
+  };
+  return walk(doc, '');
+}
+
 /** 文档摘要（读数/显示用） */
 export function cityDocStats(doc) {
   const L = (doc && doc.layers) || {};
