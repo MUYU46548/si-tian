@@ -80,6 +80,9 @@
               <option value="spiral">旋涡</option>
               <option value="disc">盘状</option>
               <option value="ring">环带</option>
+              <option value="elliptical">椭圆</option>
+              <option value="barred">棒旋</option>
+              <option value="starburst">星爆</option>
             </select>
           </label>
           <label class="gw-row" v-if="form.shape === 'spiral'">
@@ -135,14 +138,46 @@
           </label>
         </section>
 
+        <!-- 重生成前的差异摘要（2026-12-29 · G1）：数字来自 store.previewWorldGalaxy（与写入同一段计算） -->
+        <section class="gw-section" v-if="hasWorldGen && diff" data-testid="gw-diff-section">
+          <div class="gw-section-title">{{ applyMode === 'replace' ? '这次重新生成会' : '这次追加会' }}</div>
+          <div class="gw-diff" data-testid="gw-diff-summary">
+            <template v-if="applyMode === 'replace'">
+              <span>替换 <b>{{ diff.replaced }}</b> 个生成物</span>
+              <span>带回 <b>{{ diff.mergedEdits }}</b> 个手改</span>
+              <span>保留 <b>{{ diff.keptLocked }}</b> 个锁定</span>
+              <span>新生成 <b>{{ diff.added }}</b> 个节点</span>
+              <span v-if="diff.keptManual">手建保留 <b>{{ diff.keptManual }}</b></span>
+            </template>
+            <template v-else>
+              <span>追加 <b>{{ diff.added }}</b> 个节点（旧节点一律不动）</span>
+            </template>
+          </div>
+          <p v-if="worldGenVersion && worldGenVersion !== GEN_VERSION" class="gw-hint" data-testid="gw-gen-version">
+            上次由生成器 v{{ worldGenVersion }} 生成，当前 v{{ GEN_VERSION }}（重新生成会按当前版本出图）
+          </p>
+        </section>
+
         <p class="gw-foot">预览只在内存里算，不改项目、不进撤销；点“用这张”才写入（一次撤销可撤回）。</p>
         <p v-if="applyMsg" class="gw-apply-msg" data-testid="gworkshop-apply-msg">{{ applyMsg }}</p>
       </aside>
 
       <section class="gw-stage">
         <div class="gw-preview-wrap">
-          <div class="gw-preview" ref="previewBox">
+          <div
+            class="gw-preview"
+            :class="{ zoomed: viewZoom > 1 }"
+            ref="previewBox"
+            @wheel.prevent="onPreviewWheel"
+            @pointerdown="onPreviewPointerDown"
+          >
             <canvas ref="previewCanvas" data-testid="gw-preview-canvas"></canvas>
+            <div class="gw-zoom-ctl" data-testid="gw-zoom-ctl">
+              <Button variant="ghost" size="xs" data-testid="gw-zoom-out" title="缩小" @click="zoomBy(1 / 1.25)">−</Button>
+              <span data-testid="gw-zoom-pct">{{ zoomPct }}%</span>
+              <Button variant="ghost" size="xs" data-testid="gw-zoom-in" title="放大" @click="zoomBy(1.25)">＋</Button>
+              <Button variant="ghost" size="xs" data-testid="gw-zoom-reset" title="回到适配窗口" @click="resetZoom">适配</Button>
+            </div>
             <div v-if="errorMsg" class="gw-preview-error" data-testid="gw-preview-error">
               <b>这组参数暂时生成不出星图</b>
               <span>{{ errorMsg }}</span>
@@ -150,7 +185,7 @@
           </div>
           <div class="gw-caption">
             <span>候选底稿 · 种子 {{ previewSeed }} · 预设 {{ activePreset || '自定义' }}{{ hasWorldGen ? ' · 已回显上次参数' : '' }}</span>
-            <span v-if="preview">按当前窗口内的候选数据绘制，与星图 / 导出同一套画法</span>
+            <span v-if="preview">按当前窗口内的候选数据绘制，与星图 / 导出同一套画法 · 滚轮缩放 / 拖动平移</span>
           </div>
         </div>
         <div class="gw-metrics" data-testid="gw-metrics">
@@ -169,7 +204,7 @@ import { ref, reactive, shallowRef, computed, watch, onMounted, onUnmounted, nex
 import Icon from './Icon.vue';
 import { Button } from './ui/button';
 import { useGeodataStore } from '../store/geodata';
-import { generateGalaxy, presetParams, toSiTianEntities } from '../galaxy/generator';
+import { generateGalaxy, presetParams, toSiTianEntities, GEN_VERSION } from '../galaxy/generator';
 import {
   layoutDomains, layoutGalaxies, factionBorders, galaxyFrame,
   sparsifyHyperlanes, hyperlaneColor, hyperlaneStroke,
@@ -179,6 +214,7 @@ import { paintDomainBorders } from '../galaxy/domainPaint';
 import { paintStar, starTypeBySystemMap } from '../galaxy/starArt';
 import { paintStarIcons } from '../galaxy/starIcons';
 import { collectStarLabels, cullStarLabels, paintStarLabels } from '../galaxy/labels';
+import { targetMatches } from '../utils/eventTarget';
 
 const props = defineProps({
   world: { type: Object, default: null },
@@ -208,6 +244,7 @@ function initialForm() {
 }
 const form = reactive(initialForm());
 const applyMode = ref('replace');
+const worldGenVersion = computed(() => (props.world && props.world.genParams && props.world.genParams.genVersion) || null);
 
 const activePreset = computed(() => {
   for (const p of PRESETS) {
@@ -235,6 +272,15 @@ const previewCanvas = ref(null);
 const previewBox = ref(null);
 let regenTimer = null;
 
+// ── 预览缩放 / 平移（2026-12-29 · G1：大图能看清）─────────────────────────────
+// 视图变换只加在“世界 → 预览像素”的映射上（fit 比例 × viewZoom + 平移量）：
+// 布局 / 领土场 / 画法与画布完全同源，缩放不改任何世界坐标。
+const viewZoom = ref(1);
+const viewPan = reactive({ x: 0, y: 0 });
+const zoomPct = computed(() => Math.round(viewZoom.value * 100));
+let lastMetrics = null;   // 最近一次 drawPreview 的 fit 参数（缩放中心用的锚）
+let panDrag = null;
+
 function scheduleRegenerate() {
   if (regenTimer) clearTimeout(regenTimer);
   regenTimer = setTimeout(regenerate, 120);
@@ -258,6 +304,10 @@ function buildParams() {
 }
 
 function regenerate() {
+  // 参数变了 → 预览回到适配窗口（缩放在换图后没有意义）
+  viewZoom.value = 1;
+  viewPan.x = 0;
+  viewPan.y = 0;
   try {
     // 命名（中文古风 / 西式音译 / 自填前缀）由生成器内部按风格起名；这里只把选择传进去
     const gen = generateGalaxy(buildParams());
@@ -271,7 +321,92 @@ function regenerate() {
     preview.value = null;
     errorMsg.value = (e && e.message) || '参数非法';
   }
+  updateDiff();
   nextTick(drawPreview);
+}
+
+// ── 差异摘要（G1）：重新生成前先算“替换 / 带回手改 / 保留锁定 / 新生成 / 手建保留” ──
+// 数字来自 store.previewWorldGalaxy = generateWorldGalaxy(dryRun)，与真正写入同一段计算。
+const diff = ref(null);
+function updateDiff() {
+  diff.value = null;
+  if (!preview.value || !hasWorldGen.value || !props.world) return;
+  try {
+    const r = store.previewWorldGalaxy({
+      worldId: props.world.id,
+      preset: activePreset.value || 'A',
+      params: buildParams(),
+      mode: applyMode.value,
+    });
+    if (r && r.ok) diff.value = r;
+  } catch (e) {
+    diff.value = null;
+  }
+}
+watch(applyMode, () => { updateDiff(); });
+
+// ── 预览缩放 / 拖动平移（G1）──
+function clampZoom(z) { return Math.max(1, Math.min(8, z)); }
+function zoomAt(nextZoomRaw, mx, my) {
+  const m = lastMetrics;
+  const prev = viewZoom.value;
+  const next = clampZoom(nextZoomRaw);
+  if (!m || next === prev) return;
+  if (next === 1) {
+    viewZoom.value = 1;
+    viewPan.x = 0;
+    viewPan.y = 0;
+    nextTick(drawPreview);
+    return;
+  }
+  const s0 = m.fitS * prev;
+  const ox0 = m.w / 2 - m.cx * s0 + viewPan.x;
+  const oy0 = m.h / 2 - m.cy * s0 + viewPan.y;
+  const wx = (mx - ox0) / s0;
+  const wy = (my - oy0) / s0;
+  const s1 = m.fitS * next;
+  viewPan.x = mx - wx * s1 - (m.w / 2 - m.cx * s1);
+  viewPan.y = my - wy * s1 - (m.h / 2 - m.cy * s1);
+  viewZoom.value = next;
+  nextTick(drawPreview);
+}
+function onPreviewWheel(e) {
+  const box = previewBox.value;
+  if (!box) return;
+  const rect = box.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  zoomAt(viewZoom.value * (e.deltaY < 0 ? 1.15 : 1 / 1.15), mx, my);
+}
+function zoomBy(factor) {
+  const box = previewBox.value;
+  const w = box ? box.clientWidth : 0;
+  const h = box ? box.clientHeight : 0;
+  zoomAt(viewZoom.value * factor, w / 2, h / 2);
+}
+function resetZoom() {
+  viewZoom.value = 1;
+  viewPan.x = 0;
+  viewPan.y = 0;
+  nextTick(drawPreview);
+}
+function onPreviewPointerDown(e) {
+  if (e.button !== 0) return;
+  if (targetMatches(e.target, '.gw-zoom-ctl')) return;
+  if (viewZoom.value <= 1) return;
+  panDrag = { sx: e.clientX, sy: e.clientY, px: viewPan.x, py: viewPan.y };
+  window.addEventListener('pointermove', onPanMove);
+  window.addEventListener('pointerup', onPanEnd, { once: true });
+}
+function onPanMove(e) {
+  if (!panDrag) return;
+  viewPan.x = panDrag.px + (e.clientX - panDrag.sx);
+  viewPan.y = panDrag.py + (e.clientY - panDrag.sy);
+  drawPreview();
+}
+function onPanEnd() {
+  panDrag = null;
+  window.removeEventListener('pointermove', onPanMove);
 }
 
 const previewSeed = computed(() => (preview.value && preview.value.gen && preview.value.gen.params.seed) || form.seed);
@@ -357,9 +492,11 @@ function drawPreview() {
   const galNodes = layoutGalaxies(ent.galaxies, domNodes, {});
   const frame = galaxyFrame(domNodes, galNodes);
   if (!(frame.radius > 0)) return;
-  const s = Math.min(w / (frame.radius * 2 * 1.04), h / (frame.radius * 2 * 1.04));
-  const ox = w / 2 - frame.cx * s;
-  const oy = h / 2 - frame.cy * s;
+  const fitS = Math.min(w / (frame.radius * 2 * 1.04), h / (frame.radius * 2 * 1.04));
+  const s = fitS * viewZoom.value;
+  const ox = w / 2 - frame.cx * s + viewPan.x;
+  const oy = h / 2 - frame.cy * s + viewPan.y;
+  lastMetrics = { fitS, cx: frame.cx, cy: frame.cy, w, h };
   const P = (p) => ({ x: p.x * s + ox, y: p.y * s + oy });
   const mappedFrame = {
     cx: frame.cx * s + ox,
@@ -490,6 +627,7 @@ onMounted(() => {
 onUnmounted(() => {
   if (regenTimer) clearTimeout(regenTimer);
   window.removeEventListener('resize', drawPreview);
+  window.removeEventListener('pointermove', onPanMove);
   if (ro) { ro.disconnect(); ro = null; }
 });
 </script>
@@ -728,6 +866,53 @@ select.gw-input { padding: 0 4px; }
   background: var(--ui-field);
 }
 .gw-preview canvas { display: block; width: 100%; height: 100%; }
+.gw-preview.zoomed { cursor: grab; }
+.gw-zoom-ctl {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--ui-card) 86%, transparent);
+  font-size: 12px;
+  color: var(--ui-foreground);
+  user-select: none;
+}
+.gw-zoom-ctl button {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ui-foreground);
+  font-size: 12px;
+  cursor: pointer;
+}
+.gw-zoom-ctl button:hover { background: var(--ui-accent); }
+.gw-zoom-ctl span {
+  min-width: 40px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.gw-diff {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-muted-foreground);
+}
+.gw-diff b {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-foreground);
+}
 .gw-preview-error {
   position: absolute;
   inset: 0;

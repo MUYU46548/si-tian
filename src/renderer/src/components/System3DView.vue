@@ -5,6 +5,7 @@
       class="sys3d-host"
       @pointerdown="onPointerDown"
       @pointerup="onPointerUp"
+      @contextmenu.prevent="onContextMenu"
     ></div>
 
     <!-- E1/E2（2026-10-29）：点中一颗行星 → 小卡片（改类型 / 下钻到行星地图）。
@@ -130,7 +131,8 @@ import {
   PLANET_CLASSES, SeededRng, atmosphereForClass, customClassFromPalette, getCloudTexture, getPlanetTexture,
   hashString, hexAlpha, paletteForClass, planetClassLabel,
 } from '../utils/planetArt.js';
-import { SYS3D_QUALITY, nextQualityLevel } from '../utils/system3dScene.js';
+import { SYS3D_QUALITY, SYS3D_GEOM, nextQualityLevel } from '../utils/system3dScene.js';
+import { ORBIT_PERSPECTIVE } from '../composables/systemOrbit';
 import { loadPresets, savePreset } from '../utils/planetPalettes.js';
 // 自定义类别是**项目数据**（写进 .sitian）—— 卡片的“存为类别 / 删除”直接走 store 的写口，
 // 不经父组件转手：那两条写要立刻拿到“成功/被拒”的回执（还有天体的类别不许删），
@@ -144,7 +146,7 @@ const props = defineProps({
   // 单系 3D 升为主视图后没有“2D 可返回”→ 隐藏“返回 2D”按钮、HUD 文案去掉 Esc 返回 2D、Esc 不再关掉
   mainView: { type: Boolean, default: false },
 });
-const emit = defineEmits(['close', 'select-node', 'set-class', 'set-colors']);
+const emit = defineEmits(['close', 'select-node', 'set-class', 'set-colors', 'contextmenu-body', 'contextmenu-space', 'orbit-drag']);
 
 const host = ref(null);
 const fpsEl = ref(null);
@@ -180,25 +182,160 @@ const canSaveClass = computed(() => geodata.canvasSource === 'project' && !!pick
 
 function onPointerDown(e) {
   downAt = { x: e.clientX, y: e.clientY, t: Date.now() };
+  // 2026-12-29（G2 · 拖轨道）：按在行星上 → 先挂起“可能要拖轨道”；
+  // 真拖超过 6px 才进入拖轨道（点选 / 旋转视角的老手感一字不动）。
+  orbitDrag = null;
+  if (e.button === 0) {
+    const hit = pickAtEvent(e);
+    if (hit && hit.body.kind === 'planet') {
+      orbitDrag = {
+        id: hit.body.id, startX: e.clientX, startY: e.clientY,
+        active: false, startOrbit: hit.body.orbit, orbit: hit.body.orbit,
+      };
+      if (controls) controls.enabled = false;
+      window.addEventListener('pointermove', onOrbitDragMove);
+      window.addEventListener('pointerup', onOrbitDragEnd, { once: true });
+    }
+  }
 }
 
 function onPointerUp(e) {
+  // 拖轨道走 onOrbitDragEnd 那条路（window pointerup）；这里只把点选状态清掉
+  if (orbitDrag) { downAt = null; return; }
   if (!downAt || !raycaster || !camera || !host.value) return;
   const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
   const held = Date.now() - downAt.t;
   downAt = null;
   // 拖拽（旋转视角）与长按都不算点选 —— 否则每次转视角都会弹出卡片
   if (moved > 6 || held > 700) return;
+  const hit = pickAtEvent(e);
+  if (!hit) { picked.value = null; return; }
+  picked.value = hit ? { ...hit.body } : null;
+}
+
+/** 屏幕坐标 → 命中的可点天体（点选 / 右键 / 拖轨道三处共用一份射线检测） */
+function pickAtEvent(e) {
+  if (!raycaster || !camera || !host.value) return null;
   const rect = host.value.getBoundingClientRect();
-  if (!rect.width || !rect.height) return;
+  if (!rect.width || !rect.height) return null;
   raycaster.setFromCamera({
     x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
     y: -((e.clientY - rect.top) / rect.height) * 2 + 1,
   }, camera);
   const hits = raycaster.intersectObjects(pickables.map((p) => p.mesh), false);
-  if (!hits.length) { picked.value = null; return; }
-  const hit = pickables.find((p) => p.mesh === hits[0].object);
-  picked.value = hit ? { ...hit.body } : null;
+  if (!hits.length) return null;
+  return pickables.find((p) => p.mesh === hits[0].object) || null;
+}
+
+// ===== G2（2026-12-29）：拖轨道 =====
+// 拖拽行星 → 射线打到轨道平面（y=0）→ 半径吸附到标准轨道圈（orbitBase + k·orbitStep）。
+// 只做“视觉预览 + 发意图”：数据由父组件写（store 一条 undo），父组件写完调 rebuild()。
+let orbitDrag = null;
+/** 天体 id → { holder, orbitLine }（重建 / 预览时定位那颗天体的位置节点与轨道线） */
+const bodyHandles = new Map();
+const orbitPlaneNormal = { x: 0, y: 1, z: 0 };
+
+function snapOrbit3dRadius(r) {
+  const base = SYS3D_GEOM.orbitBase;
+  const step = SYS3D_GEOM.orbitStep;
+  const k = Math.max(0, Math.round((r - base) / step));
+  return base + k * step;
+}
+
+/** 屏幕坐标 → 轨道平面上离恒星的距离（打不中平面返回 null） */
+function orbitRadiusAtEvent(e) {
+  if (!raycaster || !camera || !host.value || !THREE) return null;
+  const rect = host.value.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  raycaster.setFromCamera({
+    x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
+    y: -((e.clientY - rect.top) / rect.height) * 2 + 1,
+  }, camera);
+  const plane = new THREE.Plane(new THREE.Vector3(orbitPlaneNormal.x, orbitPlaneNormal.y, orbitPlaneNormal.z), 0);
+  const target = new THREE.Vector3();
+  if (!raycaster.ray.intersectPlane(plane, target)) return null;
+  return Math.hypot(target.x, target.z);
+}
+
+/** 拖拽预览：把 holder 挪到新半径、轨道线重画到新半径（只改视觉，不写数据） */
+function applyOrbitPreview(id, radius) {
+  const h = bodyHandles.get(id);
+  if (!h) return;
+  h.holder.position.x = radius;
+  const line = h.orbitLine;
+  if (line && line.geometry && line.geometry.attributes.position) {
+    const attr = line.geometry.attributes.position;
+    const segs = attr.count - 1;
+    for (let k = 0; k <= segs; k++) {
+      const a = (k / segs) * Math.PI * 2;
+      attr.setXYZ(k, Math.cos(a) * radius, 0, Math.sin(a) * radius);
+    }
+    attr.needsUpdate = true;
+    try { line.computeLineDistances(); } catch { /* 几何被 dispose 的边界情况忽略 */ }
+  }
+}
+
+function onOrbitDragMove(e) {
+  if (!orbitDrag) return;
+  const dx = e.clientX - orbitDrag.startX;
+  const dy = e.clientY - orbitDrag.startY;
+  if (!orbitDrag.active) {
+    if (Math.hypot(dx, dy) < 6) return;   // 不到 6px 还是“点选”，不算拖
+    orbitDrag.active = true;
+  }
+  const r = orbitRadiusAtEvent(e);
+  if (r == null) return;
+  const snapped = snapOrbit3dRadius(r);
+  orbitDrag.orbit = snapped;
+  applyOrbitPreview(orbitDrag.id, snapped);
+}
+
+function onOrbitDragEnd(e) {
+  window.removeEventListener('pointermove', onOrbitDragMove);
+  if (!orbitDrag) return;
+  const d = orbitDrag;
+  orbitDrag = null;
+  if (controls) controls.enabled = true;
+  if (!d.active) return;                       // 没真拖：仍按老路（点选）
+  if (Math.abs(d.orbit - d.startOrbit) > 0.01) {
+    emit('orbit-drag', { id: d.id, orbit: d.orbit });
+  } else {
+    applyOrbitPreview(d.id, d.startOrbit);     // 没换圈：视觉还原
+  }
+  void e;
+}
+
+// ===== G2（2026-12-29）：右键菜单（3D 主视图）=====
+// 命中天体 → contextmenu-body；空白 → 轨道平面求交 → contextmenu-space（x = 3D x，y = 3D z × 透视系数）。
+function onContextMenu(e) {
+  if (!host.value) return;
+  const rect = host.value.getBoundingClientRect();
+  const localX = e.clientX - rect.left;
+  const localY = e.clientY - rect.top;
+  const hit = pickAtEvent(e);
+  if (hit) {
+    emit('contextmenu-body', {
+      id: hit.body.id, name: hit.body.name || '', kind: hit.body.kind || 'planet',
+      x: localX, y: localY, clientX: e.clientX, clientY: e.clientY,
+    });
+    return;
+  }
+  let wx = 0, wy = 0;
+  let ok = false;
+  if (raycaster && camera && THREE) {
+    raycaster.setFromCamera({
+      x: (localX / Math.max(1, rect.width)) * 2 - 1,
+      y: -(localY / Math.max(1, rect.height)) * 2 + 1,
+    }, camera);
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const target = new THREE.Vector3();
+    if (raycaster.ray.intersectPlane(plane, target)) {
+      wx = target.x;
+      wy = target.z * ORBIT_PERSPECTIVE;   // 与 2D 椭圆轨道同口径（y 压 ×0.42）
+      ok = true;
+    }
+  }
+  emit('contextmenu-space', { x: wx, y: wy, ok, clientX: e.clientX, clientY: e.clientY });
 }
 
 /** 卡上三个拾色器当前显示的值（类别默认 + 这一颗的覆盖） */
@@ -372,6 +509,8 @@ let controls = null;
 let rafId = 0;
 let destroyed = false;
 let clockLast = 0;
+/** G2：rebuild() 期间暂存的镜头（重建后摆回去） */
+let pendingRestore = null;
 const disposable = [];
 const labels = [];
 const orbits = [];
@@ -1087,6 +1226,8 @@ function buildScene() {
     }
 
     orbits.push({ pivot, mesh, speed: body.speed, moonPivots, clouds: cloudMesh });
+    // 2026-12-29（G2 拖轨道）：记住这颗天体的位置节点与轨道线 —— 拖拽预览要改它们
+    bodyHandles.set(body.id, { holder, orbitLine });
 
     // 名称标签（DOM 投影：比 Sprite + CanvasTexture 省一份纹理，且中文字形清楚）
     const el = document.createElement('div');
@@ -1298,6 +1439,20 @@ function startLoop() {
   animate();
 }
 
+/**
+ * 重建场景（2026-12-29 · G2 单系 3D 收尾）：
+ * 数据改了（＋天体 / 删除天体 / 设为卫星 / 拖轨道）→ 父组件改完 store 后调它，
+ * 按新的 `spec` 重新布景；镜头位置与注视点原样保留（否则每改一次视角就跳回默认）。
+ * 定时器 / 事件 / 资源归零仍走 disposeAll() 那一套（复用同一条清理路径）。
+ */
+async function rebuild() {
+  if (destroyed || !renderer || !camera || !controls) return false;
+  pendingRestore = { pos: camera.position.clone(), target: controls.target.clone() };
+  disposeAll();
+  await init();
+  return true;
+}
+
 function stopLoop() {
   if (rafId) cancelAnimationFrame(rafId);
   rafId = 0;
@@ -1312,6 +1467,7 @@ function disposeAll() {
   for (const l of labels) l.el.remove();
   labels.length = 0;
   orbits.length = 0;
+  bodyHandles.clear();
   // E1：点选清单与选中态一起清（否则重开 3D 会拿到已 dispose 的 mesh）
   pickables.length = 0;
   picked.value = null;
@@ -1418,6 +1574,13 @@ async function init() {
     window.addEventListener('resize', resize);
     document.addEventListener('visibilitychange', onVisibility);
     startLoop();
+    // 2026-12-29（G2）：rebuild() 重建后把镜头摆回原位（不跳相机）
+    if (pendingRestore && camera && controls) {
+      camera.position.copy(pendingRestore.pos);
+      controls.target.copy(pendingRestore.target);
+      controls.update();
+      pendingRestore = null;
+    }
   } catch (e) {
     error.value = `3D 模块加载失败：${e && e.message ? e.message : String(e)}`;
     stats.error = error.value;
@@ -1575,7 +1738,7 @@ function setCoronaScale(k) {
 
 defineExpose({
   getStats, paused, zoomTo, focusBody, tick, setAtmosphereScale, setCoronaScale,
-  bodyScreenRect, starScreenRect, listBodies,
+  bodyScreenRect, starScreenRect, listBodies, rebuild,
 });
 </script>
 

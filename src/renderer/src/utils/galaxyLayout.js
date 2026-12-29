@@ -201,6 +201,11 @@ function _rng(seed) {
  *   disc  = 核密椭圆盘（u^1.4，中心密、边缘疏）
  *   spiral= 对数螺线旋臂（3.1·ln(1+5.2r) 的臂偏角 + 高斯抖动）
  *   ring  = 环带（0.52~1.0）
+ * 2026-12-29（G1 形态 3 → 6）新增：
+ *   elliptical = 椭圆星系（压扁 0.58 + 更向中心聚）
+ *   barred     = 棒旋（中心横棒 ~3 成 + 两条从棒端甩出的对数螺线臂）
+ *   starburst  = 星爆（5 道放射尖刺：臂向半径随 |cos| 收窄）
+ * 默认分支保持原位（disc）—— 老形态的采样序列/随机消耗一个字节都没动（同 seed 同图）。
  */
 export function sampleDomainShape(shape, rx, ry, rnd, arms = 3) {
   const u = rnd();
@@ -213,6 +218,30 @@ export function sampleDomainShape(shape, rx, ry, rnd, arms = 3) {
   }
   if (shape === 'ring') {
     const rr = 0.52 + 0.48 * Math.pow(u, 0.9);
+    return { x: Math.cos(ang0) * rr * rx, y: Math.sin(ang0) * rr * ry };
+  }
+  if (shape === 'elliptical') {
+    const rr = Math.pow(u, 1.15);
+    return { x: Math.cos(ang0) * rr * rx, y: Math.sin(ang0) * rr * ry * 0.58 };
+  }
+  if (shape === 'barred') {
+    if (u < 0.3) {
+      // 中心棒：沿长轴拉长的一根横棒（占 ~3 成采样点）
+      const t = rnd() * 2 - 1;
+      const w = rnd() * 2 - 1;
+      return { x: t * rx * 0.46, y: w * ry * 0.12 };
+    }
+    const arm = Math.floor(rnd() * 2);
+    const v = (u - 0.3) / 0.7;
+    const rr = 0.26 + 0.74 * Math.pow(v, 0.85);
+    const ang = (arm ? Math.PI : 0) + 2.6 * Math.log(1 + 4.4 * v) + (rnd() - 0.5) * 0.22;
+    return { x: Math.cos(ang) * rr * rx, y: Math.sin(ang) * rr * ry };
+  }
+  if (shape === 'starburst') {
+    // 星爆：5 道放射尖刺（臂间收窄，半径随 |cos| 的 0.8 次方拉伸）
+    const lobes = 5;
+    const spike = Math.abs(Math.cos((ang0 * lobes) / 2 + 0.4));
+    const rr = Math.pow(u, 1.05) * (0.55 + 0.45 * Math.pow(spike, 0.8));
     return { x: Math.cos(ang0) * rr * rx, y: Math.sin(ang0) * rr * ry };
   }
   const rr = Math.pow(u, 1.4);

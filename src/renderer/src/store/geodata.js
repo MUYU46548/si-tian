@@ -1704,7 +1704,7 @@ export const useGeodataStore = defineStore('geodata', () => {
   }
   // 随世界节点落库的生成参数（工坊重开回显 / 重生成默认同参）：只收这些纯量字段。
   const GEN_PARAM_KEYS = ['seed', 'nodeCount', 'clusterCount', 'shape', 'arms', 'clusterSpread',
-    'minDistance', 'margin', 'edgeRule', 'edgeDegreeCap', 'namingStyle', 'namePrefix'];
+    'minDistance', 'margin', 'edgeRule', 'edgeDegreeCap', 'namingStyle', 'namePrefix', 'genVersion'];
 
   /**
    * 生成世界星图（正式写口 · 2026-12-27）：星图工坊的参数 → 一片星域 / 恒星系 / 主恒星 / 行星 / 航道。
@@ -1720,9 +1720,14 @@ export const useGeodataStore = defineStore('geodata', () => {
    *   mode='replace'（默认）：只动生成器自己生成的节点（isGeneratedNode）；手建节点原样保留；
    *     生成物按槽位配对做属性级合并（userEdited 账本），locked 节点及其子树整棵保留。
    *   mode='append'：旧节点一律不动，再追加一份新生成物。
+   *
+   * dryRun=true（2026-12-29 · G1）：**只算不写** —— 走同一段计算，返回同形的差异摘要
+   *   （replaced / mergedEdits / keptLocked / added / keptManual），不碰 store、不进 undo、不落盘。
+   *   工坊“重新生成前”的差异摘要就吃这个（`previewWorldGalaxy`），与真正写入的数字必然一致。
    */
   function generateWorldGalaxy(opts = {}) {
-    if (!guardWrite('生成星图').ok) {
+    const dryRun = opts.dryRun === true;
+    if (!dryRun && !guardWrite('生成星图').ok) {
       return { ok: false, rejected: 'readonly', message: '只读态不能生成（先打开或新建一个项目）' };
     }
     const worldId = opts.worldId || (worlds.value[0] && worlds.value[0].id) || null;
@@ -1854,6 +1859,17 @@ export const useGeodataStore = defineStore('geodata', () => {
       : null;
     const removedGenerated = replacing
       ? nodes.value.filter(n => subtree.has(n.id) && isGeneratedNode(n) && !keptIds.has(n.id)).length : 0;
+    // 手建节点（非生成物）在本次 replace 里原样保留的数量 —— 差异摘要里一起给作者看
+    const keptManual = replacing
+      ? nodes.value.filter(n => subtree.has(n.id) && !isGeneratedNode(n) && n.id !== worldId && !keptIds.has(n.id)).length : 0;
+    if (dryRun) {
+      // 只算不写：到这里为止一分 store 都没动（只读过 nodes/hyperlanes），下面直接回摘要
+      return {
+        ok: true, dryRun: true, worldId, mode, ...ent.summary, keptLocked: keptIds.size, mergedEdits,
+        replaced: removedGenerated, added: newNodes.length, keptManual,
+        genParams: JSON.parse(JSON.stringify(genParams)),
+      };
+    }
     const snapGen = prevGen ? JSON.parse(JSON.stringify(prevGen)) : null;
     // 数据修改全部放在 execute 的 redo 回调内（execute() 内部立即调用 redo 完成首次写入）。
     execute({
@@ -1882,6 +1898,15 @@ export const useGeodataStore = defineStore('geodata', () => {
       ok: true, worldId, mode, ...ent.summary, keptLocked: keptIds.size, mergedEdits,
       replaced: removedGenerated, added: newNodes.length, genParams,
     };
+  }
+
+  /**
+   * 重生成前的差异摘要（只读预览 · 2026-12-29 · G1）：`generateWorldGalaxy({ ...opts, dryRun: true })`。
+   * 工坊“落到现有世界”一栏显示：会替换多少生成物 / 带回多少手改 / 保留多少锁定 / 新生成多少 / 手建保留多少。
+   * 只读态也允许调用（它不是写口，不碰 store / undo）。
+   */
+  function previewWorldGalaxy(opts = {}) {
+    return generateWorldGalaxy({ ...opts, dryRun: true });
   }
 
   function addHyperlane(fromId, toId, type = 'local') {
@@ -2769,6 +2794,7 @@ export const useGeodataStore = defineStore('geodata', () => {
       // 聚落 ↔ 场景节点绑定（2026-12-24）：一条 undo；写口登记在 writeGate#MEMORY_WRITE_CALLSITES
       bindBaseMapBurgToNode, createNodeForBurg,
   generateWorldGalaxy,
+      previewWorldGalaxy,
       addHyperlane, removeHyperlane, updateHyperlane, getHyperlaneById,
       setDomainBorderPoints,
       selectNode, clearSelection, selectPlanetOrNode,

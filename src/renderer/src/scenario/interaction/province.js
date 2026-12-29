@@ -402,7 +402,10 @@ function provinceColorAt(prov, eraIndex) {
   // 而不是用选中剧本的静态快照 —— 否则拖时间轴时地图不会随年份变。
   if (viewMode.value === 'scenario') {
     const tl = timeline.value;
-    const k = Number.isFinite(eraIndex) ? eraIndex : tlEra.value;
+    const kRaw = Number.isFinite(eraIndex) ? eraIndex : tlEra.value;
+    // 2026-12-29（1227c）：k 夹到当前 timeline 有效范围（fade.fromEra / 旧 tlEra 可能越界，
+    // 切到空剧本集或跨组切换时直接喂给 politicalOwnerRef 会读到 undefined 的 ownership）
+    const k = tl.scenarios.length ? Math.max(0, Math.min(kRaw, tl.scenarios.length - 1)) : kRaw;
     // 🔴 本函数自己取日期，**不要**依赖调用方作用域里的 `at`：它被 `drawProvinces`（有 `at`）
     //    之外的多条路径调用（导出、色板预览等），靠外层变量就是一个 `ReferenceError`，
     //    而渲染路径里的异常会被 render 护栏吞成“连续 3 帧失败 → 暂停渲染”——

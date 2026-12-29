@@ -37,14 +37,19 @@
       </div>
     </div>
 
-    <div class="canvas-wrapper">
+    <div class="canvas-wrapper" ref="wrapEl">
       <System3DView
+        ref="view3dRef"
         :spec="spec3d"
         main-view
         @select-node="on3dSelectNode"
         @set-class="on3dSetClass"
         @set-colors="on3dSetColors"
+        @contextmenu-body="on3dContextBody"
+        @contextmenu-space="on3dContextSpace"
+        @orbit-drag="on3dOrbitDrag"
       />
+      <ContextMenu :state="ctxMenu.state" @close="ctxMenu.close()" />
 
       <!-- 邻系跳转面板（从 SystemDetailView 2D 搬来） -->
       <PanelShell
@@ -110,7 +115,7 @@
  */
 import Icon from './Icon.vue';
 import { Button } from './ui/button';
-import { ref, computed, defineAsyncComponent } from 'vue';
+import { ref, computed, defineAsyncComponent, nextTick, watch } from 'vue';
 import { useGeodataStore } from '../store/geodata';
 import {
   planetOrbitLayout, ORBIT_PERSPECTIVE, legacyOrbitPoint,
@@ -119,7 +124,9 @@ import {
 import { SPACE_MARKER_TYPES, FLEET_KINDS } from '../store/geodataModules/spaceEditing';
 import { usePromptDialog } from '../composables/usePromptDialog';
 import PanelShell from './PanelShell.vue';
-import { buildSystem3dScene } from '../utils/system3dScene.js';
+import ContextMenu from './ContextMenu.vue';
+import { useContextMenu } from '../composables/useContextMenu';
+import { buildSystem3dScene, isStationNode, SYS3D_GEOM } from '../utils/system3dScene.js';
 
 // 3D 组件异步加载（three 在 System3DView 挂载后才 await import，首屏不背）
 // 🔴 必须 PascalCase 标签（<system-3d-view> 会被 camelize 成 System3dView，对不上 → 动态 import 被摇掉）
@@ -134,6 +141,20 @@ const emit = defineEmits(['back', 'select-node', 'dirty']);
 const neighborPanelOpen = ref(false);
 const fleetPanelOpen = ref(false);
 const usePromptDialogState = usePromptDialog();
+const ctxMenu = useContextMenu();
+const wrapEl = ref(null);
+const view3dRef = ref(null);
+
+/** 改完数据 → 让 3D 场景按新 spec 重建（镜头由 System3DView#rebuild 自己保住） */
+function rebuild3d() {
+  nextTick(() => { view3dRef.value?.rebuild?.(); });
+}
+
+/** 右键菜单定位：容器内坐标（.canvas-wrapper 是 relative） */
+function openMenuAt(clientX, clientY, items) {
+  const rect = wrapEl.value ? wrapEl.value.getBoundingClientRect() : { left: 0, top: 0 };
+  ctxMenu.open(items, { x: (clientX || 0) - rect.left, y: (clientY || 0) - rect.top }, wrapEl.value);
+}
 
 // ===== 添加天体类型（B3，从 SystemDetailView 原样搬） =====
 const BODY_TYPES = [
@@ -239,6 +260,16 @@ const spec3d = computed(() => ({
   }),
   sectorName: systemSectorName.value,
 }));
+
+// 结构签名（2026-12-29 · G2）：只有“天体增删 / 设为卫星 / 轨道换了”才变 → 才重建 3D 场景。
+// 改类别 / 改色（点行星小卡片）不改结构 → 不重建（卡片不会被关掉，贴图当场换）。
+// undo / redo 改了结构也会走到这里 —— 撤销“设为卫星 / 删除天体”后 3D 跟着回去。
+const specSig = computed(() => {
+  const sp = spec3d.value;
+  return (sp.bodies || []).map(b => `${b.id}:${Number(b.orbit).toFixed(2)}:${b.moons.length}`).join('|');
+});
+watch(specSig, () => { rebuild3d(); });
+
 
 // ===== 3D 事件（从 SystemDetailView 原样搬） =====
 function on3dSelectNode(payload) {
@@ -350,7 +381,136 @@ function createBody() {
   return createBodyAt(Math.cos(angle) * orbitRadius, Math.sin(angle) * orbitRadius * ORBIT_PERSPECTIVE);
 }
 
-defineExpose({ spec3d, systemBodies, allNeighbors, systemFleetCards, systemSpaceMarkers, createBody });
+// ===== G2（2026-12-29）：单系 3D 收尾 —— 右键加天体·标记·部队卡 / 删除天体 / 设为卫星 / 拖轨道 =====
+// 说明：2D 单系（SystemDetailView）删掉后这 4 件事在 3D 主视图里缺了好几天；
+// 这里把数据写口按原 2D 口径接回（store.addSpaceMarker / addFleetCard / removeNode / updateNode），
+// 3D 场景改完数据后调 rebuild3d() 按新 spec 重建（镜头由 System3DView#rebuild 保住）。
+
+async function createSpaceMarkerAt(wx, wy) {
+  if (!props.system) return null;
+  const type = await usePromptDialogState.askChoice({ title: '选择太空标记类型', options: SPACE_MARKER_TYPES });
+  if (!type) return null;
+  const name = await usePromptDialogState.askText({ title: '标记名称', label: type.label, defaultValue: `新${type.label}` });
+  if (name == null) return null;
+  const marker = {
+    id: `space_marker_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+    systemId: props.system.id,
+    x: Math.round(wx),
+    y: Math.round(wy),
+    type: type.key,
+    label: name.trim() || `新${type.label}`,
+  };
+  store.addSpaceMarker(marker);
+  emit('dirty', true);
+  return marker;
+}
+
+async function createFleetCardAt(wx, wy) {
+  if (!props.system) return null;
+  const kind = await usePromptDialogState.askChoice({ title: '选择部队类型', options: FLEET_KINDS });
+  if (!kind) return null;
+  const name = await usePromptDialogState.askText({ title: '部队名称', label: kind.label, defaultValue: `新${kind.label}` });
+  if (name == null) return null;
+  const faction = await usePromptDialogState.askText({ title: '所属阵营', label: '可留空', defaultValue: '' }) ?? '';
+  const card = {
+    id: `fleet_card_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+    systemId: props.system.id,
+    x: Math.round(wx),
+    y: Math.round(wy),
+    name: name.trim() || `新${kind.label}`,
+    kind: kind.key,
+    faction: faction.trim(),
+    note: '',
+  };
+  store.addFleetCard(card);
+  emit('dirty', true);
+  return card;
+}
+
+function deleteBodyById(nodeId) {
+  if (!nodeId) return;
+  store.removeNode(nodeId);
+  emit('dirty', true);
+}
+
+/** “设为卫星…”：弹选项挑一颗母行星（排除自己与空间站）→ 一次 updateNode 事务（入 undo 栈） */
+async function beginPickHost(node) {
+  if (!node) return;
+  const candidates = systemBodies.value.planets.filter(p => p.id !== node.id && !isStationNode(p));
+  if (!candidates.length) return;
+  const chosen = await usePromptDialogState.askChoice({
+    title: '设为卫星：选择母行星',
+    options: candidates.map(p => ({ key: p.id, label: p.displayName || p.name })),
+  });
+  if (!chosen || !chosen.key) return;
+  // 与 2D 同一口径：layer → moon、parentId → 母行星、userMoved → false（卫星布局由母行星锚定推导）
+  store.updateNode(node.id, { parentId: chosen.key, layer: 'moon', userMoved: false });
+  emit('dirty', true);
+}
+
+/** 3D 右键 → 命中天体：设为卫星… / 删除天体 */
+function on3dContextBody(payload) {
+  if (!payload || !payload.id) return;
+  const node = store.nodes.find(n => n.id === payload.id);
+  if (!node) return;
+  const items = [];
+  if (payload.kind === 'planet') {
+    items.push({ key: 'set-moon', label: '设为卫星…', icon: 'satellite', action: () => { beginPickHost(node); } });
+  }
+  items.push({ key: 'del-body', label: '删除天体', icon: 'trash', danger: true, action: () => { deleteBodyById(node.id); } });
+  openMenuAt(payload.clientX, payload.clientY, items);
+}
+
+/** 3D 右键 → 空白：添加天体 / 太空标记 / 部队卡片（位置 = 射线打到轨道平面的系内坐标） */
+function on3dContextSpace(payload) {
+  if (!payload) return;
+  const wx = Number.isFinite(payload.x) ? payload.x : 0;
+  const wy = Number.isFinite(payload.y) ? payload.y : 0;
+  const items = [
+    { key: 'add-body', label: '添加天体（此位置）', icon: 'plus', action: () => { createBodyAt(wx, wy); } },
+    { key: 'add-marker', label: '添加太空标记（此位置）', icon: 'crosshair', action: () => { createSpaceMarkerAt(wx, wy); } },
+    { key: 'add-fleet', label: '添加部队卡片（此位置）', icon: 'flag', action: () => { createFleetCardAt(wx, wy); } },
+  ];
+  openMenuAt(payload.clientX, payload.clientY, items);
+}
+
+/**
+ * 3D 拖轨道落盘（2026-12-29 · G2）：
+ * System3DView 只发“松手时落在第几圈（3D 轨道半径）”；这里把它换算成**该天体在
+ * 行星布局里的名次**（planetLayouts 按 orbitRadius 升序 → buildSystem3dScene 按同序给 3D 圈），
+ * 再把名次写回坐标（userMoved + 相邻两颗半径的中点）—— 与 2D 旧拖拽同一套写口（一条 undo）。
+ */
+function on3dOrbitDrag(payload) {
+  const id = payload && payload.id;
+  const orbit = payload && payload.orbit;
+  if (!id || !Number.isFinite(orbit) || !props.system) return;
+  const planets = planetLayouts.value.filter(p => !p.isMoon);
+  const cur = planets.find(p => p.id === id);
+  if (!cur) return;
+  const others = planets.filter(p => p.id !== id).sort((a, b) => a.orbitRadius - b.orbitRadius);
+  const k = Math.max(0, Math.round((orbit - SYS3D_GEOM.orbitBase) / SYS3D_GEOM.orbitStep));
+  let r;
+  if (!others.length) r = 75;
+  else if (k <= 0) r = Math.max(1, others[0].orbitRadius - 10);
+  else if (k >= others.length) r = others[others.length - 1].orbitRadius + 10;
+  else r = (others[k - 1].orbitRadius + others[k].orbitRadius) / 2;
+  const angle = (Number.isFinite(cur.x) && Number.isFinite(cur.y) && (cur.x || cur.y))
+    ? Math.atan2(cur.y / ORBIT_PERSPECTIVE, cur.x)
+    : 0;
+  const base = sysBase();
+  const nx = Math.round((base.x + Math.cos(angle) * r) * 100) / 100;
+  const ny = Math.round((base.y + Math.sin(angle) * r * ORBIT_PERSPECTIVE) * 100) / 100;
+  store.beginNodePositionCapture(id);
+  store.updateNodePosition(id, nx, ny);
+  store.endNodePositionCapture();
+  emit('dirty', true);
+}
+
+defineExpose({
+  spec3d, systemBodies, allNeighbors, systemFleetCards, systemSpaceMarkers, createBody,
+  createBodyAt, createSpaceMarkerAt, createFleetCardAt, deleteBodyById, beginPickHost,
+  on3dContextBody, on3dContextSpace, on3dOrbitDrag, rebuild3d,
+});
 </script>
 
 <style scoped>

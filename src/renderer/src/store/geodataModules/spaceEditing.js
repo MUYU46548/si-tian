@@ -21,13 +21,23 @@ export const FLEET_KINDS = [
   { key: 'army', label: '行星军', icon: 'shield', color: 'rgba(255, 196, 110, 0.92)' },
 ];
 
-// 加载缺字段兼容：过滤无 id/systemId 的脏数据，补齐类型/数值默认值
+// ⚠ 数据缝（2026-12-29，research/galaxy-roadmap_final.md §六 6.1）：
+//   后期若从别的项目导入舰队 / 舰船编辑器，现在**不做**插件 API、不预定义 ship / fleet schema；
+//   唯一要守的是“未知字段透传”：normalize 先铺 `...m` / `...c`，再用已知字段覆盖
+//   （照 geodata.js#entityExtras 的先例）。否则存→读→存一圈，多余字段会被静默丢掉。
+//   · 位置：本模块的容器都在 `maps.editor`（validateProject 对 maps 原样保留）→ 以后加
+//     `maps.editor.ships` / `maps.editor.fleets` 不需要动顶层 schema；
+//   · 引用：`fleetCards[].systemId` / `spaceMarkers[].systemId` 用稳定 id（改名级联在
+//     geodata.js#collectIdRefSlots 已覆盖）；外部 id 约定前缀 `ext_<项目>_<id>`，别撞 `gen_<seed>`。
+//
+// 加载缺字段兼容：过滤无 id/systemId 的脏数据，补齐类型/数值默认值；未知字段原样保留。
 export function normalizeSpaceMarkers(raw) {
   if (!Array.isArray(raw)) return [];
   const validTypes = new Set(SPACE_MARKER_TYPES.map(t => t.key));
   return raw
     .filter(m => m && m.id && m.systemId)
     .map(m => ({
+      ...m,                               // 未知字段透传（外部编辑器留缝）—— 先铺，后面用已知字段覆盖
       id: m.id,
       systemId: m.systemId,
       x: typeof m.x === 'number' && isFinite(m.x) ? m.x : null,
@@ -43,6 +53,7 @@ export function normalizeFleetCards(raw) {
   return raw
     .filter(c => c && c.id && c.systemId)
     .map(c => ({
+      ...c,                               // 未知字段透传（外部编辑器留缝）—— 先铺，后面用已知字段覆盖
       id: c.id,
       systemId: c.systemId,
       x: typeof c.x === 'number' && isFinite(c.x) ? c.x : null,

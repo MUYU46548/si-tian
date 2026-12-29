@@ -20,10 +20,22 @@
 // 种子只走注入的 mulberry32；生成是原子的（调用方一条 undo 收掉）。
 
 import { sampleDomainShape } from '../utils/galaxyLayout.js';
+import { TRANSLIT_NAMES } from './translitLexicon.js';
 
 // ────────────────────────────────────────────────────────────────────────────
 // 一、确定性随机（原型 core/prng.ts 逐行移植）
 // ────────────────────────────────────────────────────────────────────────────
+
+/**
+ * 生成器版本（2026-12-29 · G1）：写进 genParams.genVersion，防日后升级导致“同 seed 同参”重生成出不同图。
+ *   1 = 2026-12-27 首版（3 形态 disc/spiral/ring · 自建音译音节池）
+ *   2 = 2026-12-29 G1（形态 6 种 + OFMP 音译词库，见 translitLexicon.js；`genVersion` 进 genParams）
+ * 改了几何 / 命名算法就 +1；旧世界回显 genParams 时能看出当年是哪个版本。
+ */
+export const GEN_VERSION = 2;
+
+/** 银河形态（2026-12-29 起 6 种；`arms` 只对 spiral / starburst 有意义） */
+export const GEN_SHAPES = ['disc', 'spiral', 'ring', 'elliptical', 'barred', 'starburst'];
 
 /** mulberry32：32 位种子 → [0,1) 均匀分布 */
 export function mulberry32(seed) {
@@ -92,7 +104,7 @@ export function validateParams(p) {
     [p.edgeRule === 'knn' || p.edgeRule === 'degree', 'edgeRule 必须是 knn 或 degree'],
     [Number.isInteger(p.edgeDegreeCap) && p.edgeDegreeCap >= 1 && p.edgeDegreeCap <= 32, 'edgeDegreeCap 必须是 1~32 的整数'],
     [p.margin >= 0 && p.margin * 2 < GEN_WORLD.width && p.margin * 2 < GEN_WORLD.height, 'margin 过大，生成区域为空'],
-    [['disc', 'spiral', 'ring'].includes(shape), 'shape 必须是 disc / spiral / ring'],
+    [GEN_SHAPES.includes(shape), `shape 必须是 ${GEN_SHAPES.join(' / ')}`],
     [p.namingStyle == null || NAMING_STYLES.includes(p.namingStyle), 'namingStyle 必须是 cn / translit / prefix'],
   ];
   for (const [ok, msg] of checks) if (!ok) throw new Error(`生成参数非法：${msg}`);
@@ -345,19 +357,31 @@ export function buildLanes(input, params, rng) {
   nodes.forEach((n) => uf.add(n.id));
   for (const [a, b] of pairs) uf.union(a, b);
   let bridgeCount = 0;
+  // 2026-12-29 千星探针：桥接循环是 2000 星的主耗时（O(分量数 × N²)，实测 22s）。
+  // 只做不改语义的两处提速：① 每轮先把分量号算进 Int32Array（原来内层每对都 uf.find 两次）；
+  // ② 距离比平方（原 Math.hypot 在 V8 里慢一个量级），选中后不再需要开方。
+  const compIdx = new Int32Array(nodes.length);
   for (let guard = 0; guard < nodes.length; guard++) {
-    const roots = new Set(nodes.map((n) => uf.find(n.id)));
-    if (roots.size <= 1) break;
+    const rootToIdx = new Map();
+    for (let i = 0; i < nodes.length; i++) {
+      const r = uf.find(nodes[i].id);
+      let idx = rootToIdx.get(r);
+      if (idx === undefined) { idx = rootToIdx.size; rootToIdx.set(r, idx); }
+      compIdx[i] = idx;
+    }
+    if (rootToIdx.size <= 1) break;
     let best = null;
     for (let i = 0; i < nodes.length; i++) {
       const a = nodes[i];
       if (a.deg >= cap) continue;
+      const ci = compIdx[i];
       for (let j = i + 1; j < nodes.length; j++) {
         const b = nodes[j];
-        if (b.deg >= cap) continue;
-        if (uf.find(a.id) === uf.find(b.id)) continue;
-        const d = Math.hypot(a.x - b.x, a.y - b.y);
-        if (!best || d < best.d) best = { a: a.id, b: b.id, d };
+        if (b.deg >= cap || compIdx[j] === ci) continue;
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        const d2 = dx * dx + dy * dy;
+        if (!best || d2 < best.d2) best = { a: a.id, b: b.id, d2 };
       }
     }
     if (!best || !addPair(best.a, best.b)) break;
@@ -470,6 +494,22 @@ const NAME_SUFFIX_BY_TYPE = {
   gateway: ['门', '枢'],
 };
 const CN_NUM = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+/**
+ * 序数后缀（2026-12-29 · 千星探针抓到的死循环）：旧实现 `CN_NUM[Math.min(n, 10)] ?? n`
+ * 在 n ≥ 10 时**永远**返回“十” → 名字池（20 前缀 × 5 后缀 = 100 个）用完后
+ * `while (usedStar.has(name))` 再也不可能跳出（n 怎么加都是“十”）。
+ * 现在 1–99 都有唯一中文序数（十一 / 二十 / 二十一 …），100 起用数字串（保证唯一即可）。
+ */
+export function cnOrdinal(n) {
+  if (n <= 10) return CN_NUM[n];
+  if (n < 20) return `十${CN_NUM[n - 10]}`;
+  if (n < 100) {
+    const t = Math.floor(n / 10);
+    const o = n % 10;
+    return `${CN_NUM[t]}十${o ? CN_NUM[o] : ''}`;
+  }
+  return String(n);
+}
 
 // ── 星系内部（2026-12-26，对齐远行星号口径）─────────────────────────────────
 // ① 星色 ← 主恒星光谱型（O/B/A/F/G/K/M，越热越少）；② 行星类别 ← 轨道相对宜居带的偏移
@@ -495,9 +535,9 @@ const PLANET_ROMAN = ['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ', 'Ⅶ', 'Ⅷ', '�
 //    光谱型与行星全部不变；同 seed + 同参数仍逐字节同图。
 export const NAMING_STYLES = ['cn', 'translit', 'prefix'];
 const DOMAIN_SUFFIX = ['岚', '野', '原', '海', '陆', '洲', '泽', '霄', '垣', '墟'];
-// 西式音译 = 中文音译串（音译音节池；与中式语义无关，不引外部依赖）
-const TR_START = ['瓦', '凯', '艾', '洛', '奥', '塞', '诺', '伊', '卡', '德', '梅', '塔', '菲', '维', '兰', '瑞', '希', '安', '贝', '罗'];
-const TR_TAIL = ['兰诺', '尔文', '瑟兰', '希亚', '瑞恩', '拉菲', '瓦拉', '利亚', '西恩', '米安', '托斯', '娜拉', '洛斯', '德尔'];
+// 西式音译 = 中文音译串。2026-12-29 起词源改接 `vendor/ofmp/name-generator` 的拉丁地名
+// （规则音译后的词库 = translitLexicon.js，由 scripts/extract-ofmp-translit.mjs 生成）——
+// 不再是自建的 20×14 音节池（那个池子只有 280 种组合，星一多就撞名补序数）。
 
 /** 有效命名设置：未知风格回落 cn；前缀为空时 prefix 风格回落 cn（留空 = 默认中文古风） */
 export function resolveNaming(p = {}) {
@@ -512,8 +552,8 @@ function makeNamer(naming, seed) {
   const rng = new Rng(((seed >>> 0) ^ 0x9e3779b9) >>> 0);
   const usedStar = new Set();
   const usedDomain = new Set();
-  const ordinal = (n) => CN_NUM[Math.min(n, 10)] ?? n;
-  const pickTranslit = () => `${rng.pick(TR_START)}${rng.pick(TR_TAIL)}`;
+  const ordinal = cnOrdinal;
+  const pickTranslit = () => TRANSLIT_NAMES[rng.int(TRANSLIT_NAMES.length)];
   const cnStar = (suffixPool) => `${naming.prefix}${rng.pick(NAME_PREFIX)}${rng.pick(suffixPool)}`;
   const cnDomain = () => `${naming.prefix}${rng.pick(NAME_PREFIX)}${rng.pick(DOMAIN_SUFFIX)}星域`;
   function makeStar(type) {
@@ -611,7 +651,7 @@ function placeNodes(p, rng) {
       if (x < lo || x > hiX || y < loY || y > hiY) continue;
       if (tooClose(x, y)) continue;
       const rawRho = Math.hypot(x / rx, y / ry);
-      const inner = shape === 'ring' ? 0.52 : shape === 'spiral' ? 0.16 : 0;
+      const inner = shape === 'ring' ? 0.52 : shape === 'spiral' ? 0.16 : shape === 'barred' ? 0.12 : 0;
       const rho = Math.max(0, Math.min(1, (rawRho - inner) / (1 - inner)));
       const pt = { id: `n${i + 1}`, x, y, rho };
       pts.push(pt);
@@ -717,7 +757,11 @@ function attemptGenerate(p) {
       planetBodies.push({ systemId: n.id, name: `${n.name}${PLANET_ROMAN[k] || k + 1}`, planetClass });
     }
   }
-  return { nodes, edges: lanes.pairs, regions, params: { ...p, namingStyle: naming.style, namePrefix: naming.prefix }, starBodies, planetBodies };
+  return {
+    nodes, edges: lanes.pairs, regions,
+    params: { ...p, namingStyle: naming.style, namePrefix: naming.prefix, genVersion: GEN_VERSION },
+    starBodies, planetBodies,
+  };
 }
 
 /**

@@ -244,6 +244,27 @@ REGEN_CHECK = r"""
     out.fails.push('重开工坊没回显上次参数：' + JSON.stringify(out.echo));
   }
   if (!out.label.includes('重新生成')) out.fails.push('已有生成物时按钮文案不是“重新生成”：' + out.label);
+  // 2026-12-29 · G1：重生成前的差异摘要（替换 / 带回手改 / 保留锁定 / 新生成）
+  const diffEl = page.querySelector('[data-testid="gw-diff-summary"]');
+  out.diffText = diffEl ? (diffEl.textContent || '').replace(/\s+/g, ' ').trim() : '';
+  if (!diffEl) out.fails.push('重生成前没有差异摘要（gw-diff-summary）');
+  else {
+    if (!/替换 \d+ 个生成物/.test(out.diffText)) out.fails.push('差异摘要缺“替换”数：' + out.diffText);
+    if (!out.diffText.includes('带回 1 个手改')) out.fails.push('差异摘要手改数不对：' + out.diffText);
+    if (!/保留 [1-9]\d* 个锁定/.test(out.diffText)) out.fails.push('差异摘要锁定数不对：' + out.diffText);
+    if (!/新生成 \d+ 个节点/.test(out.diffText)) out.fails.push('差异摘要缺“新生成”数：' + out.diffText);
+  }
+  // 2026-12-29 · G1：预览缩放（放大 → 125%，适配 → 100%）
+  const zbtn = page.querySelector('[data-testid="gw-zoom-in"]');
+  const zpct = page.querySelector('[data-testid="gw-zoom-pct"]');
+  if (!zbtn || !zpct) out.fails.push('工坊预览缺缩放控件');
+  else {
+    zbtn.click(); await sleep(80);
+    out.zoomPct = (zpct.textContent || '').trim();
+    if (out.zoomPct !== '125%') out.fails.push('点放大后缩放比例不对：' + out.zoomPct);
+    page.querySelector('[data-testid="gw-zoom-reset"]').click(); await sleep(80);
+    if ((zpct.textContent || '').trim() !== '100%') out.fails.push('适配没回到 100%：' + (zpct.textContent || '').trim());
+  }
   const histBefore = U.getStackCounts().pointer;
   applyBtn.click();
   await sleep(520);
@@ -452,6 +473,19 @@ AFTER_CLICK_3D = r"""
   out.system = s.currentSystem ? s.currentSystem.id : null;
   if (String(s.viewLevel) !== 'system_detail') out.fails.push('点生成出来的恒星没进 system_detail：' + s.viewLevel);
   if (!out.has3d) out.fails.push('单系 3D 容器没挂载');
+  // 2026-12-29 · G2：生成物的行星命名（罗马数字）/ 轨道顺序在单系 3D 里对得上
+  const el3 = document.querySelector('[data-testid="system-3d"]');
+  const ex3 = el3 && el3.__vueParentComponent && (el3.__vueParentComponent.exposed || el3.__vueParentComponent.setupState);
+  const bodies3 = ex3 && typeof ex3.listBodies === 'function' ? ex3.listBodies() : [];
+  const ROMAN = { 'Ⅰ': 1, 'Ⅱ': 2, 'Ⅲ': 3, 'Ⅳ': 4, 'Ⅴ': 5, 'Ⅵ': 6, 'Ⅶ': 7, 'Ⅷ': 8, 'Ⅸ': 9, 'Ⅹ': 10 };
+  const rank = (nm) => { for (const ch of String(nm || '')) if (ROMAN[ch]) return ROMAN[ch]; return 99; };
+  const ranks = bodies3.filter(b => b.kind === 'planet').map(b => rank(b.name));
+  out.s3dRanks = ranks;
+  if (!ranks.length) out.fails.push('生成出来的恒星系 3D 里没有行星');
+  if (ranks.some(r => r === 99)) out.fails.push('3D 行星名不带罗马数字（生成物命名没接上）：' + JSON.stringify(bodies3.map(b => b.name)));
+  for (let i = 1; i < ranks.length; i++) {
+    if (ranks[i] < ranks[i - 1]) { out.fails.push('3D 行星轨道顺序与罗马数字不一致：' + ranks.join(',')); break; }
+  }
 """
 
 ISO_JS = r"""

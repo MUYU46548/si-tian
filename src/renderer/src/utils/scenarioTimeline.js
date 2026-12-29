@@ -564,16 +564,22 @@ function asDate(v) {
  * ⚠️ 同一省可能有多条事件（同省同年多次易主）→ 取**最后一条已落定**的 owner。
  */
 export function currentOwnerRef(tl, k, pid, atDate) {
-  if (k <= 0) {
+  // 2026-12-29（1227c）：空 timeline / 越界 k 必须安全返回 —— 切到空剧本集或跨组切换时
+  // fade.fromEra / 旧 tlEra 可能仍指向旧代，原写法直接 `tl.scenarios[k].ownership` 会抛
+  // TypeError（渲染护栏吞掉 → 报“渲染异常”）。空 → 无主；越界 → 夹到当前 timeline 末段。
+  const list = (tl && tl.scenarios) || [];
+  if (!list.length) return { owner: undefined, era: 0 };
+  const kk = Math.max(0, Math.min(Math.floor(Number(k) || 0), list.length - 1));
+  if (kk <= 0) {
     // 🔴 2026-10-21 定案 A：era 0 的显式事件也回放；第一条事件之前 = **无主**。
     const e0 = tl.eraChg && tl.eraChg[0];
     if (e0 && e0.byProvince && e0.byProvince[pid]) {
       const ev0 = lastEventAtOrBefore(e0.byProvince[pid], asDate(atDate));
       return { owner: ev0 ? ev0.owner : null, era: 0 };
     }
-    return { owner: tl.scenarios[0]?.ownership?.[pid], era: 0 };
+    return { owner: list[0]?.ownership?.[pid], era: 0 };
   }
-  const e = tl.eraChg[k];
+  const e = tl.eraChg && tl.eraChg[kk];
   const at = asDate(atDate);
   if (e && e.byProvince && e.byProvince[pid]) {
     // `lastEventAtOrBefore` 已保证“事件日期 ≤ 查询日期”，所以只要非 null 就是已落定。
@@ -581,11 +587,11 @@ export function currentOwnerRef(tl, k, pid, atDate) {
     //   —— 没有任何事件落定时会直接返回本剧本的归属，于是“6 月易主、查 5 月”返回新主。
     //   纯函数用例 e1 抓到：期望旧主、实际新主。）
     const ev = lastEventAtOrBefore(e.byProvince[pid], at);
-    if (ev) return { owner: ev.owner, era: k };
+    if (ev) return { owner: ev.owner, era: kk };
     // 有事件但都还没到 → 旧主（颜色必须去上一代查，跨代 polity id 不通用）
-    return { owner: tl.scenarios[k - 1].ownership?.[pid], era: k - 1 };
+    return { owner: list[kk - 1]?.ownership?.[pid], era: kk - 1 };
   }
-  return { owner: tl.scenarios[k].ownership?.[pid], era: k };
+  return { owner: list[kk]?.ownership?.[pid], era: kk };
 }
 
 /** 该省在给定**日期**的真实归属（变化落定后为新主） */
@@ -596,7 +602,10 @@ export function currentOwnerAt(tl, k, pid, atDate) {
 /** EU4 斜线占领态：本剧本易主且已落定 → 底色保持旧主色，新主由斜线表达 */
 export function isStriped(tl, k, pid, atDate) {
   if (k <= 0) return false;
-  const e = tl.eraChg[k];
+  const list = (tl && tl.scenarios) || [];
+  if (!list.length) return false;
+  const kk = Math.max(0, Math.min(Math.floor(Number(k) || 0), list.length - 1));
+  const e = tl.eraChg && tl.eraChg[kk];
   if (!e || !e.byProvince || !e.byProvince[pid]) return false;
   return !!lastEventAtOrBefore(e.byProvince[pid], asDate(atDate));
 }
@@ -607,13 +616,16 @@ export function isStriped(tl, k, pid, atDate) {
  * 会查不到 → 落到回退灰（实测：EU4 斜线变成“灰底 + 新主斜线”，观感全废）。
  */
 export function baseOwnerRef(tl, k, pid, atDate) {
-  if (k <= 0) return { owner: tl.scenarios[0]?.ownership?.[pid], era: 0 };
-  const e = tl.eraChg[k];
+  const list = (tl && tl.scenarios) || [];
+  if (!list.length) return { owner: undefined, era: 0 };
+  const kk = Math.max(0, Math.min(Math.floor(Number(k) || 0), list.length - 1));
+  if (kk <= 0) return { owner: list[0]?.ownership?.[pid], era: 0 };
+  const e = tl.eraChg && tl.eraChg[kk];
   if (e && e.byProvince && e.byProvince[pid]) {
     // 未落定 → 仍是旧主；已落定（斜线占领）→ 底色刻意保持旧主
-    return { owner: tl.scenarios[k - 1].ownership?.[pid], era: k - 1 };
+    return { owner: list[kk - 1]?.ownership?.[pid], era: kk - 1 };
   }
-  return { owner: tl.scenarios[k].ownership?.[pid], era: k };
+  return { owner: list[kk]?.ownership?.[pid], era: kk };
 }
 
 /** 画布底色用的归属 id（斜线占领态下刻意返回旧主） */
