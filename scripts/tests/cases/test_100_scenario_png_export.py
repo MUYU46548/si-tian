@@ -306,6 +306,11 @@ EXPORT_JS = r"""(async () => {
     // （localStorage=1）把 #ffd700 的小地图视口黄框算进“首都星标”里 —— 旧读数是 359，
     // 其中绝大多数是那圈黄框，真正的星标只有个位数（假绿）。
     SM.showMinimap = false;
+    // 2026-12-25：首都星标默认 auto = 远档/整图档（far/mid）隐藏（设置→首都星标 可调）。
+    // fit 档是 mid → 画布按设计不画星标，而导出永远全画。对拍验的是“星标层在画布上画得出、
+    // 与导出一致”，这一段把偏好钉成 always（量完还原）。
+    const capStarsWas = SM.capitalStarsMode;
+    SM.capitalStarsMode = 'always';
     // 2026-12-16（星标对拍红的根因，已逐像素定位，不是基帧键 / 造数时序）：
     //   · 星标在基帧里确实画对了 —— 同机位复量画布 (801,353) 处 #FFD700 命中 7 像素；
     //   · fixture 只有 2 个省，适屏后省均屏宽 365px ≥ 80px → 画布档位 = “省名档”，
@@ -361,6 +366,7 @@ EXPORT_JS = r"""(async () => {
     await tick(250);
     canvasParity.starWindow = [Math.round(sx), Math.round(sy)];
     SM.showProvinceNames = provNamesWas;
+    SM.capitalStarsMode = capStarsWas;
   } catch (e) {
     notes.canvasParityError = String((e && e.message) || e);
   }

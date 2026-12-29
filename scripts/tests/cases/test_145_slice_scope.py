@@ -63,6 +63,23 @@ def _j(cdp, expr):
     return v
 
 
+def _wait_export(cdp, timeout=15):
+    """等导出回调落地（__FRAMES_EXPORTS__ 有记录 + 导出按钮恢复可点）。
+
+    2026-12-28：原来固定 sleep(1.6) 在负载高时不够 → 导出还没完、对话框还 busy →
+    切范围 / 再点导出全失败（全量跑时假红，单跑绿）。超时不抛，交给下面的断言报红。
+    """
+    try:
+        wait_for(
+            cdp,
+            "(() => { const rec = (window.__FRAMES_EXPORTS__ || [])[0];"
+            " const b = document.querySelector('[data-testid=\"slice-export-run\"]');"
+            " return !!rec && !!b && !b.disabled; })()",
+            timeout=timeout, desc='145 导出完成')
+    except RuntimeError:
+        pass
+
+
 SEED = r"""(() => {
   const s = STORE, sm = SM, KEY = KEYJ;
   for (const k of Object.keys(s.scenarios || {})) s.removeScenario(k);
@@ -262,7 +279,7 @@ def run(cdp):
     # ② 点导出 → 载荷范围与文件数
     if _j(cdp, RUN) != 'ok':
         fails.append('点不到导出按钮（或按钮灰着）')
-    time.sleep(1.6)
+    _wait_export(cdp)
     ex1 = _j(cdp, EXPORTED)
     if not ex1.get('got'):
         fails.append('本剧本导出没走到 exportScenarioFrames')
@@ -286,7 +303,7 @@ def run(cdp):
         fails.append(f'切回全部后帧数应回到 4，实际 {st_back.get("frameCount")}')
     if _j(cdp, RUN) != 'ok':
         fails.append('全部范围下点不到导出按钮')
-    time.sleep(1.6)
+    _wait_export(cdp)
     ex2 = _j(cdp, EXPORTED)
     if not ex2.get('got'):
         fails.append('全部范围导出没走到 exportScenarioFrames')

@@ -8,8 +8,8 @@
     <div class="props-header">
       <input :value="marker.name || ''" class="props-name" placeholder="标记名称"
              data-testid="marker-name" @change="$emit('name', $event)" />
-      <button class="props-close" data-testid="marker-close" title="收起面板（标记本身不动）"
-              @click="$emit('close')">×</button>
+      <Button variant="ghost" size="icon-sm" class="props-close" data-testid="marker-close" title="收起面板（标记本身不动）"
+              @click="$emit('close')">×</Button>
     </div>
     <div class="props-row">
       <label>类型：</label>
@@ -34,10 +34,10 @@
       标记 {{ ordinal }} / {{ total }} · 点图标即选中，改动一次一条撤销
     </div>
     <div class="props-row">
-      <button class="props-mini danger" data-testid="marker-delete" :disabled="readOnly"
+      <Button variant="ghost" size="xs" class="props-mini danger" data-testid="marker-delete" :disabled="readOnly"
               :title="readOnly ? (readOnlyReason || '只读：未打开项目')
                 : '删除这个标记（可 Ctrl+Z 撤回；底图与省份不动）'"
-              @click="$emit('delete')">删除标记</button>
+              @click="$emit('delete')">删除标记</Button>
     </div>
     <!-- 资料：同一份实现（与省份面板共用一个组件）——按标记名查索引；绑定走父面板写口（B1） -->
     <VaultLoreSection testid="marker-vault" :query="marker.name || ''"
@@ -48,6 +48,7 @@
 
 <script setup>
 import VaultLoreSection from '../../components/VaultLoreSection.vue';
+import { Button } from '../../components/ui/button';
 
 defineProps({
   marker: { type: Object, default: null },

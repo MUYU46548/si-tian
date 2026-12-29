@@ -19,48 +19,49 @@
          暮雨实测：在底图编辑里点左上角“← 返回”，以为是退底图编辑，结果整个历史剧本被退掉。
          现在：底图编辑中 = “← 返回日常”（只关底图编辑）；日常态 = “← 退出剧本”（才离开模块）。
          模块级退出还有顶部“世界观”页签，这里不再是唯一出口。 -->
-    <button @click="$emit('back')" class="back-btn" data-testid="scenario-back-btn"
+    <Button variant="ghost" @click="$emit('back')" class="back-btn" data-testid="scenario-back-btn"
             :title="basemapEditMode
               ? '退出底图编辑，回到日常剧本编辑（不会离开历史剧本）'
               : '退出历史剧本，回到世界页（顶部“世界观”页签同样可以离开）'">
       {{ basemapEditMode ? '← 日常视图' : '← 退出剧本' }}
-    </button>
-    <button
+    </Button>
+    <Button variant="ghost"
       :class="{ active: tool === 'select' }"
       @click="$emit('setTool', 'select')"
       title="选择 (V，默认) — 拖动平移画布，点击选中省份"
-    ><Icon name="hand" :size="15"/>选择</button>
-    <button
+    ><Icon name="hand" :size="15"/>选择</Button>
+    <Button variant="ghost"
       v-if="basemapEditMode"
       :class="{ active: tool === 'draw' }"
       @click="$emit('setTool', 'draw')"
       title="画省份 · 自由绘制 (B) — 按住沿轮廓拖一圈 = 建一个省；单击 = 描点；Shift = 不吸附骨架（属于底图编辑）"
-    ><Icon name="pencil" :size="15"/>画省份</button>
-    <button
+    ><Icon name="pencil" :size="15"/>画省份</Button>
+    <Button variant="ghost"
       :class="{ active: tool === 'ownerBrush' }"
       data-testid="owner-brush-btn"
       @click="$emit('setTool', 'ownerBrush')"
       title="涂归属 (Q) — 按住在地图上涂：碰到的省改成当前势力。一笔 = 一条撤销；Alt 点一下 = 吸管"
-    ><Icon name="brush" :size="15"/>涂归属</button>
-    <button
+    ><Icon name="brush" :size="15"/>涂归属</Button>
+    <Button variant="ghost"
       v-if="basemapEditMode"
       :class="{ active: tool === 'vertex' }"
       @click="$emit('setTool', 'vertex')"
       title="顶点编辑 (G) — 拖拽顶点改形状（属于底图编辑）；Shift+拖动可框选一批顶点"
-    >⬡改形状</button>
-    <button
+    >⬡改形状</Button>
+    <Button variant="ghost"
       class="more-toggle"
       data-testid="scenario-more"
       :class="{ active: moreOpen, 'has-advanced': advancedToolActive }"
       @click="$emit('toggleMore')"
       title="更多 — 拆分 / 合并 / 点击填充 / 描轮廓 / 擦除 / 聚落 / 标记 / 道路，以及吸附与底图"
-    ><Icon name="chevron-down" :size="13"/> 更多</button>
+    ><Icon name="chevron-down" :size="13"/> 更多</Button>
     <span v-if="snapToGridEnabled && (tool === 'draw' || tool === 'vertex')" class="draw-hint">吸附：50px 网格（Shift 临时禁用）</span>
   </div>
 </template>
 
 <script setup>
 import Icon from '../../../components/Icon.vue';
+import { Button } from '../../../components/ui/button';
 
 defineProps({
   /** 是否在底图编辑模式（决定露出“画省份”“改形状”两个控件、以及退回键的文案） */

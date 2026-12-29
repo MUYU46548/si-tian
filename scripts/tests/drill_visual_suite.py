@@ -45,6 +45,9 @@ DEV_PORT = 5180
 CDP_PORT = 9222
 
 # 当前像素基线（改动观感后必须重立，并把这里与 AGENTS.md 一起改）
+# 2026-12-28 重立（v20261228a）：UI 迁移落地（showroom 基座）后的发版点重拍
+#   （hash db5bb5c1 / hashNoLabels 5947255d / riverHash cd38b1d4；主帧 1080×421 / 河层 1080×461）。
+#   前一版 v20261227a 于 2026-12-27 晚失配（并行 UI 改布局：h 445→425…）→ 12-28 重立后作废。
 # 2026-12-27 重立（v20261227a）：星图工坊闭环验收后的发版点重拍
 #   （hash 3acc1984 / hashNoLabels 1b85ac58 / riverHash 6e56568c）。
 #   v20261219a（2026-12-19 晚作废）与 v20261129d 起更早的都已作废。
@@ -53,7 +56,7 @@ CDP_PORT = 9222
 #   ⚠️ 河层帧仍会随视口块烘焙时机在粗档/精修间翻转，见 AGENTS 的 2026-11-16 记录。
 # 上一版 v20261108l（已作废）：hash 9910bd4 / 80b07d44 / riverHash 7be13ef5。
 # 更早 v20261108k（已作废）：视口块默认开，只有河层帧变（riverHash b7c599ef）。
-DEFAULT_BASELINE = 'v20261227a'
+DEFAULT_BASELINE = 'v20261228a'
 
 STEPS = [
     dict(key='relief', title='浮雕底开/关（同机位两帧必须不同）',

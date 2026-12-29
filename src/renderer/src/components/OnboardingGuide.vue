@@ -22,15 +22,15 @@
       </div>
       
       <div class="onboarding-vault">
-        <button class="btn-vault" @click="chooseVault"><Icon name="folder" :size="14"/> 选择 Obsidian 知识库</button>
+        <Button variant="default" size="sm" @click="chooseVault"><Icon name="folder" :size="14"/> 选择 Obsidian 知识库</Button>
         <p v-if="vaultMsg" class="vault-msg" :class="{ error: vaultError }">{{ vaultMsg }}</p>
       </div>
 
       <div class="onboarding-actions">
-        <button v-if="currentStep < steps.length - 1" class="btn-secondary" @click="skip">跳过</button>
-        <button class="btn-primary" @click="next">
+        <Button v-if="currentStep < steps.length - 1" variant="outline" size="sm" @click="skip">跳过</Button>
+        <Button variant="default" size="sm" @click="next">
           {{ currentStep < steps.length - 1 ? '下一步' : '开始使用' }}
-        </button>
+        </Button>
       </div>
     </div>
   </div>
@@ -38,6 +38,7 @@
 
 <script setup>
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { ref, onMounted } from 'vue';
 
 const isOpen = ref(false);
@@ -126,40 +127,48 @@ defineExpose({ open, close });
 .onboarding-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--ui-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 900;
+  /* 高于 App.vue 的 .toolbar（z-index: 6000）：首启引导是模态层，不能被顶栏压住标题或穿透点击 */
+  z-index: 6100;
   backdrop-filter: blur(2px);
 }
 
 .onboarding-panel {
   width: 420px;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-xl);
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  background: var(--ui-card);
+  color: var(--ui-card-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   padding: 24px;
 }
 
 .onboarding-header {
+  flex-shrink: 0;
   text-align: center;
   margin-bottom: 24px;
   padding-bottom: 16px;
-  border-bottom: 1px solid var(--separator);
+  border-bottom: 1px solid var(--ui-border-soft);
 }
 
 .onboarding-header h2 {
-  font-size: 18px;
+  font-size: 20px;
+  font-family: var(--ui-font-serif);
   font-weight: 600;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   margin: 0 0 4px;
 }
 
 .onboarding-header p {
-  font-size: 12px;
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ui-muted-foreground);
   margin: 0;
 }
 
@@ -168,6 +177,10 @@ defineExpose({ open, close });
   flex-direction: column;
   gap: 12px;
   margin-bottom: 24px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .step-item {
@@ -175,32 +188,32 @@ defineExpose({ open, close });
   align-items: flex-start;
   gap: 12px;
   padding: 12px;
-  border-radius: 8px;
-  border: 1px solid var(--separator);
-  background: var(--btn-bg);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--ui-border-soft);
+  background: var(--ui-card);
   transition: all 0.2s ease;
   opacity: 0.6;
 }
 
 .step-item.active {
   opacity: 1;
-  border-color: var(--accent);
-  background: var(--accent-bg);
+  border-color: var(--ui-primary);
+  background: var(--ui-row-explicit);
 }
 
 .step-item.completed {
   opacity: 0.8;
-  border-color: #238636;
-  background: rgba(35, 134, 54, 0.05);
+  border-color: var(--ui-success);
+  background: var(--ui-muted);
 }
 
 .step-number {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: var(--btn-bg);
-  color: var(--text-tertiary);
-  font-size: 11px;
+  background: var(--ui-muted);
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -209,99 +222,56 @@ defineExpose({ open, close });
 }
 
 .step-item.active .step-number {
-  background: var(--accent);
-  color: var(--panel-bg);
+  background: var(--ui-primary);
+  color: var(--ui-primary-foreground);
 }
 
 .step-item.completed .step-number {
-  background: #238636;
-  color: #f0f6fc;
+  background: var(--ui-success);
+  color: var(--ui-primary-foreground);
 }
 
 .step-content h4 {
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-primary);
-  margin: 0 0 2px;
+  color: var(--ui-foreground);
+  margin: 0 0 4px;
 }
 
 .step-content p {
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   margin: 0;
+  line-height: 1.5;
 }
 
 .onboarding-vault {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   gap: 8px;
   margin-bottom: 20px;
   padding: 12px;
-  border-radius: 8px;
-  border: 1px dashed var(--accent);
-  background: var(--accent-bg);
-}
-
-.btn-vault {
-  padding: 10px 16px;
-  background: var(--accent);
-  border: none;
   border-radius: var(--radius-md);
-  color: #fff;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 600;
-  transition: opacity 0.2s ease;
-}
-
-.btn-vault:hover {
-  opacity: 0.9;
+  border: 1px dashed var(--ui-primary);
+  background: var(--ui-row-explicit);
 }
 
 .vault-msg {
   margin: 0;
-  font-size: 11px;
-  color: var(--text-tertiary);
-  line-height: 1.4;
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
+  line-height: 1.5;
 }
 
 .vault-msg.error {
-  color: #f85149;
+  color: var(--ui-destructive);
 }
 
 .onboarding-actions {
   display: flex;
+  flex-shrink: 0;
   gap: 12px;
   justify-content: flex-end;
-}
-
-.btn-primary {
-  padding: 8px 16px;
-  background: #238636;
-  border: 1px solid #2ea043;
-  border-radius: var(--radius-md);
-  color: #f0f6fc;
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.btn-primary:hover {
-  background: #2ea043;
-}
-
-.btn-secondary {
-  padding: 8px 16px;
-  background: var(--btn-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-md);
-  color: var(--text-tertiary);
-  cursor: pointer;
-  font-size: 12px;
-}
-
-.btn-secondary:hover {
-  background: var(--btn-bg-hover);
-  color: var(--text-primary);
 }
 </style>

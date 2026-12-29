@@ -29,8 +29,8 @@
            title="开启后：涂归属 / 圈选只在已有省份范围内生效，“不会改动海岸线”；要改海岸线请到“底图编辑”里做">
       <input type="checkbox" :checked="lockCoast" @change="$emit('update:lockCoast', $event.target.checked)" /> 锁定海岸线
     </label>
-    <button @click="$emit('addEmptyProvince')" title="新建一个空省份 —— 用“底图编辑 → 改省界”笔刷涂出它的地盘即可"><Icon name="plus" :size="13"/> 新建省份</button>
-    <button @click="$emit('clearAllShapes')" title="清空所有省份的边界（一次撤销可回退）"><Icon name="refresh-cw" :size="13"/> 重置省界</button>
+    <Button variant="ghost" @click="$emit('addEmptyProvince')" title="新建一个空省份 —— 用“底图编辑 → 改省界”笔刷涂出它的地盘即可"><Icon name="plus" :size="13"/> 新建省份</Button>
+    <Button variant="ghost" @click="$emit('clearAllShapes')" title="清空所有省份的边界（一次撤销可回退）"><Icon name="refresh-cw" :size="13"/> 重置省界</Button>
     <span class="row-hint ready"
           title="涂完抬手即按多边形布尔改边界：目标省并集、相交省差集，几何只可能更精细">
       矢量边界（精确）
@@ -40,6 +40,7 @@
 
 <script setup>
 import Icon from '../../../../components/Icon.vue';
+import { Button } from '../../../../components/ui/button';
 
 defineProps({
   /** 目标省份在 `terrain` 里的下标 */

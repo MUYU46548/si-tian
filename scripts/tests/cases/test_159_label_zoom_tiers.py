@@ -186,9 +186,21 @@ def run(cdp):
       const close = await snapshot(0.25);
       return JSON.stringify({ far, mid, near, close, nearKeep, toMid, midKeep, backNear });
     })()"""
-    ok, out = eval_json(cdp, probe.replace('__SM__', SM).replace('__STORE__', STORE)
-                        .replace('__KEY__', json.dumps(KEY)).replace('__MAPW__', str(MAP_W)),
-                        required=('far',), desc='四个档位 + 滞回')
+    # 2026-12-27：左侧“历史剧本”面板按 showroom 样板房加宽（236→292）→ 硬保留区 [8,8,308,477]
+    # 盖住夹具里首都甲（close 档屏幕 x≈93）的落点 → close 档缺首都。本用例测的是
+    # 「档位 → 该出哪几层」，不是面板避让（12-07 的 uiOccluders 口径不动）→ 探测期间先把
+    # 左栏临时藏起来（display:none → uiOccluderBoxes 返回 []），测完还原。
+    _hide = ("(() => { const p = document.querySelector('.scenario-list-panel');"
+             " if (p) p.style.display = 'none'; return 'ok'; })()")
+    _show = ("(() => { const p = document.querySelector('.scenario-list-panel');"
+             " if (p) p.style.display = ''; return 'ok'; })()")
+    cdp.eval(_hide)
+    try:
+        ok, out = eval_json(cdp, probe.replace('__SM__', SM).replace('__STORE__', STORE)
+                            .replace('__KEY__', json.dumps(KEY)).replace('__MAPW__', str(MAP_W)),
+                            required=('far',), desc='四个档位 + 滞回')
+    finally:
+        cdp.eval(_show)
     if not ok:
         return False, f'档位探测失败：{out}'
 
@@ -273,7 +285,10 @@ def run(cdp):
         return False, '；'.join(fails)[:900] + ' | 实测：' + json.dumps(
             {k: {kk: out[k].get(kk) for kk in ('ratio', 'detail', 'kinds', 'terrainPx', 'fontScale')}
              for k in ('far', 'mid', 'near', 'close', 'nearKeep', 'toMid', 'midKeep', 'backNear')},
-            ensure_ascii=False)[:800]
+            ensure_ascii=False)[:800] + ' | closeDropped=' + json.dumps(
+            close.get('dropped'), ensure_ascii=False)[:600] + ' | closePlan=' + json.dumps(
+            close.get('planRaw'), ensure_ascii=False)[:500] + ' | closeBlock=' + json.dumps(
+            close.get('blockdbg'), ensure_ascii=False)[:600]
 
     # 可选：四个档位各存一张画布（人眼直接看"缩小只剩势力名 / 放大出省名+城镇名"）
     shot_dir = os.environ.get('SITIAN_SHOT_DIR')

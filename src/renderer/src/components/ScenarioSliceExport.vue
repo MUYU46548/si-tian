@@ -1,15 +1,22 @@
 <template>
   <div v-if="open" class="sse-overlay" @click.self="emit('close')">
-    <div class="sse-dialog" data-testid="slice-export-panel">
+    <div class="sse-dialog" data-testid="slice-export-panel" role="dialog" aria-modal="true" aria-labelledby="sse-title">
       <div class="sse-head">
-        <span class="sse-title"><Icon name="layers" :size="15"/> 逐年切片导出</span>
-        <span class="sse-sub">
-          按“状态真的变了”出帧 · 一次选目录写一批<span v-if="groupName"> · 剧本集“{{ groupName }}”</span>
-        </span>
+        <div class="sse-heading">
+          <span class="sse-rule" aria-hidden="true"></span>
+          <div class="sse-heading-text">
+            <h2 id="sse-title" class="sse-title"><Icon name="layers" :size="15" /> 逐年切片导出</h2>
+            <p class="sse-sub">
+              按“状态真的变了”出帧 · 一次选目录写一批<span v-if="groupName"> · 剧本集“{{ groupName }}”</span>
+            </p>
+          </div>
+        </div>
         <span class="sse-spacer"></span>
-        <button class="sse-x" data-testid="slice-export-close" @click="emit('close')" title="关闭">
-          <Icon name="x" :size="14"/>
-        </button>
+        <Button variant="ghost" size="xs" class="sse-x text-muted-foreground"
+                data-testid="slice-export-close" title="关闭" aria-label="关闭" @click="emit('close')">
+          <Icon name="x" :size="14" />
+          <span>关闭</span>
+        </Button>
       </div>
 
       <div class="sse-body">
@@ -21,7 +28,7 @@
           可直接交给外部 <code>ffmpeg</code> 合成视频 —— 本应用不做动画编码。
         </p>
 
-        <!-- 日期可信度：合成值必须摆在最前面，不许拿"好看的时间轴"冒充史料 -->
+        <!-- 日期可信度：合成值必须摆在最前面，不许拿“好看的时间轴”冒充史料 -->
         <div v-if="dates.synthesized > 0" class="sse-warn" data-testid="slice-date-warn">
           <strong>{{ dates.synthesized }}/{{ dates.total }}</strong> 个易主日期是
           <strong>自动铺开的合成值</strong>（没有录入真实日期）—— 导出的时间轴是按剧本推出来的，
@@ -116,11 +123,11 @@
         </label>
         <span class="sse-status" data-testid="slice-status">{{ status || '' }}</span>
         <span class="sse-spacer"></span>
-        <button class="sse-run" data-testid="slice-export-run"
+        <Button variant="default" size="sm" class="sse-run" data-testid="slice-export-run"
                 :disabled="busy || !frames.length || frames.length > MAX_SLICE_FRAMES"
                 @click="emit('run', { png, scale, era: runEra })">
           {{ busy ? '导出中…' : `导出 ${frames.length} 帧…` }}
-        </button>
+        </Button>
       </div>
     </div>
   </div>
@@ -132,6 +139,7 @@
 // 这里不重算“哪些日期要出帧”——重算就是第二个事实源。
 import { computed, ref } from 'vue';
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import {
   collectSliceFrames, changeDateStats, MAX_SLICE_FRAMES, FRAME_SOURCE,
   pickSliceScope, SLICE_SCOPE,
@@ -197,10 +205,10 @@ const runEra = computed(() => (scope.value === SLICE_SCOPE.ERA ? props.currentEr
 
 const outOfRangeText = computed(() => dates.value.outOfRange
   .slice(0, 6)
-  // 🔴 这里原写 `provinceNames.value[…]` —— 那是**未声明标识符**（props 已在 120 行用
-  //    `const props = defineProps(...)` 取出，`provinceNames` 这个名字全文件不存在），
-  //    一执行就 `ReferenceError`。触发条件是“易主日期落在时间窗之外”——
-  //    正是用户在切片对话框最需要看到的那句提示。由 test_93 的静态守卫抓出。
+  // 这里原写 `provinceNames.value[…]` —— 那是**未声明标识符**（props 已在 120 行用
+  // `const props = defineProps(...)` 取出，`provinceNames` 这个名字全文件不存在），
+  // 一执行就 `ReferenceError`。触发条件是“易主日期落在时间窗之外”——
+  // 正是用户在切片对话框最需要看到的那句提示。由 test_93 的静态守卫抓出。
   .map((d) => `${props.provinceNames[d.provinceId] || d.provinceId} ${d.text || d.year} ∉ [${d.start},${d.end}]`)
   .join('；') + (dates.value.outOfRange.length > 6 ? ` …（另有 ${dates.value.outOfRange.length - 6} 条）` : ''));
 
@@ -216,74 +224,348 @@ function explicitCount(f) {
 
 <style scoped>
 .sse-overlay {
-  position: fixed; inset: 0; background: rgba(8, 12, 20, 0.62); z-index: 120;
-  display: flex; align-items: center; justify-content: center;
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--ui-overlay);
+  font-family: var(--ui-font-sans);
 }
+
 .sse-dialog {
-  width: min(860px, 94vw); max-height: 84vh; display: flex; flex-direction: column;
-  background: #101a2b; border: 1px solid #334155; border-radius: 10px;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55); color: #cbd5e1; font-size: 12px;
+  width: min(860px, 94vw);
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--ui-card-foreground);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  font-size: 13px;
+  line-height: 1.5;
 }
+
 .sse-head {
-  display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid #334155;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--ui-border-soft);
 }
-.sse-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #e2e8f0; font-size: 13px; }
-.sse-sub { font-size: 10px; color: #64748b; }
-.sse-spacer { flex: 1; }
-.sse-x { background: none; border: none; color: #94a3b8; cursor: pointer; padding: 3px 5px; border-radius: 4px; }
-.sse-x:hover { background: #1e293b; color: #e2e8f0; }
-.sse-body { overflow-y: auto; padding: 10px 14px; flex: 1; }
-.sse-note { margin: 0 0 10px; font-size: 11px; color: #94a3b8; line-height: 1.7; }
-.sse-note code { background: #1e293b; padding: 0 4px; border-radius: 3px; color: #cbd5e1; }
+
+.sse-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.sse-rule {
+  flex: none;
+  width: 2px;
+  height: 36px;
+  border-radius: 1px;
+  background: var(--ui-primary);
+}
+
+.sse-heading-text {
+  min-width: 0;
+}
+
+.sse-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-family: var(--ui-font-serif);
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ui-foreground);
+}
+
+.sse-title :deep(svg) {
+  color: var(--ui-primary);
+}
+
+.sse-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ui-muted-foreground);
+}
+
+.sse-spacer {
+  flex: 1 1 auto;
+}
+
+.sse-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 24px;
+}
+
+.sse-note {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--ui-muted-foreground);
+}
+
+.sse-note strong {
+  color: var(--ui-foreground);
+  font-weight: 600;
+}
+
+.sse-note code {
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: var(--ui-muted);
+  color: var(--ui-foreground);
+}
+
 .sse-warn {
-  margin: 0 0 8px; padding: 7px 9px; border-radius: 6px; font-size: 11px; line-height: 1.6;
-  background: rgba(180, 83, 9, 0.18); border: 1px solid rgba(245, 158, 11, 0.45); color: #fcd34d;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--ui-warning);
+  border-radius: var(--radius-md);
+  background: var(--ui-background);
+  color: var(--ui-warning);
+  font-size: 12px;
+  line-height: 1.6;
 }
+
 .sse-ok {
-  margin: 0 0 8px; padding: 7px 9px; border-radius: 6px; font-size: 11px;
-  background: rgba(21, 128, 61, 0.18); border: 1px solid rgba(34, 197, 94, 0.4); color: #86efac;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--ui-success);
+  border-radius: var(--radius-md);
+  background: var(--ui-background);
+  color: var(--ui-success);
+  font-size: 12px;
+  line-height: 1.6;
 }
-.sse-dim { color: #64748b; }
+
+.sse-dim {
+  color: var(--ui-muted-foreground);
+}
+
 .sse-dim-block {
-  margin: 0 0 8px; padding: 7px 9px; border-radius: 6px; font-size: 11px; line-height: 1.6;
-  background: rgba(30, 41, 59, 0.6); border: 1px dashed #334155; color: #94a3b8;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border: 1px dashed var(--ui-border);
+  border-radius: var(--radius-md);
+  background: var(--ui-background);
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
+  line-height: 1.6;
 }
-.sse-src { white-space: nowrap; }
-.sse-pill-bm { color: #fcd34d; margin-right: 4px; }
-.sse-pill-era { color: #94a3b8; margin-right: 4px; }
-.sse-pill-ch { color: #c4b5fd; }
-.sse-table tr.is-bookmark td { background: rgba(251, 191, 36, 0.10); }
-.sse-row { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 8px; font-size: 11px; color: #94a3b8; }
-.sse-kv b { color: #e2e8f0; font-variant-numeric: tabular-nums; }
+
+.sse-src {
+  white-space: nowrap;
+}
+
+.sse-pill-bm {
+  margin-right: 4px;
+  color: var(--ui-warning);
+}
+
+.sse-pill-era {
+  margin-right: 4px;
+  color: var(--ui-muted-foreground);
+}
+
+.sse-pill-ch {
+  color: var(--ui-info);
+}
+
+.sse-table tr.is-bookmark td {
+  background: var(--ui-row-explicit);
+}
+
+.sse-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
+}
+
+.sse-kv b {
+  color: var(--ui-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
 .sse-scope {
-  background: #16233a; color: #cbd5e1; border: 1px solid #334155;
-  border-radius: 4px; padding: 2px 6px; font-size: 11px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--ui-input);
+  border-radius: var(--radius-sm);
+  background: var(--ui-field);
+  color: var(--ui-foreground);
+  font-family: inherit;
+  font-size: 12px;
 }
-.sse-list { max-height: 320px; overflow-y: auto; border: 1px solid #1e293b; border-radius: 6px; }
-.sse-table { width: 100%; border-collapse: collapse; }
+
+.sse-scope:focus-visible {
+  border-color: var(--ui-ring);
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
+}
+
+.sse-list {
+  max-height: 320px;
+  overflow-y: auto;
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--radius-md);
+}
+
+.sse-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
 .sse-table th {
-  position: sticky; top: 0; background: #16233a; text-align: left; font-size: 10px;
-  font-weight: 500; color: #64748b; padding: 4px 6px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-muted);
+  color: var(--ui-muted-foreground);
+  text-align: left;
+  font-size: 12px;
+  font-weight: 500;
 }
-.sse-table td { padding: 3px 6px; border-bottom: 1px solid #16233a; }
-.sse-table tr.is-change td { background: rgba(124, 58, 237, 0.10); }
-.sse-table tr.is-out td { background: rgba(180, 83, 9, 0.16); }
-.sse-num { font-variant-numeric: tabular-nums; color: #94a3b8; width: 56px; }
-.sse-okpill { color: #86efac; }
-.sse-warnpill { color: #fcd34d; }
-.sse-mixpill { color: #93c5fd; }
+
+.sse-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ui-border-soft);
+  vertical-align: middle;
+}
+
+.sse-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.sse-table tr.is-change td {
+  background: var(--ui-row-hover);
+}
+
+.sse-table tr.is-out td {
+  background: var(--ui-muted);
+}
+
+.sse-table tbody tr:hover td {
+  background: var(--ui-row-hover);
+}
+
+.sse-num {
+  width: 56px;
+  color: var(--ui-muted-foreground);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sse-okpill {
+  color: var(--ui-success);
+}
+
+.sse-warnpill {
+  color: var(--ui-warning);
+}
+
+.sse-mixpill {
+  color: var(--ui-info);
+}
+
 .sse-foot {
-  display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid #334155;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--ui-border-soft);
 }
-.sse-check { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: #94a3b8; }
+
+.sse-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
+  cursor: pointer;
+}
+
+.sse-check input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--ui-primary);
+}
+
+.sse-check input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
+}
+
 .sse-check select {
-  background: #1e293b; border: 1px solid #475569; color: #cbd5e1; border-radius: 4px;
-  font-size: 11px; padding: 1px 4px; font-family: inherit;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--ui-input);
+  border-radius: var(--radius-sm);
+  background: var(--ui-field);
+  color: var(--ui-foreground);
+  font-family: inherit;
+  font-size: 12px;
 }
-.sse-status { font-size: 11px; color: #93c5fd; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.sse-check select:focus-visible {
+  border-color: var(--ui-ring);
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
+}
+
+.sse-status {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--ui-info);
+}
+
 .sse-run {
-  background: rgba(124, 58, 237, 0.9); border: 1px solid #7c3aed; color: #fff;
-  border-radius: 6px; padding: 5px 14px; font-size: 11px; cursor: pointer; font-family: inherit;
+  flex: none;
 }
-.sse-run:disabled { background: #1e293b; border-color: #475569; color: #64748b; cursor: not-allowed; }
+
+.sse-body::-webkit-scrollbar,
+.sse-list::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.sse-body::-webkit-scrollbar-track,
+.sse-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sse-body::-webkit-scrollbar-thumb,
+.sse-list::-webkit-scrollbar-thumb {
+  background: var(--ui-border);
+  border: 3px solid var(--ui-card);
+  border-radius: 999px;
+}
 </style>

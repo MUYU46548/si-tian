@@ -101,6 +101,22 @@
   --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.25);
 }
 
+/* ---------- Tailwind 变量默认值（preflight 关闭时 ring / shadow 工具的底座） ----------
+ * `@tailwind base` 被整层关掉后，Tailwind 原本放在 base 里的 `--tw-ring-*` / `--tw-shadow`
+ * 默认值缺席：`focus-visible:ring-2` 编译出的 box-shadow 引用了未定义的变量，整条声明失效
+ * → 基座 Button / Tabs 的焦点环实际不可见（2026-12-27 真机 forcePseudoState 实测）。
+ * 只补变量默认值、挂在 `.theme-*` 上随继承下发；不引 `*` 选择器、不引任何复位。
+ */
+.theme-dark,
+.theme-light {
+  --tw-ring-inset: ;
+  --tw-ring-offset-width: 0px;
+  --tw-ring-offset-color: var(--ui-background);
+  --tw-ring-color: var(--ui-ring);
+  --tw-shadow: 0 0 transparent;
+  --tw-shadow-colored: 0 0 transparent;
+}
+
 /* ---------- preflight 缺席时的 border 修补（R4 同族） ----------
  * preflight 里那条 `*, ::before, ::after { border-width:0; border-style:solid }`
  * 被整层关掉了。后果：`class="border"` 只给到 `border-width:1px`，

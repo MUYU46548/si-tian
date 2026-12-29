@@ -1,30 +1,35 @@
 <template>
   <div class="tlab" data-testid="terrain-labels-panel">
     <div class="tlab-head">
+      <span class="tlab-rule" aria-hidden="true"></span>
       <strong>地形注记</strong>
       <span class="tlab-sub">
         山系名沿脊线排；名字由你给，几何由地形决定。
         <b>产出 = 地图上的地名文字</b>（山系沿海脊排、海域贴海面、平原是一个点），
         存进这张底图的文字注记层，导出/切片时会一起出图。
       </span>
-      <button class="tlab-x" title="收起面板" @click="$emit('close')"><Icon name="x" :size="14"/></button>
+      <Button variant="ghost" size="icon-sm" class="tlab-x" title="收起面板" aria-label="收起面板" @click="$emit('close')"><Icon name="x" :size="14"/></Button>
     </div>
 
     <div class="tlab-actions">
-      <button
+      <Button
+        variant="outline"
+        size="xs"
         class="tlab-btn"
         data-testid="terrain-labels-detect"
         :disabled="busy || !hasHeightmap"
         :title="hasHeightmap ? '从高度图抽山脊候选（只算一次；已命名的条目不覆盖）' : '这张底图还没有高度图 —— 先造陆或生成地形'"
         @click="detect"
-      >{{ busy ? '检测中…' : '检测山脊' }}</button>
-      <button
+      >{{ busy ? '检测中…' : '检测山脊' }}</Button>
+      <Button
+        variant="default"
+        size="xs"
         class="tlab-btn primary"
         data-testid="terrain-labels-apply"
         :disabled="busy || !rows.length"
         title="整表保存（一条 Ctrl+Z 可退回）"
         @click="apply"
-      >应用</button>
+      >应用</Button>
       <span class="tlab-status" data-testid="terrain-labels-status">{{ status }}</span>
     </div>
 
@@ -33,13 +38,13 @@
          与山脊候选同一条落库路径（整表一条 undo）。 -->
     <div class="tlab-manual">
       <span class="tlab-manual-label">手动新建：</span>
-      <button class="tlab-btn sm" data-testid="terrain-labels-pick-range" :disabled="!!pick" @click="$emit('pick', 'range')">画山系</button>
-      <button class="tlab-btn sm" data-testid="terrain-labels-pick-sea" :disabled="!!pick" @click="$emit('pick', 'sea')">画海域</button>
-      <button class="tlab-btn sm" data-testid="terrain-labels-pick-plain" :disabled="!!pick" @click="$emit('pick', 'plain')">点平原</button>
+      <Button variant="outline" size="xs" class="tlab-btn sm" data-testid="terrain-labels-pick-range" :disabled="!!pick" @click="$emit('pick', 'range')">画山系</Button>
+      <Button variant="outline" size="xs" class="tlab-btn sm" data-testid="terrain-labels-pick-sea" :disabled="!!pick" @click="$emit('pick', 'sea')">画海域</Button>
+      <Button variant="outline" size="xs" class="tlab-btn sm" data-testid="terrain-labels-pick-plain" :disabled="!!pick" @click="$emit('pick', 'plain')">点平原</Button>
       <template v-if="pick">
         <span class="tlab-status" data-testid="terrain-labels-pick-status">{{ pickStatus }}</span>
-        <button class="tlab-btn sm" data-testid="terrain-labels-pick-done" :disabled="!pickReady" @click="finishPick">完成</button>
-        <button class="tlab-btn sm" data-testid="terrain-labels-pick-cancel" @click="$emit('pick-cancel')">取消</button>
+        <Button variant="default" size="xs" class="tlab-btn sm" data-testid="terrain-labels-pick-done" :disabled="!pickReady" @click="finishPick">完成</Button>
+        <Button variant="ghost" size="xs" class="tlab-btn sm" data-testid="terrain-labels-pick-cancel" @click="$emit('pick-cancel')">取消</Button>
       </template>
     </div>
 
@@ -59,7 +64,7 @@
         >
         <span class="tlab-badge" :class="{ auto: row.origin === 'auto' }">{{ row.origin === 'auto' ? '自动' : '手绘' }}</span>
         <span class="tlab-meta">{{ row.meta || `${(row.points || []).length} 点` }}</span>
-        <button class="tlab-del" title="删掉这一条" @click="removeRow(i)"><Icon name="trash-2" :size="13"/><span class="tlab-del-txt">删</span></button>
+        <Button variant="ghost" size="xs" class="tlab-del" title="删掉这一条" @click="removeRow(i)"><Icon name="trash-2" :size="13"/><span class="tlab-del-txt">删</span></Button>
       </div>
     </div>
 
@@ -73,6 +78,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { useGeodataStore } from '../store/geodata';
 import { detectRidges } from '../utils/ridges';
 import { smoothPolyline } from '../utils/polylineSmooth';
@@ -212,59 +218,52 @@ function apply() {
 </script>
 
 <style scoped>
-/* 与“地形生成参数”面板同一套深色口径（.resample-panel 里不跟主题切） */
+/* 2026-12-27 showroom 迁移：token 化、字号 12/13/20、基座 Button */
 .tlab {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 2px 2px 6px;
+  padding: 0 0 4px;
   width: 100%;
   max-width: 680px;
-  font-size: 12px;
-  color: #cbd5e1;
+  font-family: var(--ui-font-sans);
+  font-size: 13px;
+  color: var(--ui-secondary-foreground);
 }
-.tlab-head { display: flex; align-items: baseline; gap: 10px; }
-.tlab-head strong { font-size: 13px; color: #e2e8f0; }
-.tlab-sub { color: #94a3b8; font-size: 11px; }
-.tlab-x {
-  margin-left: auto; border: none; background: transparent; color: #94a3b8;
-  cursor: pointer; line-height: 1; padding: 0 2px; display: inline-flex;
-}
+.tlab-head { display: flex; align-items: center; gap: 8px; }
+.tlab-rule { flex: none; width: 2px; height: 28px; border-radius: 1px; background: var(--ui-primary); }
+.tlab-head strong { flex: none; white-space: nowrap; font-family: var(--ui-font-serif); font-size: 20px; font-weight: 600; letter-spacing: 0.04em; line-height: 1.25; color: var(--ui-foreground); }
+.tlab-sub { flex: 1 1 auto; min-width: 0; color: var(--ui-muted-foreground); font-size: 12px; line-height: 1.5; }
+.tlab-x { margin-left: auto; color: var(--ui-muted-foreground); }
 .tlab-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.tlab-btn {
-  border: 1px solid #475569; background: rgba(148, 163, 184, 0.12); color: #e2e8f0;
-  border-radius: 4px; padding: 3px 12px; font-size: 12px; cursor: pointer;
-}
-.tlab-btn.primary { color: #0f172a; background: #38bdf8; border-color: #38bdf8; font-weight: 600; }
-.tlab-btn.sm { padding: 2px 8px; font-size: 11px; }
-.tlab-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.tlab-manual { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.tlab-manual-label { color: #94a3b8; font-size: 11px; }
-.tlab-status { color: #94a3b8; font-size: 11px; line-height: 1.5; }
-.tlab-empty { color: #94a3b8; font-size: 11px; line-height: 1.7; padding: 6px 0; }
+.tlab-btn { white-space: nowrap; }
+.tlab-btn.primary { font-weight: 600; }
+.tlab-manual { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tlab-manual-label { color: var(--ui-muted-foreground); font-size: 12px; }
+.tlab-status { color: var(--ui-muted-foreground); font-size: 12px; line-height: 1.5; }
+.tlab-empty { color: var(--ui-muted-foreground); font-size: 13px; line-height: 1.7; padding: 4px 0; }
 .tlab-rows { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow: auto; }
+.tlab-rows::-webkit-scrollbar { width: 10px; height: 10px; }
+.tlab-rows::-webkit-scrollbar-thumb { background: var(--ui-border); border: 3px solid var(--ui-card); border-radius: 999px; }
 .tlab-row {
   display: grid; grid-template-columns: 1fr auto 90px auto; align-items: center; gap: 8px;
-  padding: 3px 6px; border: 1px solid #334155; border-radius: 4px;
+  padding: 4px 8px; border: 1px solid var(--ui-border-soft); border-radius: var(--radius-sm);
 }
-.tlab-row.auto { border-color: #3f5a72; }
+.tlab-row.auto { border-color: var(--ui-border); }
 .tlab-name {
-  background: #0f172a; color: #e2e8f0; border: 1px solid #475569;
-  border-radius: 4px; padding: 2px 6px; font-size: 12px; min-width: 0;
+  background: var(--ui-field); color: var(--ui-foreground); border: 1px solid var(--ui-input);
+  border-radius: var(--radius-sm); padding: 4px 8px; font-family: inherit; font-size: 12px; min-width: 0; min-height: 28px;
 }
+.tlab-name:focus-visible { outline: 2px solid var(--ui-ring); outline-offset: 1px; }
 .tlab-badge {
-  font-size: 10px; padding: 1px 6px; border-radius: 999px;
-  border: 1px solid #475569; color: #94a3b8;
+  font-size: 12px; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid var(--ui-border); color: var(--ui-muted-foreground);
 }
-.tlab-badge.auto { border-color: #38bdf8; color: #7dd3fc; }
-.tlab-meta { color: #94a3b8; font-size: 10px; text-align: right; font-variant-numeric: tabular-nums; }
-.tlab-del {
-  border: 1px solid #475569; background: transparent; color: #94a3b8;
-  border-radius: 4px; cursor: pointer; display: inline-flex; padding: 2px 5px;
-  /* 2026-11-08：纯图标按钮补文字 */
-  align-items: center; gap: 3px;
-}
-.tlab-del-txt { font-size: 11px; line-height: 1; }
-.tlab-del:hover { color: #fca5a5; border-color: #fca5a5; }
-.tlab-note { color: #94a3b8; font-size: 11px; line-height: 1.6; }
+.tlab-badge.auto { border-color: var(--ui-info); color: var(--ui-info); }
+.tlab-meta { color: var(--ui-muted-foreground); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.tlab-del { color: var(--ui-muted-foreground); }
+/* 2026-11-08：纯图标按钮补文字 */
+.tlab-del:hover { color: var(--ui-destructive); }
+.tlab-del-txt { line-height: 1; }
+.tlab-note { color: var(--ui-muted-foreground); font-size: 12px; line-height: 1.6; }
 </style>

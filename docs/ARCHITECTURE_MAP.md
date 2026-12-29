@@ -47,7 +47,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 46 | `scripts/dist.mjs` | （待补） |
 | 103 | `scripts/emoji_audit.py` | emoji 审计（按文件聚合 + 行号上下文） |
 | 1300 | `scripts/extract-data.js` | Obsidian → geodata.json 提取（LAYER_ORDER/增量缓存/UUID/孤儿检测/mergeUserCreatedNodes） |
-| 145 | `scripts/extract-ofmp-templates.mjs` | （待补） |
+| 150 | `scripts/extract-ofmp-templates.mjs` | （待补） |
 | 151 | `scripts/fix-quote-marks.mjs` | （待补） |
 | 63 | `scripts/gen-city-doc.mjs` | （待补） |
 | 244 | `scripts/gen-city-map.mjs` | （待补） |
@@ -95,7 +95,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 183 | `scripts/tests/drill_area_symbol.py` | （待补） |
 | 243 | `scripts/tests/drill_area_terrain_base.py` | （待补） |
 | 542 | `scripts/tests/drill_axonometric.py` | （待补） |
-| 807 | `scripts/tests/drill_city_canvas.py` | （待补） |
+| 942 | `scripts/tests/drill_city_canvas.py` | （待补） |
 | 294 | `scripts/tests/drill_city_overview.py` | （待补） |
 | 292 | `scripts/tests/drill_city_visual.py` | （待补） |
 | 240 | `scripts/tests/drill_diag_package.py` | （待补） |
@@ -134,7 +134,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 218 | `scripts/tests/drill_symbol_preview.py` | （待补） |
 | 648 | `scripts/tests/drill_system3d_look.py` | （待补） |
 | 1095 | `scripts/tests/drill_undo_latency.py` | （待补） |
-| 210 | `scripts/tests/drill_visual_suite.py` | （待补） |
+| 213 | `scripts/tests/drill_visual_suite.py` | （待补） |
 | 430 | `scripts/tests/drill_w1_verdict.py` | （待补） |
 | 427 | `scripts/tests/fixtures/make_vault_fixture.py` | （待补） |
 | 161 | `scripts/tests/fixtures/make_vault_fixture_messy.py` | （待补） |
@@ -320,7 +320,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 111 | `scripts/tests/tools/sweep_rivers.py` | （待补） |
 | 153 | `scripts/tests/unit/test_agents_md_budget.js` | （待补） |
 | 132 | `scripts/tests/unit/test_alignment.js` | （待补） |
-| 208 | `scripts/tests/unit/test_area_city_base_panel.js` | （待补） |
+| 209 | `scripts/tests/unit/test_area_city_base_panel.js` | （待补） |
 | 133 | `scripts/tests/unit/test_area_edit_wiring.js` | （待补） |
 | 138 | `scripts/tests/unit/test_area_hit.js` | （待补） |
 | 102 | `scripts/tests/unit/test_area_landscape_form.js` | （待补） |
@@ -346,7 +346,8 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 232 | `scripts/tests/unit/test_change_event_note.js` | （待补） |
 | 98 | `scripts/tests/unit/test_city_anchor_proof.js` | （待补） |
 | 256 | `scripts/tests/unit/test_city_base_layer.js` | （待补） |
-| 279 | `scripts/tests/unit/test_city_canvas_core.js` | （待补） |
+| 286 | `scripts/tests/unit/test_city_canvas_core.js` | （待补） |
+| 290 | `scripts/tests/unit/test_city_canvas_edit2.js` | （待补） |
 | 219 | `scripts/tests/unit/test_city_doc.js` | （待补） |
 | 188 | `scripts/tests/unit/test_city_doc_render.js` | （待补） |
 | 132 | `scripts/tests/unit/test_city_doc_to_area.js` | （待补） |
@@ -555,15 +556,15 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 200 | `scripts/tests/unit/test_terrain_representation.js` | Node 单测：地形表示判定 13 条（空/损坏高度图、覆盖物开合、编辑与笔刷强制显示、**无高度图 → 多边形照旧不透明**＝兼容底线、与 `heightmapAccess.hasGrid` 的口径蕴含关系） |
 | 464 | `scripts/tests/unit/test_terrain_structure.js` | （待补） |
 | 137 | `scripts/tests/unit/test_text_on_path.js` | （待补） |
-| 239 | `scripts/tests/unit/test_toolbar_ux.js` | （待补） |
-| 186 | `scripts/tests/unit/test_toolbar_ux_area.js` | （待补） |
-| 316 | `scripts/tests/unit/test_toolbar_ux_panels.js` | （待补） |
-| 193 | `scripts/tests/unit/test_toolbar_ux_planet.js` | （待补） |
-| 160 | `scripts/tests/unit/test_ui_base_20261227.js` | （待补） |
+| 241 | `scripts/tests/unit/test_toolbar_ux.js` | （待补） |
+| 187 | `scripts/tests/unit/test_toolbar_ux_area.js` | （待补） |
+| 319 | `scripts/tests/unit/test_toolbar_ux_panels.js` | （待补） |
+| 194 | `scripts/tests/unit/test_toolbar_ux_planet.js` | （待补） |
+| 653 | `scripts/tests/unit/test_ui_base_20261227.js` | （待补） |
 | 613 | `scripts/tests/unit/test_undefined_identifiers.js` | （待补） |
 | 169 | `scripts/tests/unit/test_undo_persist_hook.js` | （待补） |
 | 129 | `scripts/tests/unit/test_unowned_option.js` | （待补） |
-| 259 | `scripts/tests/unit/test_usability_20261103.js` | （待补） |
+| 262 | `scripts/tests/unit/test_usability_20261103.js` | （待补） |
 | 165 | `scripts/tests/unit/test_user_guide.js` | （待补） |
 | 205 | `scripts/tests/unit/test_vault_classify.js` | 读料归类单测：12 类信号、结构优先、零静默丢失守恒、三档空间推断、只读快照、通用提取、输出目录守卫 |
 | 160 | `scripts/tests/unit/test_vault_frontmatter_noise.js` | （待补） |
@@ -593,70 +594,70 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 642 | `src/main/vaultIndex.js` | 全库只读索引（D1/D2 + 第二刀归类）：walkMarkdown/增量指纹、条目带 classification（整份 frontmatter 启发归类）、discoverCandidates/classifyReport、containment 读笔记/附件、搜索/解析链接 |
 | 79 | `src/main/vaultIndexWatcher.js` | 知识库索引 watcher：文件变更 → 250ms 防抖 → 增量重建索引并通知渲染层 |
 | 258 | `src/preload/index.js` | contextBridge 暴露 sitianAPI（版本号读 asar 内 package.json） |
-| 3125 | `src/renderer/src/App.vue` | 全局布局 + 六层视图路由 + 面包屑 + 26 个低频面板异步挂载 + 只读徽标（决策 1 终态：世界视图也能看到“只读 · 未打开项目”并可点达项目面板） |
-| 802 | `src/renderer/src/components/AboutPanel.vue` | 关于面板 + 检查更新 + 卸载入口 |
-| 813 | `src/renderer/src/components/AreaLandscape3D.vue` | （待补） |
-| 4004 | `src/renderer/src/components/AreaMap.vue` | 区域地图（行星下钻）：区域多边形/道路/标记/文本/建筑内部入口 |
-| 271 | `src/renderer/src/components/BatchImportPanel.vue` | 批量导入面板 |
-| 173 | `src/renderer/src/components/BookmarkPanel.vue` | 书签面板 |
+| 3019 | `src/renderer/src/App.vue` | 全局布局 + 六层视图路由 + 面包屑 + 26 个低频面板异步挂载 + 只读徽标（决策 1 终态：世界视图也能看到“只读 · 未打开项目”并可点达项目面板） |
+| 758 | `src/renderer/src/components/AboutPanel.vue` | 关于面板 + 检查更新 + 卸载入口 |
+| 815 | `src/renderer/src/components/AreaLandscape3D.vue` | （待补） |
+| 4017 | `src/renderer/src/components/AreaMap.vue` | 区域地图（行星下钻）：区域多边形/道路/标记/文本/建筑内部入口 |
+| 257 | `src/renderer/src/components/BatchImportPanel.vue` | 批量导入面板 |
+| 155 | `src/renderer/src/components/BookmarkPanel.vue` | 书签面板 |
 | 29 | `src/renderer/src/components/BrandMark.vue` | 品牌标志（土星环系剪影 SVG，几何与 build/icon.svg 同源，fill 走 currentColor 跟随父级） |
 | 63 | `src/renderer/src/components/CanvasSkeleton.vue` | 画布加载骨架屏 |
-| 235 | `src/renderer/src/components/ChangeLog.vue` | 更新日志面板 |
-| 1615 | `src/renderer/src/components/CityCanvas.vue` | （待补） |
-| 253 | `src/renderer/src/components/ClusterPanel.vue` | 地点簇面板（框选成簇/解散/聚焦） |
-| 116 | `src/renderer/src/components/ContextMenu.vue` | 画布右键菜单 |
-| 177 | `src/renderer/src/components/DerivePanel.vue` | （待补） |
-| 938 | `src/renderer/src/components/DiplomacyPanel.vue` | （待补） |
+| 222 | `src/renderer/src/components/ChangeLog.vue` | 更新日志面板 |
+| 1763 | `src/renderer/src/components/CityCanvas.vue` | （待补） |
+| 221 | `src/renderer/src/components/ClusterPanel.vue` | 地点簇面板（框选成簇/解散/聚焦） |
+| 117 | `src/renderer/src/components/ContextMenu.vue` | 画布右键菜单 |
+| 179 | `src/renderer/src/components/DerivePanel.vue` | （待补） |
+| 1609 | `src/renderer/src/components/DiplomacyPanel.vue` | （待补） |
 | 244 | `src/renderer/src/components/DisclaimerDialog.vue` | （待补） |
-| 420 | `src/renderer/src/components/EagleEye.vue` | 鹰眼小地图 |
-| 535 | `src/renderer/src/components/EntityCreator.vue` | 实体创建向导（C 方案分派式）：表单“名称/层级/父级”+ 层级按父级过滤（CHILD_LAYERS）+ 创建后结果卡片（分派步骤 + “前往编辑”） |
-| 845 | `src/renderer/src/components/ExteriorView.vue` | （待补） |
-| 428 | `src/renderer/src/components/FmgPanel.vue` | （待补） |
-| 2724 | `src/renderer/src/components/GalaxyMap.vue` | 星域地图：深空风格背景 + 星系聚簇 + 跨星域航道 |
-| 785 | `src/renderer/src/components/GalaxyWorkshop.vue` | （待补） |
-| 552 | `src/renderer/src/components/GitSyncPanel.vue` | （待补） |
-| 247 | `src/renderer/src/components/GuidePanel.vue` | （待补） |
-| 231 | `src/renderer/src/components/HistoryPanel.vue` | undo 历史面板 |
+| 408 | `src/renderer/src/components/EagleEye.vue` | 鹰眼小地图 |
+| 524 | `src/renderer/src/components/EntityCreator.vue` | 实体创建向导（C 方案分派式）：表单“名称/层级/父级”+ 层级按父级过滤（CHILD_LAYERS）+ 创建后结果卡片（分派步骤 + “前往编辑”） |
+| 848 | `src/renderer/src/components/ExteriorView.vue` | （待补） |
+| 539 | `src/renderer/src/components/FmgPanel.vue` | （待补） |
+| 2722 | `src/renderer/src/components/GalaxyMap.vue` | 星域地图：深空风格背景 + 星系聚簇 + 跨星域航道 |
+| 777 | `src/renderer/src/components/GalaxyWorkshop.vue` | （待补） |
+| 603 | `src/renderer/src/components/GitSyncPanel.vue` | （待补） |
+| 259 | `src/renderer/src/components/GuidePanel.vue` | （待补） |
+| 240 | `src/renderer/src/components/HistoryPanel.vue` | undo 历史面板 |
 | 183 | `src/renderer/src/components/Icon.vue` | 内联 SVG 图标组件：模板 `v-if` 分支按名匹配，零外部依赖、继承 currentColor；引用名由 scripts/icon_check.py 校验 |
-| 4835 | `src/renderer/src/components/InteriorView.vue` | 建筑内部：楼层切换 + 家具放置 |
-| 269 | `src/renderer/src/components/KeyboardShortcuts.vue` | 快捷键说明面板 |
-| 403 | `src/renderer/src/components/LandmassPanel.vue` | （待补） |
-| 122 | `src/renderer/src/components/LayerPanel.vue` | 图层可见性面板 |
-| 2525 | `src/renderer/src/components/NodeDetailPanel.vue` | 节点详情（正文/层级迁移/定位；含 space_marker、fleet_card 伪节点适配） |
-| 147 | `src/renderer/src/components/NotePicker.vue` | （待补） |
-| 242 | `src/renderer/src/components/NoteReader.vue` | （待补） |
-| 171 | `src/renderer/src/components/NoteSearchPanel.vue` | （待补） |
-| 400 | `src/renderer/src/components/ObjectListPanel.vue` | 对象列表面板 |
-| 307 | `src/renderer/src/components/OnboardingGuide.vue` | 首启引导（含选 Obsidian 库入口） |
-| 164 | `src/renderer/src/components/PanelShell.vue` | 面板通用外壳（标题/关闭/拖拽） |
-| 4618 | `src/renderer/src/components/PlanetMap.vue` | 行星地图（最大组件）：地形/聚落/批量操作，装配 22 个 composables；**读片段勿整读** |
-| 87 | `src/renderer/src/components/ProjectLoadingOverlay.vue` | （待补） |
-| 1667 | `src/renderer/src/components/ProjectPanel.vue` | 项目面板：新建（空项目 / **以知识库为基底新建并导入**）/打开/保存/备份/关闭 + 实体树（改名/两段式删除/拖动改父级/父级下拉，全走 undo）+ 快照回滚；只依赖 projectStore + canvasBridge |
-| 159 | `src/renderer/src/components/PromptDialog.vue` | 自定义对话框（替代被禁的 prompt()） |
-| 266 | `src/renderer/src/components/RecoveryPanel.vue` | 崩溃恢复面板（快照回滚） |
+| 4841 | `src/renderer/src/components/InteriorView.vue` | 建筑内部：楼层切换 + 家具放置 |
+| 260 | `src/renderer/src/components/KeyboardShortcuts.vue` | 快捷键说明面板 |
+| 504 | `src/renderer/src/components/LandmassPanel.vue` | （待补） |
+| 121 | `src/renderer/src/components/LayerPanel.vue` | 图层可见性面板 |
+| 2541 | `src/renderer/src/components/NodeDetailPanel.vue` | 节点详情（正文/层级迁移/定位；含 space_marker、fleet_card 伪节点适配） |
+| 156 | `src/renderer/src/components/NotePicker.vue` | （待补） |
+| 235 | `src/renderer/src/components/NoteReader.vue` | （待补） |
+| 174 | `src/renderer/src/components/NoteSearchPanel.vue` | （待补） |
+| 386 | `src/renderer/src/components/ObjectListPanel.vue` | 对象列表面板 |
+| 277 | `src/renderer/src/components/OnboardingGuide.vue` | 首启引导（含选 Obsidian 库入口） |
+| 177 | `src/renderer/src/components/PanelShell.vue` | 面板通用外壳（标题/关闭/拖拽） |
+| 4624 | `src/renderer/src/components/PlanetMap.vue` | 行星地图（最大组件）：地形/聚落/批量操作，装配 22 个 composables；**读片段勿整读** |
+| 88 | `src/renderer/src/components/ProjectLoadingOverlay.vue` | （待补） |
+| 1739 | `src/renderer/src/components/ProjectPanel.vue` | 项目面板：新建（空项目 / **以知识库为基底新建并导入**）/打开/保存/备份/关闭 + 实体树（改名/两段式删除/拖动改父级/父级下拉，全走 undo）+ 快照回滚；只依赖 projectStore + canvasBridge |
+| 129 | `src/renderer/src/components/PromptDialog.vue` | 自定义对话框（替代被禁的 prompt()） |
+| 240 | `src/renderer/src/components/RecoveryPanel.vue` | 崩溃恢复面板（快照回滚） |
 | 195 | `src/renderer/src/components/ReimportDialog.vue` | （待补） |
 | 41 | `src/renderer/src/components/RichText.vue` | （待补） |
-| 141 | `src/renderer/src/components/ScenarioGroupOverview.vue` | （待补） |
+| 218 | `src/renderer/src/components/ScenarioGroupOverview.vue` | （待补） |
 | 760 | `src/renderer/src/components/ScenarioLineagePanel.vue` | P2 势力谱系管理面板：可视化纠正 polity.successorOf / lineage 与显式易主年份（纯展示 + emit，写入交给父级） |
 | 5761 | `src/renderer/src/components/ScenarioMap.vue` | 剧本地图全屏工作台：底图省份绘制/拆分合并/顶点编辑（贝塞尔切线手柄 + 海岸线吸附 + 网格吸附）、剧本时间轴与势力染色、FMG .map 数据图层（陆海底色/地形高度/温度/降水栅格 + 河流/道路 + 文化/宗教着色与图例）、城镇图层与右键属性面板、PNG 导出 |
-| 409 | `src/renderer/src/components/ScenarioPicker.vue` | （待补） |
-| 289 | `src/renderer/src/components/ScenarioSliceExport.vue` | （待补） |
-| 605 | `src/renderer/src/components/ScenarioTimeline.vue` | 历史剧本时间轴组件：按年比例/等宽双轴向轨道、游标拖动、时代块点击、键盘导航、播放控制（状态由父级持有，多 v-model 同步） |
-| 634 | `src/renderer/src/components/SearchBar.vue` | 全局搜索（store/geodataModules/search.js） |
-| 2015 | `src/renderer/src/components/SettingsPanel.vue` | 设置面板（选库/关闭行为/窗口模式） |
-| 554 | `src/renderer/src/components/SimpleMode.vue` | （待补） |
-| 147 | `src/renderer/src/components/SnapshotPanel.vue` | 版本快照面板 |
+| 655 | `src/renderer/src/components/ScenarioPicker.vue` | （待补） |
+| 571 | `src/renderer/src/components/ScenarioSliceExport.vue` | （待补） |
+| 664 | `src/renderer/src/components/ScenarioTimeline.vue` | 历史剧本时间轴组件：按年比例/等宽双轴向轨道、游标拖动、时代块点击、键盘导航、播放控制（状态由父级持有，多 v-model 同步） |
+| 667 | `src/renderer/src/components/SearchBar.vue` | 全局搜索（store/geodataModules/search.js） |
+| 1989 | `src/renderer/src/components/SettingsPanel.vue` | 设置面板（选库/关闭行为/窗口模式） |
+| 557 | `src/renderer/src/components/SimpleMode.vue` | （待补） |
+| 135 | `src/renderer/src/components/SnapshotPanel.vue` | 版本快照面板 |
 | 106 | `src/renderer/src/components/StatusBar.vue` | 状态栏 |
-| 1746 | `src/renderer/src/components/System3DView.vue` | （待补） |
-| 449 | `src/renderer/src/components/SystemDetail3DView.vue` | （待补） |
-| 422 | `src/renderer/src/components/TerrainGenPanel.vue` | （待补） |
-| 270 | `src/renderer/src/components/TerrainLabelsPanel.vue` | （待补） |
-| 128 | `src/renderer/src/components/TreeItem.vue` | 树形导航节点项 |
-| 130 | `src/renderer/src/components/TreeNavigation.vue` | 树形导航面板 |
-| 407 | `src/renderer/src/components/UpdateNotification.vue` | 更新可用提示 |
-| 417 | `src/renderer/src/components/VaultLoreSection.vue` | （待补） |
-| 460 | `src/renderer/src/components/WorldSelector.vue` | 世界卡片选择（第一层） |
-| 96 | `src/renderer/src/components/ZoomControls.vue` | 缩放控件 |
+| 1759 | `src/renderer/src/components/System3DView.vue` | （待补） |
+| 456 | `src/renderer/src/components/SystemDetail3DView.vue` | （待补） |
+| 472 | `src/renderer/src/components/TerrainGenPanel.vue` | （待补） |
+| 269 | `src/renderer/src/components/TerrainLabelsPanel.vue` | （待补） |
+| 146 | `src/renderer/src/components/TreeItem.vue` | 树形导航节点项 |
+| 144 | `src/renderer/src/components/TreeNavigation.vue` | 树形导航面板 |
+| 383 | `src/renderer/src/components/UpdateNotification.vue` | 更新可用提示 |
+| 420 | `src/renderer/src/components/VaultLoreSection.vue` | （待补） |
+| 437 | `src/renderer/src/components/WorldSelector.vue` | 世界卡片选择（第一层） |
+| 101 | `src/renderer/src/components/ZoomControls.vue` | 缩放控件 |
 | 62 | `src/renderer/src/components/ui/button/Button.vue` | （待补） |
 | 1 | `src/renderer/src/components/ui/button/index.js` | （待补） |
 | 14 | `src/renderer/src/components/ui/card/Card.vue` | （待补） |
@@ -795,43 +796,43 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 153 | `src/renderer/src/scenario/layers/coast.js` | （待补） |
 | 226 | `src/renderer/src/scenario/layers/editing.js` | （待补） |
 | 707 | `src/renderer/src/scenario/layers/features.js` | （待补） |
-| 3374 | `src/renderer/src/scenario/layers/labels.js` | （待补） |
+| 3376 | `src/renderer/src/scenario/layers/labels.js` | （待补） |
 | 390 | `src/renderer/src/scenario/layers/overlays.js` | （待补） |
 | 309 | `src/renderer/src/scenario/layers/preview.js` | （待补） |
 | 1304 | `src/renderer/src/scenario/layers/provinces.js` | （待补） |
 | 33 | `src/renderer/src/scenario/minimapPref.js` | （待补） |
 | 72 | `src/renderer/src/scenario/openFast.js` | （待补） |
 | 133 | `src/renderer/src/scenario/p0Drag.js` | （待补） |
-| 162 | `src/renderer/src/scenario/panels/BasemapSourcePanel.vue` | （待补） |
-| 197 | `src/renderer/src/scenario/panels/BurgEditorPanel.vue` | （待补） |
-| 121 | `src/renderer/src/scenario/panels/LayerLockPanel.vue` | （待补） |
-| 71 | `src/renderer/src/scenario/panels/MarkerPropsPanel.vue` | （待补） |
-| 145 | `src/renderer/src/scenario/panels/ProvincePropsPanel.vue` | （待补） |
-| 326 | `src/renderer/src/scenario/panels/ScenarioListPanel.vue` | （待补） |
-| 532 | `src/renderer/src/scenario/panels/ScenarioManagerDialog.vue` | （待补） |
-| 74 | `src/renderer/src/scenario/panels/toolbar/BasemapRow.vue` | （待补） |
-| 182 | `src/renderer/src/scenario/panels/toolbar/BrushRow.vue` | （待补） |
-| 104 | `src/renderer/src/scenario/panels/toolbar/LayerColorRow.vue` | （待补） |
-| 78 | `src/renderer/src/scenario/panels/toolbar/PrimaryRow.vue` | （待补） |
-| 42 | `src/renderer/src/scenario/panels/toolbar/ProvinceOpsRow.vue` | （待补） |
-| 58 | `src/renderer/src/scenario/panels/toolbar/RiverEditRow.vue` | （待补） |
-| 59 | `src/renderer/src/scenario/panels/toolbar/RiverSelectedRow.vue` | （待补） |
-| 72 | `src/renderer/src/scenario/panels/toolbar/ScenarioIoRow.vue` | （待补） |
-| 26 | `src/renderer/src/scenario/panels/toolbar/ToolbarMorePanel.vue` | （待补） |
-| 88 | `src/renderer/src/scenario/panels/toolbar/settings/BasemapPickerGroup.vue` | （待补） |
-| 30 | `src/renderer/src/scenario/panels/toolbar/settings/PolySplitSettings.vue` | （待补） |
-| 63 | `src/renderer/src/scenario/panels/toolbar/settings/ProvinceBrushSettings.vue` | （待补） |
+| 186 | `src/renderer/src/scenario/panels/BasemapSourcePanel.vue` | （待补） |
+| 215 | `src/renderer/src/scenario/panels/BurgEditorPanel.vue` | （待补） |
+| 134 | `src/renderer/src/scenario/panels/LayerLockPanel.vue` | （待补） |
+| 72 | `src/renderer/src/scenario/panels/MarkerPropsPanel.vue` | （待补） |
+| 146 | `src/renderer/src/scenario/panels/ProvincePropsPanel.vue` | （待补） |
+| 488 | `src/renderer/src/scenario/panels/ScenarioListPanel.vue` | （待补） |
+| 753 | `src/renderer/src/scenario/panels/ScenarioManagerDialog.vue` | （待补） |
+| 75 | `src/renderer/src/scenario/panels/toolbar/BasemapRow.vue` | （待补） |
+| 183 | `src/renderer/src/scenario/panels/toolbar/BrushRow.vue` | （待补） |
+| 105 | `src/renderer/src/scenario/panels/toolbar/LayerColorRow.vue` | （待补） |
+| 79 | `src/renderer/src/scenario/panels/toolbar/PrimaryRow.vue` | （待补） |
+| 43 | `src/renderer/src/scenario/panels/toolbar/ProvinceOpsRow.vue` | （待补） |
+| 59 | `src/renderer/src/scenario/panels/toolbar/RiverEditRow.vue` | （待补） |
+| 60 | `src/renderer/src/scenario/panels/toolbar/RiverSelectedRow.vue` | （待补） |
+| 73 | `src/renderer/src/scenario/panels/toolbar/ScenarioIoRow.vue` | （待补） |
+| 27 | `src/renderer/src/scenario/panels/toolbar/ToolbarMorePanel.vue` | （待补） |
+| 89 | `src/renderer/src/scenario/panels/toolbar/settings/BasemapPickerGroup.vue` | （待补） |
+| 31 | `src/renderer/src/scenario/panels/toolbar/settings/PolySplitSettings.vue` | （待补） |
+| 64 | `src/renderer/src/scenario/panels/toolbar/settings/ProvinceBrushSettings.vue` | （待补） |
 | 24 | `src/renderer/src/scenario/panels/toolbar/settings/ProvinceOutlineSettings.vue` | （待补） |
-| 54 | `src/renderer/src/scenario/panels/toolbar/settings/ProvinceOwnerSettings.vue` | （待补） |
+| 55 | `src/renderer/src/scenario/panels/toolbar/settings/ProvinceOwnerSettings.vue` | （待补） |
 | 25 | `src/renderer/src/scenario/panels/toolbar/settings/ProvincePaintSettings.vue` | （待补） |
-| 63 | `src/renderer/src/scenario/panels/toolbar/settings/ResamplePanel.vue` | （待补） |
+| 64 | `src/renderer/src/scenario/panels/toolbar/settings/ResamplePanel.vue` | （待补） |
 | 24 | `src/renderer/src/scenario/panels/toolbar/settings/SnapGroup.vue` | （待补） |
 | 57 | `src/renderer/src/scenario/panels/toolbar/settings/TerrainBrushSettings.vue` | （待补） |
-| 97 | `src/renderer/src/scenario/panels/toolbar/settings/TerrainGenGroup.vue` | （待补） |
-| 60 | `src/renderer/src/scenario/panels/toolbar/settings/TerrainSourceGroup.vue` | （待补） |
+| 98 | `src/renderer/src/scenario/panels/toolbar/settings/TerrainGenGroup.vue` | （待补） |
+| 61 | `src/renderer/src/scenario/panels/toolbar/settings/TerrainSourceGroup.vue` | （待补） |
 | 25 | `src/renderer/src/scenario/panels/toolbar/settings/ViewModeGroup.vue` | （待补） |
-| 28 | `src/renderer/src/scenario/panels/toolbar/settings/ViewSaveGroup.vue` | （待补） |
-| 75 | `src/renderer/src/scenario/panels/toolbar/settings/VoronoiSettings.vue` | （待补） |
+| 29 | `src/renderer/src/scenario/panels/toolbar/settings/ViewSaveGroup.vue` | （待补） |
+| 76 | `src/renderer/src/scenario/panels/toolbar/settings/VoronoiSettings.vue` | （待补） |
 | 371 | `src/renderer/src/scenario/polityBorders.js` | （待补） |
 | 198 | `src/renderer/src/scenario/provinceFillBake.js` | （待补） |
 | 23 | `src/renderer/src/scenario/provincePathCache.js` | （待补） |
@@ -846,7 +847,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 44 | `src/renderer/src/scenario/uiOccluders.js` | （待补） |
 | 206 | `src/renderer/src/scenario/viewBake.js` | （待补） |
 | 121 | `src/renderer/src/scenario/worldFrame.js` | （待补） |
-| 23 | `src/renderer/src/showroom/ShowroomMenuEntry.vue` | （待补） |
+| 24 | `src/renderer/src/showroom/ShowroomMenuEntry.vue` | （待补） |
 | 151 | `src/renderer/src/showroom/ShowroomShell.vue` | （待补） |
 | 581 | `src/renderer/src/showroom/blocks/CatalogBlock.vue` | （待补） |
 | 591 | `src/renderer/src/showroom/blocks/EditorBlock.vue` | （待补） |
@@ -883,11 +884,11 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 322 | `src/renderer/src/utils/canvasIcon.js` | Canvas 端矢量图标（Path2D 复刻 Icon.vue 几何 + 旧 emoji 数据回退） |
 | 33 | `src/renderer/src/utils/cellsDensity.js` | （待补） |
 | 477 | `src/renderer/src/utils/cityDoc.js` | （待补） |
-| 1924 | `src/renderer/src/utils/cityDocRender.js` | （待补） |
+| 2172 | `src/renderer/src/utils/cityDocRender.js` | （待补） |
 | 132 | `src/renderer/src/utils/cityDocToArea.js` | （待补） |
-| 584 | `src/renderer/src/utils/cityEdit.js` | （待补） |
+| 667 | `src/renderer/src/utils/cityEdit.js` | （待补） |
 | 344 | `src/renderer/src/utils/cityLock.js` | （待补） |
-| 532 | `src/renderer/src/utils/cityModern.js` | （待补） |
+| 540 | `src/renderer/src/utils/cityModern.js` | （待补） |
 | 212 | `src/renderer/src/utils/cityOverview.js` | （待补） |
 | 461 | `src/renderer/src/utils/cityParcels.js` | （待补） |
 | 390 | `src/renderer/src/utils/cityPlaces.js` | （待补） |
@@ -970,7 +971,7 @@ Obsidian vault (<库根>/, Markdown 唯一事实源)
 | 21 | `src/renderer/src/utils/noteReader.js` | （待补） |
 | 139 | `src/renderer/src/utils/ofmp/line-math.js` | （待补） |
 | 91 | `src/renderer/src/utils/ofmp/simplify.js` | （待补） |
-| 3737 | `src/renderer/src/utils/ofmpStyles.js` | （待补） |
+| 8300 | `src/renderer/src/utils/ofmpStyles.js` | （待补） |
 | 79 | `src/renderer/src/utils/placeTypes.js` | （待补） |
 | 260 | `src/renderer/src/utils/placement.js` | 智能放置算法（聚落选址 + A* 道路）：必须走空间哈希桶 + 二叉堆，禁双重全表循环（27k 格 = 7 亿次 hypot） |
 | 567 | `src/renderer/src/utils/planetArt.js` | （待补） |

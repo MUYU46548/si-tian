@@ -5,11 +5,15 @@
 
        数据口径（**刻意保持不变**）：`burg` 是父组件里的草稿对象（`editingBurg`），
        这里直接改它的字段 —— 与拆分前 `v-model="editingBurg.xxx"` 逐字同效；
-       保存仍由父组件走 `saveBurgEditor`（唯一写口，一条撤销），本组件不碰 store。 -->
+       保存仍由父组件走 `saveBurgEditor`（唯一写口，一条撤销），本组件不碰 store。
+
+       2026-12-27 按 showroom 样板房迁移（S-02 / S-12）：黄铜竖线 + 宋体 20px 标题、
+       基座 Button、token 色板、字号 12/13/15/20；事件 / testid / 结构不动。 -->
   <div v-if="open && burg" class="burg-editor-panel" data-testid="burg-editor">
     <div class="burg-editor-header">
-      <span>聚落编辑</span>
-      <button class="burg-editor-close" title="关闭聚落编辑面板" @click="$emit('close')">×</button>
+      <span class="burg-editor-rule" aria-hidden="true"></span>
+      <span class="burg-editor-title">聚落编辑</span>
+      <Button variant="ghost" size="icon-sm" class="burg-editor-close" title="关闭聚落编辑面板" @click="$emit('close')">×</Button>
     </div>
     <div class="burg-editor-body">
       <div class="burg-editor-row">
@@ -40,8 +44,8 @@
         <span v-else class="burg-node-empty">未绑定</span>
       </div>
       <div v-if="boundNode" class="burg-editor-actions burg-node-actions">
-        <button data-testid="burg-node-open" @click="$emit('open-node')">查看节点</button>
-        <button data-testid="burg-node-unbind" :disabled="readOnly" @click="$emit('unbind-node')">解绑</button>
+        <Button variant="outline" size="xs" data-testid="burg-node-open" @click="$emit('open-node')">查看节点</Button>
+        <Button variant="ghost" size="xs" data-testid="burg-node-unbind" :disabled="readOnly" @click="$emit('unbind-node')">解绑</Button>
       </div>
       <template v-else>
         <div class="burg-editor-row">
@@ -52,13 +56,13 @@
           </select>
         </div>
         <div class="burg-editor-actions burg-node-actions">
-          <button data-testid="burg-node-bind" :disabled="readOnly || !pickedNodeId" @click="bindPicked">绑定</button>
-          <button data-testid="burg-node-create" :disabled="readOnly" @click="$emit('create-node')">新建节点</button>
+          <Button variant="outline" size="xs" data-testid="burg-node-bind" :disabled="readOnly || !pickedNodeId" @click="bindPicked">绑定</Button>
+          <Button variant="ghost" size="xs" data-testid="burg-node-create" :disabled="readOnly" @click="$emit('create-node')">新建节点</Button>
         </div>
       </template>
       <div class="burg-editor-actions">
-        <button class="burg-save-btn" @click="$emit('save')">保存</button>
-        <button @click="$emit('close')">取消</button>
+        <Button variant="default" size="sm" class="burg-save-btn" @click="$emit('save')">保存</Button>
+        <Button variant="ghost" size="sm" @click="$emit('close')">取消</Button>
       </div>
     </div>
   </div>
@@ -66,6 +70,7 @@
 
 <script setup>
 import { ref, watch } from 'vue';
+import { Button } from '../../components/ui/button';
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -91,35 +96,49 @@ function bindPicked() {
   top: 100px;
   right: 16px;
   width: 280px;
-  background: #1e293b;
-  border: 1px solid #475569;
-  border-radius: 12px;
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-xl);
   padding: 16px;
   z-index: 100;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-lg);
+  color: var(--ui-card-foreground);
+  font-family: var(--ui-font-sans);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .burg-editor-header {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  gap: 8px;
   margin-bottom: 12px;
-  font-size: 14px;
+}
+
+.burg-editor-rule {
+  flex: none;
+  width: 2px;
+  height: 28px;
+  border-radius: 1px;
+  background: var(--ui-primary);
+}
+
+.burg-editor-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--ui-font-serif);
+  font-size: 20px;
   font-weight: 600;
-  color: #e2e8f0;
+  line-height: 1.25;
+  letter-spacing: 0.04em;
+  color: var(--ui-foreground);
+  white-space: nowrap;
 }
 
 .burg-editor-close {
-  background: none;
-  border: none;
-  color: #94a3b8;
-  cursor: pointer;
-  padding: 4px;
-  font-size: 14px;
-  line-height: 1;
+  flex: none;
+  color: var(--ui-muted-foreground);
 }
-
-.burg-editor-close:hover { color: #e2e8f0; }
 
 .burg-editor-body {
   display: flex;
@@ -136,19 +155,29 @@ function bindPicked() {
 .burg-editor-row label {
   min-width: 60px;
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--ui-muted-foreground);
 }
 
-.burg-editor-row input[type="text"],
-.burg-editor-row input[type="number"],
+.burg-editor-row input:not([type="checkbox"]),
 .burg-editor-row select {
   flex: 1;
-  background: #334155;
-  border: 1px solid #475569;
-  border-radius: 4px;
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
+  border-radius: var(--radius-sm);
   padding: 4px 8px;
-  color: #e2e8f0;
-  font-size: 12px;
+  color: var(--ui-foreground);
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.burg-editor-row input:focus-visible,
+.burg-editor-row select:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
+}
+
+.burg-editor-row input[type="checkbox"] {
+  accent-color: var(--ui-primary);
 }
 
 .burg-editor-row.checkbox-row label {
@@ -160,13 +189,13 @@ function bindPicked() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
-  color: #e2e8f0;
+  font-size: 13px;
+  color: var(--ui-foreground);
 }
 
 .burg-node-empty {
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--ui-muted-foreground);
 }
 
 .burg-node-actions {
@@ -180,18 +209,7 @@ function bindPicked() {
   margin-top: 8px;
 }
 
-.burg-editor-actions button {
-  padding: 6px 16px;
-  border: 1px solid #475569;
-  background: #334155;
-  color: #e2e8f0;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 12px;
-}
-
-.burg-editor-actions button.burg-save-btn {
-  background: #5b21b6;
-  border-color: #7c3aed;
+.burg-editor-actions .burg-save-btn {
+  border-color: var(--ui-primary);
 }
 </style>

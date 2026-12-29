@@ -187,7 +187,9 @@ def source_gates():
             fails.append('裸 ctx 判据的反向探针失效（它抓不到 `ctx.save()` / `ctx.strokeStyle =`）')
         if re.search(r'(^|[^.\w])ctx\.', _probe_good.replace('ctx.value', 'ctxV'), re.M):
             fails.append('裸 ctx 判据的**正向探针**失效（它把正确的 `ctx.value` 用法判成裸 ctx 了）')
-        if 'ctx.value.' not in body:
+        # 2026-12-23 起绘制体搬到 scenario/layers/autoRivers.js（`drawAutoRiversLayer`）——
+        # 锚点跟着搬：渲染块必须把**解包后的** `ctx.value` 传进去（传裸 `ctx` 就是 ref 不是 context）。
+        if 'drawAutoRiversLayer(ctx.value' not in body and 'ctx.value.' not in body:
             fails.append('自动河流渲染块没有使用 ctx.value（判据锚点失效）')
         # 🔴 第二个 bug（同一天、同一段）：河流是 `{points, flow}` 对象，不是点数组 ——
         #    写成 `river[0].x` 会首帧抛 `Cannot read properties of undefined (reading 'x')`。
@@ -234,7 +236,9 @@ def source_gates():
         fails.append('🔴 自动河的段没有裁到海岸线（`clipSegmentToLand`）—— “过度延伸到海洋”会复发')
     if 'function clipSegmentToLand' not in cl:
         fails.append('utils/coastline.js 缺 clipSegmentToLand（段裁剪实现）')
-    if 'maxFlow: autoRiverMaxFlow' not in sc:
+    # 2026-12-23 起画河网在 scenario/layers/autoRivers.js 里（drawAutoRiversLayer）：
+    # 上界必须从组件（autoRiverMaxFlow.value）经 `segMax` 传进去，层里再当 `maxFlow` 用。
+    if 'segMax: autoRiverMaxFlow.value' not in sc or 'maxFlow: a.segMax' not in sc:
         fails.append('🔴 画河网时没有传 `segMaxFlow` —— 线宽退回绝对口径，'
                      '这份地形上只有 1.4 倍变化（用户实测：“并没有越往下游越宽”）')
 

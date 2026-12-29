@@ -108,17 +108,17 @@
     </div>
     <!-- 沉浸模式细顶条（2026-10-17 P0）：默认态下不渲染；只留 返回 / 剧本名 / 年份 / 小地图 / 退出 -->
     <div v-if="immersive" class="immersive-bar" data-testid="immersive-bar">
-      <button class="imb-btn" @click="onBackClick">{{ basemapEditMode ? '← 日常视图' : '← 退出剧本' }}</button>
+      <Button variant="ghost" class="imb-btn" @click="onBackClick">{{ basemapEditMode ? '← 日常视图' : '← 退出剧本' }}</Button>
       <!-- 换剧本（P0-1）：沉浸态左侧剧本列表是隐藏的，没有这个按钮就只能先退出沉浸再换 -->
-      <button class="imb-btn" data-testid="imb-picker" title="回到剧本选择（卡片墙）"
-              @click="$emit('picker')">换剧本</button>
+      <Button variant="ghost" class="imb-btn" data-testid="imb-picker" title="回到剧本选择（卡片墙）"
+              @click="$emit('picker')">换剧本</Button>
       <span class="imb-title">{{ selectedScenario?.name || '历史剧本' }}</span>
       <span class="imb-year" data-testid="imb-year">{{ tlDate?.y ?? '—' }} 年</span>
       <span class="imb-spacer"></span>
-      <button class="imb-btn" data-testid="imb-minimap" :title="showMinimap ? '隐藏小地图' : '显示小地图'"
-              @click="toggleMinimap">{{ showMinimap ? '小地图 ✓' : '小地图' }}</button>
-      <button class="imb-btn" data-testid="imb-exit" title="退出沉浸模式（Ctrl+I）"
-              @click="immersive = false">退出沉浸 (Ctrl+I)</button>
+      <Button variant="ghost" class="imb-btn" data-testid="imb-minimap" :title="showMinimap ? '隐藏小地图' : '显示小地图'"
+              @click="toggleMinimap">{{ showMinimap ? '小地图 ✓' : '小地图' }}</Button>
+      <Button variant="ghost" class="imb-btn" data-testid="imb-exit" title="退出沉浸模式（Ctrl+I）"
+              @click="immersive = false">退出沉浸 (Ctrl+I)</Button>
     </div>
     <!-- 顶栏：工具 + 模式切换 -->
     <div class="scenario-toolbar" :class="{ dim: capsuleDim }" @mousemove="pokeCapsule">
@@ -135,7 +135,7 @@
            ⚠️ 开关**不能放主行**：主行的可见控件数由 `test_65` / `test_97` 硬守 ≤6
            （放进去实测 7 个、两条用例同时红）。 -->
       <div class="toolbar-modes" data-testid="toolbar-modes">
-        <button
+        <Button variant="ghost"
           class="basemap-edit-toggle"
           data-testid="basemap-edit-toggle"
           :class="{ active: basemapEditMode }"
@@ -143,7 +143,7 @@
             ? '底图编辑模式（已开）— 这一行是**画地理**（地形/河流/道路/文化…）；关掉它回到日常剧本编辑（省份/归属/剧本）'
             : '底图编辑模式（关）— 点开：地形 / 河流 / 道路 / 地貌 / 地名 / 文化 / 宗教 等**底图与地理**工具集中在这里，与日常的省份/归属编辑分开'"
           @click="toggleBasemapEditMode()"
-        ><Icon name="mountain" :size="13"/>底图编辑{{ basemapEditMode ? ' ✓' : '' }}</button>
+        ><Icon name="mountain" :size="13"/>底图编辑{{ basemapEditMode ? ' ✓' : '' }}</Button>
         <!-- 2026-12-09（用户第三条：“政治档与地形档……不能同时出现、不见彼此，但**随时可以切换**”）：
              切换成本本身就是需求，所以图层选择器从“更多 → 图层 · 着色”的卡片里**提到这一条**上，
              常驻可见。清单/名字的唯一来源是 `scenario/layerMode.js`（这里只渲染）。
@@ -161,7 +161,7 @@
         <span class="mode-hint" data-testid="mode-hint">{{ basemapEditMode
           ? '底图 / 地理编辑中（省份与归属仍可用，但没有混在这一行）'
           : '日常剧本编辑（省份 / 归属 / 剧本）' }}</span>
-        <button class="minimap-toggle" data-testid="toolbar-minimap" :class="{ active: showMinimap }" :title="showMinimap ? '隐藏右下角小地图（挡地图时点这里）' : '显示右下角小地图（默认关）'" @click="toggleMinimap()"><Icon name="map" :size="13"/>小地图{{ showMinimap ? ' ✓' : '' }}</button>
+        <Button variant="ghost" class="minimap-toggle" data-testid="toolbar-minimap" :class="{ active: showMinimap }" :title="showMinimap ? '隐藏右下角小地图（挡地图时点这里）' : '显示右下角小地图（默认关）'" @click="toggleMinimap()"><Icon name="map" :size="13"/>小地图{{ showMinimap ? ' ✓' : '' }}</Button>
       </div>
 
       <!-- 底图编辑模式的**地理行**（2026-10-18 第十七修）：只在模式开着时出现。
@@ -202,52 +202,52 @@
         <label class="row-label">省份：</label>
         <!-- 日常模式里原本没有“画省份”（它只在底图编辑的主行出现）→ 空底图上无从下手。
              这个入口点一下 = 自动进“底图编辑”+ 选好画省份（`setTool` 的门在 2681 行）。 -->
-        <button
+        <Button variant="ghost"
           v-if="!basemapEditMode"
           data-testid="province-draw-entry"
           title="画省份 · 自由绘制 (B) — 会先进入“底图编辑”；按住左键绕一圈，松手成省"
           @click="startDrawingProvince()"
-        ><Icon name="pencil" :size="15"/>画省份</button>
+        ><Icon name="pencil" :size="15"/>画省份</Button>
         <!-- 2026-10-22：空底图上"想随便涂一块地"的人不该被要求先画一个闭合圈 ——
              笔刷建省 = 像画图一样抹（同一入口也会打开底图编辑）。 -->
-        <button
+        <Button variant="ghost"
           v-if="!basemapEditMode"
           data-testid="province-paint-entry"
           title="笔刷建省 (Shift+B) — 会先进入“底图编辑”；按住左键像涂色一样抹，松手就是一块省（不用闭合）"
           @click="startPaintingProvince()"
-        ><Icon name="brush" :size="15"/>笔刷建省</button>
+        ><Icon name="brush" :size="15"/>笔刷建省</Button>
         <!-- 2026-10-20：这里原先还有第二个“涂归属”，点了却是**改省界几何**（把地并进某个省）。
              两个同名按钮两种语义 = 用户实测“好像在生造省份”的直接来源。
              现在这个几何笔刷只出现在“底图编辑”行、并改名“改省界”。 -->
-        <button
+        <Button variant="ghost"
           :class="{ active: tool === 'provinceLasso' }"
           @click="setTool('provinceLasso')"
           title="自由轮廓 (L) — 按住画一圈，圈内所有格整批划归（不用描点）"
-        ><Icon name="pen-tool" :size="15"/>圈选</button>
-        <button
+        ><Icon name="pen-tool" :size="15"/>圈选</Button>
+        <Button variant="ghost"
           :class="{ active: tool === 'provinceFill' }"
           @click="setTool('provinceFill')"
           title="点击填充 (O) — 点一下把所在封闭区域整块划归；有面积闸门（超过全图 25% 直接拒绝，避免一下填满整块大陆/海洋）"
-        ><Icon name="droplet" :size="15"/>点填</button>
+        ><Icon name="droplet" :size="15"/>点填</Button>
         <!-- 🔴 切四五百块省份的两条正路（2026-10-11）：单选一刀一次只切一块，切 400 块要 400 次精确点击 -->
-        <button
+        <Button variant="ghost"
           :class="{ active: tool === 'polySplit' }"
           @click="setTool('polySplit')"
           title="折线切割 (D) — 逐点画一条折线，双击或 Enter 沿它把省份切成两块（可以沿着海岸/山脊走）；两端可落在省外，会自动延长；Shift = 换哪一半保留原省份身份"
-        ><Icon name="route" :size="15"/>折线切分</button>
-        <button
+        ><Icon name="route" :size="15"/>折线切分</Button>
+        <Button variant="ghost"
           :class="{ active: tool === 'voronoi' }"
           @click="setTool('voronoi')"
           title="批量铺底 (A) — 在陆地范围内播 N 个点，一次性按 Voronoi 切成 N 块省份：共边无缝、不动海岸线、归属与易主记录自动继承给新块、一整批 = 一条撤销"
-        ><Icon name="grid" :size="15"/>批量铺底</button>
+        ><Icon name="grid" :size="15"/>批量铺底</Button>
         <!-- E（2026-10-11）：用户要的"线跟着笔走、相邻省自动重算" ——
              手势与“画省份”相同（按住拖一圈），但做的是**改已有边界**而不是新建省。 -->
-        <button
+        <Button variant="ghost"
           :class="{ active: tool === 'outline' }"
           data-testid="province-outline-btn"
           @click="setTool('outline')"
           title="描轮廓 (Y) — 按住贴着要改的那条边界拖一圈、松手：笔迹**围住的那块地**改判给**贴着描的那个邻省**，被碰到的邻省**自动重算边界**（共边无缝、不压叠）；未碰到的边界一个点都不动（海岸线保住）；一笔 = 一条撤销。想让它归原主（只修形状）就关掉下面那个勾"
-        ><Icon name="pen-tool" :size="15"/>描轮廓</button>
+        ><Icon name="pen-tool" :size="15"/>描轮廓</Button>
       <!-- ═══ 描轮廓（E）：区域 = 笔迹围出的那块；默认**改判给贴得最紧的邻省** ═══ -->
       <!-- 六个“跟着当前工具出现”的设置组（2026-11-07 拆分第 8 步）：各自搬进
            `scenario/panels/toolbar/settings/` 下的各个 .vue。
@@ -555,21 +555,21 @@
     <div v-if="hasMultiSelection" class="province-batch-bar" data-testid="province-batch-bar">
       <span class="pbb-count" data-testid="pbb-count">已选 <b>{{ selectedProvinceIds.length }}</b> 省</span>
       <span class="pbb-sep"></span>
-      <button class="pbb-primary" data-testid="pbb-assign"
+      <Button variant="ghost" class="pbb-primary" data-testid="pbb-assign"
               :disabled="store.isReadOnly || !selectedPolity"
               :title="store.isReadOnly ? (store.readOnlyReason || '只读：未打开项目')
                 : (selectedPolity ? `把这 ${selectedProvinceIds.length} 个省一次指派给“${selectedPolity.name}”（一条撤销）`
                   : '先在上面的色板里选一个势力，再点这里批量指派')"
-              @click="onBatchAssign">指派给{{ selectedPolity ? `“${selectedPolity.name}”` : '…' }}</button>
-      <button class="pbb-btn" data-testid="pbb-clear"
+              @click="onBatchAssign">指派给{{ selectedPolity ? `“${selectedPolity.name}”` : '…' }}</Button>
+      <Button variant="ghost" class="pbb-btn" data-testid="pbb-clear"
               :disabled="store.isReadOnly"
               :title="store.isReadOnly ? (store.readOnlyReason || '只读：未打开项目') : '把这些省的势力归属清空（一条撤销）'"
-              @click="onBatchClear">清除归属</button>
-      <button class="pbb-btn" data-testid="pbb-select-land"
+              @click="onBatchClear">清除归属</Button>
+      <Button variant="ghost" class="pbb-btn" data-testid="pbb-select-land"
               title="选中当前底图的全部陆地省（海域不参与势力归属，不会入选）"
-              @click="onSelectAllLand">全选陆地省</button>
-      <button class="pbb-btn" data-testid="pbb-cancel" title="取消多选（Esc 同效）"
-              @click="clearProvinceSelection">取消选择</button>
+              @click="onSelectAllLand">全选陆地省</Button>
+      <Button variant="ghost" class="pbb-btn" data-testid="pbb-cancel" title="取消多选（Esc 同效）"
+              @click="clearProvinceSelection">取消选择</Button>
       <span class="pbb-hint">Ctrl/⌘ 点击省份可加选/减选；普通点击回到单选</span>
     </div>
 
@@ -598,19 +598,19 @@
       <!-- 外交表快速入口（N3a-2）：剧本模式 + 已选剧本时常驻在势力色板这一行。
            与“更多 → 外交”是同一个面板的两条路（能力一份实现、入口可以有两个 —— 与“剧本管理”同款）；
            这里点开就是"选甲 / 选乙"两步，不用先展开“更多”。 -->
-      <button
+      <Button variant="ghost"
         class="polity-add diplomacy-quick"
         data-testid="diplomacy-open-palette"
         :class="{ active: diplomacyOpen }"
         title="外交 —— 查“某年 A 与 B 什么关系”：关系 / 该年生效事件 / 为什么 + 势力关系矩阵；也可以补录一条"
         @click="diplomacyOpen = !diplomacyOpen"
-      ><Icon name="flag" :size="13"/> 外交</button>
+      ><Icon name="flag" :size="13"/> 外交</Button>
       <!-- 新建势力（2026-10-01）：此前 polities **只能由 Azgaar .map 导入带进来** ——
            自建底图 + 自建剧本 = 势力功能整块不可用（色板空、油漆桶点了没反应）。
            现在＋按钮新建（走 store.addPolity = 一条 undo），选中后可改名/简称/配色/删除。 -->
-      <button class="polity-add" data-testid="add-polity" :disabled="store.isReadOnly"
+      <Button variant="ghost" class="polity-add" data-testid="add-polity" :disabled="store.isReadOnly"
               :title="store.isReadOnly ? (store.readOnlyReason || '只读：未打开项目') : '新建一个势力（自定义名称与配色，可撤销）'"
-              @click="onAddPolity"><Icon name="plus" :size="13"/> 势力</button>
+              @click="onAddPolity"><Icon name="plus" :size="13"/> 势力</Button>
       <!-- A8：选中势力后可改“显示名称 / 简称”—— .map 带来的是 FMG 国名，用户要换成自己世界的叫法。
            简称只在缩小档使用（放大档与中档都用全名），留空即回落全名。 -->
       <div v-if="selectedPolity" class="polity-editor" data-testid="polity-editor">
@@ -628,9 +628,9 @@
                  title="势力配色（地图填充、色板、导出图例三处同源）"
                  @change="onPolityColorChange" />
         </label>
-        <button class="polity-del" data-testid="polity-delete" :disabled="store.isReadOnly"
+        <Button variant="ghost" class="polity-del" data-testid="polity-delete" :disabled="store.isReadOnly"
                 :title="store.isReadOnly ? (store.readOnlyReason || '只读：未打开项目') : '删除该势力（连带清掉它占着的省份归属，可撤销）'"
-                @click="onDeletePolity">删除势力</button>
+                @click="onDeletePolity">删除势力</Button>
         <span class="polity-editor-hint" title="地图标注随缩放自动改档（放大省名 / 中档势力名 / 缩小简称）">
           标注档位：{{ { province: '省名', polity: '势力名', abbr: '简称' }[polityLabelTierNow] }}
         </span>
@@ -655,9 +655,9 @@
           <div class="busy-title">正在切分省份…</div>
           <div class="busy-sub" data-testid="busy-progress">{{ batchStatus || '准备中' }}</div>
           <div class="busy-hint">期间画布不响应是正常的（正在算几何）；不想等就点“取消”，省份与归属都不会改动。</div>
-          <button class="busy-cancel" @click="cancelBatchSubdivide()" data-testid="busy-cancel">
+          <Button variant="ghost" class="busy-cancel" @click="cancelBatchSubdivide()" data-testid="busy-cancel">
             <Icon name="x" :size="13"/> 取消切分
-          </button>
+          </Button>
         </div>
       </div>
       <div v-if="firstFrameBusy" class="scenario-firstframe-status" data-testid="scenario-firstframe-loading" role="status" aria-live="polite"><span class="ffs-spin" aria-hidden="true"></span>正在绘制地图…</div>
@@ -682,14 +682,14 @@
           </p>
           <!-- 🔴 这里必须有**按钮**，不能只写"用上方“+”"（P0-3；交接文档 §2.2“.map 导入入口不可达”）。 -->
           <div class="eh-actions">
-            <button class="eh-btn primary" data-testid="empty-import-map"
+            <Button variant="ghost" class="eh-btn primary" data-testid="empty-import-map"
                     :disabled="store.isReadOnly"
                     title="选一份 .map 地图文件（Azgaar 这类软件导出的）：带进省份多边形、高度图、河流、城镇"
-                    @click="triggerMapImport()">导入 .map 底图</button>
-            <button class="eh-btn" data-testid="empty-new-basemap"
+                    @click="triggerMapImport()">导入 .map 底图</Button>
+            <Button variant="ghost" class="eh-btn" data-testid="empty-new-basemap"
                     :disabled="store.isReadOnly"
                     title="新建一张空白底图，直接用绘制/笔刷工具画（之后也能再导入 .map 补数据）"
-                    @click="createEmptyBaseMapFromHint()">新建空底图，自己画</button>
+                    @click="createEmptyBaseMapFromHint()">新建空底图，自己画</Button>
           </div>
         </template>
       </div>
@@ -697,8 +697,8 @@
       <!-- 有底图、但一个省都没有：把“第一笔怎么落”摆在画布中央（2026-10-22 用户实测：“可以建空底图了，但是不知道怎么写”） -->
       <div v-if="baseMap && provinceCount === 0 && tool === 'select' && !emptyHintDismissed && !batchBusy && !renderPaused"
            class="empty-province-hint" data-testid="empty-province-hint">
-        <button class="eph-close" data-testid="empty-province-dismiss" title="先不看这张提示（随时可用左上“底图编辑”回来）"
-                @click="emptyHintDismissed = true">×</button>
+        <Button variant="ghost" class="eph-close" data-testid="empty-province-dismiss" title="先不看这张提示（随时可用左上“底图编辑”回来）"
+                @click="emptyHintDismissed = true">×</Button>
         <template v-if="store.isReadOnly">
           <p class="eph-title">只读：不能画省份</p>
           <p class="eph-note">{{ store.readOnlyReason }}（先到“项目”面板新建 / 打开一个项目）</p>
@@ -710,9 +710,9 @@
             <li>在画布上<b>按住左键，绕一圈</b>画一个闭合形状</li>
             <li><b>松手</b> → 这块就是一个省（右侧可改名）</li>
           </ol>
-          <button class="eph-btn" data-testid="empty-province-start" @click="startDrawingProvince()">开始画省份</button>
+          <Button variant="ghost" class="eph-btn" data-testid="empty-province-start" @click="startDrawingProvince()">开始画省份</Button>
           <!-- 2026-10-22：会画图的人不一定会"绕一圈"——给他一支笔。 -->
-          <button class="eph-btn" data-testid="empty-province-brush" @click="startPaintingProvince()">像画图一样涂一块（笔刷建省）</button>
+          <Button variant="ghost" class="eph-btn" data-testid="empty-province-brush" @click="startPaintingProvince()">像画图一样涂一块（笔刷建省）</Button>
           <p class="eph-note">
             画歪了 Ctrl+Z；没围成圈的一笔会被拒绝（不会造怪形状）。第二个省贴着第一个的边走会自动吸住。
             <br />“笔刷建省”不用闭合：按住左键像涂色一样抹，松手抹过的范围就是一个省。
@@ -735,8 +735,8 @@
           若立刻又暂停，请把上面的错误原文复制反馈（右键可复制）。
         </div>
         <div class="rp-actions">
-          <button class="rp-btn primary" @click="resumeRender()" data-testid="render-paused-resume">继续渲染</button>
-          <button class="rp-btn" @click="copyRenderError()" data-testid="render-paused-copy">复制错误</button>
+          <Button variant="ghost" class="rp-btn primary" @click="resumeRender()" data-testid="render-paused-resume">继续渲染</Button>
+          <Button variant="ghost" class="rp-btn" @click="copyRenderError()" data-testid="render-paused-copy">复制错误</Button>
         </div>
       </div>
 
@@ -767,7 +767,7 @@
       <!-- 渲染护栏：连续异常暂停渲染后必须可见 + 可恢复 -->
       <span v-if="renderPaused" class="render-guard" data-testid="render-guard">
         <Icon name="alert-triangle" :size="13"/> 渲染已暂停：{{ renderError }}
-        <button class="rg-btn" @click="resumeRender">继续渲染</button>
+        <Button variant="ghost" class="rg-btn" @click="resumeRender">继续渲染</Button>
       </span>
       <span>缩放: {{ (cameraScale * 100).toFixed(0) }}%</span>
       <!-- 2026-12-09（用户：“EU4 有几十套图层……随时可以切换”）：切换成本本身就是需求 ——
@@ -995,6 +995,7 @@
 
 <script setup>
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { ref, onMounted, onUnmounted, watch, computed, toRaw, nextTick, unref, defineAsyncComponent } from 'vue';
 
 /**
@@ -4372,11 +4373,6 @@ function* renderFrameSteps(progressive, job) {
   // 底图河流（含生成河 `river_gen_*`）必须受“河流”开关管（2026-11-04 第二十修）：
   // 原来这一行没有任何门控，于是取消“河流”勾选后河还在画布上（`--probe-capture` 的
   // `flag-off` 探针实测画布指纹一位没变）——嘴上说关了、实际没关。
-  // 选中河流的高亮（2026-10-17 暮雨实测“缺乏视觉提示……只能通过工具栏突然往下挤”）：
-  // 选中的河画两遍 —— 外层宽半透明光晕 + 内层亮芯，任何底色上都一眼可辨（EU4 选中单位的光圈语义）。
-  if (!strokeBaseBuilding && showRiverBase.value) profRun(prof, 'draw.selectedRiver', () => drawSelectedRiverHighlightLayer(ctx.value, frameView));
-  if (progressive) yield 'selectedRiver';
-
   // v2 自动河（历史口径与踩坑见 docs/agents-archive/map-river-terrain.md；实现搬到 scenario/layers/autoRivers.js）：
   //   河网段优先（树枝状）；按汇流量升序画；代表路径是“命名/分级”对象。
   //   `ctx` 是 ref，函数体里一律 `.value`（守卫 test_vue_ref_unwrap.js）。
@@ -4408,6 +4404,10 @@ function* renderFrameSteps(progressive, job) {
   }
   if (progressive) yield 'polityBorders';
   if ((!blitted || crispOverlay) && showRiverBase.value) yield* riverPathSteps(ctx.value, frameView, prof, progressive);
+  // 选中河流的高亮（2026-10-17）：画在 riverPaths **之后**（12-19 d526e2b 把河层挪到国界之上后，
+  // 原位置在放大时会被河身盖住 —— test_119 f 4x）；外层宽半透明光晕 + 内层亮芯。
+  if (!strokeBaseBuilding && showRiverBase.value) profRun(prof, 'draw.selectedRiver', () => drawSelectedRiverHighlightLayer(ctx.value, frameView));
+  if (progressive) yield 'selectedRiver';
   // 选中/多选/合并目标必须压在国界材质**之上**（2026-12-13 用户：高亮在国界线位置被隐藏、轮廓断开）；
   // 也不能进基帧：每次选中重建基帧会连带 2× 材质/首贴重算，体感“点一下就卡五秒”。
   if (!strokeBaseBuilding && showBorders.value) profRun(prof, 'draw.provinceSelection', () => drawProvinceSelectionLayer(ctx.value, frameView));

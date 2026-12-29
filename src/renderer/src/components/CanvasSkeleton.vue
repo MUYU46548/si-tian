@@ -21,29 +21,29 @@
   align-items: center;
   justify-content: center;
   gap: 14px;
-  background: var(--map-bg, #0c1020);
+  background: var(--ui-background);
   pointer-events: all;
 }
 .skeleton-grid {
   position: absolute;
   inset: 0;
   background-image:
-    linear-gradient(rgba(120, 150, 190, 0.08) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(120, 150, 190, 0.08) 1px, transparent 1px);
+    linear-gradient(var(--ui-border-soft) 1px, transparent 1px),
+    linear-gradient(90deg, var(--ui-border-soft) 1px, transparent 1px);
   background-size: 48px 48px;
   animation: skeleton-pulse 1.4s ease-in-out infinite;
 }
 .skeleton-spinner {
   width: 34px;
   height: 34px;
-  border: 3px solid rgba(120, 160, 220, 0.25);
-  border-top-color: var(--accent, #58a6ff);
+  border: 3px solid var(--ui-border);
+  border-top-color: var(--ui-primary);
   border-radius: 50%;
   animation: skeleton-spin 0.9s linear infinite;
 }
 .skeleton-text {
-  font-size: 12.5px;
-  color: var(--text-tertiary, #8b949e);
+  font-size: 13px;
+  color: var(--ui-muted-foreground);
   letter-spacing: 0.05em;
 }
 @keyframes skeleton-spin {

@@ -20,8 +20,8 @@
           </div>
         </div>
         <div class="update-actions">
-          <button class="btn-secondary" @click="dismiss">稍后更新</button>
-          <button class="btn-primary" @click="startDownload">立即下载</button>
+          <Button variant="outline" size="sm" @click="dismiss">稍后更新</Button>
+          <Button variant="default" size="sm" @click="startDownload">立即下载</Button>
         </div>
       </template>
 
@@ -54,8 +54,8 @@
           <p>v{{ newVersion }} 已下载完成。退出应用后将自动安装。</p>
         </div>
         <div class="update-actions">
-          <button class="btn-secondary" @click="dismiss">稍后安装</button>
-          <button class="btn-primary" @click="installUpdate">退出并安装</button>
+          <Button variant="outline" size="sm" @click="dismiss">稍后安装</Button>
+          <Button variant="default" size="sm" @click="installUpdate">退出并安装</Button>
         </div>
       </template>
 
@@ -69,7 +69,7 @@
           <p>当前版本 v{{ currentVersion }} 为最新版本。</p>
         </div>
         <div class="update-actions">
-          <button class="btn-primary" @click="dismiss">确定</button>
+          <Button variant="default" size="sm" @click="dismiss">确定</Button>
         </div>
       </template>
 
@@ -84,8 +84,8 @@
           <p class="error-hint">请检查网络连接后重试，或访问 GitHub Release 手动下载。</p>
         </div>
         <div class="update-actions">
-          <button class="btn-secondary" @click="dismiss">关闭</button>
-          <button class="btn-primary" @click="retryCheck">重试</button>
+          <Button variant="outline" size="sm" @click="dismiss">关闭</Button>
+          <Button variant="default" size="sm" @click="retryCheck">重试</Button>
         </div>
       </template>
 
@@ -102,6 +102,7 @@
 
 <script setup>
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { ref, reactive, onMounted, onUnmounted } from 'vue';
 
 const visible = ref(false);
@@ -237,20 +238,20 @@ defineExpose({ checkForUpdates, show, dismiss });
 .update-notification-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--ui-overlay);
   backdrop-filter: blur(4px);
 }
 
 .update-notification-card {
   position: relative;
-  background: var(--card-bg, #fff);
-  color: var(--card-fg, #1a1a2e);
-  border-radius: 16px;
+  background: var(--ui-card);
+  color: var(--ui-card-foreground);
+  border-radius: var(--radius-lg);
   padding: 24px;
   min-width: 360px;
   max-width: 480px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
-  border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--ui-border);
 }
 
 .update-header {
@@ -262,12 +263,14 @@ defineExpose({ checkForUpdates, show, dismiss });
 
 .update-header h3 {
   margin: 0;
-  font-size: 18px;
+  font-size: 20px;
+  color: var(--ui-foreground);
+  font-family: var(--ui-font-serif);
   font-weight: 600;
 }
 
 .update-icon {
-  font-size: 24px;
+  color: var(--ui-primary);
   line-height: 1;
 }
 
@@ -288,24 +291,25 @@ defineExpose({ checkForUpdates, show, dismiss });
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 16px;
+  font-size: 15px;
+  color: var(--ui-foreground);
   margin: 0 0 12px;
 }
 
 .current-version {
-  color: var(--muted-foreground, #666);
+  color: var(--ui-muted-foreground);
   text-decoration: line-through;
 }
 
 .arrow {
-  color: var(--accent, #9b8fc4);
+  color: var(--ui-primary);
   font-weight: 600;
 }
 
 .new-version {
-  color: var(--accent, #9b8fc4);
+  color: var(--ui-primary);
   font-weight: 700;
-  font-size: 18px;
+  font-size: 15px;
 }
 
 .update-notes {
@@ -315,14 +319,16 @@ defineExpose({ checkForUpdates, show, dismiss });
 .update-notes h4 {
   margin: 0 0 8px;
   font-size: 13px;
-  color: var(--muted-foreground, #666);
+  color: var(--ui-muted-foreground);
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
 
 .notes-content {
-  background: var(--code-bg, #f5f5f5);
-  border-radius: 8px;
+  background: var(--ui-field);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--radius-md);
   padding: 12px;
   font-size: 13px;
   line-height: 1.5;
@@ -333,7 +339,7 @@ defineExpose({ checkForUpdates, show, dismiss });
 
 .progress-bar {
   height: 8px;
-  background: var(--code-bg, #eee);
+  background: var(--ui-muted);
   border-radius: 4px;
   overflow: hidden;
   margin-bottom: 12px;
@@ -341,31 +347,31 @@ defineExpose({ checkForUpdates, show, dismiss });
 
 .progress-fill {
   height: 100%;
-  background: var(--accent, #9b8fc4);
+  background: var(--ui-primary);
   border-radius: 4px;
   transition: width 0.3s ease;
 }
 
 .progress-text {
-  font-size: 14px;
-  color: var(--muted-foreground, #666);
+  font-size: 13px;
+  color: var(--ui-muted-foreground);
   margin: 0 0 4px;
 }
 
 .progress-size {
   font-size: 12px;
-  color: var(--muted-foreground, #999);
+  color: var(--ui-muted-foreground);
   margin: 0;
 }
 
 .error-text {
-  color: var(--error, #e74c3c);
+  color: var(--ui-destructive);
   margin: 0 0 8px;
 }
 
 .error-hint {
   font-size: 13px;
-  color: var(--muted-foreground, #666);
+  color: var(--ui-muted-foreground);
   margin: 0;
 }
 
@@ -373,35 +379,5 @@ defineExpose({ checkForUpdates, show, dismiss });
   display: flex;
   gap: 12px;
   justify-content: flex-end;
-}
-
-.btn-primary,
-.btn-secondary {
-  padding: 8px 20px;
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  border: none;
-  transition: all 0.2s;
-}
-
-.btn-primary {
-  background: var(--accent, #9b8fc4);
-  color: #fff;
-}
-
-.btn-primary:hover {
-  background: var(--accent-hover, #8a7eb3);
-}
-
-.btn-secondary {
-  background: transparent;
-  color: var(--muted-foreground, #666);
-  border: 1px solid var(--border, #ddd);
-}
-
-.btn-secondary:hover {
-  background: var(--code-bg, #f5f5f5);
 }
 </style>

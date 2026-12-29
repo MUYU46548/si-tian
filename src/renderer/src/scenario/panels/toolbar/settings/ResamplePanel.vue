@@ -30,17 +30,17 @@
         <option :value="2">半径 2 格</option>
         <option :value="3">半径 3 格</option>
       </select>
-      <button class="rp-btn" data-testid="smooth-apply" @click="$emit('smooth')">平滑地形</button>
+      <Button variant="ghost" class="rp-btn" data-testid="smooth-apply" @click="$emit('smooth')">平滑地形</Button>
       <span class="rp-hint">平滑只改高度；气候/群系要另点“重算派生图层”</span>
     </div>
     <div class="rp-actions">
-      <button
+      <Button variant="ghost"
         class="rp-btn primary"
         data-testid="resample-apply"
         :disabled="!preview.ok"
         @click="$emit('apply')"
-      >应用分辨率</button>
-      <button class="rp-btn" @click="$emit('close')">取消</button>
+      >应用分辨率</Button>
+      <Button variant="ghost" class="rp-btn" @click="$emit('close')">取消</Button>
     </div>
     <div class="rp-note">
       ⚠️ 实测口径：放大**不会**让河变长（同一片地形被更细地走一遍而已）。
@@ -51,6 +51,7 @@
 </template>
 
 <script setup>
+import { Button } from '../../../../components/ui/button';
 defineProps({
   /** `{ ok, level, message, srcCells, dstCells }`（父组件算好的预演结果） */
   preview: { type: Object, required: true },

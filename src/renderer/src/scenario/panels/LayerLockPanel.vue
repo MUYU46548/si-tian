@@ -5,23 +5,29 @@
        所以连同它那 70 行样式一起搬出来，样式跟着组件走（scoped），不再挤在 scenario-map.css。
 
        对外只三样：`open`（显隐）/ `layers`（{ id: { label, locked } }）/ 两个事件。
-       父组件仍持有状态与写口（`toggleLayerLock` 走 store 的那条路），这里不碰数据。 -->
+       父组件仍持有状态与写口（`toggleLayerLock` 走 store 的那条路），这里不碰数据。
+
+       2026-12-27 按 showroom 样板房迁移（S-02 / S-12）：黄铜竖线 + 宋体 20px 标题、
+       基座 Button、token 色板、字号 12/13/20；事件 / testid / 结构不动。 -->
   <div v-if="open" class="layer-lock-panel" data-testid="layer-lock-panel">
     <div class="layer-lock-header">
-      <span>图层锁定</span>
-      <button class="layer-lock-close" title="关闭图层锁定面板" @click="$emit('close')">×</button>
+      <span class="layer-lock-rule" aria-hidden="true"></span>
+      <span class="layer-lock-title">图层锁定</span>
+      <Button variant="ghost" size="icon-sm" class="layer-lock-close" title="关闭图层锁定面板" @click="$emit('close')">×</Button>
     </div>
     <div class="layer-lock-list">
       <div v-for="(layer, id) in layers" :key="id" class="layer-lock-row">
         <span class="layer-lock-label">{{ layer.label }}</span>
-        <button
+        <Button
+          variant="ghost"
+          size="xs"
           class="layer-lock-btn"
           :class="{ locked: layer.locked }"
           :title="layer.locked ? '解锁图层' : '锁定图层（不可编辑）'"
           @click="$emit('toggle', id)"
         >
           <Icon :name="layer.locked ? 'lock' : 'unlock'" :size="13"/> {{ layer.locked ? '已锁定' : '锁定' }}
-        </button>
+        </Button>
       </div>
     </div>
   </div>
@@ -29,6 +35,7 @@
 
 <script setup>
 import Icon from '../../components/Icon.vue';
+import { Button } from '../../components/ui/button';
 
 defineProps({
   open: { type: Boolean, default: false },
@@ -42,36 +49,50 @@ defineEmits(['close', 'toggle']);
   position: absolute;
   top: 100px;
   right: 16px;
-  width: 200px;
-  background: #1e293b;
-  border: 1px solid #475569;
-  border-radius: 12px;
-  padding: 12px;
+  width: 240px;
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-xl);
+  padding: 16px;
   z-index: 100;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-lg);
+  color: var(--ui-card-foreground);
+  font-family: var(--ui-font-sans);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .layer-lock-header {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  gap: 8px;
   margin-bottom: 8px;
-  font-size: 13px;
+}
+
+.layer-lock-rule {
+  flex: none;
+  width: 2px;
+  height: 28px;
+  border-radius: 1px;
+  background: var(--ui-primary);
+}
+
+.layer-lock-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--ui-font-serif);
+  font-size: 20px;
   font-weight: 600;
-  color: #e2e8f0;
+  line-height: 1.25;
+  letter-spacing: 0.04em;
+  color: var(--ui-foreground);
+  white-space: nowrap;
 }
 
 .layer-lock-close {
-  background: none;
-  border: none;
-  color: #94a3b8;
-  cursor: pointer;
-  padding: 4px;
-  font-size: 14px;
-  line-height: 1;
+  flex: none;
+  color: var(--ui-muted-foreground);
 }
-
-.layer-lock-close:hover { color: #e2e8f0; }
 
 .layer-lock-list {
   display: flex;
@@ -83,39 +104,31 @@ defineEmits(['close', 'toggle']);
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 4px 6px;
-  border-radius: 4px;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
 }
 
-.layer-lock-row:hover { background: #334155; }
+.layer-lock-row:hover { background: var(--ui-row-hover); }
 
 .layer-lock-label {
-  font-size: 12px;
-  color: #cbd5e1;
+  font-size: 13px;
+  color: var(--ui-foreground);
 }
 
 .layer-lock-btn {
-  background: none;
-  border: 1px solid #475569;
-  border-radius: 3px;
-  cursor: pointer;
-  padding: 1px 5px;
-  opacity: 0.75;
-  color: #94a3b8;
-  font-size: 11px;
-  line-height: 1.4;
+  color: var(--ui-muted-foreground);
   /* 2026-11-05：从纯锁图标改成“图标 + 锁定/已锁定”（纯图标只有 title，要悬停才知道）。 */
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   white-space: nowrap;
 }
 
-.layer-lock-btn:hover { opacity: 1; }
+.layer-lock-btn:hover { color: var(--ui-foreground); }
 
 .layer-lock-btn.locked {
-  opacity: 1;
-  color: #fbbf24;
-  border-color: #fbbf24;
+  color: var(--ui-warning);
+  border-color: var(--ui-warning);
 }
 </style>

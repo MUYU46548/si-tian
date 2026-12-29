@@ -34,4 +34,32 @@
 4. 参照真模块只借结构（文件头已写明借哪段、不借哪段）；颜色与控件用 `components/ui` 基座与 `tailwind.css` 的 `--ui-*` token 重搭，不 import 业务组件，不写硬编码 hex。
 5. 运行前提（文件头已写，不是新规矩）：`--ui-*` / `--radius-*` / `--shadow-*` 都在 `src/renderer/src/assets/tailwind.css` 的 `.theme-dark` / `.theme-light` 里，外层挂上其中一个 `.theme-*` 类即可继承；`Icon.vue` 在 `src/renderer/src/components/`，不在 `components/ui/`。
 
+## 并行施工边界（2026-12-27 用户拍板 · 问卷 `1227-基线重立与并行UI` B2=A）
+
+> 结论：**共享基座冻结单写者 + 模块各改各的文件**。主控会话 = 负责 UI 基座与守门的那一个；模块会话照本节做，不再动共享面。
+
+### 共享面（冻结，模块会话只读；改了必须回退）
+
+- `src/renderer/src/assets/tailwind.css`（含 `tailwind.config.js` 与 `assets/` 下其它基座样式）：`--ui-*` token 的唯一源。
+- `src/renderer/src/components/ui/**`：现有基座控件只有 Button / Input / Tabs / Dialog / Card；模块会话不自行扩控件。
+- `src/renderer/src/showroom/**`：本文件与四块样板 `.vue` 的文件头是标准；模块会话只读。
+- `src/renderer/src/App.vue`：共享壳。2026-12-29 起旧 `.theme-*` token 映射已退场（全站 120 .vue 改用 `--ui-*`），色源只剩 `assets/tailwind.css` 的 `--ui-*` 一套。
+- `scripts/tests/unit/test_ui_base_20261227.js`：u1–u7 守门；模块会话不改它，只跑下面的 `--scan`。
+- app 外壳：`TreeNavigation.vue`、`TreeItem.vue`、`SearchBar.vue`、`StatusBar.vue`。app 级面板（`ProjectPanel` / `GitSyncPanel` / `SettingsPanel` / `AboutPanel` / `GuidePanel` 等）不属任何模块，默认不碰；要迁先立卡写明认领人。
+
+### 模块会话怎么做
+
+1. 只改**自己卡上列明**的模块 `.vue` / `.css`（星系 / 行星 / 区域 / 城市 / 室内 / 世界选择…）；不顺手改别模块，不改共享面。
+2. 颜色用 `--ui-*` token，按钮走 `components/ui/button`，图标走 `Icon.vue`；不要 hex / rgb() / rgba() 颜色字面量，不要 9–11px 小字或 12·13·15·20 之外的正文字号，不要裸 `<button>`，不要旧主题变量（`--panel-*` / `--text-*` / `--accent` / `--btn-*` / `--input-*` / `--app-bg` / `--map-*` / `--space-*` / `--z-*` / `--panel-glass*`）。
+3. 自检（不改守门测试）：
+
+   ```bash
+   node scripts/tests/unit/test_ui_base_20261227.js --scan <你的文件或目录>...
+   ```
+
+   与 u6 是同一份规则（同一实现，不是另一套判据）；FAIL 会逐条列出文件与原因。
+4. 缺 token / 缺基座控件 / 想要新样板：停手，在自己的卡上写清“文件:行 + 需要什么 + 为什么”，交主控会话统一加并扩守门；不要自己改共享面。
+5. 验证交回：相关单测 / 相关 E2E / 同机位改前改后截图（用 `read_image` 亲看）。完成后由主控会话把本模块文件清单纳入 `test_ui_base_20261227.js` 默认扫描。
+6. 工作区纪律：多会话共用同一工作区，开工先 `git status`；不 `git add -A`、不 `git stash`、不 `git checkout -- .`；不碰别人未提交的文件；共享面当前含主控会话的未提交改动，不要回滚。
+
 盲抄试跑记录：`TRIAL_20261227.md`（截图存档在 `trials/`）。

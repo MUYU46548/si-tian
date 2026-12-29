@@ -17,9 +17,9 @@
         </div>
       </div>
       <div class="recovery-actions">
-        <button class="btn-discard" @click="discardBackup">丢弃备份</button>
-        <button class="btn-revert" @click="revertToLastSave">撤销全部未保存</button>
-        <button class="btn-recover" @click="recoverData">恢复数据</button>
+        <Button variant="outline" size="sm" class="btn-discard" @click="discardBackup">丢弃备份</Button>
+        <Button variant="secondary" size="sm" class="btn-revert" @click="revertToLastSave">撤销全部未保存</Button>
+        <Button variant="default" size="sm" class="btn-recover" @click="recoverData">恢复数据</Button>
       </div>
     </div>
   </div>
@@ -27,6 +27,7 @@
 
 <script setup>
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { ref, onMounted, onUnmounted } from 'vue';
 import { useGeodataStore } from '../store/geodata';
 
@@ -165,7 +166,7 @@ onUnmounted(() => {
 .recovery-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--ui-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -175,8 +176,9 @@ onUnmounted(() => {
 
 .recovery-panel {
   width: 400px;
-  background: var(--panel-bg);
-  border: 1px solid #f85149;
+  background: var(--ui-card);
+  color: var(--ui-card-foreground);
+  border: 1px solid var(--ui-destructive);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-lg);
   padding: 28px;
@@ -184,20 +186,22 @@ onUnmounted(() => {
 }
 
 .recovery-icon {
-  font-size: 48px;
+  display: flex;
+  justify-content: center;
   margin-bottom: 16px;
+  color: var(--ui-destructive);
 }
 
 .recovery-panel h3 {
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 600;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   margin: 0 0 8px;
 }
 
 .recovery-desc {
-  font-size: 12px;
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ui-muted-foreground);
   line-height: 1.5;
   margin: 0 0 20px;
 }
@@ -208,9 +212,9 @@ onUnmounted(() => {
   gap: 8px;
   margin-bottom: 24px;
   padding: 14px;
-  background: var(--btn-bg);
+  background: var(--ui-secondary);
   border-radius: var(--radius-md);
-  border: 1px solid var(--panel-border);
+  border: 1px solid var(--ui-border);
 }
 
 .info-item {
@@ -220,11 +224,11 @@ onUnmounted(() => {
 }
 
 .info-label {
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
 }
 
 .info-value {
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   font-weight: 500;
 }
 
@@ -232,35 +236,5 @@ onUnmounted(() => {
   display: flex;
   gap: 12px;
   justify-content: center;
-}
-
-.btn-recover {
-  padding: 10px 20px;
-  background: #238636;
-  border: 1px solid #2ea043;
-  border-radius: var(--radius-md);
-  color: #f0f6fc;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.btn-recover:hover {
-  background: #2ea043;
-}
-
-.btn-discard {
-  padding: 10px 20px;
-  background: var(--btn-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-md);
-  color: var(--text-tertiary);
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.btn-discard:hover {
-  background: var(--btn-bg-hover);
-  color: var(--text-primary);
 }
 </style>

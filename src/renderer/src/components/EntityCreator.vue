@@ -6,12 +6,12 @@
         <!-- 单个 / 批量 切换（B7，2026-09-24）：真实建世界观是“一次建一批”（粘 30 个城市名），
              逐个建 = 30 次操作 + 30 条 undo 记录。 -->
         <div class="ec-mode" role="tablist">
-          <button class="ec-mode-btn" :class="{ active: !batchMode }" role="tab"
-                  data-testid="ec-mode-single" @click="batchMode = false">单个</button>
-          <button class="ec-mode-btn" :class="{ active: batchMode }" role="tab"
-                  data-testid="ec-mode-batch" @click="batchMode = true">批量</button>
+          <Button variant="ghost" size="xs" class="ec-mode-btn" :class="{ active: !batchMode }" role="tab"
+                  data-testid="ec-mode-single" @click="batchMode = false">单个</Button>
+          <Button variant="ghost" size="xs" class="ec-mode-btn" :class="{ active: batchMode }" role="tab"
+                  data-testid="ec-mode-batch" @click="batchMode = true">批量</Button>
         </div>
-        <button class="ec-x" title="关闭" @click="$emit('close')">×</button>
+        <Button variant="ghost" size="icon-sm" class="ec-x" title="关闭" @click="$emit('close')">×</Button>
       </header>
 
       <div class="ec-body">
@@ -29,7 +29,7 @@
         </div>
 
         <!-- 批量模式：每行一个名称（B7） -->
-        <div v-else class="ec-field">
+        <div v-else class="ec-field ec-field-batch">
           <label>名称（每行一个）</label>
           <textarea
             ref="batchInput"
@@ -97,8 +97,8 @@
             </div>
           </div>
           <div class="ec-card-actions">
-            <button class="ec-btn primary" @click="gotoEdit">前往编辑</button>
-            <button class="ec-btn" @click="reset">再建一个</button>
+            <Button variant="default" size="xs" class="ec-btn" @click="gotoEdit">前往编辑</Button>
+            <Button variant="outline" size="xs" class="ec-btn" @click="reset">再建一个</Button>
           </div>
         </div>
 
@@ -113,7 +113,7 @@
             跳过 {{ batchResult.skipped.length }} 个：{{ batchResult.skipped.join('、') }}
           </div>
           <div class="ec-card-actions">
-            <button class="ec-btn" @click="resetBatch">再建一批</button>
+            <Button variant="outline" size="xs" class="ec-btn" @click="resetBatch">再建一批</Button>
           </div>
         </div>
         <div v-if="batchMode && batchError" class="ec-result err">{{ batchError }}</div>
@@ -121,11 +121,11 @@
 
       <footer class="ec-foot">
         <span class="ec-parent-hint">{{ parentHint }}</span>
-        <button class="ec-btn" @click="$emit('close')">关闭</button>
-        <button class="ec-btn" :disabled="!created" @click="reset">清空重填</button>
-        <button v-if="!batchMode" class="ec-btn primary" :disabled="!name.trim()" @click="create">创建</button>
-        <button v-else class="ec-btn primary" data-testid="ec-batch-create"
-                :disabled="!batchCount" @click="createBatch">批量创建{{ batchCount ? ` ${batchCount} 个` : '' }}</button>
+        <Button variant="outline" size="xs" class="ec-btn" @click="$emit('close')">关闭</Button>
+        <Button variant="outline" size="xs" class="ec-btn" :disabled="!created" @click="reset">清空重填</Button>
+        <Button v-if="!batchMode" variant="default" size="xs" class="ec-btn" :disabled="!name.trim()" @click="create">创建</Button>
+        <Button v-else variant="default" size="xs" class="ec-btn" data-testid="ec-batch-create"
+                :disabled="!batchCount" @click="createBatch">批量创建{{ batchCount ? ` ${batchCount} 个` : '' }}</Button>
       </footer>
     </div>
   </div>
@@ -141,6 +141,7 @@
 // 本组件只写 `projectStore`（项目实体），不碰 geodata：接线（Phase 2.4）由 geodata 侧完成。
 
 import { computed, nextTick, ref, watch } from 'vue';
+import { Button } from './ui/button';
 import { useProjectStore } from '../store/projectStore';
 import { LAYER_LABELS } from '../utils/projectSchema';
 
@@ -348,7 +349,7 @@ watch(() => props.open, (v) => {
 .ec-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(6, 10, 18, 0.55);
+  background: var(--ui-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -359,38 +360,34 @@ watch(() => props.open, (v) => {
   max-height: calc(100% - 80px);
   display: flex;
   flex-direction: column;
-  background: var(--planet-editor-bg, #111a26);
-  border: 1px solid var(--planet-editor-border, #24384f);
-  border-radius: 6px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  background: var(--ui-card);
+  color: var(--ui-card-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
 }
 .ec-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 9px 12px;
-  border-bottom: 1px solid var(--planet-editor-border, #24384f);
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--ui-border-soft);
 }
 .ec-title {
-  color: var(--planet-text, #d8e2ef);
-  font-size: 13px;
+  color: var(--ui-foreground);
+  font-family: var(--ui-font-serif);
+  font-size: 15px;
   font-weight: 600;
 }
 .ec-x {
-  background: none;
-  border: none;
-  color: var(--planet-text-secondary, #8fa3bb);
-  font-size: 16px;
-  cursor: pointer;
-  line-height: 1;
+  flex-shrink: 0;
 }
-.ec-x:hover { color: var(--planet-text, #d8e2ef); }
 .ec-body {
-  padding: 12px;
+  padding: 16px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 12px;
 }
 .ec-field {
   display: flex;
@@ -398,65 +395,70 @@ watch(() => props.open, (v) => {
   gap: 8px;
 }
 .ec-field > label {
-  width: 34px;
+  width: 40px;
   flex-shrink: 0;
-  color: var(--planet-text-secondary, #8fa3bb);
-  font-size: 11.5px;
+  color: var(--ui-muted-foreground);
+  font-size: 13px;
+}
+.ec-field-batch {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+.ec-field-batch > label {
+  width: 100%;
 }
 .ec-input {
   flex: 1;
   min-width: 0;
-  padding: 4px 7px;
-  font-size: 12px;
-  color: var(--planet-text, #d8e2ef);
-  background: var(--planet-btn-bg, #16222f);
-  border: 1px solid var(--planet-btn-border, #2b4059);
-  border-radius: var(--radius-sm, 4px);
+  padding: 6px 8px;
+  font-size: 13px;
+  color: var(--ui-foreground);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
+  border-radius: var(--radius-sm);
 }
-.ec-input:focus { outline: none; border-color: var(--planet-text-link, #4a90d9); }
+.ec-input:focus { outline: 2px solid var(--ui-ring); outline-offset: 1px; }
 .ec-input.small { flex: 1; }
-.ec-coord { flex: 1; display: flex; gap: 6px; }
+.ec-coord { flex: 1; min-width: 0; display: flex; gap: 8px; }
 .ec-id {
   flex-shrink: 0;
   max-width: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--planet-text-secondary, #8fa3bb);
-  font-size: 10.5px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
   font-family: ui-monospace, Consolas, monospace;
 }
 .ec-dispatch {
-  border: 1px dashed var(--planet-btn-border, #2b4059);
-  border-radius: var(--radius-sm, 4px);
-  padding: 7px 9px;
-  background: rgba(74, 144, 217, 0.06);
+  border: 1px dashed var(--ui-border);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  background: var(--ui-row-explicit);
 }
 .ec-dispatch-title {
-  color: var(--planet-text, #d8e2ef);
-  font-size: 11.5px;
+  color: var(--ui-foreground);
+  font-size: 13px;
   font-weight: 600;
-  margin-bottom: 3px;
+  margin-bottom: 4px;
 }
 .ec-dispatch ol {
   margin: 0;
-  padding-left: 18px;
-  color: var(--planet-text-secondary, #8fa3bb);
-  font-size: 11.5px;
+  padding-left: 20px;
+  color: var(--ui-muted-foreground);
+  font-size: 13px;
   line-height: 1.55;
 }
 .ec-note {
-  margin-top: 5px;
-  color: var(--planet-text-secondary, #8fa3bb);
-  font-size: 10.5px;
-  opacity: 0.85;
+  margin-top: 8px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
 }
 .ec-hint {
   margin-top: -4px;
-  color: var(--planet-text-secondary, #8fa3bb);
-  font-size: 10.5px;
-  padding-left: 42px;
-  opacity: 0.9;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
+  padding-left: 48px;
 }
 .ec-card-done {
   display: flex;
@@ -465,23 +467,24 @@ watch(() => props.open, (v) => {
 }
 .ec-card-actions {
   display: flex;
-  gap: 7px;
+  gap: 8px;
   justify-content: flex-end;
 }
 .ec-result {
-  font-size: 11.5px;
-  padding: 5px 8px;
-  border-radius: var(--radius-sm, 4px);
-  border: 1px solid var(--planet-btn-border, #2b4059);
+  font-size: 13px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-field);
 }
-.ec-result.ok { color: #1b6b3a; border-color: #2e6b48; background: rgba(46, 204, 113, 0.10); }
-.ec-result.err { color: #b3261e; border-color: #8f4a3a; background: rgba(231, 76, 60, 0.10); }
+.ec-result.ok { color: var(--ui-success); border-color: var(--ui-success); }
+.ec-result.err { color: var(--ui-destructive); border-color: var(--ui-destructive); }
 .ec-foot {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 9px 12px;
-  border-top: 1px solid var(--planet-editor-border, #24384f);
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--ui-border-soft);
 }
 .ec-parent-hint {
   flex: 1;
@@ -489,41 +492,27 @@ watch(() => props.open, (v) => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--planet-text-secondary, #8fa3bb);
-  font-size: 11px;
-}
-.ec-btn {
-  padding: 4px 10px;
+  color: var(--ui-muted-foreground);
   font-size: 12px;
-  color: var(--planet-text, #d8e2ef);
-  background: var(--planet-btn-bg, #16222f);
-  border: 1px solid var(--planet-btn-border, #2b4059);
-  border-radius: var(--radius-sm, 4px);
-  cursor: pointer;
 }
-.ec-btn:hover:not(:disabled) { background: var(--planet-btn-hover, #1e3044); }
-.ec-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.ec-btn.primary:not(:disabled) { color: #1c4fa1; border-color: #3a6b8f; }
+/* 按钮外观由基座 Button 统一处理；保留类名为 test_48 的契约 */
+.ec-btn { flex-shrink: 0; }
 /* ===== 批量模式（B7，2026-09-24）===== */
 .ec-mode {
   display: flex;
   gap: 4px;
   margin-left: auto;
-  margin-right: 10px;
+  margin-right: 8px;
 }
 .ec-mode-btn {
-  padding: 3px 10px;
-  font-size: 12px;
-  cursor: pointer;
-  border: 1px solid var(--panel-border);
-  background: var(--btn-bg);
-  color: var(--text-secondary);
-  border-radius: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--ui-muted-foreground);
 }
 .ec-mode-btn.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: var(--ui-row-explicit);
+  border-color: var(--ui-primary);
+  color: var(--ui-primary);
 }
 /* 批量名称输入：多行 + 可纵向拉伸 */
 .ec-textarea {

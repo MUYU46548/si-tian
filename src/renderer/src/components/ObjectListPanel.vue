@@ -2,16 +2,18 @@
   <PanelShell class="object-panel" title="对象列表" :open="open" @close="$emit('close')">
     <div class="panel-body">
       <div class="tab-bar">
-        <button
+        <Button
           v-for="t in tabs"
           :key="t.key"
+          variant="ghost"
+          size="xs"
           class="tab-btn"
           :class="{ active: tab === t.key }"
           @click="tab = t.key"
         >
           {{ t.label }}
           <span v-if="counts[t.key] > 0" class="tab-count">{{ counts[t.key] }}</span>
-        </button>
+        </Button>
       </div>
 
       <!-- 地形 -->
@@ -29,8 +31,8 @@
           </span>
           <span class="row-tag">{{ terrainLabel(poly.type) }}</span>
           <div class="row-actions">
-            <button class="mini-btn" @click="startRename('terrain', poly)" title="重命名"><Icon name="pencil" :size="12"/> 改名</button>
-            <button class="mini-btn danger" @click="$emit('delete-object', { type: 'terrain', id: poly.id })" title="删除"><Icon name="trash" :size="12"/> 删除</button>
+            <Button variant="ghost" size="xs" class="mini-btn" @click="startRename('terrain', poly)" title="重命名"><Icon name="pencil" :size="12"/> 改名</Button>
+            <Button variant="ghost" size="xs" class="mini-btn danger" @click="$emit('delete-object', { type: 'terrain', id: poly.id })" title="删除"><Icon name="trash" :size="12"/> 删除</Button>
           </div>
         </div>
       </div>
@@ -49,8 +51,8 @@
             {{ m.name || markerLabel(m.type) }}
           </span>
           <div class="row-actions">
-            <button class="mini-btn" @click="startRename('marker', m)" title="重命名"><Icon name="pencil" :size="12"/> 改名</button>
-            <button class="mini-btn danger" @click="$emit('delete-object', { type: 'marker', id: m.id })" title="删除"><Icon name="trash" :size="12"/> 删除</button>
+            <Button variant="ghost" size="xs" class="mini-btn" @click="startRename('marker', m)" title="重命名"><Icon name="pencil" :size="12"/> 改名</Button>
+            <Button variant="ghost" size="xs" class="mini-btn danger" @click="$emit('delete-object', { type: 'marker', id: m.id })" title="删除"><Icon name="trash" :size="12"/> 删除</Button>
           </div>
         </div>
       </div>
@@ -71,8 +73,8 @@
           </span>
           <span class="row-tag">{{ r.dashed ? '虚线' : '实线' }}</span>
           <div class="row-actions">
-            <button class="mini-btn" @click="startRename('route', r)" title="重命名"><Icon name="pencil" :size="12"/> 改名</button>
-            <button class="mini-btn danger" @click="$emit('delete-object', { type: 'route', id: r.id })" title="删除"><Icon name="trash" :size="12"/> 删除</button>
+            <Button variant="ghost" size="xs" class="mini-btn" @click="startRename('route', r)" title="重命名"><Icon name="pencil" :size="12"/> 改名</Button>
+            <Button variant="ghost" size="xs" class="mini-btn danger" @click="$emit('delete-object', { type: 'route', id: r.id })" title="删除"><Icon name="trash" :size="12"/> 删除</Button>
           </div>
         </div>
       </div>
@@ -91,8 +93,8 @@
             {{ t.text || '文本' }}
           </span>
           <div class="row-actions">
-            <button class="mini-btn" @click="startRename('text', t)" title="重命名"><Icon name="pencil" :size="12"/> 改名</button>
-            <button class="mini-btn danger" @click="$emit('delete-object', { type: 'text', id: t.id })" title="删除"><Icon name="trash" :size="12"/> 删除</button>
+            <Button variant="ghost" size="xs" class="mini-btn" @click="startRename('text', t)" title="重命名"><Icon name="pencil" :size="12"/> 改名</Button>
+            <Button variant="ghost" size="xs" class="mini-btn danger" @click="$emit('delete-object', { type: 'text', id: t.id })" title="删除"><Icon name="trash" :size="12"/> 删除</Button>
           </div>
         </div>
       </div>
@@ -116,6 +118,7 @@
 import Icon from './Icon.vue';
 import { ref, computed, nextTick } from 'vue';
 import PanelShell from './PanelShell.vue';
+import { Button } from './ui/button';
 import { useGeodataStore } from '../store/geodata';
 
 const store = useGeodataStore();
@@ -221,81 +224,78 @@ function commitRename() {
 
 .panel-body {
   overflow-y: auto;
-  padding: 6px;
+  padding: 8px;
 }
 
 .tab-bar {
   display: flex;
-  gap: 2px;
-  margin-bottom: 6px;
+  gap: 4px;
+  margin-bottom: 8px;
 }
 
 .tab-btn {
   flex: 1;
-  background: var(--btn-bg);
-  border: 1px solid var(--panel-border);
-  color: var(--text-tertiary);
-  font-size: 11px;
-  padding: 4px 2px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  min-width: 0;
+  background: transparent;
+  border: 1px solid var(--ui-border);
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
+  padding: 0 4px;
   gap: 4px;
+  border-radius: var(--radius-sm);
 }
 
 .tab-btn.active {
-  background: var(--btn-bg-hover);
-  color: var(--text-primary);
-  border-color: var(--accent);
+  background: var(--ui-row-explicit);
+  color: var(--ui-foreground);
+  border-color: var(--ui-primary);
 }
 
 .tab-count {
-  background: var(--btn-bg-hover);
-  color: var(--text-tertiary);
-  font-size: 9px;
-  padding: 0 5px;
-  border-radius: 8px;
+  background: var(--ui-secondary);
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
+  padding: 0 4px;
+  border-radius: 999px;
 }
 
 .list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
 .row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 6px;
+  gap: 8px;
+  padding: 4px 8px;
   border-radius: var(--radius-sm);
-  font-size: 11px;
-  color: var(--text-secondary);
+  font-size: 13px;
+  color: var(--ui-muted-foreground);
   cursor: default;
 }
 
 .row:hover {
-  background: var(--btn-bg-hover);
+  background: var(--ui-row-hover);
 }
 
 .row.active {
-  background: var(--accent-bg);
-  border: 1px solid rgba(88, 166, 255, 0.4);
-  padding: 3px 5px;
+  background: var(--ui-row-explicit);
+  border: 1px solid var(--ui-primary);
+  padding: 3px 7px;
 }
 
 .row-color {
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-sm);
   flex-shrink: 0;
 }
 
 .row-icon {
   font-size: 12px;
-  width: 14px;
+  width: 16px;
   text-align: center;
   flex-shrink: 0;
 }
@@ -309,21 +309,21 @@ function commitRename() {
 }
 
 .row-name:hover {
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 
 .row-sub {
-  color: var(--text-tertiary);
-  font-size: 10px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
   margin-left: 4px;
 }
 
 .row-tag {
-  background: var(--btn-bg);
-  color: var(--text-tertiary);
-  font-size: 9px;
-  padding: 1px 5px;
-  border-radius: 8px;
+  background: var(--ui-secondary);
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
+  padding: 0 8px;
+  border-radius: 999px;
   flex-shrink: 0;
 }
 
@@ -331,7 +331,7 @@ function commitRename() {
    现在默认淡显（0.45），悬停/聚焦到行才变实。既不再要求“先悬停才知道这里有按钮”，也不会把行塞满。 */
 .row-actions {
   display: flex;
-  gap: 2px;
+  gap: 4px;
   opacity: 0.45;
   transition: opacity 0.15s;
   flex-shrink: 0;
@@ -342,59 +342,45 @@ function commitRename() {
   opacity: 1;
 }
 
-/* 2026-11-05：按钮不再锁死 19×19 —— 加了文字之后锁死尺寸会裁字（UI 坑 #5）。
-   现在是“图标 + 2 字”，宽度随内容长，高度仍 19px 保持行高一致。 */
 .mini-btn {
-  background: none;
-  border: 1px solid var(--panel-border);
-  color: var(--text-tertiary);
-  cursor: pointer;
-  font-size: 10px;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 19px;
   padding: 0 4px;
-  border-radius: 3px;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-.mini-btn:hover {
-  color: var(--text-primary);
-  background: var(--btn-bg-hover);
+  gap: 4px;
+  font-size: 12px;
 }
 
 .mini-btn.danger:hover {
-  color: #f85149;
-  border-color: #f85149;
+  color: var(--ui-destructive);
 }
 
 .empty-hint {
-  padding: 14px 10px;
+  padding: 16px 12px;
   text-align: center;
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   line-height: 1.6;
 }
 
 .empty-hint .sub {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 
 .rename-bar {
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .rename-bar input {
   width: 100%;
-  background: var(--input-bg);
-  border: 1px solid var(--accent);
-  color: var(--text-primary);
-  font-size: 12px;
-  padding: 4px 6px;
+  background: var(--ui-field);
+  border: 1px solid var(--ui-primary);
+  color: var(--ui-foreground);
+  font-size: 13px;
+  padding: 4px 8px;
   border-radius: var(--radius-sm);
-  outline: none;
+}
+
+.rename-bar input:focus {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
 }
 </style>

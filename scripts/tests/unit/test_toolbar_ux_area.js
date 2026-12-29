@@ -86,7 +86,8 @@ function scan(ast) {
       const cls = attrOf(n, 'class');
       const here = inBar || /\bedit-toolbar\b/.test(cls);
       if (/\bedit-toolbar\b/.test(cls)) toolbarFound++;
-      if (n.tag === 'button') {
+      // 2026-12-29 UI 迁移：模板按钮统一走基座组件 <Button>（渲染仍是 <button>）
+      if (String(n.tag).toLowerCase() === 'button') {
         buttons.push({
           text: textOf(n).replace(/\s+/g, ' ').trim(),
           line: n.loc.start.line,

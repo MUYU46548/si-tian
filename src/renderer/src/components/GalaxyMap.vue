@@ -5,31 +5,37 @@
     <div v-show="!workshopPageOpen" class="galaxy-main">
       <div class="map-header">
         <div class="header-left">
-          <button class="back-btn" @click="$emit('back')" title="返回世界选择"><Icon name="chevron-left" :size="14" /> 返回</button>
+          <Button variant="ghost" size="xs" class="back-btn" @click="$emit('back')" title="返回世界选择"><Icon name="chevron-left" :size="14" /> 返回</Button>
           <h2 class="galaxy-title">{{ world?.name }}<span class="title-dot">·</span><span class="title-sub">星图</span></h2>
         </div>
         <div class="header-actions">
-          <button
+          <Button
+            variant="ghost"
+            size="xs"
             class="hdr-btn hdr-edit"
             data-testid="galaxy-edit-toggle"
             :class="{ active: editMode }"
             :title="editMode ? '完成编辑，回到浏览态' : '进入编辑：改归属 / 位置 / 增删 / 改名 / 航道 / 撤销'"
             @click="toggleEditMode"
-          ><Icon :name="editMode ? 'check' : 'pencil'" :size="14" /> {{ editMode ? '完成编辑' : '编辑地图' }}</button>
-          <button
+          ><Icon :name="editMode ? 'check' : 'pencil'" :size="14" /> {{ editMode ? '完成编辑' : '编辑地图' }}</Button>
+          <Button
+            variant="ghost"
+            size="xs"
             class="hdr-btn"
             data-testid="galaxy-workshop-toggle"
             title="星图工坊：按参数生成一张星图底稿，看预览与指标（不改项目）"
             @click="openWorkshopPage"
-          ><Icon name="sparkles" :size="14" /> 星图工坊</button>
+          ><Icon name="sparkles" :size="14" /> 星图工坊</Button>
           <div class="hdr-filter">
-            <button
+            <Button
+              variant="ghost"
+              size="xs"
               class="hdr-btn"
               data-testid="galaxy-filter-toggle"
               :class="{ active: filterPanelOpen }"
               title="按层级 / 标签筛选要显示的节点"
               @click="filterPanelOpen = !filterPanelOpen"
-            ><Icon name="filter" :size="14" /> 筛选</button>
+            ><Icon name="filter" :size="14" /> 筛选</Button>
             <div v-if="filterPanelOpen" class="filter-panel-galaxy" @pointerdown.stop>
               <div class="filter-section">
                 <div class="filter-section-title">按层级显示</div>
@@ -46,7 +52,7 @@
                 </label>
               </div>
               <div class="filter-section">
-                <button class="filter-reset" @click="layerFilter = []; tagFilter = []">重置</button>
+                <Button variant="ghost" size="xs" class="filter-reset" @click="layerFilter = []; tagFilter = []">重置</Button>
               </div>
             </div>
           </div>
@@ -57,19 +63,23 @@
       <div v-if="editMode" class="edit-toolbar-wrap" data-testid="galaxy-edit-toolbar">
         <div class="edit-toolbar">
           <div class="toolbar-group" title="工具">
-            <button :class="{ active: interactionMode === 'pan' }" @click="interactionMode = 'pan'" title="拖手模式：拖拽空白处平移；要把恒星 / 星域改坐标，请在“移动”工具下拖拽（防误触）"><Icon name="hand" :size="13" /> 拖手</button>
-            <button
+            <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'pan' }" @click="interactionMode = 'pan'" title="拖手模式：拖拽空白处平移；要把恒星 / 星域改坐标，请在“移动”工具下拖拽（防误触）"><Icon name="hand" :size="13" /> 拖手</Button>
+            <Button
+              variant="ghost"
+              size="xs"
               data-testid="galaxy-move-tool"
               :class="{ active: interactionMode === 'move' }"
               @click="interactionMode = 'move'"
               title="移动：拖拽恒星或星域调整坐标（位置会持久化；星域的恒星跟着走）"
-            ><Icon name="move" :size="13" /> 移动</button>
-            <button
+            ><Icon name="move" :size="13" /> 移动</Button>
+            <Button
+              variant="ghost"
+              size="xs"
               data-testid="galaxy-brush-toggle"
               :class="{ active: brushOn }"
               title="归属笔刷：选一个星域，按住拖划过恒星系即归到它（松手 = 一条撤销）"
               @click="toggleBrush"
-            ><Icon name="brush" :size="13" /> 归属笔刷</button>
+            ><Icon name="brush" :size="13" /> 归属笔刷</Button>
             <select
               v-if="brushOn"
               v-model="brushTargetId"
@@ -83,13 +93,15 @@
           </div>
 
           <div class="toolbar-group" title="新建">
-            <button @click="createGalaxy" title="在当前视图中心创建一颗恒星"><Icon name="plus" :size="13" /> 恒星</button>
-            <button
+            <Button variant="ghost" size="xs" @click="createGalaxy" title="在当前视图中心创建一颗恒星"><Icon name="plus" :size="13" /> 恒星</Button>
+            <Button
+              variant="ghost"
+              size="xs"
               data-testid="galaxy-add-domain"
               :disabled="store.isReadOnly"
               @click="createDomainHere"
               title="在当前视图中心新建星域"
-            ><Icon name="plus" :size="13" /> 星域</button>
+            ><Icon name="plus" :size="13" /> 星域</Button>
           </div>
 
           <div class="toolbar-group" title="新建航道的类型">
@@ -117,11 +129,11 @@
 
           <div class="toolbar-group" v-if="selectedGalaxyNodes.length >= 2" data-testid="galaxy-batch-ops" title="批量操作（Shift 拖动框选）">
             <span class="toolbar-label">已选 {{ selectedGalaxyNodes.length }} 颗</span>
-            <button data-testid="batch-rotate-90" @click="rotateSelection(90)">旋转 90°</button>
-            <button @click="rotateSelection(-90)">旋转 -90°</button>
-            <button data-testid="batch-mirror-x" @click="mirrorSelection('x')">左右镜像</button>
-            <button @click="mirrorSelection('y')">上下镜像</button>
-            <button data-testid="batch-relax" title="把彼此距离 < 90 世界单位的恒星推开（质心不变）" @click="relaxSelection()">间距松弛</button>
+            <Button variant="ghost" size="xs" data-testid="batch-rotate-90" @click="rotateSelection(90)">旋转 90°</Button>
+            <Button variant="ghost" size="xs" @click="rotateSelection(-90)">旋转 -90°</Button>
+            <Button variant="ghost" size="xs" data-testid="batch-mirror-x" @click="mirrorSelection('x')">左右镜像</Button>
+            <Button variant="ghost" size="xs" @click="mirrorSelection('y')">上下镜像</Button>
+            <Button variant="ghost" size="xs" data-testid="batch-relax" title="把彼此距离 < 90 世界单位的恒星推开（质心不变）" @click="relaxSelection()">间距松弛</Button>
             <select data-testid="galaxy-batch-reassign" class="toolbar-select" :disabled="store.isReadOnly" @change="reassignSelection($event)">
               <option value="">批量归属…</option>
               <option v-for="d in domains" :key="d.id" :value="d.id">{{ d.name }}</option>
@@ -129,17 +141,19 @@
           </div>
 
           <div class="toolbar-group" title="撤销 / 重做">
-            <button data-testid="galaxy-undo" :disabled="!store.canUndo" :title="undoTitle" @click="doUndo"><Icon name="undo" :size="13" /> 撤销</button>
-            <button data-testid="galaxy-redo" :disabled="!store.canRedo" title="重做 (Ctrl+Y)" @click="doRedo"><Icon name="redo" :size="13" /> 重做</button>
+            <Button variant="ghost" size="xs" data-testid="galaxy-undo" :disabled="!store.canUndo" :title="undoTitle" @click="doUndo"><Icon name="undo" :size="13" /> 撤销</Button>
+            <Button variant="ghost" size="xs" data-testid="galaxy-redo" :disabled="!store.canRedo" title="重做 (Ctrl+Y)" @click="doRedo"><Icon name="redo" :size="13" /> 重做</Button>
           </div>
 
           <div class="toolbar-group">
-            <button
+            <Button
+              variant="ghost"
+              size="xs"
               data-testid="galaxy-domain-list-toggle"
               :class="{ active: domainListOpen }"
               title="星域列表：改名 / 颜色 / 移除"
               @click="domainListOpen = !domainListOpen"
-            ><Icon name="layers" :size="13" /> 星域（{{ domains.length }}）</button>
+            ><Icon name="layers" :size="13" /> 星域（{{ domains.length }}）</Button>
           </div>
         </div>
 
@@ -167,12 +181,13 @@
               @change="renameDomain(d, $event)"
             />
             <span class="domain-count" title="该星域的恒星系数">{{ domainStarCount(d.id) }}</span>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="xs"
               class="domain-remove"
               :disabled="store.isReadOnly || domains.length <= 1"
               @click="removeDomain(d)"
-            >移除</button>
+            >移除</Button>
           </div>
           <p v-if="!domains.length" class="domain-list-note">还没有星域：点工具条里的“＋ 星域”。</p>
         </div>
@@ -235,12 +250,12 @@
           <h3 class="galaxy-empty-title">这片世界还没有星图</h3>
           <p class="galaxy-empty-text">可以从星图工坊按参数生成一张底稿，再在图上少量手改；也可以自己从零画。</p>
           <div class="galaxy-empty-actions">
-            <button type="button" class="empty-primary" data-testid="galaxy-empty-workshop" @click="openWorkshopPage">
+            <Button variant="default" size="sm" class="empty-primary" data-testid="galaxy-empty-workshop" @click="openWorkshopPage">
               <Icon name="sparkles" :size="14" /> 去星图工坊
-            </button>
-            <button type="button" class="empty-ghost" data-testid="galaxy-empty-manual" @click="startManualDrawing">
+            </Button>
+            <Button variant="outline" size="sm" class="empty-ghost" data-testid="galaxy-empty-manual" @click="startManualDrawing">
               手动开始
-            </button>
+            </Button>
           </div>
         </div>
         <div v-if="isEmptyWorld && editMode" class="galaxy-empty-hint" data-testid="galaxy-empty-edit-hint">
@@ -263,6 +278,7 @@
 
 <script setup>
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { useGeodataStore } from '../store/geodata';
 import { useLayersStore } from '../store/layers';
@@ -2247,32 +2263,17 @@ defineExpose({ canvas, renderer });
 <style scoped>
 /* ────────────────────────────────────────────────────────────────────────────
    2026-12-27 星图页外壳：深空群星（用户 2026-12-27 签字选定；另一方向已删）
-   深空蓝黑 + 星光蓝点缀 + 玻璃浮层 + 圆角
+   2026-12-28：按 showroom 样板房套 UI 基座 —— 自建 --gx-* 色板退役，
+              颜色 / 圆角 / 阴影全部走 tailwind.css 的 --ui-* / --radius-* / --shadow-*；
+              字号收到 12 / 13 / 15 / 20 四档
    ──────────────────────────────────────────────────────────────────────────── */
 .galaxy-map-container {
-  --gx-bg: #070b16;
-  --gx-chrome: #0a1020;
-  --gx-chrome-2: #0d1528;
-  --gx-line: rgba(116, 148, 210, 0.18);
-  --gx-line-strong: rgba(126, 160, 230, 0.4);
-  --gx-text: #e6eefb;
-  --gx-muted: #93a4bf;
-  --gx-btn-bg: rgba(22, 34, 60, 0.72);
-  --gx-btn-line: rgba(116, 148, 210, 0.26);
-  --gx-btn-hover: rgba(40, 60, 104, 0.85);
-  --gx-accent: #8ec5ff;
-  --gx-accent-soft: rgba(88, 166, 255, 0.16);
-  --gx-accent-line: rgba(88, 166, 255, 0.55);
-  --gx-primary-bg: #2f6fe0;
-  --gx-primary-text: #ffffff;
-  --gx-radius: 8px;
-  --gx-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  background: var(--gx-bg);
-  color: var(--gx-text);
+  background: var(--ui-background);
+  color: var(--ui-foreground);
   font-size: 13px;
 }
 
@@ -2294,8 +2295,8 @@ defineExpose({ canvas, renderer });
   justify-content: space-between;
   gap: 12px;
   padding: 0 14px;
-  background: var(--gx-chrome);
-  border-bottom: 1px solid var(--gx-line);
+  background: var(--ui-card);
+  border-bottom: 1px solid var(--ui-border-soft);
 }
 .header-left {
   display: flex;
@@ -2310,28 +2311,29 @@ defineExpose({ canvas, renderer });
   height: 28px;
   padding: 0 8px 0 4px;
   border: none;
-  border-radius: var(--gx-radius);
+  border-radius: var(--radius-md);
   background: none;
-  color: var(--gx-muted);
+  color: var(--ui-muted-foreground);
   font: inherit;
   font-size: 13px;
   cursor: pointer;
   white-space: nowrap;
 }
-.back-btn:hover { color: var(--gx-text); background: var(--gx-btn-hover); }
-.back-btn:focus-visible { outline: 2px solid var(--gx-accent); outline-offset: 1px; }
+.back-btn:hover { color: var(--ui-foreground); background: var(--ui-accent); }
 .galaxy-title {
   margin: 0;
-  font-size: 17px;
+  font-family: var(--ui-font-serif);
+  font-size: 20px;
   font-weight: 600;
+  line-height: 1.25;
   letter-spacing: 0.02em;
-  color: var(--gx-text);
+  color: var(--ui-foreground);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.title-dot { margin: 0 6px; color: var(--gx-muted); font-weight: 400; }
-.title-sub { font-weight: 400; color: var(--gx-muted); }
+.title-dot { margin: 0 6px; color: var(--ui-muted-foreground); font-weight: 400; }
+.title-sub { font-weight: 400; color: var(--ui-muted-foreground); }
 
 .header-actions {
   display: flex;
@@ -2345,28 +2347,27 @@ defineExpose({ canvas, renderer });
   gap: 5px;
   height: 28px;
   padding: 0 10px;
-  border: 1px solid var(--gx-btn-line);
-  border-radius: var(--gx-radius);
-  background: var(--gx-btn-bg);
-  color: var(--gx-text);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  background: var(--ui-secondary);
+  color: var(--ui-foreground);
   font: inherit;
   font-size: 13px;
   white-space: nowrap;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
-.hdr-btn:hover { background: var(--gx-btn-hover); border-color: var(--gx-line-strong); }
-.hdr-btn.active { background: var(--gx-accent-soft); border-color: var(--gx-accent-line); color: var(--gx-accent); }
-.hdr-btn:focus-visible { outline: 2px solid var(--gx-accent); outline-offset: 1px; }
+.hdr-btn:hover { background: var(--ui-accent); border-color: var(--ui-border); }
+.hdr-btn.active { background: var(--ui-row-explicit); border-color: var(--ui-primary); color: var(--ui-primary); }
 .hdr-edit { font-weight: 600; }
 .hdr-edit {
-  border-color: var(--gx-accent-line);
-  color: var(--gx-accent);
+  border-color: var(--ui-primary);
+  color: var(--ui-primary);
 }
 .hdr-edit.active {
-  background: rgba(126, 224, 170, 0.12);
-  border-color: rgba(126, 224, 170, 0.5);
-  color: #8ef0b8;
+  background: color-mix(in srgb, var(--ui-success) 14%, transparent);
+  border-color: color-mix(in srgb, var(--ui-success) 50%, transparent);
+  color: var(--ui-success);
 }
 .hdr-filter { position: relative; }
 
@@ -2380,11 +2381,11 @@ defineExpose({ canvas, renderer });
   max-height: 360px;
   overflow-y: auto;
   padding: 10px 12px;
-  background: var(--gx-chrome-2);
-  border: 1px solid var(--gx-line-strong);
-  border-radius: var(--gx-radius);
-  box-shadow: var(--gx-shadow);
-  color: var(--gx-text);
+  background: var(--ui-popover);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  color: var(--ui-foreground);
 }
 .filter-section { margin-bottom: 10px; }
 .filter-section:last-child { margin-bottom: 0; }
@@ -2392,7 +2393,7 @@ defineExpose({ canvas, renderer });
   margin-bottom: 6px;
   font-size: 12px;
   letter-spacing: 0.06em;
-  color: var(--gx-muted);
+  color: var(--ui-muted-foreground);
 }
 .filter-chip {
   display: inline-flex;
@@ -2402,36 +2403,36 @@ defineExpose({ canvas, renderer });
   padding: 2px 10px;
   margin: 2px;
   border-radius: 999px;
-  background: var(--gx-btn-bg);
-  border: 1px solid var(--gx-btn-line);
-  color: var(--gx-text);
+  background: var(--ui-secondary);
+  border: 1px solid var(--ui-border);
+  color: var(--ui-foreground);
   font-size: 13px;
   cursor: pointer;
   user-select: none;
 }
-.filter-chip:hover { background: var(--gx-btn-hover); }
-.filter-chip.active { background: var(--gx-accent-soft); border-color: var(--gx-accent-line); color: var(--gx-accent); }
+.filter-chip:hover { background: var(--ui-accent); }
+.filter-chip.active { background: var(--ui-row-explicit); border-color: var(--ui-primary); color: var(--ui-primary); }
 .filter-chip input { display: none; }
 .filter-reset {
   width: 100%;
   min-height: 28px;
   background: none;
-  border: 1px solid var(--gx-btn-line);
-  border-radius: var(--gx-radius);
-  color: var(--gx-muted);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  color: var(--ui-muted-foreground);
   font: inherit;
   font-size: 13px;
   cursor: pointer;
 }
-.filter-reset:hover { border-color: var(--gx-accent); color: var(--gx-accent); }
+.filter-reset:hover { border-color: var(--ui-primary); color: var(--ui-primary); }
 
 /* ===== 编辑态横向工具条（对齐 AreaMap 的 .edit-toolbar-wrap / .toolbar-group）===== */
 .edit-toolbar-wrap {
   position: relative;
   flex: 0 0 auto;
   padding: 5px 12px;
-  background: var(--gx-chrome);
-  border-bottom: 1px solid var(--gx-line);
+  background: var(--ui-card);
+  border-bottom: 1px solid var(--ui-border-soft);
   overflow-x: auto;
 }
 .edit-toolbar {
@@ -2441,39 +2442,38 @@ defineExpose({ canvas, renderer });
   min-width: max-content;
 }
 .toolbar-group { display: flex; align-items: center; gap: 4px; }
-.toolbar-group + .toolbar-group { padding-left: 10px; border-left: 1px solid var(--gx-line); }
+.toolbar-group + .toolbar-group { padding-left: 10px; border-left: 1px solid var(--ui-border-soft); }
 .toolbar-group button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   height: 28px;
   padding: 0 9px;
-  border: 1px solid var(--gx-btn-line);
-  border-radius: var(--gx-radius);
-  background: var(--gx-btn-bg);
-  color: var(--gx-text);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  background: var(--ui-secondary);
+  color: var(--ui-foreground);
   font: inherit;
   font-size: 13px;
   white-space: nowrap;
   cursor: pointer;
 }
-.toolbar-group button:hover:not(:disabled) { background: var(--gx-btn-hover); }
+.toolbar-group button:hover:not(:disabled) { background: var(--ui-accent); }
 .toolbar-group button.active {
-  background: var(--gx-accent-soft);
-  border-color: var(--gx-accent-line);
-  color: var(--gx-accent);
+  background: var(--ui-row-explicit);
+  border-color: var(--ui-primary);
+  color: var(--ui-primary);
 }
 .toolbar-group button:disabled { opacity: 0.4; cursor: not-allowed; }
-.toolbar-group button:focus-visible,
-.toolbar-select:focus-visible { outline: 2px solid var(--gx-accent); outline-offset: 1px; }
-.toolbar-label { font-size: 12px; color: var(--gx-muted); white-space: nowrap; }
+.toolbar-select:focus-visible { outline: 2px solid var(--ui-ring); outline-offset: 1px; }
+.toolbar-label { font-size: 12px; color: var(--ui-muted-foreground); white-space: nowrap; }
 .toolbar-select {
   height: 28px;
   padding: 0 4px;
-  border: 1px solid var(--gx-btn-line);
-  border-radius: var(--gx-radius);
-  background: var(--gx-btn-bg);
-  color: var(--gx-text);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  background: var(--ui-secondary);
+  color: var(--ui-foreground);
   font: inherit;
   font-size: 13px;
   outline: none;
@@ -2489,10 +2489,10 @@ defineExpose({ canvas, renderer });
   z-index: 210;
   width: 320px;
   padding: 8px 10px;
-  background: var(--gx-chrome-2);
-  border: 1px solid var(--gx-line-strong);
-  border-radius: var(--gx-radius);
-  box-shadow: var(--gx-shadow);
+  background: var(--ui-popover);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
 }
 .domain-list-head {
   display: flex;
@@ -2500,9 +2500,9 @@ defineExpose({ canvas, renderer });
   justify-content: space-between;
   margin-bottom: 4px;
   font-size: 12px;
-  color: var(--gx-text);
+  color: var(--ui-foreground);
 }
-.domain-list-note { font-size: 12px; color: var(--gx-muted); }
+.domain-list-note { font-size: 12px; color: var(--ui-muted-foreground); }
 .domain-row { display: flex; align-items: center; gap: 8px; min-height: 32px; }
 .domain-color {
   width: 28px;
@@ -2526,18 +2526,18 @@ defineExpose({ canvas, renderer });
   padding: 0 6px;
   font: inherit;
   font-size: 13px;
-  color: var(--gx-text);
+  color: var(--ui-foreground);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: var(--gx-radius);
+  border-radius: var(--radius-md);
 }
 .domain-name-input:hover,
-.domain-name-input:focus { background: var(--gx-btn-hover); border-color: var(--gx-line-strong); outline: none; }
+.domain-name-input:focus { background: var(--ui-accent); border-color: var(--ui-border); outline: none; }
 .domain-count {
   min-width: 24px;
   text-align: right;
   font-size: 12px;
-  color: var(--gx-muted);
+  color: var(--ui-muted-foreground);
   font-variant-numeric: tabular-nums;
 }
 .domain-remove {
@@ -2545,13 +2545,13 @@ defineExpose({ canvas, renderer });
   padding: 0 8px;
   font: inherit;
   font-size: 13px;
-  color: var(--gx-muted);
+  color: var(--ui-muted-foreground);
   background: none;
-  border: 1px solid var(--gx-btn-line);
-  border-radius: var(--gx-radius);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
   cursor: pointer;
 }
-.domain-remove:hover:not(:disabled) { color: #f07178; border-color: #f07178; }
+.domain-remove:hover:not(:disabled) { color: var(--ui-destructive); border-color: var(--ui-destructive); }
 .domain-remove:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* ===== 画布 ===== */
@@ -2565,7 +2565,7 @@ canvas {
   display: block;
   width: 100%;
   height: 100%;
-  background: var(--gx-bg);
+  background: var(--ui-background);
 }
 
 /* ===== 势力图例（浮在画布左下角，不再占一整行）===== */
@@ -2579,13 +2579,13 @@ canvas {
   gap: 2px 14px;
   max-width: min(74%, 780px);
   padding: 5px 12px;
-  border: 1px solid var(--gx-line);
-  border-radius: var(--gx-radius);
-  background: rgba(10, 16, 32, 0.82);
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--ui-card) 86%, transparent);
   backdrop-filter: blur(8px);
-  box-shadow: var(--gx-shadow);
+  box-shadow: var(--shadow-lg);
   font-size: 12px;
-  color: var(--gx-text);
+  color: var(--ui-foreground);
 }
 .legend-item {
   display: inline-flex;
@@ -2622,16 +2622,16 @@ canvas {
   padding: 0 4px;
   font: inherit;
   font-size: 12px;
-  color: var(--gx-text);
-  background: var(--gx-btn-bg);
-  border: 1px solid var(--gx-btn-line);
+  color: var(--ui-foreground);
+  background: var(--ui-secondary);
+  border: 1px solid var(--ui-border);
   border-radius: 4px;
 }
-.legend-faction-input::placeholder { color: var(--gx-muted); opacity: 0.7; }
-.legend-faction-input:hover { border-color: var(--gx-line-strong); }
-.legend-faction-input:focus { outline: none; border-color: var(--gx-accent); }
-.legend-name { color: var(--gx-text); white-space: nowrap; }
-.legend-faction-text { color: var(--gx-muted); white-space: nowrap; }
+.legend-faction-input::placeholder { color: var(--ui-muted-foreground); opacity: 0.7; }
+.legend-faction-input:hover { border-color: var(--ui-border); }
+.legend-faction-input:focus { outline: none; border-color: var(--ui-primary); }
+.legend-name { color: var(--ui-foreground); white-space: nowrap; }
+.legend-faction-text { color: var(--ui-muted-foreground); white-space: nowrap; }
 
 /* ===== 空世界空态：文案 + 两条入口 ===== */
 .galaxy-empty {
@@ -2643,29 +2643,29 @@ canvas {
   width: min(440px, calc(100% - 48px));
   padding: 24px 28px 22px;
   text-align: center;
-  background: rgba(10, 16, 32, 0.88);
-  border: 1px solid var(--gx-line-strong);
-  border-radius: var(--gx-radius);
-  box-shadow: var(--gx-shadow);
+  background: color-mix(in srgb, var(--ui-popover) 90%, transparent);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
   backdrop-filter: blur(10px);
 }
 .galaxy-empty-kicker {
   margin-bottom: 8px;
   font-size: 12px;
   letter-spacing: 0.22em;
-  color: var(--gx-accent);
+  color: var(--ui-primary);
 }
 .galaxy-empty-title {
   margin: 0 0 8px;
   font-size: 20px;
   font-weight: 600;
-  color: var(--gx-text);
+  color: var(--ui-foreground);
 }
 .galaxy-empty-text {
   margin: 0 0 18px;
   font-size: 13px;
   line-height: 1.6;
-  color: var(--gx-muted);
+  color: var(--ui-muted-foreground);
 }
 .galaxy-empty-actions {
   display: flex;
@@ -2680,29 +2680,27 @@ canvas {
   height: 32px;
   padding: 0 16px;
   border: 1px solid transparent;
-  border-radius: var(--gx-radius);
-  background: var(--gx-primary-bg);
-  color: var(--gx-primary-text);
+  border-radius: var(--radius-md);
+  background: var(--ui-primary);
+  color: var(--ui-primary-foreground);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
 .empty-primary:hover { filter: brightness(1.08); }
-.empty-primary:focus-visible,
-.empty-ghost:focus-visible { outline: 2px solid var(--gx-accent); outline-offset: 2px; }
 .empty-ghost {
   height: 32px;
   padding: 0 16px;
-  border: 1px solid var(--gx-line-strong);
-  border-radius: var(--gx-radius);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
   background: transparent;
-  color: var(--gx-text);
+  color: var(--ui-foreground);
   font: inherit;
   font-size: 13px;
   cursor: pointer;
 }
-.empty-ghost:hover { background: var(--gx-btn-hover); }
+.empty-ghost:hover { background: var(--ui-accent); }
 .galaxy-empty-hint {
   position: absolute;
   left: 50%;
@@ -2712,10 +2710,10 @@ canvas {
   max-width: calc(100% - 32px);
   padding: 6px 12px;
   font-size: 12px;
-  color: var(--gx-muted);
-  background: rgba(10, 16, 32, 0.86);
-  border: 1px solid var(--gx-line);
-  border-radius: var(--gx-radius);
+  color: var(--ui-muted-foreground);
+  background: color-mix(in srgb, var(--ui-popover) 88%, transparent);
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--radius-md);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

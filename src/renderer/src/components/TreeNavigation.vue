@@ -2,9 +2,16 @@
   <div class="tree-navigation" :class="{ collapsed: collapsed }">
     <div class="tree-header">
       <h4>导航</h4>
-      <button class="toggle-btn" @click="collapsed = !collapsed" :title="collapsed ? '展开' : '收起'">
+      <Button
+        variant="ghost"
+        size="xs"
+        class="toggle-btn"
+        :title="collapsed ? '展开' : '收起'"
+        :aria-label="collapsed ? '展开' : '收起'"
+        @click="collapsed = !collapsed"
+      >
         <Icon :name="collapsed ? 'chevron-right' : 'chevron-left'" :size="12"/>
-      </button>
+      </Button>
     </div>
     <div v-if="!collapsed" class="tree-body">
       <div v-if="tree.length === 0" class="tree-empty">暂无节点</div>
@@ -23,6 +30,7 @@
 
 <script setup>
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { ref, computed } from 'vue';
 import { useGeodataStore } from '../store/geodata';
 import { useNodeNavigation } from '../composables/useNodeNavigation';
@@ -49,8 +57,9 @@ function handleJump(node) {
 .tree-navigation {
   width: 200px;
   min-width: 200px;
-  background: var(--nav-bg);
-  border-right: 1px solid var(--nav-border);
+  background: var(--ui-card);
+  color: var(--ui-foreground);
+  border-right: 1px solid var(--ui-border);
   display: flex;
   flex-direction: column;
   transition: width 0.2s, min-width 0.2s;
@@ -66,15 +75,26 @@ function handleJump(node) {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--nav-border);
-  background: var(--toolbar-bg);
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-card);
+}
+
+.collapsed .tree-header {
+  justify-content: center;
+  padding: 8px 4px;
 }
 
 .tree-header h4 {
-  font-size: 12px;
-  color: var(--text-tertiary);
+  margin: 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--ui-primary);
+  font-family: var(--ui-font-serif);
+  font-size: 13px;
   font-weight: 600;
+  line-height: 1.25;
+  color: var(--ui-foreground);
   white-space: nowrap;
 }
 
@@ -83,18 +103,12 @@ function handleJump(node) {
 }
 
 .toggle-btn {
-  background: none;
-  border: none;
-  color: var(--text-tertiary);
-  cursor: pointer;
-  font-size: 10px;
-  padding: 2px 4px;
-  border-radius: 2px;
+  flex: none;
+  color: var(--ui-muted-foreground);
 }
 
 .toggle-btn:hover {
-  background: var(--btn-bg);
-  color: var(--text-secondary);
+  color: var(--ui-foreground);
 }
 
 .tree-body {
@@ -104,15 +118,15 @@ function handleJump(node) {
 }
 
 .tree-empty {
-  padding: 16px 10px;
+  padding: 16px 12px;
   text-align: center;
-  font-size: 11px;
-  color: var(--separator);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 
 /* 滚动条样式 */
 .tree-body::-webkit-scrollbar {
-  width: 6px;
+  width: 8px;
 }
 
 .tree-body::-webkit-scrollbar-track {
@@ -120,11 +134,11 @@ function handleJump(node) {
 }
 
 .tree-body::-webkit-scrollbar-thumb {
-  background: var(--nav-border);
-  border-radius: 3px;
+  background: var(--ui-border);
+  border-radius: 4px;
 }
 
 .tree-body::-webkit-scrollbar-thumb:hover {
-  background: var(--separator);
+  background: var(--ui-input);
 }
 </style>

@@ -111,6 +111,12 @@ def run(cdp):
     if ep.get('selected') != 'p104':
         return False, f"没选中用例省份（selected={ep.get('selected')}）"
 
+    # 2026-12-28：左侧“历史剧本”面板按 showroom 加宽（236→292）→ 拖拽起点 (486,729) 落在面板的
+    # “新建 / 管理剧本…”按钮（slp-manage，225..491 × 714..746）上 → 真实鼠标被它吃掉（框选 /
+    # 平移都收不到）。本用例测的是顶点框选手势，不是面板避让 → 探测期间先把左栏临时藏起来
+    # （同 test_73 / test_159 的做法），测完还原。
+    cdp.eval("(() => { const p = document.querySelector('.scenario-list-panel'); if (p) p.style.display = 'none'; return 'ok'; })()")
+
     a, b = ep['from'], ep['to']
     fails, notes = [], []
     notes.append(f"相机 {ep.get('cam')}；拖 ({a['x']},{a['y']}) → ({b['x']},{b['y']})")
@@ -159,6 +165,7 @@ def run(cdp):
       }});
     }})()""", required=None, desc='松手后')
     if not (isinstance(res, tuple) and res[0]):
+        cdp.eval("(() => { const p = document.querySelector('.scenario-list-panel'); if (p) p.style.display = ''; return 'ok'; })()")
         return False, f'结果探针失败：{res[1] if isinstance(res, tuple) else res}'
     res = res[1]
     notes.append(f"拖动中 marquee={'有' if mid.get('marquee') else '无'}；松手后选中 {res.get('selCount')} 个")
@@ -208,5 +215,6 @@ def run(cdp):
       return 'ok';
     }})()""")
 
+    cdp.eval("(() => { const p = document.querySelector('.scenario-list-panel'); if (p) p.style.display = ''; return 'ok'; })()")
     return (len(fails) == 0), '；'.join(notes + fails)
 

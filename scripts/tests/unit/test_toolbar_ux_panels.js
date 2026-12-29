@@ -153,9 +153,12 @@ function textOf(node) {
 
 function scanButtons(ast) {
   const buttons = [];
+  // 2026-12-27（S-02 基座迁移）：面板改用 `components/ui/button` 的 `<Button>` 后，
+  // 源码里不再有裸 `<button>` 标签（运行时 reka-ui Primitive 仍渲染成真 button）。
+  // 判据按“动作按钮”的语义扫：裸 `<button>` 与基座 `<Button>` 都算，否则迁移即扫空。
   const walk = (n) => {
     if (!n || typeof n !== 'object') return;
-    if (n.type === 1 && n.tag === 'button') {
+    if (n.type === 1 && (n.tag === 'button' || n.tag === 'Button')) {
       buttons.push({
         text: textOf(n).replace(/\s+/g, ' ').trim(),
         line: n.loc.start.line,

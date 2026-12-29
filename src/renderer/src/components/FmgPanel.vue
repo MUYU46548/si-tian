@@ -1,9 +1,14 @@
 <template>
   <div class="fmg" data-testid="fmg-panel">
     <div class="fmg-head">
-      <strong>FMG 模板地形</strong>
-      <span class="fmg-sub">14 套 Azgaar 模板（大陆 / 群岛 / 环礁 / 地中海…）→ 直接出高度图</span>
-      <button class="fmg-x" title="收起面板" @click="$emit('close')">×</button>
+      <span class="fmg-rule" aria-hidden="true"></span>
+      <div class="fmg-heading">
+        <strong class="fmg-title">FMG 模板地形</strong>
+        <span class="fmg-sub">14 套 Azgaar 模板（大陆 / 群岛 / 环礁 / 地中海…）→ 直接出高度图</span>
+      </div>
+      <Button variant="ghost" size="xs" class="fmg-x" title="收起面板" aria-label="收起面板" @click="$emit('close')">
+        <Icon name="x" :size="14" /><span>收起</span>
+      </Button>
     </div>
 
     <div class="fmg-rows">
@@ -16,9 +21,9 @@
       <div class="fmg-row">
         <label>种子</label>
         <input type="number" class="fmg-num" min="1" max="999999" v-model.number="params.seed" data-testid="fmg-seed" @change="runPreview" />
-        <button class="fmg-dice" title="换一个种子（确定性推进，可复现）" data-testid="fmg-dice" @click="dice">
-          <Icon name="refresh-cw" :size="13"/> 换个种子
-        </button>
+        <Button variant="outline" size="xs" class="fmg-dice" title="换一个种子（确定性推进，可复现）" data-testid="fmg-dice" @click="dice">
+          <Icon name="refresh-cw" :size="13" /><span>换个种子</span>
+        </Button>
       </div>
       <div class="fmg-row">
         <label>陆地</label>
@@ -108,15 +113,17 @@
 
     <div class="fmg-cands-head">
       <span>候选（同参数、不同种子）</span>
-      <button class="fmg-mini" :disabled="busy" data-testid="fmg-preview" @click="runPreview">
+      <Button variant="outline" size="xs" class="fmg-mini" :disabled="busy" data-testid="fmg-preview" @click="runPreview">
         {{ busy ? '生成中…' : '重新出候选' }}
-      </button>
+      </Button>
       <span v-if="elapsedMs != null" class="fmg-sub">{{ elapsedMs }} ms</span>
     </div>
     <div class="fmg-cands">
-      <button
+      <Button
         v-for="(c, i) in candidates"
         :key="c.id"
+        variant="outline"
+        size="xs"
         class="fmg-cand"
         :class="{ on: i === selected }"
         :data-testid="`fmg-cand-${i}`"
@@ -126,25 +133,25 @@
         <canvas :ref="(el) => setCanvas(i, el)" width="132" height="84" />
         <span class="fmg-cand-name">候选 {{ ['一', '二', '三', '四'][i] || i + 1 }}</span>
         <span class="fmg-cand-meta">种子 {{ c.seed }} · 陆地 {{ (c.landRatio * 100).toFixed(0) }}%</span>
-      </button>
+      </Button>
       <div v-if="!candidates.length && !busy" class="fmg-empty">还没有候选 —— 点“重新出候选”</div>
     </div>
 
     <div v-if="warn" class="fmg-warn">{{ warn }}</div>
 
     <div class="fmg-actions">
-      <button class="fmg-btn primary" :disabled="busy || !candidates.length" data-testid="fmg-apply" @click="apply">
+      <Button variant="default" size="sm" class="fmg-btn primary" :disabled="busy || !candidates.length" data-testid="fmg-apply" @click="apply">
         {{ busy ? '生成中…' : '应用所选（一条撤销）' }}
-      </button>
-      <button class="fmg-btn" :disabled="busy" data-testid="cells-generate"
+      </Button>
+      <Button variant="outline" size="sm" class="fmg-btn" :disabled="busy" data-testid="cells-generate"
         title="用 cells 引擎生成省与势力（按地图大小给省份密度：约 35×35 世界单位一省；一条 Ctrl+Z 可撤回）"
         @click="generateCells">
         生成省（cells）
-      </button>
-      <button class="fmg-btn" data-testid="fmg-cancel" @click="$emit('close')">取消</button>
+      </Button>
+      <Button variant="ghost" size="sm" class="fmg-btn" data-testid="fmg-cancel" @click="$emit('close')">取消</Button>
     </div>
     <div class="fmg-note">
-      ⚠️ 应用会**替换**现有地形高度图（一条 Ctrl+Z 可撤回）。预览是粗网格（{{ previewCells }} 格），
+      应用会**替换**现有地形高度图（一条 Ctrl+Z 可撤回）。预览是粗网格（{{ previewCells }} 格），
       应用时按你选的精度重算 —— 同种子 + 同参数 = 逐格一致。
       <br>河道不在这一步生成：应用后点“自动河流”（用的是同一套河网追踪，FMG 地形已填平洼地，能长出河）。
     </div>
@@ -154,6 +161,7 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { useGeodataStore } from '../store/geodata';
 // 默认省数按地图面积给（2026-11-29 用户：不做 EU5 超碎地块，EU4 密度够看）
 import { cellsDefaultsForSize } from '../utils/cellsDensity';
@@ -384,45 +392,148 @@ if (props.baseMapKey || props.planetId) runPreview();
 </script>
 
 <style scoped>
-/* 与 TerrainGenPanel 同一套深色口径（面板装在 .gen-float / .planet-gen-float 里，不跟主题切） */
-.fmg { display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 6px; width: 100%; max-width: 680px; font-size: 12px; color: #cbd5e1; }
-.fmg-head { display: flex; align-items: baseline; gap: 10px; }
-.fmg-head strong { font-size: 13px; color: #e2e8f0; }
-.fmg-sub { color: #94a3b8; font-size: 11px; }
-.fmg-x { margin-left: auto; border: none; background: transparent; color: #94a3b8; cursor: pointer; line-height: 1; padding: 0 2px; display: inline-flex; }
+/* 深 / 浅主题共用 token：面板底 --ui-card、边 --ui-border、圆角 --radius-lg、阴影 --shadow-lg；
+   标题宋体 20px + 黄铜竖线 + 12px 副文（按 showroom 样板）。 */
+.fmg {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 680px;
+  padding: 12px 16px;
+  font-family: var(--ui-font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ui-card-foreground);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+.fmg-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--ui-border-soft);
+}
+.fmg-rule { flex: none; width: 2px; height: 36px; border-radius: 1px; background: var(--ui-primary); }
+.fmg-heading { display: flex; flex: 1 1 auto; flex-direction: column; gap: 4px; min-width: 0; }
+.fmg-title {
+  font-family: var(--ui-font-serif);
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ui-foreground);
+}
+.fmg-sub { color: var(--ui-muted-foreground); font-size: 12px; line-height: 1.4; }
+.fmg-x { flex: none; color: var(--ui-muted-foreground); }
 .fmg-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 4px 16px; }
-.fmg-row { display: grid; grid-template-columns: 64px 1fr auto; align-items: center; gap: 6px; }
-.fmg-row label { color: #94a3b8; white-space: nowrap; }
-.fmg-row input[type='range'] { width: 100%; accent-color: #38bdf8; }
-.fmg-row select { background: #0f172a; color: #e2e8f0; border: 1px solid #475569; border-radius: 4px; padding: 2px 6px; font-size: 12px; }
-.fmg-num { width: 76px; background: #0f172a; color: #e2e8f0; border: 1px solid #475569; border-radius: 4px; padding: 2px 6px; font-size: 12px; }
-.fmg-val { min-width: 34px; text-align: right; color: #94a3b8; font-variant-numeric: tabular-nums; }
-.fmg-dice { border: 1px solid #475569; background: transparent; color: #cbd5e1; border-radius: 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; white-space: nowrap; padding: 2px 5px; }
-.fmg-check { display: flex; align-items: center; gap: 6px; color: #cbd5e1; font-size: 12px; cursor: pointer; }
-.fmg-check input[type='checkbox'] { accent-color: #38bdf8; }
-.fmg-adv { border: 1px solid #334155; border-radius: 6px; padding: 4px 8px; }
-.fmg-adv > summary { cursor: pointer; color: #cbd5e1; font-size: 12px; font-weight: 600; padding: 2px 0; }
-.fmg-adv-group { margin-top: 6px; }
-.fmg-adv-title { color: #94a3b8; font-size: 11px; margin-bottom: 2px; }
-.fmg-adv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 4px 12px; }
-.fmg-adv-row { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 6px; color: #cbd5e1; font-size: 11px; }
-.fmg-adv-label { color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fmg-adv-input { background: #0f172a; color: #e2e8f0; border: 1px solid #475569; border-radius: 4px; padding: 2px 6px; font-size: 12px; min-width: 0; }
-.fmg-adv-note { color: #94a3b8; font-size: 11px; line-height: 1.6; margin-top: 6px; }
-.fmg-cands-head { display: flex; align-items: center; gap: 8px; color: #94a3b8; }
-.fmg-mini { border: 1px solid #475569; background: transparent; color: #cbd5e1; border-radius: 4px; padding: 1px 8px; font-size: 11px; cursor: pointer; }
+.fmg-row { display: grid; grid-template-columns: 64px 1fr auto; align-items: center; gap: 8px; }
+.fmg-row label { color: var(--ui-muted-foreground); font-size: 12px; white-space: nowrap; }
+.fmg-row input[type='range'] { width: 100%; height: 28px; accent-color: var(--ui-primary); }
+.fmg-row select {
+  height: 28px;
+  background: var(--ui-field);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-input);
+  border-radius: var(--radius-sm);
+  padding: 0 8px;
+  font-family: inherit;
+  font-size: 13px;
+}
+.fmg-num {
+  width: 76px;
+  height: 28px;
+  background: var(--ui-field);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-input);
+  border-radius: var(--radius-sm);
+  padding: 0 8px;
+  font-family: inherit;
+  font-size: 13px;
+}
+.fmg-row select:focus-visible,
+.fmg-num:focus-visible,
+.fmg-adv-input:focus-visible {
+  border-color: var(--ui-ring);
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
+}
+.fmg-val { min-width: 36px; text-align: right; color: var(--ui-muted-foreground); font-size: 12px; font-variant-numeric: tabular-nums; }
+.fmg-dice { flex: none; white-space: nowrap; }
+.fmg-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  color: var(--ui-card-foreground);
+  font-size: 13px;
+  cursor: pointer;
+}
+.fmg-check input[type='checkbox'] { accent-color: var(--ui-primary); }
+.fmg-adv { border: 1px solid var(--ui-border); border-radius: var(--radius-md); padding: 4px 12px; }
+.fmg-adv > summary {
+  min-height: 28px;
+  cursor: pointer;
+  color: var(--ui-foreground);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 4px 0;
+}
+.fmg-adv > summary:focus-visible { outline: 2px solid var(--ui-ring); outline-offset: 1px; }
+.fmg-adv-group { margin-top: 8px; }
+.fmg-adv-title { color: var(--ui-muted-foreground); font-size: 12px; margin-bottom: 4px; }
+.fmg-adv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 4px 12px; }
+.fmg-adv-row {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  align-items: center;
+  gap: 8px;
+  color: var(--ui-card-foreground);
+  font-size: 12px;
+}
+.fmg-adv-label { color: var(--ui-muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fmg-adv-input {
+  height: 28px;
+  background: var(--ui-field);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-input);
+  border-radius: var(--radius-sm);
+  padding: 0 8px;
+  font-family: inherit;
+  font-size: 13px;
+  min-width: 0;
+}
+.fmg-adv-note { color: var(--ui-muted-foreground); font-size: 12px; line-height: 1.6; margin-top: 8px; }
+.fmg-cands-head { display: flex; align-items: center; gap: 8px; color: var(--ui-muted-foreground); font-size: 12px; }
+.fmg-mini { flex: none; }
 .fmg-cands { display: flex; gap: 8px; flex-wrap: wrap; }
-.fmg-cand { display: flex; flex-direction: column; gap: 2px; padding: 4px; border: 1px solid #475569; background: transparent; border-radius: 6px; cursor: pointer; }
-.fmg-cand.on { border-color: #38bdf8; box-shadow: 0 0 0 1px #38bdf8 inset; }
-.fmg-cand canvas { display: block; border-radius: 4px; width: 132px; height: 84px; }
-.fmg-cand-name { font-size: 11px; }
-.fmg-cand-meta { font-size: 10px; color: #94a3b8; }
-.fmg-empty { color: #94a3b8; font-size: 11px; padding: 10px 0; }
-.fmg-warn { color: #fca5a5; font-size: 11px; line-height: 1.6; }
-.fmg-actions { display: flex; gap: 8px; }
-.fmg-btn { border: 1px solid #475569; background: rgba(148, 163, 184, 0.12); color: #e2e8f0; border-radius: 4px; padding: 3px 12px; font-size: 12px; cursor: pointer; }
-.fmg-btn.primary { color: #0f172a; background: #38bdf8; border-color: #38bdf8; font-weight: 600; }
-.fmg-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.fmg-btn:not(:disabled):hover { filter: brightness(1.12); }
-.fmg-note { color: #94a3b8; font-size: 11px; line-height: 1.6; }
+.fmg-cand {
+  height: auto;
+  min-height: 28px;
+  padding: 4px;
+  gap: 4px;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  white-space: normal;
+  border-radius: var(--radius-md);
+  background: var(--ui-background);
+  color: var(--ui-foreground);
+}
+.fmg-cand.on { border-color: var(--ui-primary); box-shadow: 0 0 0 1px var(--ui-primary) inset; }
+.fmg-cand canvas { display: block; border-radius: var(--radius-sm); width: 132px; height: 84px; }
+.fmg-cand-name { font-size: 13px; line-height: 1.4; }
+.fmg-cand-meta { font-size: 12px; line-height: 1.4; color: var(--ui-muted-foreground); }
+.fmg-empty { color: var(--ui-muted-foreground); font-size: 12px; padding: 12px 0; }
+.fmg-warn { color: var(--ui-warning); font-size: 12px; line-height: 1.6; }
+.fmg-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.fmg-btn { white-space: nowrap; }
+.fmg-btn.primary { font-weight: 600; }
+.fmg-note { color: var(--ui-muted-foreground); font-size: 12px; line-height: 1.6; }
+.fmg::-webkit-scrollbar { width: 10px; height: 10px; }
+.fmg::-webkit-scrollbar-track { background: transparent; }
+.fmg::-webkit-scrollbar-thumb { background: var(--ui-border); border: 3px solid var(--ui-card); border-radius: 999px; }
 </style>

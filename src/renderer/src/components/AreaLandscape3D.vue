@@ -17,28 +17,28 @@
           <input type="range" min="0" max="200" step="10" v-model.number="forestDensity"
                  data-testid="landscape-forest"/>
         </label>
-        <button class="landscape-btn" :class="{ active: showWater }"
+        <Button variant="ghost" size="xs" class="landscape-btn" :class="{ active: showWater }"
                 data-testid="landscape-water" @click="showWater = !showWater"
-                title="显示或隐藏水系"><Icon name="droplet" :size="13"/> 水系</button>
-        <button class="landscape-btn" :class="{ active: brushOn }"
+                title="显示或隐藏水系"><Icon name="droplet" :size="13"/> 水系</Button>
+        <Button variant="ghost" size="xs" class="landscape-btn" :class="{ active: brushOn }"
                 data-testid="landscape-brush" @click="toggleBrush"
-                title="抬起或压低地形：左键涂抹，右键旋转，中键缩放"><Icon name="pencil" :size="13"/> 地形笔刷</button>
-        <button class="landscape-btn" data-testid="landscape-back" @click="$emit('close')"
-                title="回到 2D 城市图，已画的内容原样保留"><Icon name="map" :size="13"/> 返回 2D</button>
+                title="抬起或压低地形：左键涂抹，右键旋转，中键缩放"><Icon name="pencil" :size="13"/> 地形笔刷</Button>
+        <Button variant="ghost" size="xs" class="landscape-btn" data-testid="landscape-back" @click="$emit('close')"
+                title="回到 2D 城市图，已画的内容原样保留"><Icon name="map" :size="13"/> 返回 2D</Button>
       </div>
     </div>
     <div v-if="brushOn" class="landscape-brush-bar" data-testid="landscape-brush-bar">
-      <button v-for="t in BRUSH_TOOL_LIST" :key="t.id" class="landscape-btn"
+      <Button v-for="t in BRUSH_TOOL_LIST" :key="t.id" variant="ghost" size="xs" class="landscape-btn"
               :class="{ active: brushTool === t.id }" :data-testid="'brush-tool-' + t.id"
-              @click="brushTool = t.id">{{ t.label }}</button>
+              @click="brushTool = t.id">{{ t.label }}</Button>
       <label class="landscape-field"><span>半径</span>
         <input type="range" min="12" max="80" step="4" v-model.number="brushRadius" data-testid="brush-radius"/>
       </label>
       <label class="landscape-field"><span>强度</span>
         <input type="range" min="4" max="40" step="2" v-model.number="brushStrength" data-testid="brush-strength"/>
       </label>
-      <button class="landscape-btn" :disabled="!brushUndoable" data-testid="brush-undo" @click="undoBrush">↶ 撤销</button>
-      <button class="landscape-btn" :disabled="!brushRedoable" data-testid="brush-redo" @click="redoBrush">↷ 重做</button>
+      <Button variant="ghost" size="xs" class="landscape-btn" :disabled="!brushUndoable" data-testid="brush-undo" @click="undoBrush">↶ 撤销</Button>
+      <Button variant="ghost" size="xs" class="landscape-btn" :disabled="!brushRedoable" data-testid="brush-redo" @click="redoBrush">↷ 重做</Button>
       <span class="landscape-hint" data-testid="brush-hint">左键涂抹 · 右键旋转 · 中键缩放</span>
     </div>
     <div ref="host" class="landscape-host" data-testid="landscape-canvas-host"></div>
@@ -58,6 +58,7 @@
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { BIOME_COLORS } from '../utils/biomeColors.js';
 import { sampleHeightmapRegion, buildTerrainGeometry, heightAtRegion } from '../utils/landscape/terrainGrid.js';
 import { refineRegion } from '../utils/landscape/refineRegion.js';
@@ -750,10 +751,10 @@ watch(showWater, () => { if (scene && region) buildWater(lastHydro); });
   position: absolute;
   inset: 0;
   z-index: 90;
-  background: #dfeaf0;
+  background: var(--ui-background);
   display: flex;
   flex-direction: column;
-  color: #1f2933;
+  color: var(--ui-foreground);
 }
 .landscape-bar {
   flex: none;
@@ -763,34 +764,34 @@ watch(showWater, () => { if (scene && region) buildWater(lastHydro); });
   justify-content: space-between;
   gap: 12px;
   padding: 6px 14px;
-  background: #ffffff;
-  border-bottom: 1px solid #d5dfe6;
+  background: var(--ui-card);
+  border-bottom: 1px solid var(--ui-border);
 }
 .landscape-title {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
-  color: #1f2933;
+  color: var(--ui-foreground);
   min-width: 0;
   white-space: nowrap;
 }
 .landscape-stat {
-  font-size: 12px; font-weight: 400; color: #5c6b76;
+  font-size: 12px; font-weight: 400; color: var(--ui-muted-foreground);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 340px;
 }
 .landscape-controls { display: flex; align-items: center; gap: 10px; flex: none; }
-.landscape-field { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #3b4a54; white-space: nowrap; }
-.landscape-field input { width: 96px; accent-color: #3b7d5a; }
+.landscape-field { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-muted-foreground); white-space: nowrap; }
+.landscape-field input { width: 96px; accent-color: var(--ui-primary); }
 .landscape-btn {
   display: inline-flex; align-items: center; gap: 5px;
   min-height: 28px; min-width: 64px; padding: 4px 10px;
-  border: 1px solid #c6d2da; border-radius: 5px;
-  background: #f7fafb; color: #26343d; font-size: 12px; cursor: pointer;
+  border: 1px solid var(--ui-border); border-radius: var(--radius-sm);
+  background: var(--ui-field); color: var(--ui-foreground); font-size: 12px; cursor: pointer;
 }
-.landscape-btn:hover { background: #eaf2f5; }
-.landscape-btn.active { background: #e2f0e8; border-color: #8bbda0; color: #20513a; }
+.landscape-btn:hover { background: var(--ui-accent); }
+.landscape-btn.active { background: var(--ui-row-explicit); border-color: var(--ui-primary); color: var(--ui-primary); }
 .landscape-btn:disabled { opacity: 0.45; cursor: default; }
 .landscape-brush-bar {
   flex: none;
@@ -799,15 +800,16 @@ watch(showWater, () => { if (scene && region) buildWater(lastHydro); });
   align-items: center;
   gap: 8px 12px;
   padding: 6px 14px;
-  background: #f4f8fa;
-  border-bottom: 1px solid #d5dfe6;
+  background: var(--ui-card);
+  border-bottom: 1px solid var(--ui-border);
 }
-.landscape-hint { font-size: 12px; color: #5c6b76; }
+.landscape-hint { font-size: 12px; color: var(--ui-muted-foreground); }
 .landscape-host { flex: 1; min-height: 0; position: relative; }
 .landscape-canvas { display: block; width: 100%; height: 100%; }
 .landscape-error {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  padding: 12px 18px; background: #fff4f2; color: #a33327;
-  border: 1px solid #ecc9c4; border-radius: 6px; font-size: 13px;
+  padding: 12px 18px; background: color-mix(in srgb, var(--ui-destructive) 12%, var(--ui-card));
+  color: var(--ui-destructive);
+  border: 1px solid var(--ui-destructive); border-radius: var(--radius-md); font-size: 13px;
 }
 </style>

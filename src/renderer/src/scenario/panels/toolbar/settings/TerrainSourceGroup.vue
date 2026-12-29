@@ -24,28 +24,29 @@
       <option value="">选行星…</option>
       <option v-for="p in planets" :key="p.id" :value="p.id">{{ p.name }}</option>
     </select>
-    <button
+    <Button variant="ghost"
       data-testid="basemap-freeze-import"
       :disabled="!planetId || mode === 'following'"
       title="把该行星当前的地形**复制一份**到这张底图（副本独立：之后行星怎么改都不影响它，它也改不到行星）—— 适合历史存档剧本"
       @click="$emit('freeze')"
-    >冻结导入</button>
-    <button
+    >冻结导入</Button>
+    <Button variant="ghost"
       data-testid="basemap-bind-planet"
       :disabled="!planetId || mode === 'following'"
       title="让这张底图**跟随**该行星的地形（共用同一份：在剧本里涂山会改到行星，反之亦然）—— 适合与行星同步构建的当代地图。历史存档请改用“冻结导入”"
       @click="$emit('bind')"
-    >跟随</button>
-    <button
+    >跟随</Button>
+    <Button variant="ghost"
       v-if="mode === 'following'"
       data-testid="basemap-unbind"
       title="解除跟随（行星那份不受影响；本底图回到“没有地形”，可再用“冻结导入”拿一份副本）"
       @click="$emit('unbind')"
-    >解绑</button>
+    >解绑</Button>
   </div>
 </template>
 
 <script setup>
+import { Button } from '../../../../components/ui/button';
 defineProps({
   /** 当前地形来源模式：'' | 'frozen' | 'following' | …（父组件的 terrainInfo.mode） */
   mode: { type: String, default: '' },

@@ -14,12 +14,14 @@
           />
           <span class="layer-label">{{ layer.label }}</span>
         </label>
-        <button
+        <Button
+          variant="outline"
+          size="xs"
           class="lock-btn"
           :class="{ locked: layer.locked }"
           :title="layer.locked ? '解锁图层' : '锁定图层（不可编辑）'"
           @click="layers.toggleLayerLock(currentView, layer.id)"
-        ><Icon :name="layer.locked ? 'lock' : 'unlock'" :size="13"/> {{ layer.locked ? '已锁定' : '锁定' }}</button>
+        ><Icon :name="layer.locked ? 'lock' : 'unlock'" :size="13"/> {{ layer.locked ? '已锁定' : '锁定' }}</Button>
       </div>
     </div>
   </PanelShell>
@@ -27,6 +29,7 @@
 
 <script setup>
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { computed } from 'vue';
 import { useGeodataStore } from '../store/geodata';
 import { useLayersStore } from '../store/layers';
@@ -50,7 +53,8 @@ const currentLayers = computed(() => layers.getViewLayers(currentView.value));
 <style scoped>
 /* 定位/尺寸透传到 PanelShell 根节点（批次A9 收编统一外壳，header/关闭/拖拽/折叠由 PanelShell 提供） */
 .layer-panel {
-  top: 8px;
+  /* 让开顶栏（1280×800 实测 .toolbar 高 73px、z-index 6000）：贴顶会把标题栏与关闭键压在顶栏下面 */
+  top: 81px;
   left: 8px;
   z-index: 30;
   min-width: 160px;
@@ -65,22 +69,15 @@ const currentLayers = computed(() => layers.getViewLayers(currentView.value));
 .layer-row {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 4px;
 }
 
 .lock-btn {
-  background: none;
-  border: 1px solid var(--panel-border, rgba(148, 163, 184, 0.35));
-  border-radius: 3px;
-  cursor: pointer;
-  font-size: 11px;
-  padding: 1px 5px;
+  flex-shrink: 0;
+  font-size: 12px;
   opacity: 0.7;
-  color: var(--text-tertiary);
-  line-height: 1.4;
   /* 2026-11-05：从纯锁图标改成“图标 + 锁定/已锁定”（纯图标只有 title，要悬停才知道）。 */
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
   white-space: nowrap;
 }
 
@@ -90,6 +87,7 @@ const currentLayers = computed(() => layers.getViewLayers(currentView.value));
 
 .lock-btn.locked {
   opacity: 1;
+  color: var(--ui-primary);
 }
 
 .layer-toggle {
@@ -99,18 +97,19 @@ const currentLayers = computed(() => layers.getViewLayers(currentView.value));
   padding: 6px 8px;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   font-size: 12px;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   transition: background 0.1s ease;
 }
 
 .layer-toggle:hover {
-  background: var(--btn-bg-hover);
+  background: var(--ui-row-hover);
 }
 
 .layer-toggle input[type="checkbox"] {
-  accent-color: var(--accent);
+  accent-color: var(--ui-primary);
   width: 14px;
   height: 14px;
   cursor: pointer;

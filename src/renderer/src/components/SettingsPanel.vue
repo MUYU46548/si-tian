@@ -3,18 +3,19 @@
     <div class="settings-panel">
       <div class="settings-header">
         <h2><Icon name="settings" :size="18" style="margin-right:6px"/>设置</h2>
-        <button class="close-btn" @click="close">×</button>
+        <Button variant="ghost" size="icon-sm" class="close-btn" title="关闭" @click="close">×</Button>
       </div>
 
       <div class="settings-content">
         <!-- P0-2 / P1-4：设置分页（标签样式 / 标记类型各自一页） -->
         <div class="settings-tabs">
-          <button
+          <Button
             v-for="t in TABS" :key="t.key"
+            variant="ghost" size="xs"
             class="settings-tab" :class="{ active: tab === t.key }"
             :data-testid="'settings-tab-' + t.key"
             @click="tab = t.key"
-          >{{ t.label }}</button>
+          >{{ t.label }}</Button>
         </div>
 
         <template v-if="tab === 'general'">
@@ -232,7 +233,7 @@
             </div>
             <div class="vault-path-row">
               <span class="vault-path-text" :title="vaultPath">{{ vaultPath || '未设置（使用默认库）' }}</span>
-              <button class="vault-btn" @click="chooseVaultPath" title="选择知识库目录"><Icon name="folder" :size="14"/> 选择</button>
+              <Button variant="outline" size="xs" class="vault-btn" @click="chooseVaultPath" title="选择知识库目录"><Icon name="folder" :size="14"/> 选择</Button>
             </div>
           </div>
           <!-- 新笔记目录（2026-10-24）：司天自己创建笔记时落在哪 -->
@@ -244,36 +245,36 @@
             <div class="vault-path-row">
               <input class="note-target-input" data-testid="note-target-dir" v-model="noteTargetDir"
                      placeholder="留空 = 自动（例：99 我的沙盒）" />
-              <button class="vault-btn" data-testid="save-note-target" @click="saveNoteTarget"
+              <Button variant="outline" size="xs" class="vault-btn" data-testid="save-note-target" @click="saveNoteTarget"
                       title="保存到 <库>/.sitian/config/note-target.json（只影响司天自己创建笔记）">
                 <Icon name="check" :size="14"/> 保存
-              </button>
+              </Button>
             </div>
             <span v-if="noteTargetStatus" class="setting-desc" data-testid="note-target-status">{{ noteTargetStatus }}</span>
           </div>
           <div class="data-actions">
-            <button class="data-btn" @click="openVaultNow" title="在 Obsidian 里打开当前知识库（打不开时自动改为在文件管理器中打开库目录）">
+            <Button variant="outline" size="sm" class="data-btn" @click="openVaultNow" title="在 Obsidian 里打开当前知识库（打不开时自动改为在文件管理器中打开库目录）">
               <Icon name="book" :size="14"/> 打开 Obsidian 知识库
-            </button>
-            <button class="data-btn" @click="openVaultFolder" title="在文件管理器中打开知识库根目录">
+            </Button>
+            <Button variant="outline" size="sm" class="data-btn" @click="openVaultFolder" title="在文件管理器中打开知识库根目录">
               <Icon name="folder" :size="14"/> 打开知识库文件夹
-            </button>
-            <button class="data-btn" @click="reextractData" :disabled="canReextractBlocked" :title="canReextractBlocked ? reextractBlockedHint : '把知识库最新内容读进来'">
+            </Button>
+            <Button variant="outline" size="sm" class="data-btn" @click="reextractData" :disabled="canReextractBlocked" :title="canReextractBlocked ? reextractBlockedHint : '把知识库最新内容读进来'">
               <Icon name="refresh" :size="14"/> 重新提取数据
-            </button>
-            <button class="data-btn" @click="validateData">
+            </Button>
+            <Button variant="outline" size="sm" class="data-btn" @click="validateData">
               <Icon name="search" :size="14"/> 数据完整性检查
-            </button>
-            <button class="data-btn" @click="backupCache" title="将 .sitian/ 缓存备份到 backups/（带时间戳，保留最近 10 批）">
+            </Button>
+            <Button variant="outline" size="sm" class="data-btn" @click="backupCache" title="将 .sitian/ 缓存备份到 backups/（带时间戳，保留最近 10 批）">
               <Icon name="package" :size="14"/> 立即备份
-            </button>
-            <button class="data-btn" @click="openBatchImport" title="批量创建笔记（只创建不修改，已存在自动跳过）">
+            </Button>
+            <Button variant="outline" size="sm" class="data-btn" @click="openBatchImport" title="批量创建笔记（只创建不修改，已存在自动跳过）">
               <Icon name="download" :size="14"/> 批量导入
-            </button>
-            <button class="data-btn danger" @click="clearCache" :disabled="gateReadOnly"
+            </Button>
+            <Button variant="outline" size="sm" class="data-btn danger" @click="clearCache" :disabled="gateReadOnly"
                     :title="gateReadOnly ? gateReason : '删除 .sitian/ 坐标缓存，下次启动自动从 Obsidian 重新提取'">
               <Icon name="trash" :size="14"/> 清除坐标缓存
-            </button>
+            </Button>
           </div>
         </section>
 
@@ -285,10 +286,10 @@
               <span class="setting-name">索引状态</span>
               <span class="setting-desc">{{ vaultIndexStatusText }}</span>
             </div>
-            <button class="vault-btn" @click="buildVaultIndex" :disabled="vaultIndexBusy"
+            <Button variant="outline" size="xs" class="vault-btn" @click="buildVaultIndex" :disabled="vaultIndexBusy"
                     title="扫描全库 .md 建立只读索引（不改笔记、不碰画布）">
               <Icon name="refresh" :size="14"/> {{ vaultIndexBusy ? '建立中…' : '重建索引' }}
-            </button>
+            </Button>
           </div>
           <!-- 按目录补上层（2026-11-08）：**留空 = 不猜**，缺口一律列进“待人工”；不弹必填。
                ⚠️ 不要套 .setting-item（那是横排 flex）—— 说明 + 输入 + 按钮必须竖排，否则文字会被压成一列字。 -->
@@ -305,12 +306,12 @@
                       aria-label="容器目录，一行一个"
                       placeholder="一行一个目录，相对知识库根目录。例：03 设定/02 场景地点"></textarea>
             <div class="geo-dirs-actions">
-              <button class="vault-btn" data-testid="geo-dirs-save" @click="saveGeoDirs" :disabled="geoDirsBusy">
+              <Button variant="outline" size="xs" class="vault-btn" data-testid="geo-dirs-save" @click="saveGeoDirs" :disabled="geoDirsBusy">
                 <Icon name="check" :size="14"/> {{ geoDirsBusy ? '保存中…' : '保存' }}
-              </button>
-              <button class="link-btn" data-testid="geo-dirs-suggest" @click="fillGeoDirsFromSuggestion"
-                      title="把“缺上层的条目集中在哪个目录”填进上面的框（只填，不保存）">用建议填上</button>
-              <button class="link-btn" data-testid="geo-dirs-clear" @click="clearGeoDirs">清空</button>
+              </Button>
+              <Button variant="link" size="xs" class="link-btn" data-testid="geo-dirs-suggest" @click="fillGeoDirsFromSuggestion"
+                      title="把“缺上层的条目集中在哪个目录”填进上面的框（只填，不保存）">用建议填上</Button>
+              <Button variant="link" size="xs" class="link-btn" data-testid="geo-dirs-clear" @click="clearGeoDirs">清空</Button>
             </div>
             <span class="setting-desc geo-dirs-status" data-testid="geo-dirs-status">{{ geoDirsStatusText }}</span>
           </div>
@@ -323,11 +324,11 @@
               / 待人工 <b>{{ vaultReportCounts.needsHuman }}</b>
               <template v-if="vaultReportCounts.inferred">（推断 {{ vaultReportCounts.inferred }}）</template>
             </span>
-            <button class="link-btn" @click="toggleVaultCandidates">{{ showVaultCandidates ? '收起' : '查看候选' }}</button>
-            <button class="link-btn" data-testid="toggle-vault-missing" @click="toggleVaultMissing">
+            <Button variant="link" size="xs" class="link-btn" @click="toggleVaultCandidates">{{ showVaultCandidates ? '收起' : '查看候选' }}</Button>
+            <Button variant="link" size="xs" class="link-btn" data-testid="toggle-vault-missing" @click="toggleVaultMissing">
               {{ showVaultMissing ? '收起待人工' : '待人工' }}
-            </button>
-            <button class="link-btn" data-testid="open-note-search" @click="openNoteSearchPanel">全库搜索</button>
+            </Button>
+            <Button variant="link" size="xs" class="link-btn" data-testid="open-note-search" @click="openNoteSearchPanel">全库搜索</Button>
           </div>
           <div v-if="showVaultCandidates" class="vault-candidate-list">
             <div v-for="c in vaultCandidates.slice(0, 40)" :key="c.path" class="vault-candidate">
@@ -355,15 +356,15 @@
         <section class="settings-section">
           <h3>配置管理</h3>
           <div class="data-actions">
-            <button class="data-btn" @click="exportSettings" title="将当前设置导出为 JSON 文件（便于备份或多机同步）">
+            <Button variant="outline" size="sm" class="data-btn" @click="exportSettings" title="将当前设置导出为 JSON 文件（便于备份或多机同步）">
               <Icon name="export" :size="14"/> 导出设置
-            </button>
-            <button class="data-btn" @click="triggerImportSettings" title="从 JSON 文件导入设置（仅覆盖可识别的设置项）">
+            </Button>
+            <Button variant="outline" size="sm" class="data-btn" @click="triggerImportSettings" title="从 JSON 文件导入设置（仅覆盖可识别的设置项）">
               <Icon name="download" :size="14"/> 导入设置
-            </button>
-            <button class="data-btn danger" @click="resetSettings" title="将所有设置项恢复为默认值">
+            </Button>
+            <Button variant="outline" size="sm" class="data-btn danger" @click="resetSettings" title="将所有设置项恢复为默认值">
               <Icon name="refresh" :size="14"/> 恢复默认设置
-            </button>
+            </Button>
             <input
               ref="settingsFileInput"
               type="file"
@@ -384,12 +385,13 @@
               改动即时生效并保存到 <code>.sitian/config/label-presets.json</code>。
             </p>
             <div class="preset-tabs" data-testid="label-preset-list">
-              <button
+              <Button
                 v-for="p in presetList" :key="p.key"
+                variant="outline" size="xs"
                 class="preset-tab" :class="{ active: activeKey === p.key }"
                 :data-testid="'label-preset-' + p.key"
                 @click="selectPreset(p.key)"
-              >{{ p.name }}<span v-if="!p.builtin" class="preset-user">自定</span></button>
+              >{{ p.name }}<span v-if="!p.builtin" class="preset-user">自定</span></Button>
             </div>
           </section>
 
@@ -524,22 +526,22 @@
           <section class="settings-section">
             <h3>预设管理</h3>
             <div class="data-actions">
-              <button class="data-btn" data-testid="label-save-preset" @click="saveCurrentAsPreset"
+              <Button variant="outline" size="sm" class="data-btn" data-testid="label-save-preset" @click="saveCurrentAsPreset"
                       title="把当前样式另存为一个新预设">
                 <Icon name="save" :size="14"/> 保存当前样式为预设
-              </button>
-              <button class="data-btn" @click="resetActivePreset" title="把选中预设恢复为内置默认样式">
+              </Button>
+              <Button variant="outline" size="sm" class="data-btn" @click="resetActivePreset" title="把选中预设恢复为内置默认样式">
                 <Icon name="refresh" :size="14"/> 重置选中预设
-              </button>
-              <button class="data-btn" @click="exportLabelPresets" title="导出全部预设为 JSON">
+              </Button>
+              <Button variant="outline" size="sm" class="data-btn" @click="exportLabelPresets" title="导出全部预设为 JSON">
                 <Icon name="export" :size="14"/> 导出预设 JSON
-              </button>
-              <button class="data-btn" @click="triggerImportPresets" title="从 JSON 导入预设（仅覆盖可识别字段）">
+              </Button>
+              <Button variant="outline" size="sm" class="data-btn" @click="triggerImportPresets" title="从 JSON 导入预设（仅覆盖可识别字段）">
                 <Icon name="download" :size="14"/> 导入预设 JSON
-              </button>
-              <button class="data-btn danger" @click="resetAllLabelPresets" title="全部预设恢复为内置默认">
+              </Button>
+              <Button variant="outline" size="sm" class="data-btn danger" @click="resetAllLabelPresets" title="全部预设恢复为内置默认">
                 <Icon name="refresh" :size="14"/> 全部恢复默认
-              </button>
+              </Button>
               <input
                 ref="presetFileInput"
                 type="file"
@@ -572,12 +574,13 @@
                 <span v-if="t.builtin" class="marker-type-tag">内置</span>
                 <span v-if="t.legacy" class="marker-type-tag legacy">旧</span>
                 <span class="marker-type-ops">
-                  <button class="mini-btn" title="在列表里往上挪一位" :disabled="i === 0" @click.stop="moveType(t.type, -1)">上移</button>
-                  <button class="mini-btn" title="在列表里往下挪一位" :disabled="i === markerTypeList.length - 1" @click.stop="moveType(t.type, 1)">下移</button>
-                  <button
+                  <Button variant="ghost" size="xs" class="mini-btn" title="在列表里往上挪一位" :disabled="i === 0" @click.stop="moveType(t.type, -1)">上移</Button>
+                  <Button variant="ghost" size="xs" class="mini-btn" title="在列表里往下挪一位" :disabled="i === markerTypeList.length - 1" @click.stop="moveType(t.type, 1)">下移</Button>
+                  <Button
+                    variant="ghost" size="xs"
                     class="mini-btn danger" title="删除类型（该类型标记会转为自定义）"
                     :disabled="t.builtin" @click.stop="deleteMarkerType(t.type)"
-                  >×</button>
+                  >×</Button>
                 </span>
               </div>
             </div>
@@ -611,30 +614,31 @@
               </div>
             </div>
             <div class="icon-picker" data-testid="marker-icon-picker">
-              <button
+              <Button
                 v-for="ic in ICON_POOL" :key="ic"
+                variant="ghost" size="icon-sm"
                 class="icon-pick" :class="{ active: editingTypeObj.icon === ic }"
                 :data-testid="'marker-icon-' + ic"
                 @click="updateType({ icon: ic })"
-              ><Icon :name="ic" :size="14"/></button>
+              ><Icon :name="ic" :size="14"/></Button>
             </div>
           </section>
 
           <section class="settings-section">
             <h3>类型管理</h3>
             <div class="data-actions">
-              <button class="data-btn" data-testid="marker-type-add" @click="addType" title="新建一个自定义标记类型">
+              <Button variant="outline" size="sm" class="data-btn" data-testid="marker-type-add" @click="addType" title="新建一个自定义标记类型">
                 <Icon name="plus" :size="14"/> 新建类型
-              </button>
-              <button class="data-btn" @click="exportTypes" title="导出全部类型为 JSON">
+              </Button>
+              <Button variant="outline" size="sm" class="data-btn" @click="exportTypes" title="导出全部类型为 JSON">
                 <Icon name="export" :size="14"/> 导出类型 JSON
-              </button>
-              <button class="data-btn" @click="triggerImportTypes" title="从 JSON 导入类型">
+              </Button>
+              <Button variant="outline" size="sm" class="data-btn" @click="triggerImportTypes" title="从 JSON 导入类型">
                 <Icon name="download" :size="14"/> 导入类型 JSON
-              </button>
-              <button class="data-btn danger" @click="resetTypes" title="全部类型恢复为内置默认">
+              </Button>
+              <Button variant="outline" size="sm" class="data-btn danger" @click="resetTypes" title="全部类型恢复为内置默认">
                 <Icon name="refresh" :size="14"/> 恢复默认类型
-              </button>
+              </Button>
               <input
                 ref="typeFileInput"
                 type="file"
@@ -1373,7 +1377,7 @@ defineExpose({ open, close });
 .settings-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--ui-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1384,8 +1388,8 @@ defineExpose({ open, close });
 .settings-panel {
   width: 480px;
   max-height: 80vh;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-lg);
   display: flex;
@@ -1398,14 +1402,14 @@ defineExpose({ open, close });
   justify-content: space-between;
   align-items: center;
   padding: 18px 24px;
-  border-bottom: 1px solid var(--panel-border);
-  background: var(--panel-header-bg);
+  border-bottom: 1px solid var(--ui-border-soft);
+  background: var(--ui-secondary);
 }
 
 .settings-header h2 {
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 600;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   margin: 0;
 }
 
@@ -1421,25 +1425,25 @@ defineExpose({ open, close });
   gap: 4px;
   margin: -4px 0 14px;
   padding-bottom: 8px;
-  border-bottom: 1px solid var(--separator);
+  border-bottom: 1px solid var(--ui-border-soft);
 }
 .settings-tab {
   padding: 5px 12px;
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
   font-size: 12px;
   cursor: pointer;
 }
 .settings-tab:hover {
-  color: var(--text-primary);
-  background: var(--btn-bg);
+  color: var(--ui-foreground);
+  background: var(--ui-secondary);
 }
 .settings-tab.active {
-  color: var(--text-primary);
-  background: var(--btn-bg-hover);
-  border-color: var(--accent);
+  color: var(--ui-foreground);
+  background: var(--ui-accent);
+  border-color: var(--ui-primary);
   font-weight: 600;
 }
 
@@ -1450,8 +1454,8 @@ defineExpose({ open, close });
 }
 .hint-block code {
   font-family: 'SFMono-Regular', Consolas, monospace;
-  font-size: 10.5px;
-  background: var(--input-bg);
+  font-size: 12px;
+  background: var(--ui-field);
   padding: 1px 4px;
   border-radius: 3px;
 }
@@ -1462,32 +1466,32 @@ defineExpose({ open, close });
 }
 .preset-tab {
   padding: 5px 10px;
-  background: var(--btn-bg);
-  border: 1px solid var(--panel-border);
+  background: var(--ui-secondary);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
-  color: var(--text-secondary);
+  color: var(--ui-muted-foreground);
   font-size: 12px;
   cursor: pointer;
 }
 .preset-tab:hover {
-  background: var(--btn-bg-hover);
-  color: var(--text-primary);
+  background: var(--ui-accent);
+  color: var(--ui-foreground);
 }
 .preset-tab.active {
-  border-color: var(--accent);
-  color: var(--text-primary);
+  border-color: var(--ui-primary);
+  color: var(--ui-foreground);
   font-weight: 600;
 }
 .preset-user {
   margin-left: 4px;
-  font-size: 9.5px;
-  color: var(--accent);
+  font-size: 12px;
+  color: var(--ui-primary);
 }
 .label-preview {
   display: block;
   width: 100%;
   height: auto;
-  border: 1px solid var(--panel-border);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
 }
 .preview-caption {
@@ -1501,7 +1505,7 @@ defineExpose({ open, close });
 }
 .setting-range {
   width: 120px;
-  accent-color: var(--accent);
+  accent-color: var(--ui-primary);
 }
 .setting-range.small {
   width: 74px;
@@ -1510,9 +1514,9 @@ defineExpose({ open, close });
   width: 34px;
   height: 24px;
   padding: 0;
-  border: 1px solid var(--input-border);
+  border: 1px solid var(--ui-input);
   border-radius: var(--radius-sm);
-  background: var(--input-bg);
+  background: var(--ui-field);
   cursor: pointer;
 }
 .inline-controls {
@@ -1538,16 +1542,16 @@ defineExpose({ open, close });
   align-items: center;
   gap: 8px;
   padding: 5px 8px;
-  border: 1px solid var(--panel-border);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
-  background: var(--btn-bg);
+  background: var(--ui-secondary);
   cursor: pointer;
 }
 .marker-type-row:hover {
-  background: var(--btn-bg-hover);
+  background: var(--ui-accent);
 }
 .marker-type-row.active {
-  border-color: var(--accent);
+  border-color: var(--ui-primary);
 }
 .marker-type-swatch {
   width: 22px;
@@ -1556,57 +1560,57 @@ defineExpose({ open, close });
   align-items: center;
   justify-content: center;
   border-radius: 4px;
-  color: #fff;
+  color: var(--ui-primary-foreground);
   flex-shrink: 0;
 }
 .marker-type-label {
   flex: 1;
   font-size: 12px;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 .marker-type-tag {
-  font-size: 9.5px;
-  color: var(--text-tertiary);
-  border: 1px solid var(--panel-border);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
+  border: 1px solid var(--ui-border);
   border-radius: 3px;
   padding: 0 4px;
 }
 .marker-type-tag.legacy {
-  color: #d29922;
-  border-color: #d2992255;
+  color: var(--ui-warning);
+  border-color: color-mix(in srgb, var(--ui-warning) 33%, transparent);
 }
 .marker-type-ops {
   display: flex;
   gap: 2px;
 }
 .mini-btn {
-  /* 2026-11-05：不再锁死 20×20 —— 加了“上移 / 下移”之后锁死宽度会裁字（UI 坑 #5）。 */
+  /* 2026-12-28：行内小按钮统一 28px 高（至少 28px 点击区）；宽度用 min-width，避免“上移 / 下移”裁字。 */
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  font-size: 11px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  font-size: 12px;
   line-height: 1;
   white-space: nowrap;
   background: transparent;
-  border: 1px solid var(--panel-border);
+  border: 1px solid var(--ui-border);
   border-radius: 3px;
-  color: var(--text-secondary);
+  color: var(--ui-muted-foreground);
   cursor: pointer;
 }
 .mini-btn:hover:not(:disabled) {
-  color: var(--text-primary);
-  background: var(--btn-bg-hover);
+  color: var(--ui-foreground);
+  background: var(--ui-accent);
 }
 .mini-btn:disabled {
   opacity: 0.35;
   cursor: not-allowed;
 }
 .mini-btn.danger:hover:not(:disabled) {
-  color: #f85149;
-  border-color: #f85149;
+  color: var(--ui-destructive);
+  border-color: var(--ui-destructive);
 }
 .marker-name-input {
   width: 130px;
@@ -1624,19 +1628,19 @@ defineExpose({ open, close });
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--btn-bg);
-  border: 1px solid var(--panel-border);
+  background: var(--ui-secondary);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
-  color: var(--text-secondary);
+  color: var(--ui-muted-foreground);
   cursor: pointer;
 }
 .icon-pick:hover {
-  color: var(--text-primary);
-  background: var(--btn-bg-hover);
+  color: var(--ui-foreground);
+  background: var(--ui-accent);
 }
 .icon-pick.active {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--ui-primary);
+  color: var(--ui-primary);
 }
 
 .settings-section {
@@ -1646,12 +1650,12 @@ defineExpose({ open, close });
 .settings-section h3 {
   font-size: 12px;
   font-weight: 600;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
   text-transform: uppercase;
   letter-spacing: 0.5px;
   margin: 0 0 12px;
   padding-bottom: 6px;
-  border-bottom: 1px solid var(--separator);
+  border-bottom: 1px solid var(--ui-border-soft);
 }
 
 .setting-item {
@@ -1659,7 +1663,7 @@ defineExpose({ open, close });
   justify-content: space-between;
   align-items: center;
   padding: 10px 0;
-  border-bottom: 1px solid var(--separator);
+  border-bottom: 1px solid var(--ui-border-soft);
 }
 
 .setting-item:last-child {
@@ -1675,13 +1679,13 @@ defineExpose({ open, close });
 
 .setting-name {
   font-size: 12px;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   font-weight: 500;
 }
 
 .setting-desc {
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 
 /* Toggle Switch */
@@ -1704,7 +1708,7 @@ defineExpose({ open, close });
   position: absolute;
   cursor: pointer;
   inset: 0;
-  background: var(--btn-bg-hover);
+  background: var(--ui-accent);
   border-radius: var(--radius-lg);
   transition: 0.2s;
 }
@@ -1716,34 +1720,36 @@ defineExpose({ open, close });
   width: 16px;
   left: 2px;
   bottom: 2px;
-  background: var(--text-tertiary);
+  background: var(--ui-muted-foreground);
   border-radius: 50%;
   transition: 0.2s;
 }
 
 input:checked + .toggle-slider {
-  background: #238636;
+  background: var(--ui-success);
 }
 
 input:checked + .toggle-slider::before {
   transform: translateX(16px);
-  background: var(--text-primary);
+  background: var(--ui-primary-foreground);
 }
 
 .setting-input {
   width: 80px;
+  box-sizing: border-box;
+  min-height: 28px;
   padding: 4px 8px;
-  background: var(--input-bg);
-  border: 1px solid var(--input-border);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
   border-radius: var(--radius-sm);
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   font-size: 12px;
   text-align: center;
 }
 
 .setting-input:focus {
   outline: none;
-  border-color: var(--accent);
+  border-color: var(--ui-primary);
 }
 
 /* 窗口模式下拉（批次A7）：选项文案较长，放宽并左对齐 */
@@ -1763,18 +1769,18 @@ input:checked + .toggle-slider::before {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
-  color: var(--text-secondary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 
 .shortcut-row kbd {
-  background: var(--btn-bg);
-  border: 1px solid var(--panel-border);
+  background: var(--ui-secondary);
+  border: 1px solid var(--ui-border);
   padding: 2px 5px;
   border-radius: 3px;
   font-family: 'SFMono-Regular', Consolas, monospace;
-  font-size: 10px;
-  color: var(--text-primary);
+  font-size: 12px;
+  color: var(--ui-foreground);
 }
 
 .data-actions {
@@ -1789,13 +1795,13 @@ input:checked + .toggle-slider::before {
   min-width: 0;
   padding: 5px 8px;
   font-size: 12px;
-  color: var(--text-primary);
-  background: var(--input-bg, rgba(255, 255, 255, 0.04));
-  border: 1px solid var(--panel-border);
+  color: var(--ui-foreground);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-border);
   border-radius: 4px;
 }
 .note-target-input::placeholder {
-  color: var(--text-secondary);
+  color: var(--ui-muted-foreground);
   opacity: 0.7;
 }
 
@@ -1805,7 +1811,7 @@ input:checked + .toggle-slider::before {
   flex-direction: column;
   gap: 8px;
   padding: 12px 0;
-  border-bottom: 1px solid var(--separator);
+  border-bottom: 1px solid var(--ui-border-soft);
 }
 .geo-dirs-head {
   display: flex;
@@ -1821,13 +1827,13 @@ input:checked + .toggle-slider::before {
   font-size: 12px;
   font-family: inherit;
   line-height: 1.6;
-  color: var(--text-primary);
-  background: var(--input-bg, rgba(255, 255, 255, 0.04));
-  border: 1px solid var(--panel-border);
+  color: var(--ui-foreground);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-border);
   border-radius: 4px;
 }
 .geo-dirs-input::placeholder {
-  color: var(--text-secondary);
+  color: var(--ui-muted-foreground);
   opacity: 0.7;
 }
 .geo-dirs-actions {
@@ -1855,9 +1861,9 @@ input:checked + .toggle-slider::before {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
-  color: var(--text-tertiary);
-  background: var(--input-bg);
-  border: 1px solid var(--input-border);
+  color: var(--ui-muted-foreground);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
   border-radius: var(--radius-sm);
   padding: 6px 10px;
 }
@@ -1866,7 +1872,7 @@ input:checked + .toggle-slider::before {
 .index-error {
   margin-top: 6px;
   font-size: 12px;
-  color: #e06c75;
+  color: var(--ui-destructive);
   word-break: break-all;
 }
 .index-summary {
@@ -1878,27 +1884,22 @@ input:checked + .toggle-slider::before {
   gap: 6px 12px;
   margin-top: 6px;
   font-size: 12px;
-  color: var(--text-secondary);
+  color: var(--ui-muted-foreground);
 }
 .index-summary .link-btn { flex: 0 0 auto; white-space: nowrap; }
-.index-summary b { color: var(--text-primary); }
+.index-summary b { color: var(--ui-foreground); }
 .link-btn {
-  background: none;
-  border: none;
-  padding: 0;
   font-size: 12px;
-  color: #4a90d9;
-  cursor: pointer;
+  padding: 0 4px;
 }
-.link-btn:hover { text-decoration: underline; }
 .vault-candidate-list {
   max-height: 220px;
   overflow: auto;
   margin-top: 6px;
   padding: 6px 8px;
-  border: 1px solid var(--input-border);
+  border: 1px solid var(--ui-input);
   border-radius: var(--radius-sm);
-  background: var(--input-bg);
+  background: var(--ui-field);
 }
 .vault-candidate {
   display: flex;
@@ -1906,17 +1907,17 @@ input:checked + .toggle-slider::before {
   gap: 6px;
   padding: 3px 0;
   font-size: 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid var(--ui-border-soft);
 }
 .vault-candidate:last-child { border-bottom: none; }
-.vc-layer { flex: 0 0 40px; color: var(--text-tertiary); }
+.vc-layer { flex: 0 0 40px; color: var(--ui-muted-foreground); }
 .vc-title {
   flex: 0 0 auto;
   max-width: 34%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 .vc-path {
   flex: 1;
@@ -1924,7 +1925,7 @@ input:checked + .toggle-slider::before {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
 }
 /* 待人工那行的第三列是“为什么”，必须换行显示全（被 ellipsis 吃掉就等于没给理由） */
 .vc-reason {
@@ -1934,50 +1935,33 @@ input:checked + .toggle-slider::before {
   overflow: visible;
   text-overflow: clip;
   line-height: 1.55;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
 }
 .vault-btn {
-  padding: 6px 12px;
-  background: var(--btn-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-sm);
-  color: var(--text-primary);
-  cursor: pointer;
+  padding: 0 12px;
   font-size: 12px;
-  white-space: nowrap;
-}
-.vault-btn:hover {
-  background: var(--btn-bg-hover);
 }
 
 .data-btn {
-  padding: 10px 14px;
-  background: var(--btn-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-md);
-  color: var(--text-primary);
-  cursor: pointer;
-  font-size: 12px;
+  justify-content: flex-start;
   text-align: left;
-  transition: background 0.1s ease;
-}
-
-.data-btn:hover {
-  background: var(--btn-bg-hover);
+  padding: 0 14px;
+  font-size: 12px;
 }
 
 .data-btn.danger {
-  border-color: #f8514944;
+  color: var(--ui-destructive);
+  border-color: color-mix(in srgb, var(--ui-destructive) 27%, transparent);
 }
 
-.data-btn.danger:hover {
-  background: #f8514922;
-  border-color: #f85149;
+.data-btn.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ui-destructive) 13%, transparent);
+  border-color: var(--ui-destructive);
 }
 
 .settings-footer {
   padding: 12px 24px;
-  border-top: 1px solid var(--separator);
+  border-top: 1px solid var(--ui-border-soft);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1985,8 +1969,8 @@ input:checked + .toggle-slider::before {
 }
 
 .settings-footer span {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 
 .settings-version {
@@ -1999,17 +1983,7 @@ input:checked + .toggle-slider::before {
 }
 
 .close-btn {
-  background: var(--btn-bg);
-  border: none;
-  color: var(--text-tertiary);
-  font-size: 18px;
-  cursor: pointer;
-  padding: 6px 10px;
-  border-radius: var(--radius-md);
-}
-
-.close-btn:hover {
-  background: var(--btn-bg-hover);
-  color: var(--text-primary);
+  flex-shrink: 0;
+  font-size: 20px;
 }
 </style>

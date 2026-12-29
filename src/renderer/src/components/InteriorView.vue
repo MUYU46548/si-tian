@@ -3,7 +3,7 @@
     <div class="map-header">
       <div class="header-left">
         <div class="header-title-row">
-          <button class="back-btn" @click="store.backToArea()" title="返回区域地图">← 返回</button>
+          <Button variant="ghost" size="xs" class="back-btn" @click="store.backToArea()" title="返回区域地图">← 返回</Button>
           <h2>{{ buildingNode?.name }} — 建筑内部</h2>
           <!-- A21：整栋占地（世界平面尺寸）。读节点上的派生字段，指纹对不上时现算 -->
           <span v-if="buildingFootprintText" class="building-size" data-testid="building-footprint"
@@ -12,9 +12,9 @@
           </span>
           <!-- 相邻建筑切换器 -->
           <div v-if="sameAreaBuildings.length > 1" class="building-switcher">
-            <button class="building-switch-btn" @click="showBuildingMenu = !showBuildingMenu" title="切换同区域建筑">
+            <Button variant="ghost" size="xs" class="building-switch-btn" @click="showBuildingMenu = !showBuildingMenu" title="切换同区域建筑">
               <Icon name="building" :size="13"/> {{ sameAreaBuildings.length }}
-            </button>
+            </Button>
             <div v-if="showBuildingMenu" class="building-menu" @click.stop>
               <div 
                 v-for="b in sameAreaBuildings" 
@@ -42,23 +42,23 @@
       </div>
       <div class="header-actions">
         <!-- 外观（3D）：同一份楼层数据的第二种渲染，只读预览，不进编辑态 -->
-        <button class="adopt-btn exterior-btn" @click="showExterior = true" :disabled="!canShowExterior"
+        <Button variant="ghost" size="xs" class="adopt-btn exterior-btn" @click="showExterior = true" :disabled="!canShowExterior"
                 :title="canShowExterior ? '以 3D 看这栋楼的外观（墙挤成体块 + 屋顶，可转动）' : '这栋楼还没有墙：先在“编辑地图 → 画墙”里画几面墙'">
           <Icon name="cube" :size="14" /> 外观
-        </button>
+        </Button>
         <!-- 出图（2026-11-14，第 4 刀）：A4 横向图纸，比例尺/指北针/图例/标题栏/房间面积表 -->
-        <button class="adopt-btn export-btn" @click="exportPlanSheet" :disabled="!canShowExterior || exporting"
+        <Button variant="ghost" size="xs" class="adopt-btn export-btn" @click="exportPlanSheet" :disabled="!canShowExterior || exporting"
                 :title="canShowExterior ? '导出当前楼层的平面图（A4 横版，带比例尺、指北针、图例、标题栏、房间面积表）' : '这栋楼还没有墙，没有可出的平面图'">
           <Icon name="export" :size="14" /> {{ exporting ? '生成中…' : '出图' }}
-        </button>
-        <button class="adopt-btn shortcut-btn" @click="shortcutsHelpOpen = true" data-testid="shortcuts-open"
+        </Button>
+        <Button variant="ghost" size="xs" class="adopt-btn shortcut-btn" @click="shortcutsHelpOpen = true" data-testid="shortcuts-open"
                 title="快捷键一览（也可以按 ? 或 F1）">
           <Icon name="help-circle" :size="14" /> 快捷键
-        </button>
+        </Button>
         <span v-if="exportMsg" class="export-msg" :class="{ err: exportMsgErr }">{{ exportMsg }}</span>
         <template v-if="!editMode">
-          <button class="adopt-btn edit-entry-btn" @click="enterEditMode" :disabled="store.isReadOnly"
-                  :title="store.isReadOnly ? store.readOnlyReason : '进入编辑模式：放置/拖拽家具'"><Icon name="pencil" :size="14"/> 编辑地图</button>
+          <Button variant="ghost" size="xs" class="adopt-btn edit-entry-btn" @click="enterEditMode" :disabled="store.isReadOnly"
+                  :title="store.isReadOnly ? store.readOnlyReason : '进入编辑模式：放置/拖拽家具'"><Icon name="pencil" :size="14"/> 编辑地图</Button>
         </template>
       </div>
     </div>
@@ -66,7 +66,7 @@
     <!-- 楼层切换栏 -->
     <div class="floor-bar">
       <div class="floor-tabs">
-        <button
+        <Button variant="ghost" size="xs"
           v-for="floor in floors"
           :key="floor.id"
           :class="['floor-tab', { active: currentFloorId === floor.id }]"
@@ -75,7 +75,7 @@
         >
           <span class="floor-level">{{ floor.level + 1 }}F</span>
           <span class="floor-name">{{ floor.name }}</span>
-        </button>
+        </Button>
       </div>
       <div class="floor-actions">
         <!-- A14：本层标高写出来（以前 elevation 只在数据里，界面从不显示） -->
@@ -85,12 +85,12 @@
         </span>
         <!-- ⚠️ 本栏**不受 editMode 控制**（楼层切换在浏览态也要用），所以只读灰禁必须写在这里：
              否则只读态下这三个按钮照常可点 → 改内存但永不落盘 = 用户以为删掉了、重启又回来 -->
-        <button class="floor-btn" @click="addFloor" :disabled="store.isReadOnly"
-                :title="store.isReadOnly ? store.readOnlyReason : '添加楼层'"><Icon name="plus" :size="13"/> 楼层</button>
-        <button class="floor-btn" @click="renameFloor" :disabled="store.isReadOnly || floors.length <= 1"
-                :title="store.isReadOnly ? store.readOnlyReason : '重命名楼层'"><Icon name="pencil" :size="13"/> 命名</button>
-        <button class="floor-btn danger" @click="removeFloor" :disabled="store.isReadOnly || floors.length <= 1"
-                :title="store.isReadOnly ? store.readOnlyReason : '删除当前楼层'"><Icon name="trash" :size="13"/> 删除</button>
+        <Button variant="ghost" size="xs" class="floor-btn" @click="addFloor" :disabled="store.isReadOnly"
+                :title="store.isReadOnly ? store.readOnlyReason : '添加楼层'"><Icon name="plus" :size="13"/> 楼层</Button>
+        <Button variant="ghost" size="xs" class="floor-btn" @click="renameFloor" :disabled="store.isReadOnly || floors.length <= 1"
+                :title="store.isReadOnly ? store.readOnlyReason : '重命名楼层'"><Icon name="pencil" :size="13"/> 命名</Button>
+        <Button variant="ghost" size="xs" class="floor-btn danger" @click="removeFloor" :disabled="store.isReadOnly || floors.length <= 1"
+                :title="store.isReadOnly ? store.readOnlyReason : '删除当前楼层'"><Icon name="trash" :size="13"/> 删除</Button>
       </div>
     </div>
 
@@ -98,40 +98,40 @@
     <div v-if="editMode" class="edit-toolbar-wrap">
       <div class="edit-toolbar">
         <div class="toolbar-group" title="工具">
-          <button :class="{ active: interactionMode === 'pan' }" @click="interactionMode = 'pan'" title="拖拽平移 / 选中家具"><Icon name="hand" :size="13"/> 拖手</button>
-          <button :class="{ active: interactionMode === 'add_furniture' }" @click="interactionMode = 'add_furniture'" title="点击空白处放置家具"><Icon name="armchair" :size="13"/> 家具</button>
-          <button :class="{ active: interactionMode === 'add_room' }" @click="interactionMode = 'add_room'" title="房间模板：一键铺好整间（卧室/厨房/大厅/书房/仓库），一次操作可撤销"><Icon name="home" :size="13"/> 房间模板</button>
-          <button :class="{ active: interactionMode === 'add_wall' }" @click="interactionMode = 'add_wall'; wallDraftStart = null" title="画墙：点一下定起点，再点一下成墙（可连续画，Esc 结束）。墙围合成房间会自动出名字和面积"><Icon name="square" :size="13"/> 画墙</button>
-          <button :class="{ active: interactionMode === 'add_door' }" @click="interactionMode = 'add_door'" title="放门：点在墙上，门按点到的位置放上去"><Icon name="home" :size="13"/> 门</button>
-          <button :class="{ active: interactionMode === 'add_window' }" @click="interactionMode = 'add_window'" title="放窗：点在墙上"><Icon name="grid" :size="13"/> 窗</button>
-          <button :class="{ active: interactionMode === 'add_stairs' }" @click="startStairTool" title="画楼梯：点一下定起步点，再点一下定上落点。级数按层高自动算，上一层楼板会自动开洞"><Icon name="stairs" :size="13"/> 楼梯</button>
-          <button :class="{ active: interactionMode === 'add_column' }" @click="startColumnTool" title="放柱：点一下放一根柱。柱从本层地面长到本层墙顶，截面在右边选" data-testid="tool-column"><Icon name="cube" :size="13"/> 柱</button>
-          <button :class="{ active: interactionMode === 'add_hole' }" @click="startHoleTool" title="画楼板洞口：点两下画一个矩形洞（检修口 / 挑空）。本层楼板会被切出这个洞" data-testid="tool-hole"><Icon name="square" :size="13"/> 洞口</button>
+          <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'pan' }" @click="interactionMode = 'pan'" title="拖拽平移 / 选中家具"><Icon name="hand" :size="13"/> 拖手</Button>
+          <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'add_furniture' }" @click="interactionMode = 'add_furniture'" title="点击空白处放置家具"><Icon name="armchair" :size="13"/> 家具</Button>
+          <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'add_room' }" @click="interactionMode = 'add_room'" title="房间模板：一键铺好整间（卧室/厨房/大厅/书房/仓库），一次操作可撤销"><Icon name="home" :size="13"/> 房间模板</Button>
+          <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'add_wall' }" @click="interactionMode = 'add_wall'; wallDraftStart = null" title="画墙：点一下定起点，再点一下成墙（可连续画，Esc 结束）。墙围合成房间会自动出名字和面积"><Icon name="square" :size="13"/> 画墙</Button>
+          <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'add_door' }" @click="interactionMode = 'add_door'" title="放门：点在墙上，门按点到的位置放上去"><Icon name="home" :size="13"/> 门</Button>
+          <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'add_window' }" @click="interactionMode = 'add_window'" title="放窗：点在墙上"><Icon name="grid" :size="13"/> 窗</Button>
+          <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'add_stairs' }" @click="startStairTool" title="画楼梯：点一下定起步点，再点一下定上落点。级数按层高自动算，上一层楼板会自动开洞"><Icon name="stairs" :size="13"/> 楼梯</Button>
+          <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'add_column' }" @click="startColumnTool" title="放柱：点一下放一根柱。柱从本层地面长到本层墙顶，截面在右边选" data-testid="tool-column"><Icon name="cube" :size="13"/> 柱</Button>
+          <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'add_hole' }" @click="startHoleTool" title="画楼板洞口：点两下画一个矩形洞（检修口 / 挑空）。本层楼板会被切出这个洞" data-testid="tool-hole"><Icon name="square" :size="13"/> 洞口</Button>
         </div>
 
         <div class="toolbar-group" title="墙厚" v-if="interactionMode === 'add_wall'">
           <span class="toolbar-label">墙厚</span>
-          <button v-for="t in [8, 12, 24]" :key="t" :class="{ active: wallThickness === t }" @click="wallThickness = t">{{ t }}cm</button>
-          <button @click="wallDraftStart = null" :disabled="!wallDraftStart" title="结束当前这段墙（Esc）">结束</button>
+          <Button variant="ghost" size="xs" v-for="t in [8, 12, 24]" :key="t" :class="{ active: wallThickness === t }" @click="wallThickness = t">{{ t }}cm</Button>
+          <Button variant="ghost" size="xs" @click="wallDraftStart = null" :disabled="!wallDraftStart" title="结束当前这段墙（Esc）">结束</Button>
         </div>
 
         <div class="toolbar-group" title="楼梯" v-if="interactionMode === 'add_stairs'">
           <span class="toolbar-label">梯宽</span>
-          <button v-for="w in [80, 100, 120]" :key="w" :class="{ active: stairWidth === w }"
-                  @click="stairWidth = w" data-testid="stair-width-opt">{{ w }}cm</button>
+          <Button variant="ghost" size="xs" v-for="w in [80, 100, 120]" :key="w" :class="{ active: stairWidth === w }"
+                  @click="stairWidth = w" data-testid="stair-width-opt">{{ w }}cm</Button>
           <span class="toolbar-hint" data-testid="stair-auto-hint">
             自动 {{ autoStepHint.steps }} 级 · 升 {{ formatLength(Math.abs(autoStepHint.rise)) }}
           </span>
-          <button @click="stairsDraftStart = null" :disabled="!stairsDraftStart" title="结束这一跑（Esc）">结束</button>
+          <Button variant="ghost" size="xs" @click="stairsDraftStart = null" :disabled="!stairsDraftStart" title="结束这一跑（Esc）">结束</Button>
         </div>
 
         <div class="toolbar-group" title="柱" v-if="interactionMode === 'add_column' || currentColumn">
           <span class="toolbar-label">柱截面</span>
-          <button v-for="s in COLUMN_SIZE_OPTIONS" :key="s"
+          <Button variant="ghost" size="xs" v-for="s in COLUMN_SIZE_OPTIONS" :key="s"
                   :class="{ active: (currentColumn ? currentColumn.size : columnSize) === s }"
-                  @click="applyColumnSize(s)" data-testid="column-size-opt">{{ s }}cm</button>
-          <button v-if="currentColumn" @click="deleteSelectedColumn" data-testid="column-delete"
-                  title="删掉选中的这根柱（可撤销）">删除这根</button>
+                  @click="applyColumnSize(s)" data-testid="column-size-opt">{{ s }}cm</Button>
+          <Button variant="ghost" size="xs" v-if="currentColumn" @click="deleteSelectedColumn" data-testid="column-delete"
+                  title="删掉选中的这根柱（可撤销）">删除这根</Button>
           <span v-else class="toolbar-hint">点画布放一根 · Esc 结束</span>
         </div>
 
@@ -139,23 +139,23 @@
           <span class="toolbar-label">
             {{ currentHole ? `洞口 ${Math.round(currentHole.w)}×${Math.round(currentHole.h)}cm` : '点两下画矩形洞' }}
           </span>
-          <button v-if="currentHole" @click="deleteSelectedHole" data-testid="hole-delete"
-                  title="删掉这个洞口（可撤销）">删除洞口</button>
-          <button v-else @click="holeDraftStart = null" :disabled="!holeDraftStart"
-                  title="取消这一下（Esc）">取消</button>
+          <Button variant="ghost" size="xs" v-if="currentHole" @click="deleteSelectedHole" data-testid="hole-delete"
+                  title="删掉这个洞口（可撤销）">删除洞口</Button>
+          <Button variant="ghost" size="xs" v-else @click="holeDraftStart = null" :disabled="!holeDraftStart"
+                  title="取消这一下（Esc）">取消</Button>
         </div>
 
         <div class="toolbar-group" title="多选墙" v-if="selectedWallIds.length > 1">
           <span class="toolbar-label" data-testid="walls-selected">{{ selectedWallIds.length }} 面墙已选</span>
-          <button @click="deleteSelectedWalls" data-testid="walls-delete" title="一次删掉这些墙（挂在上面的门窗一起删，一条撤销）">删除选中</button>
-          <button @click="clearWallSelection" title="取消选中（Esc）">取消选中</button>
+          <Button variant="ghost" size="xs" @click="deleteSelectedWalls" data-testid="walls-delete" title="一次删掉这些墙（挂在上面的门窗一起删，一条撤销）">删除选中</Button>
+          <Button variant="ghost" size="xs" @click="clearWallSelection" title="取消选中（Esc）">取消选中</Button>
         </div>
 
         <div class="toolbar-group" title="房间" v-if="currentRoom">
           <span class="toolbar-label" data-testid="room-selected">
             {{ currentRoom.name || '未命名房间' }} · {{ formatArea(currentRoomArea) }}
           </span>
-          <button @click="renameSelectedRoom" data-testid="room-rename" title="给这间房起个名字（双击房间也可以）">改名</button>
+          <Button variant="ghost" size="xs" @click="renameSelectedRoom" data-testid="room-rename" title="给这间房起个名字（双击房间也可以）">改名</Button>
           <label class="toolbar-field" title="房间地面材质：平面图上铺纹理，3D 里用同一份底色">
             <span>地面</span>
             <select :value="currentRoomFloorTexture" @change="applyRoomFloorTexture($event.target.value)"
@@ -176,55 +176,55 @@
                    @change="applyRoomCeilingHeight($event.target.value)" data-testid="room-ceiling-height" />
             <span class="unit">cm</span>
           </label>
-          <button @click="selectedRoomId = null" title="取消选中（Esc）">取消选中</button>
+          <Button variant="ghost" size="xs" @click="selectedRoomId = null" title="取消选中（Esc）">取消选中</Button>
         </div>
 
         <div class="toolbar-group" title="房间模板" v-if="interactionMode === 'add_room'">
           <span class="toolbar-label">模板</span>
-          <button
+          <Button variant="ghost" size="xs"
             v-for="tpl in ROOM_TEMPLATES"
             :key="tpl.id"
             :class="{ active: selectedRoomTemplate === tpl.id }"
             @click="selectedRoomTemplate = tpl.id"
             :title="tpl.hint || tpl.label"
-          ><Icon :name="tpl.icon" :size="13"/> {{ tpl.label }}</button>
+          ><Icon :name="tpl.icon" :size="13"/> {{ tpl.label }}</Button>
         </div>
 
         <div class="toolbar-group" title="家具类型" v-if="interactionMode === 'add_furniture'">
           <span class="toolbar-label">类型</span>
-          <button
+          <Button variant="ghost" size="xs"
             v-for="ft in FURNITURE_TYPES"
             :key="ft.type"
             :class="{ active: selectedFurnitureType === ft.type }"
             @click="selectedFurnitureType = ft.type"
             :title="ft.label"
-          ><Icon :name="ft.icon" :size="13"/> {{ ft.label }}</button>
+          ><Icon :name="ft.icon" :size="13"/> {{ ft.label }}</Button>
         </div>
 
         <div class="toolbar-group" title="绘制辅助">
-          <button :class="{ active: gridSnapEnabled }" @click="gridSnapEnabled = !gridSnapEnabled" title="网格对齐">⊞ 网格</button>
+          <Button variant="ghost" size="xs" :class="{ active: gridSnapEnabled }" @click="gridSnapEnabled = !gridSnapEnabled" title="网格对齐">⊞ 网格</Button>
           <template v-if="gridSnapEnabled">
             <span class="toolbar-label">间距</span>
-            <button v-for="s in [20, 40, 80]" :key="s" :class="{ active: gridSize === s }" @click="gridSize = s">{{ s }}</button>
+            <Button variant="ghost" size="xs" v-for="s in [20, 40, 80]" :key="s" :class="{ active: gridSize === s }" @click="gridSize = s">{{ s }}</Button>
           </template>
-          <button :class="{ active: showDimensions }" @click="showDimensions = !showDimensions"
-                  title="在每面墙上标出长度（关掉可让图更干净）"><Icon name="ruler" :size="13"/> 标注</button>
+          <Button variant="ghost" size="xs" :class="{ active: showDimensions }" @click="showDimensions = !showDimensions"
+                  title="在每面墙上标出长度（关掉可让图更干净）"><Icon name="ruler" :size="13"/> 标注</Button>
         </div>
 
         <div class="toolbar-group" title="操作">
-          <button @click="deleteSelected" :disabled="!selectedFurniture && !selectedWallId && !selectedOpening" title="删除选中的家具 / 墙 / 门窗 (Del)"><Icon name="trash" :size="13"/> 删除</button>
-          <button @click="rotateSelected" :disabled="!selectedFurniture" title="旋转选中家具 (R)">↻ 旋转</button>
-          <button @click="openTransferDialog" :disabled="selectedFurnitureIds.length === 0" title="把选中的家具复制/移动到其他楼层（整批 = 一条 undo）"><Icon name="copy" :size="13"/> 跨楼层</button>
-          <button @click="undo" :disabled="!store.canUndo">↶ 撤销</button>
-          <button @click="redo" :disabled="!store.canRedo">↷ 重做</button>
+          <Button variant="ghost" size="xs" @click="deleteSelected" :disabled="!selectedFurniture && !selectedWallId && !selectedOpening" title="删除选中的家具 / 墙 / 门窗 (Del)"><Icon name="trash" :size="13"/> 删除</Button>
+          <Button variant="ghost" size="xs" @click="rotateSelected" :disabled="!selectedFurniture" title="旋转选中家具 (R)">↻ 旋转</Button>
+          <Button variant="ghost" size="xs" @click="openTransferDialog" :disabled="selectedFurnitureIds.length === 0" title="把选中的家具复制/移动到其他楼层（整批 = 一条 undo）"><Icon name="copy" :size="13"/> 跨楼层</Button>
+          <Button variant="ghost" size="xs" @click="undo" :disabled="!store.canUndo">↶ 撤销</Button>
+          <Button variant="ghost" size="xs" @click="redo" :disabled="!store.canRedo">↷ 重做</Button>
         </div>
 
         <div class="toolbar-group" title="视图">
-          <button :class="{ active: showRefImagePanel }" @click="showRefImagePanel = !showRefImagePanel" title="参考底图"><Icon name="image" :size="13"/> 参考图</button>
+          <Button variant="ghost" size="xs" :class="{ active: showRefImagePanel }" @click="showRefImagePanel = !showRefImagePanel" title="参考底图"><Icon name="image" :size="13"/> 参考图</Button>
         </div>
 
         <div class="toolbar-group toolbar-group-exit">
-          <button class="toolbar-close" @click="exitEditMode" title="退出编辑模式"><Icon name="check" :size="13"/> 退出</button>
+          <Button variant="ghost" size="xs" class="toolbar-close" @click="exitEditMode" title="退出编辑模式"><Icon name="check" :size="13"/> 退出</Button>
         </div>
       </div>
     </div>
@@ -233,13 +233,13 @@
     <div v-if="editMode && showRefImagePanel" class="province-editor refimage-editor">
       <div class="editor-header">
         <h3>参考底图</h3>
-        <button class="close-btn" @click="showRefImagePanel = false">×</button>
+        <Button variant="ghost" size="xs" class="close-btn" @click="showRefImagePanel = false">×</Button>
       </div>
       <div class="editor-field">
         <label>导入室内平面图</label>
-        <button class="adopt-btn" style="width:100%" @click="importReferenceImage" :disabled="refImageLoading">
+        <Button variant="ghost" size="xs" class="adopt-btn" style="width:100%" @click="importReferenceImage" :disabled="refImageLoading">
           {{ refImageLoading ? '加载中...' : (referenceImages.length > 0 ? '添加底图' : '选择图片') }}
-        </button>
+        </Button>
       </div>
       <div class="editor-field" v-if="referenceImages.length > 0">
         <label>底图列表（{{ referenceImages.length }}）</label>
@@ -247,7 +247,7 @@
           <div v-for="(img, idx) in referenceImages" :key="img.id" class="ref-item"
             :class="{ active: idx === activeRefIndex }" @click="activeRefIndex = idx">
             <span class="ref-item-name">{{ img.name || '底图 ' + (idx + 1) }}</span>
-            <button class="ref-item-del" @click.stop="removeRefListItem(idx)" title="删除该底图">×</button>
+            <Button variant="ghost" size="xs" class="ref-item-del" @click.stop="removeRefListItem(idx)" title="删除该底图">×</Button>
           </div>
         </div>
       </div>
@@ -264,7 +264,7 @@
         </div>
         <div class="editor-field">
           <label>移除</label>
-          <button class="adopt-btn ghost" style="width:100%" @click="removeReferenceImage"><Icon name="trash" :size="13"/> 移除</button>
+          <Button variant="ghost" size="xs" class="adopt-btn ghost" style="width:100%" @click="removeReferenceImage"><Icon name="trash" :size="13"/> 移除</Button>
         </div>
       </template>
     </div>
@@ -278,15 +278,15 @@
           在<b>{{ shapeItem?.name || '家具' }}</b>上依次点出轮廓
         </span>
         <span class="shape-count" data-testid="shape-count">{{ shapePointCount }} 点</span>
-        <button class="shape-btn" @click="undoShapePoint" :disabled="!shapePointCount"
-                title="撤掉最后一个点 (Backspace)">撤一点</button>
-        <button class="shape-btn" :class="{ active: shapeEdit.smooth }"
+        <Button variant="ghost" size="xs" class="shape-btn" @click="undoShapePoint" :disabled="!shapePointCount"
+                title="撤掉最后一个点 (Backspace)">撤一点</Button>
+        <Button variant="ghost" size="xs" class="shape-btn" :class="{ active: shapeEdit.smooth }"
                 @click="shapeEdit.smooth = !shapeEdit.smooth; renderer.requestRender()"
                 data-testid="shape-smooth"
-                :title="shapeEdit.smooth ? '当前：圆滑曲线（点仍是折线点，可随时切回）' : '把折线抹成圆滑曲线'">平滑</button>
-        <button class="shape-btn primary" @click="finishShapeEdit" :disabled="shapePointCount < 3"
-                :title="shapePointCount < 3 ? '至少 3 个点才能围出形状' : '闭合并保存 (Enter / 双击)'">完成</button>
-        <button class="shape-btn" @click="cancelShapeEdit" title="放弃这次绘制 (Esc)">取消</button>
+                :title="shapeEdit.smooth ? '当前：圆滑曲线（点仍是折线点，可随时切回）' : '把折线抹成圆滑曲线'">平滑</Button>
+        <Button variant="ghost" size="xs" class="shape-btn primary" @click="finishShapeEdit" :disabled="shapePointCount < 3"
+                :title="shapePointCount < 3 ? '至少 3 个点才能围出形状' : '闭合并保存 (Enter / 双击)'">完成</Button>
+        <Button variant="ghost" size="xs" class="shape-btn" @click="cancelShapeEdit" title="放弃这次绘制 (Esc)">取消</Button>
         <span class="shape-tip">双击或 Enter 闭合 · 点回起点也能闭合</span>
       </div>
 
@@ -307,7 +307,7 @@
       <div class="popover-header">
         <h4>{{ openingForm.kind === 'doors' ? '门' : '窗' }}</h4>
         <div class="popover-header-actions">
-          <button class="close-btn" @click="cancelOpeningEdit">×</button>
+          <Button variant="ghost" size="xs" class="close-btn" @click="cancelOpeningEdit">×</Button>
         </div>
       </div>
       <div class="popover-body">
@@ -357,10 +357,10 @@
           <span class="detail-value" data-testid="opening-ends">{{ openingEnds }}</span>
         </div>
         <div class="popover-actions">
-          <button class="adopt-btn" @click="saveOpeningEdit" data-testid="opening-save"
-                  :disabled="store.isReadOnly" :title="store.isReadOnly ? store.readOnlyReason : '保存尺寸与位置（可撤销）'">保存</button>
-          <button class="adopt-btn ghost" @click="deleteSelected" data-testid="opening-delete"
-                  :disabled="store.isReadOnly" :title="store.isReadOnly ? store.readOnlyReason : '删除这个门窗（可撤销）'">删除</button>
+          <Button variant="ghost" size="xs" class="adopt-btn" @click="saveOpeningEdit" data-testid="opening-save"
+                  :disabled="store.isReadOnly" :title="store.isReadOnly ? store.readOnlyReason : '保存尺寸与位置（可撤销）'">保存</Button>
+          <Button variant="ghost" size="xs" class="adopt-btn ghost" @click="deleteSelected" data-testid="opening-delete"
+                  :disabled="store.isReadOnly" :title="store.isReadOnly ? store.readOnlyReason : '删除这个门窗（可撤销）'">删除</Button>
         </div>
       </div>
     </div>
@@ -370,7 +370,7 @@
       <div class="popover-header">
         <h4>楼梯</h4>
         <div class="popover-header-actions">
-          <button class="close-btn" @click="cancelStairEdit" title="关闭 (Esc)">×</button>
+          <Button variant="ghost" size="xs" class="close-btn" @click="cancelStairEdit" title="关闭 (Esc)">×</Button>
         </div>
       </div>
       <div class="popover-body">
@@ -422,17 +422,17 @@
         <p class="detail-hint">级数填 0 = 自动（按层高算，{{ selectedStairInfo ? selectedStairInfo.autoSteps : '' }} 级）</p>
         <p class="detail-hint">画布上可以直接拖：拖梯身整体挪、拖两端的方点改走向</p>
         <div class="popover-actions">
-          <button class="adopt-btn" @click="saveStairEdit" data-testid="stair-save"
-                  :disabled="store.isReadOnly" :title="store.isReadOnly ? store.readOnlyReason : '保存（可撤销）'">保存</button>
-          <button class="adopt-btn" @click="fitStairIntoRooms" data-testid="stair-fit"
+          <Button variant="ghost" size="xs" class="adopt-btn" @click="saveStairEdit" data-testid="stair-save"
+                  :disabled="store.isReadOnly" :title="store.isReadOnly ? store.readOnlyReason : '保存（可撤销）'">保存</Button>
+          <Button variant="ghost" size="xs" class="adopt-btn" @click="fitStairIntoRooms" data-testid="stair-fit"
                   v-if="selectedStairOutside"
                   :disabled="store.isReadOnly"
-                  :title="store.isReadOnly ? store.readOnlyReason : '沿中心线把两端收进房间（保留最长的那段，可撤销）'">收进房间</button>
-          <button class="adopt-btn ghost" @click="flipStair" data-testid="stair-flip"
+                  :title="store.isReadOnly ? store.readOnlyReason : '沿中心线把两端收进房间（保留最长的那段，可撤销）'">收进房间</Button>
+          <Button variant="ghost" size="xs" class="adopt-btn ghost" @click="flipStair" data-testid="stair-flip"
                   :disabled="store.isReadOnly"
-                  :title="store.isReadOnly ? store.readOnlyReason : '翻转起止点（方向画反了不用重画，可撤销）'">翻转起止</button>
-          <button class="adopt-btn ghost" @click="deleteSelectedStair" data-testid="stair-delete"
-                  :disabled="store.isReadOnly" :title="store.isReadOnly ? store.readOnlyReason : '删除这一跑（可撤销）'">删除</button>
+                  :title="store.isReadOnly ? store.readOnlyReason : '翻转起止点（方向画反了不用重画，可撤销）'">翻转起止</Button>
+          <Button variant="ghost" size="xs" class="adopt-btn ghost" @click="deleteSelectedStair" data-testid="stair-delete"
+                  :disabled="store.isReadOnly" :title="store.isReadOnly ? store.readOnlyReason : '删除这一跑（可撤销）'">删除</Button>
         </div>
       </div>
     </div>
@@ -443,7 +443,7 @@
       <div class="shortcuts-dialog">
         <div class="sc-head">
           <h4>快捷键</h4>
-          <button class="close-btn" @click="shortcutsHelpOpen = false" title="关闭 (Esc)">×</button>
+          <Button variant="ghost" size="xs" class="close-btn" @click="shortcutsHelpOpen = false" title="关闭 (Esc)">×</Button>
         </div>
         <div class="sc-groups">
           <section v-for="g in shortcutGroups" :key="g.group" class="sc-group">
@@ -473,8 +473,8 @@
         <h4 v-if="!editingPopover">{{ selectedFurniture.name }}</h4>
         <input v-else v-model="editForm.name" class="popover-title-input" placeholder="家具名称" />
         <div class="popover-header-actions">
-          <button v-if="!editingPopover" class="edit-btn" @click="startEditPopover" title="编辑这件家具的名称和类型"><Icon name="pencil" :size="12"/> 编辑</button>
-          <button class="close-btn" @click="cancelEditPopover">×</button>
+          <Button variant="ghost" size="xs" v-if="!editingPopover" class="edit-btn" @click="startEditPopover" title="编辑这件家具的名称和类型"><Icon name="pencil" :size="12"/> 编辑</Button>
+          <Button variant="ghost" size="xs" class="close-btn" @click="cancelEditPopover">×</Button>
         </div>
       </div>
       <div class="popover-body">
@@ -513,20 +513,20 @@
           </span>
         </div>
         <div class="shape-actions">
-          <button class="adopt-btn" @click="startShapeEdit" data-testid="shape-draw"
+          <Button variant="ghost" size="xs" class="adopt-btn" @click="startShapeEdit" data-testid="shape-draw"
                   :disabled="store.isReadOnly"
                   :title="store.isReadOnly ? store.readOnlyReason : '在画布上点出这件家具的轮廓（可再点一次接着改）'">
             <Icon name="pencil" :size="12" /> 画形状
-          </button>
-          <button v-if="selectedFurniture.custom" class="adopt-btn ghost" @click="clearFurnitureShape"
+          </Button>
+          <Button variant="ghost" size="xs" v-if="selectedFurniture.custom" class="adopt-btn ghost" @click="clearFurnitureShape"
                   data-testid="shape-reset" :disabled="store.isReadOnly" title="丢掉自定义形状，恢复内置符号">
             恢复默认
-          </button>
-          <button v-if="selectedFurniture.custom" class="adopt-btn ghost" @click="saveAsShapeTemplate"
+          </Button>
+          <Button variant="ghost" size="xs" v-if="selectedFurniture.custom" class="adopt-btn ghost" @click="saveAsShapeTemplate"
                   data-testid="shape-save-tpl" :disabled="store.isReadOnly"
                   title="把这个形状存成模板（存本机，不进项目文件），以后套到别的家具上">
             存为模板
-          </button>
+          </Button>
         </div>
         <!-- 形状模板（本机）：同一栋楼里做一排一样的柜子，不用挨个重画 -->
         <div v-if="shapeTemplates.length" class="shape-tpl-row">
@@ -534,14 +534,14 @@
             <option value="">选择形状模板…</option>
             <option v-for="t in shapeTemplates" :key="t.id" :value="t.id">{{ t.name }}（{{ t.width }}×{{ t.height }}）</option>
           </select>
-          <button class="adopt-btn" @click="applyShapeTemplate" :disabled="!pickedTemplateId || store.isReadOnly"
-                  data-testid="shape-apply-tpl" title="把选中模板套到这件家具上（中心不动）">套用</button>
-          <button class="adopt-btn ghost" @click="removeShapeTemplate" :disabled="!pickedTemplateId"
-                  data-testid="shape-del-tpl" title="删掉这个模板（只删本机记录）">删除</button>
+          <Button variant="ghost" size="xs" class="adopt-btn" @click="applyShapeTemplate" :disabled="!pickedTemplateId || store.isReadOnly"
+                  data-testid="shape-apply-tpl" title="把选中模板套到这件家具上（中心不动）">套用</Button>
+          <Button variant="ghost" size="xs" class="adopt-btn ghost" @click="removeShapeTemplate" :disabled="!pickedTemplateId"
+                  data-testid="shape-del-tpl" title="删掉这个模板（只删本机记录）">删除</Button>
         </div>
         <div v-if="editingPopover" class="popover-actions">
-          <button class="adopt-btn" @click="saveEditPopover">保存</button>
-          <button class="adopt-btn ghost" @click="cancelEditPopover">取消</button>
+          <Button variant="ghost" size="xs" class="adopt-btn" @click="saveEditPopover">保存</Button>
+          <Button variant="ghost" size="xs" class="adopt-btn ghost" @click="cancelEditPopover">取消</Button>
         </div>
       </div>
     </div>
@@ -570,8 +570,8 @@
           </select>
         </div>
         <div class="modal-actions">
-          <button class="adopt-btn primary" @click="confirmTransfer" :disabled="!canTransfer">确定</button>
-          <button class="adopt-btn ghost" @click="transferDialogOpen = false">取消</button>
+          <Button variant="ghost" size="xs" class="adopt-btn primary" @click="confirmTransfer" :disabled="!canTransfer">确定</Button>
+          <Button variant="ghost" size="xs" class="adopt-btn ghost" @click="transferDialogOpen = false">取消</Button>
         </div>
       </div>
     </div>
@@ -599,8 +599,8 @@
           <input type="number" v-model.number="newFurnitureHeight" min="10" max="500" />
         </div>
         <div class="modal-actions">
-          <button class="adopt-btn" @click="confirmAddFurniture">放置</button>
-          <button class="adopt-btn ghost" @click="addFurnitureDialogOpen = false">取消</button>
+          <Button variant="ghost" size="xs" class="adopt-btn" @click="confirmAddFurniture">放置</Button>
+          <Button variant="ghost" size="xs" class="adopt-btn ghost" @click="addFurnitureDialogOpen = false">取消</Button>
         </div>
       </div>
     </div>
@@ -619,6 +619,7 @@
 import { canvasFont } from '../utils/mapTextStyles';
 import { drawIconOrEmoji } from '../utils/canvasIcon';
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { ref, computed, watch, reactive, onMounted, onUnmounted } from 'vue';
 import { useGeodataStore } from '../store/geodata';
 // 单一写闸门（2026-09-21 补齐）：只读态下“进入编辑模式”也要拦 —— 内部视图的楼层/家具改动
@@ -4041,7 +4042,7 @@ defineExpose({ canvas, renderer });
   flex-direction: column;
   height: 100%;
   /* `--bg-primary` 从未定义（见 .form-row 注释）→ 改用已定义的 `--app-bg` */
-  background: var(--app-bg);
+  background: var(--ui-background);
 }
 
 .map-header {
@@ -4049,8 +4050,8 @@ defineExpose({ canvas, renderer });
   justify-content: space-between;
   align-items: center;
   padding: 8px 16px;
-  border-bottom: 1px solid var(--nav-border);
-  background: var(--toolbar-bg);
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-card);
 }
 
 .header-left {
@@ -4068,10 +4069,10 @@ defineExpose({ canvas, renderer });
 /* A21（2026-11-16）：整栋占地，如“整栋 9.1 × 6.6 m · 60.4 ㎡”。等宽数字，改墙时不抖。 */
 .building-size {
   flex: 0 0 auto;
-  font-size: 11px;
-  color: var(--text-secondary);
-  background: var(--btn-bg);
-  border: 1px solid var(--nav-border);
+  font-size: 12px;
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
+  background: var(--ui-secondary);
+  border: 1px solid var(--ui-border);
   border-radius: 999px;
   padding: 1px 8px;
   white-space: nowrap;
@@ -4080,8 +4081,8 @@ defineExpose({ canvas, renderer });
 
 .back-btn {
   background: none;
-  border: 1px solid var(--nav-border);
-  color: var(--text-secondary);
+  border: 1px solid var(--ui-border);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
   cursor: pointer;
   padding: 4px 8px;
   border-radius: var(--radius-sm);
@@ -4089,23 +4090,28 @@ defineExpose({ canvas, renderer });
 }
 
 .back-btn:hover {
-  background: var(--btn-bg);
+  background: var(--ui-secondary);
 }
 
 .interior-container h2 {
-  font-size: 14px;
-  color: var(--text-primary);
+  font-size: 15px;
+  color: var(--ui-foreground);
   margin: 0;
 }
 
 .hint {
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   margin: 0;
 }
 
 .hint a {
-  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  min-width: 28px;
+  justify-content: center;
+  color: var(--ui-primary);
   text-decoration: none;
 }
 
@@ -4114,7 +4120,7 @@ defineExpose({ canvas, renderer });
 }
 
 .edit-hint {
-  color: var(--accent);
+  color: var(--ui-primary);
 }
 
 .header-actions {
@@ -4125,15 +4131,15 @@ defineExpose({ canvas, renderer });
 
 /* 出图状态：成功淡出，失败常驻（不设 TTL，免得用户没看见就消失） */
 .export-msg {
-  font-size: 11px;
-  color: var(--text-secondary);
+  font-size: 12px;
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
   max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .export-msg.err {
-  color: #d9534f;
+  color: var(--ui-destructive);
 }
 
 .export-btn,
@@ -4143,17 +4149,17 @@ defineExpose({ canvas, renderer });
 
 .adopt-btn {
   padding: 5px 10px;
-  border: 1px solid var(--nav-border);
-  background: var(--btn-bg);
-  color: var(--text-secondary);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-secondary);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
   border-radius: var(--radius-sm);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .adopt-btn:hover {
-  background: var(--btn-bg-hover);
-  color: var(--text-primary);
+  background: var(--ui-accent);
+  color: var(--ui-foreground);
 }
 
 .adopt-btn.ghost {
@@ -4161,14 +4167,14 @@ defineExpose({ canvas, renderer });
 }
 
 .edit-entry-btn {
-  background: var(--accent);
+  background: var(--ui-primary);
   color: white;
-  border-color: var(--accent);
+  border-color: var(--ui-primary);
   font-weight: 600;
 }
 
 .edit-entry-btn:hover {
-  background: var(--accent);
+  background: var(--ui-primary);
   color: white;
   filter: brightness(1.15);
 }
@@ -4179,8 +4185,8 @@ defineExpose({ canvas, renderer });
   align-items: center;
   gap: 8px;
   padding: 6px 16px;
-  border-bottom: 1px solid var(--nav-border);
-  background: var(--toolbar-bg);
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-card);
 }
 
 .floor-tabs {
@@ -4195,28 +4201,28 @@ defineExpose({ canvas, renderer });
   align-items: center;
   gap: 4px;
   padding: 4px 10px;
-  border: 1px solid var(--nav-border);
-  background: var(--btn-bg);
-  color: var(--text-secondary);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-secondary);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
   border-radius: var(--radius-sm);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
 .floor-tab.active {
-  background: var(--accent);
+  background: var(--ui-primary);
   color: white;
-  border-color: var(--accent);
+  border-color: var(--ui-primary);
 }
 
 .floor-tab:hover:not(.active) {
-  background: var(--btn-bg-hover);
+  background: var(--ui-accent);
 }
 
 .floor-level {
   font-weight: bold;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .floor-actions {
@@ -4227,10 +4233,10 @@ defineExpose({ canvas, renderer });
 
 /* A14：本层标高（2026-11-15）。做成"读数"而不是按钮：不可点，只让人知道自己在几米 */
 .floor-elev {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   padding: 2px 6px;
-  border: 1px dashed var(--nav-border);
+  border: 1px dashed var(--ui-border);
   border-radius: var(--radius-sm);
   margin-right: 2px;
   white-space: nowrap;
@@ -4238,16 +4244,16 @@ defineExpose({ canvas, renderer });
 
 .floor-btn {
   padding: 4px 8px;
-  border: 1px solid var(--nav-border);
-  background: var(--btn-bg);
-  color: var(--text-secondary);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-secondary);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
   border-radius: var(--radius-sm);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .floor-btn:hover:not(:disabled) {
-  background: var(--btn-bg-hover);
+  background: var(--ui-accent);
 }
 
 .floor-btn:disabled {
@@ -4256,8 +4262,8 @@ defineExpose({ canvas, renderer });
 }
 
 .floor-btn.danger:hover:not(:disabled) {
-  background: rgba(255, 0, 0, 0.1);
-  color: #ff6b6b;
+  background: color-mix(in srgb, var(--ui-destructive) 10%, transparent);
+  color: var(--ui-destructive);
 }
 
 /* 相邻建筑切换器 */
@@ -4269,18 +4275,18 @@ defineExpose({ canvas, renderer });
 
 .building-switch-btn {
   padding: 4px 8px;
-  border: 1px solid var(--nav-border);
-  background: var(--btn-bg);
-  color: var(--text-secondary);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-secondary);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
   border-radius: var(--radius-sm);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
   transition: background 0.1s ease;
 }
 
 .building-switch-btn:hover {
-  background: var(--btn-bg-hover);
-  color: var(--text-primary);
+  background: var(--ui-accent);
+  color: var(--ui-foreground);
 }
 
 .building-menu {
@@ -4290,10 +4296,10 @@ defineExpose({ canvas, renderer });
   min-width: 160px;
   max-height: 240px;
   overflow-y: auto;
-  background: var(--nav-bg, #1c2128);
-  border: 1px solid var(--nav-border, #30363d);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-lg);
   z-index: 1000;
   margin-top: 4px;
   padding: 4px 0;
@@ -4303,24 +4309,24 @@ defineExpose({ canvas, renderer });
   padding: 6px 12px;
   cursor: pointer;
   font-size: 12px;
-  color: var(--text-secondary);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
 }
 
 .building-menu div:hover {
-  background: var(--btn-bg-hover);
-  color: var(--text-primary);
+  background: var(--ui-accent);
+  color: var(--ui-foreground);
 }
 
 .building-menu div.current {
-  color: var(--accent);
-  background: var(--accent-bg, rgba(88, 166, 255, 0.1));
+  color: var(--ui-primary);
+  background: var(--ui-row-explicit);
   font-weight: 600;
 }
 
 /* 编辑工具栏 */
 .edit-toolbar-wrap {
-  border-bottom: 1px solid var(--nav-border);
-  background: var(--toolbar-bg);
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-card);
   padding: 6px 16px;
 }
 
@@ -4339,28 +4345,28 @@ defineExpose({ canvas, renderer });
 
 .toolbar-group button {
   padding: 4px 8px;
-  border: 1px solid var(--nav-border);
-  background: var(--btn-bg);
-  color: var(--text-secondary);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-secondary);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
   border-radius: var(--radius-sm);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .toolbar-group button.active {
-  background: var(--accent);
+  background: var(--ui-primary);
   color: white;
-  border-color: var(--accent);
+  border-color: var(--ui-primary);
   animation: pulse-glow 2s ease-in-out infinite;
 }
 
 @keyframes pulse-glow {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(88, 166, 255, 0.4); }
-  50% { box-shadow: 0 0 0 6px rgba(88, 166, 255, 0); }
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ui-primary) 40%, transparent); }
+  50% { box-shadow: 0 0 0 6px transparent; }
 }
 
 .toolbar-group button:hover:not(.active) {
-  background: var(--btn-bg-hover);
+  background: var(--ui-accent);
 }
 
 .toolbar-group button:disabled {
@@ -4369,8 +4375,8 @@ defineExpose({ canvas, renderer });
 }
 
 .toolbar-label {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   margin-left: 4px;
 }
 
@@ -4380,32 +4386,32 @@ defineExpose({ canvas, renderer });
   display: flex;
   align-items: center;
   gap: 3px;
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   white-space: nowrap;
 }
 .toolbar-field select,
 .toolbar-field input {
   height: 20px;
-  font-size: 10px;
+  font-size: 12px;
   padding: 0 3px;
-  border: 1px solid var(--nav-border);
-  background: var(--btn-bg);
-  color: var(--text-secondary);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-secondary);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
   border-radius: var(--radius-sm);
 }
 .toolbar-field input[type="number"] {
   width: 48px;
 }
 .toolbar-field .unit {
-  font-size: 9px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 
 /* 工具栏里的"读数"（楼梯自动级数）：不是按钮，所以不画边框、不抢焦点 */
 .toolbar-hint {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   padding: 0 2px;
   white-space: nowrap;
 }
@@ -4415,9 +4421,9 @@ defineExpose({ canvas, renderer });
 }
 
 .toolbar-close {
-  background: #2ea043 !important;
+  background: var(--ui-success) !important;
   color: white !important;
-  border-color: #2ea043 !important;
+  border-color: var(--ui-success) !important;
 }
 
 .canvas-wrapper {
@@ -4442,15 +4448,15 @@ defineExpose({ canvas, renderer });
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(28, 34, 44, 0.38);
+  background: var(--ui-overlay);
 }
 .shortcuts-dialog {
   width: min(760px, calc(100% - 40px));
   max-height: calc(100% - 60px);
   overflow: auto;
-  background: #fff;
+  background: var(--ui-card);
   border-radius: 12px;
-  box-shadow: 0 18px 48px rgba(20, 28, 40, 0.28);
+  box-shadow: var(--shadow-lg);
   padding: 16px 20px 12px;
 }
 .sc-head {
@@ -4459,7 +4465,7 @@ defineExpose({ canvas, renderer });
   justify-content: space-between;
   margin-bottom: 10px;
 }
-.sc-head h4 { margin: 0; font-size: 15px; color: #222b36; }
+.sc-head h4 { margin: 0; font-size: 15px; color: var(--ui-foreground); }
 .sc-groups {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -4469,7 +4475,7 @@ defineExpose({ canvas, renderer });
   margin: 8px 0 4px;
   font-size: 12px;
   font-weight: 600;
-  color: #8a95a3;
+  color: var(--ui-muted-foreground);
   letter-spacing: 0.04em;
 }
 .sc-row {
@@ -4477,37 +4483,37 @@ defineExpose({ canvas, renderer });
   align-items: flex-start;
   gap: 10px;
   padding: 4px 0;
-  border-bottom: 1px solid #f0f2f5;
+  border-bottom: 1px solid var(--ui-border-soft);
 }
 .sc-keys { flex: 0 0 118px; display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
 .sc-keys kbd {
   font-family: inherit;
-  font-size: 11px;
+  font-size: 12px;
   padding: 1px 6px;
   border-radius: 4px;
-  border: 1px solid #d5dbe3;
+  border: 1px solid var(--ui-border);
   border-bottom-width: 2px;
-  background: #f8fafc;
-  color: #3d4753;
+  background: var(--ui-field);
+  color: var(--ui-foreground);
 }
-.sc-or { font-size: 11px; color: #9aa5b3; }
+.sc-or { font-size: 12px; color: var(--ui-muted-foreground); }
 .sc-text { display: flex; flex-direction: column; gap: 1px; }
-.sc-text b { font-size: 12.5px; font-weight: 600; color: #2b3442; }
-.sc-text i { font-size: 11.5px; font-style: normal; color: #7b8794; }
+.sc-text b { font-size: 12px; font-weight: 600; color: var(--ui-foreground); }
+.sc-text i { font-size: 12px; font-style: normal; color: var(--ui-muted-foreground); }
 .sc-foot {
   margin: 12px 0 0;
   padding-top: 8px;
-  border-top: 1px solid #eef1f5;
-  font-size: 11.5px;
-  color: #7b8794;
+  border-top: 1px solid var(--ui-border-soft);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 .sc-foot kbd {
   font-family: inherit;
-  font-size: 11px;
+  font-size: 12px;
   padding: 0 4px;
   border-radius: 3px;
-  border: 1px solid #dfe4ea;
-  background: #f8fafc;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-field);
 }
 
 /* ===== 家具自绘（2026-11-14）===== */
@@ -4522,42 +4528,42 @@ defineExpose({ canvas, renderer });
   gap: 8px;
   padding: 7px 12px;
   border-radius: 8px;
-  background: rgba(255, 247, 235, 0.97);
-  border: 1px solid #f0c48a;
-  box-shadow: 0 4px 14px rgba(60, 40, 10, 0.14);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-warning);
+  box-shadow: var(--shadow-md);
   font-size: 12px;
-  color: #6b4a1d;
+  color: var(--ui-warning);
   max-width: calc(100% - 32px);
   flex-wrap: wrap;
 }
-.shape-hint b { color: #3f2a0c; font-weight: 600; }
+.shape-hint b { color: var(--ui-foreground); font-weight: 600; }
 .shape-count {
   font-variant-numeric: tabular-nums;
   padding: 1px 7px;
   border-radius: 9px;
-  background: rgba(240, 170, 60, 0.22);
-  color: #8a5c15;
+  background: color-mix(in srgb, var(--ui-warning) 22%, transparent);
+  color: var(--ui-warning);
 }
 .shape-btn {
   /* 工具栏按钮一律“图标/文字 + 最小宽度”（项目纪律：用 min-width 不用 width） */
   min-width: 56px;
   padding: 4px 10px;
   border-radius: 6px;
-  border: 1px solid #d9b483;
-  background: #fff;
-  color: #6b4a1d;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-field);
+  color: var(--ui-warning);
   font-size: 12px;
   cursor: pointer;
 }
-.shape-btn:hover:not(:disabled) { background: #fff4e3; }
+.shape-btn:hover:not(:disabled) { background: var(--ui-accent); }
 .shape-btn.primary {
-  background: #e08a2b;
-  border-color: #cf7a1d;
-  color: #fff;
+  background: var(--ui-primary);
+  border-color: var(--ui-primary);
+  color: var(--ui-primary-foreground);
 }
-.shape-btn.primary:hover:not(:disabled) { background: #ce7c21; }
+.shape-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--ui-primary) 86%, var(--ui-foreground)); }
 .shape-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.shape-tip { color: #9a7743; font-size: 11px; }
+.shape-tip { color: var(--ui-muted-foreground); font-size: 12px; }
 
 .shape-actions {
   display: flex;
@@ -4573,9 +4579,9 @@ defineExpose({ canvas, renderer });
 }
 .shape-tpl-row .popover-select { flex: 1 1 auto; min-width: 0; }
 .shape-btn.active {
-  background: #ffe9c9;
-  border-color: #e08a2b;
-  color: #8a5c15;
+  background: var(--ui-row-explicit);
+  border-color: var(--ui-primary);
+  color: var(--ui-warning);
 }
 
 /* 家具详情浮窗 */
@@ -4591,19 +4597,19 @@ defineExpose({ canvas, renderer });
 
 /* 楼梯越界：橙色字（不是红色 —— 数据没坏，只是位置不对，可以一键收进） */
 .detail-value.warn {
-  color: #b45309;
+  color: var(--ui-warning);
   font-weight: 600;
 }
 
 .stair-warn .detail-label {
-  color: #b45309;
+  color: var(--ui-warning);
 }
 
 /* 浮窗里的一句灰字说明：写"怎么用"，不写"内部实现" */
 .detail-hint {
   margin: 2px 0 6px;
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   line-height: 1.4;
 }
 
@@ -4616,8 +4622,8 @@ defineExpose({ canvas, renderer });
   top: 8px;
   right: 8px;
   width: 240px;
-  background: var(--panel-bg);
-  border: 1px solid var(--nav-border);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
   z-index: 30;
@@ -4631,8 +4637,8 @@ defineExpose({ canvas, renderer });
 
 .edit-btn {
   background: none;
-  border: 1px solid var(--nav-border);
-  color: var(--text-secondary);
+  border: 1px solid var(--ui-border);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
   cursor: pointer;
   font-size: 12px;
   padding: 2px 6px;
@@ -4646,17 +4652,17 @@ defineExpose({ canvas, renderer });
 }
 
 .edit-btn:hover {
-  background: var(--btn-bg);
-  color: var(--text-primary);
+  background: var(--ui-secondary);
+  color: var(--ui-foreground);
 }
 
 /* 见下方 .form-row 的说明：`--bg-primary` 全仓从未定义 → 这几处输入框背景同样失效、
    暗色主题下落成 UA 白底 + 近白文字。统一改成已定义的 `--input-bg`。 */
 .popover-title-input {
   flex: 1;
-  background: var(--input-bg);
-  border: 1px solid var(--input-border, var(--nav-border));
-  color: var(--text-primary);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
+  color: var(--ui-foreground);
   padding: 4px 6px;
   border-radius: var(--radius-sm);
   font-size: 12px;
@@ -4666,12 +4672,12 @@ defineExpose({ canvas, renderer });
 .popover-select,
 .popover-number {
   flex: 1;
-  background: var(--input-bg);
-  border: 1px solid var(--input-border, var(--nav-border));
-  color: var(--text-primary);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
+  color: var(--ui-foreground);
   padding: 4px 6px;
   border-radius: var(--radius-sm);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .size-inputs {
@@ -4683,17 +4689,17 @@ defineExpose({ canvas, renderer });
 
 .size-input {
   width: 50px;
-  background: var(--input-bg);
-  border: 1px solid var(--input-border, var(--nav-border));
-  color: var(--text-primary);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
+  color: var(--ui-foreground);
   padding: 3px 5px;
   border-radius: var(--radius-sm);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .size-sep {
-  color: var(--text-tertiary);
-  font-size: 11px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
 }
 
 .rotation-input {
@@ -4704,8 +4710,8 @@ defineExpose({ canvas, renderer });
 }
 
 .unit-label {
-  color: var(--text-tertiary);
-  font-size: 11px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
 }
 
 .popover-actions {
@@ -4713,7 +4719,7 @@ defineExpose({ canvas, renderer });
   gap: 6px;
   margin-top: 10px;
   padding-top: 10px;
-  border-top: 1px solid var(--nav-border);
+  border-top: 1px solid var(--ui-border);
 }
 
 .popover-actions .adopt-btn {
@@ -4726,25 +4732,25 @@ defineExpose({ canvas, renderer });
   justify-content: space-between;
   align-items: center;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--nav-border);
+  border-bottom: 1px solid var(--ui-border);
 }
 
 .popover-header h4 {
   margin: 0;
   font-size: 13px;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 
 .close-btn {
   background: none;
   border: none;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
   cursor: pointer;
-  font-size: 16px;
+  font-size: 15px;
 }
 
 .close-btn:hover {
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 
 .popover-body {
@@ -4758,14 +4764,14 @@ defineExpose({ canvas, renderer });
 }
 
 .detail-label {
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   min-width: 50px;
 }
 
 .detail-value {
-  font-size: 11px;
-  color: var(--text-primary);
+  font-size: 12px;
+  color: var(--ui-foreground);
 }
 
 /* 添加家具对话框 */
@@ -4775,7 +4781,7 @@ defineExpose({ canvas, renderer });
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--ui-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4783,8 +4789,8 @@ defineExpose({ canvas, renderer });
 }
 
 .modal-dialog {
-  background: var(--panel-bg);
-  border: 1px solid var(--nav-border);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-lg);
   padding: 20px;
   width: 320px;
@@ -4794,7 +4800,7 @@ defineExpose({ canvas, renderer });
 .modal-dialog h3 {
   margin: 0 0 16px 0;
   font-size: 15px;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 
 .form-row {
@@ -4806,22 +4812,22 @@ defineExpose({ canvas, renderer });
 
 .form-row label {
   font-size: 12px;
-  color: var(--text-secondary);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
   min-width: 50px;
 }
 
-/* 🔴 2026-11-25：这里原来是 `background: var(--bg-primary)`，而 `--bg-primary` **全仓从未定义过**
+/* 🔴 2026-11-25：这里原来是 `background: var(--ui-card)`，而 `--bg-primary` **全仓从未定义过**
    （90 个已定义变量里没有它）→ 整条声明在计算值阶段失效 → 背景回落成浏览器默认白底，
-   而 color 是 `var(--text-primary)`（暗色主题 = #e2e8f0 近白）→ **白底白字，字看不见**。
-   这就是用户报的“下拉框白底黑字看不清”。改用**已定义**的 `--input-bg`（暗色 #0d1117 / 亮色 #fff），
+   而 color 是 `var(--ui-foreground)`（暗色主题 = var(--ui-foreground) 近白）→ **白底白字，字看不见**。
+   这就是用户报的“下拉框白底黑字看不清”。改用**已定义**的 `--input-bg`（暗色 var(--ui-field) / 亮色 var(--ui-card)），
    与全仓其它输入框同一口径；不新增变量（避免再造一套并行命名）。 */
 .form-row input,
 .form-row select {
   flex: 1;
   padding: 6px 8px;
-  border: 1px solid var(--input-border, var(--nav-border));
-  background: var(--input-bg);
-  color: var(--text-primary);
+  border: 1px solid var(--ui-input);
+  background: var(--ui-field);
+  color: var(--ui-foreground);
   border-radius: var(--radius-sm);
   font-size: 12px;
 }

@@ -132,11 +132,11 @@ check('WorldSelector：示例地图项目按钮不受任何条件分支约束（
   const detail = checkSampleButtonVisible(SRC);
   // 负向探针：把按钮**搬进**非只读分支（v-else 内）必须被同一条判据抓住
   const removed = SRC.replace(
-    /\n\s*<button class="create-btn" data-testid="world-open-sample"[\s\S]*?<\/button>/,
+    /\n\s*<Button\b[^>]*data-testid="world-open-sample"[\s\S]*?<\/Button>/,
     '');
   assert(removed !== SRC, '负向探针构造失败（没找到原按钮）');
   const moved = removed.replace(
-    /(<button class="create-btn" @click="\$emit\('create-world'\)">＋ 新建世界<\/button>)/,
+    /(<Button variant="outline" size="sm" class="create-btn" @click="\$emit\('create-world'\)">＋ 新建世界<\/Button>)/,
     '$1\n          <button class="create-btn" data-testid="world-open-sample" @click="openSampleProject">示例地图项目</button>');
   assert(moved !== removed, '负向探针构造失败（没找到 v-else 分支里的插入点）');
   let caught = false;

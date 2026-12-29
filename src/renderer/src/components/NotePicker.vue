@@ -3,7 +3,7 @@
     <div class="note-picker">
       <header class="np-head">
         <h2>{{ title || '选择要绑定的笔记' }}</h2>
-        <button class="np-close" @click="$emit('close')" title="关闭">×</button>
+        <Button variant="ghost" size="icon-sm" class="np-close" @click="$emit('close')" title="关闭">×</Button>
       </header>
       <div class="np-bar">
         <input
@@ -13,14 +13,15 @@
           placeholder="搜标题 / 标签 / 正文"
           @keydown.enter.prevent="doSearch"
         />
-        <button class="np-btn" :disabled="busy || !query.trim()" @click="doSearch">{{ busy ? '搜索中…' : '搜索' }}</button>
+        <Button variant="default" size="sm" class="np-btn" :disabled="busy || !query.trim()" @click="doSearch">{{ busy ? '搜索中…' : '搜索' }}</Button>
       </div>
       <div v-if="error" class="np-error">{{ error }}</div>
       <div class="np-results">
         <p v-if="!busy && searched && !rows.length" class="np-empty">没有命中。</p>
-        <button
+        <Button
           v-for="r in rows"
           :key="r.path"
+          variant="ghost"
           class="np-row"
           :class="{ disabled: isExcluded(r.path) }"
           :disabled="isExcluded(r.path)"
@@ -29,7 +30,7 @@
           <span class="np-title">{{ r.title }}</span>
           <span class="np-path">{{ r.path }}</span>
           <span v-if="isExcluded(r.path)" class="np-badge">已绑定</span>
-        </button>
+        </Button>
       </div>
     </div>
   </div>
@@ -39,6 +40,7 @@
 // NotePicker.vue — 给节点/标记绑定“附加笔记”的搜索选择器（D2）
 // 只负责选路径；写项目/撤销由调用方（NodeDetailPanel → store.updateNode）负责。
 import { ref, watch, nextTick } from 'vue';
+import { Button } from './ui/button';
 import { useVaultIndexStore } from '../store/vaultIndex';
 
 const props = defineProps({
@@ -92,7 +94,7 @@ defineExpose({ search: doSearch });
 .note-picker-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(6, 10, 16, 0.6);
+  background: var(--ui-overlay);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -104,44 +106,51 @@ defineExpose({ search: doSearch });
   max-height: 66vh;
   display: flex;
   flex-direction: column;
-  background: var(--panel-bg, #161d27);
-  border: 1px solid var(--panel-border, #2a3545);
-  border-radius: 12px;
+  background: var(--ui-card);
+  color: var(--ui-card-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
 }
 .np-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px 8px; }
-.np-head h2 { margin: 0; font-size: 15px; color: var(--text-primary, #e8edf5); }
-.np-close { background: none; border: none; color: #8a94a6; font-size: 18px; cursor: pointer; }
-.np-bar { display: flex; gap: 8px; padding: 0 16px 10px; }
+.np-head h2 { margin: 0; font-size: 20px; font-family: var(--ui-font-serif); color: var(--ui-foreground); }
+.np-close { flex-shrink: 0; }
+.np-bar { display: flex; gap: 8px; padding: 0 16px 12px; }
 .np-input {
   flex: 1;
-  padding: 8px 10px;
+  min-width: 0;
+  padding: 8px 12px;
   font-size: 13px;
-  color: var(--text-primary, #e8edf5);
-  background: var(--input-bg, #0f151d);
-  border: 1px solid var(--input-border, #2a3545);
-  border-radius: 6px;
+  color: var(--ui-foreground);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
+  border-radius: var(--radius-sm);
 }
-.np-btn { padding: 8px 14px; font-size: 13px; color: #0b1220; background: #6cb6ff; border: none; border-radius: 6px; cursor: pointer; }
-.np-btn:disabled { opacity: 0.45; }
-.np-error { padding: 0 16px 8px; color: #e06c75; font-size: 12px; }
-.np-results { overflow: auto; padding: 0 10px 12px; }
-.np-empty { padding: 16px 8px; color: var(--text-tertiary, #8a94a6); font-size: 13px; }
+.np-input:focus { outline: 2px solid var(--ui-ring); outline-offset: 1px; }
+.np-btn { flex-shrink: 0; }
+.np-error { padding: 0 16px 8px; color: var(--ui-destructive); font-size: 12px; }
+.np-results { overflow: auto; padding: 0 12px 12px; }
+.np-empty { padding: 16px 8px; color: var(--ui-muted-foreground); font-size: 13px; }
 .np-row {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  justify-content: flex-start;
+  gap: 12px;
+  height: auto;
   width: 100%;
   padding: 8px;
   background: none;
   border: none;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid var(--ui-border-soft);
+  border-radius: 0;
   text-align: left;
+  white-space: normal;
   cursor: pointer;
 }
-.np-row:hover { background: rgba(108, 182, 255, 0.08); }
+.np-row:hover { background: var(--ui-row-hover); }
 .np-row.disabled { opacity: 0.45; cursor: default; }
-.np-title { flex: 0 0 auto; max-width: 40%; font-size: 13px; color: var(--text-primary, #e8edf5); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.np-path { flex: 1; min-width: 0; font-size: 11px; color: var(--text-tertiary, #8a94a6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.np-badge { font-size: 11px; color: #d4a857; }
+.np-title { flex: 0 0 auto; max-width: 40%; font-size: 13px; color: var(--ui-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.np-path { flex: 1; min-width: 0; font-size: 12px; color: var(--ui-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.np-badge { font-size: 12px; color: var(--ui-warning); }
 </style>

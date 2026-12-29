@@ -14,10 +14,10 @@
       title="涂归属记的是“某个年代这块地归谁”，所以必须挂在一条剧本（时期）上；没有剧本时连势力色板都不会出现"
     >
       涂归属要先有剧本：
-      <button data-testid="owner-brush-pick-scenario" @click="$emit('openScenarioList')">用左侧剧本列表选一个</button>
-      <button data-testid="owner-brush-new-scenario" :disabled="readOnly"
+      <Button variant="ghost" data-testid="owner-brush-pick-scenario" @click="$emit('openScenarioList')">用左侧剧本列表选一个</Button>
+      <Button variant="ghost" data-testid="owner-brush-new-scenario" :disabled="readOnly"
               :title="readOnly ? '只读：未打开项目，先打开或新建项目' : '新建一条剧本（时期）'"
-              @click="$emit('newScenario')">新建剧本…</button>
+              @click="$emit('newScenario')">新建剧本…</Button>
     </span>
     <span class="row-label">涂归属：</span>
     <span class="row-hint" data-testid="owner-brush-polity" :class="{ ready: !!selectedPolity || clearOwnerMode }">
@@ -38,6 +38,7 @@
 </template>
 
 <script setup>
+import { Button } from '../../../../components/ui/button';
 defineProps({
   /** 有没有选中剧本（没有时给“先有剧本”的指路） */
   hasScenario: { type: Boolean, default: false },

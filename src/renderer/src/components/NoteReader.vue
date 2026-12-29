@@ -2,14 +2,14 @@
   <div v-if="visible" class="note-reader-overlay" data-testid="note-reader" @click.self="close">
     <div class="note-reader">
       <header class="nr-head">
-        <button v-if="stack.length" class="nr-btn" data-testid="nr-back" @click="back" title="返回上一篇">← 返回</button>
+        <Button v-if="stack.length" variant="ghost" size="xs" class="nr-btn" data-testid="nr-back" @click="back" title="返回上一篇">← 返回</Button>
         <div class="nr-title">
           <h2>{{ noteTitle }}</h2>
           <span class="nr-path">{{ currentPath }}</span>
         </div>
         <div class="nr-actions">
-          <button class="nr-btn" data-testid="nr-open-obsidian" @click="openInObsidian" title="在 Obsidian 中打开">在 Obsidian 中打开</button>
-          <button class="nr-btn close" data-testid="nr-close" @click="close" title="关闭">×</button>
+          <Button variant="outline" size="xs" class="nr-btn" data-testid="nr-open-obsidian" @click="openInObsidian" title="在 Obsidian 中打开">在 Obsidian 中打开</Button>
+          <Button variant="ghost" size="icon-sm" class="nr-btn close" data-testid="nr-close" @click="close" title="关闭">×</Button>
         </div>
       </header>
       <div v-if="altCount" class="nr-alt">同名/别名候选 {{ altCount }} 篇；当前打开第一篇</div>
@@ -27,6 +27,7 @@
 // ![[图]] 能显示；有返回栈。数据只走 `vaultIndexStore`（主进程只读 + 库根 containment），
 // 不 import geodata / projectStore，也不写任何笔记。
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue';
+import { Button } from './ui/button';
 import { targetClosest } from '../utils/eventTarget';
 import { marked } from 'marked';
 import { useVaultIndexStore } from '../store/vaultIndex';
@@ -167,7 +168,7 @@ defineExpose({ open: (p) => load(p, false), close, openTarget });
 .note-reader-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(6, 10, 16, 0.62);
+  background: var(--ui-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -179,10 +180,11 @@ defineExpose({ open: (p) => load(p, false), close, openTarget });
   height: min(760px, 86vh);
   display: flex;
   flex-direction: column;
-  background: var(--panel-bg, #161d27);
-  border: 1px solid var(--panel-border, #2a3545);
-  border-radius: 12px;
-  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45);
+  background: var(--ui-card);
+  color: var(--ui-card-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
 }
 .nr-head {
@@ -190,53 +192,44 @@ defineExpose({ open: (p) => load(p, false), close, openTarget });
   align-items: flex-start;
   gap: 12px;
   padding: 14px 16px 10px;
-  border-bottom: 1px solid var(--panel-border, #2a3545);
+  border-bottom: 1px solid var(--ui-border-soft);
 }
 .nr-title { flex: 1; min-width: 0; }
-.nr-title h2 { margin: 0; font-size: 17px; color: var(--text-primary, #e8edf5); }
+.nr-title h2 { margin: 0; font-size: 20px; color: var(--ui-foreground); }
 .nr-path {
   display: block;
   margin-top: 3px;
   font-size: 12px;
-  color: var(--text-tertiary, #8a94a6);
+  color: var(--ui-muted-foreground);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.nr-actions { display: flex; gap: 8px; align-items: center; }
-.nr-btn {
-  padding: 5px 10px;
-  font-size: 12px;
-  color: var(--text-secondary, #c3ccda);
-  background: var(--btn-bg, #202a38);
-  border: 1px solid var(--panel-border, #2a3545);
-  border-radius: 6px;
-  cursor: pointer;
-}
-.nr-btn:hover { border-color: #4a90d9; }
-.nr-btn.close { font-size: 16px; line-height: 1; padding: 3px 9px; }
+.nr-actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
+.nr-btn { flex-shrink: 0; }
+.nr-btn.close { font-size: 20px; line-height: 1; padding: 0; }
 .nr-alt {
   padding: 6px 16px;
   font-size: 12px;
-  color: #d4a857;
-  border-bottom: 1px solid var(--panel-border, #2a3545);
+  color: var(--ui-warning);
+  border-bottom: 1px solid var(--ui-border-soft);
 }
-.nr-loading, .nr-error { padding: 24px; font-size: 13px; color: var(--text-secondary, #c3ccda); }
-.nr-error { color: #e06c75; }
+.nr-loading, .nr-error { padding: 24px; font-size: 13px; color: var(--ui-muted-foreground); }
+.nr-error { color: var(--ui-destructive); }
 .nr-body {
   flex: 1;
   overflow: auto;
   padding: 18px 24px 40px;
-  color: var(--text-primary, #e8edf5);
-  font-size: 14px;
+  color: var(--ui-foreground);
+  font-size: 15px;
   line-height: 1.75;
 }
-.nr-body :deep(h1), .nr-body :deep(h2), .nr-body :deep(h3) { color: #fff; margin: 1.1em 0 0.5em; }
-.nr-body :deep(a.note-wikilink) { color: #6cb6ff; text-decoration: none; border-bottom: 1px dashed #6cb6ff66; }
+.nr-body :deep(h1), .nr-body :deep(h2), .nr-body :deep(h3) { color: var(--ui-foreground); margin: 1.1em 0 0.5em; }
+.nr-body :deep(a.note-wikilink) { color: var(--ui-info); text-decoration: none; border-bottom: 1px dashed var(--ui-info); }
 .nr-body :deep(a.note-wikilink:hover) { border-bottom-style: solid; }
-.nr-body :deep(img) { max-width: 100%; border-radius: 6px; display: block; margin: 10px 0; }
+.nr-body :deep(img) { max-width: 100%; border-radius: var(--radius-sm); display: block; margin: 10px 0; }
 .nr-body :deep(table) { border-collapse: collapse; margin: 12px 0; }
-.nr-body :deep(th), .nr-body :deep(td) { border: 1px solid #2a3545; padding: 5px 9px; }
-.nr-body :deep(blockquote) { margin: 12px 0; padding-left: 12px; border-left: 3px solid #3b4a5f; color: #a9b4c4; }
-.nr-body :deep(code) { background: #0f151d; padding: 1px 5px; border-radius: 4px; }
+.nr-body :deep(th), .nr-body :deep(td) { border: 1px solid var(--ui-border); padding: 5px 9px; }
+.nr-body :deep(blockquote) { margin: 12px 0; padding-left: 12px; border-left: 3px solid var(--ui-border); color: var(--ui-muted-foreground); }
+.nr-body :deep(code) { background: var(--ui-field); padding: 1px 5px; border-radius: var(--radius-sm); }
 </style>

@@ -26,29 +26,30 @@
              @input="$emit('update:jitter', Number($event.target.value))" />
       {{ Number(jitter).toFixed(2) }}
     </label>
-    <button @click="$emit('autoSeed')" :disabled="busy"
+    <Button variant="ghost" @click="$emit('autoSeed')" :disabled="busy"
             data-testid="voronoi-autoseed"
-            title="按上面的块数自动播种（在大陆里均匀撒点）"><Icon name="sparkles" :size="13"/> 自动播种</button>
-    <button @click="$emit('reroll')" :disabled="busy"
-            title="换一批种子点（形状重来一次，不满意就多点几次）"><Icon name="refresh-cw" :size="13"/> 换一批</button>
-    <button @click="$emit('clearSeeds')" :disabled="busy" title="清空种子点（可以在画布上手动点）">
+            title="按上面的块数自动播种（在大陆里均匀撒点）"><Icon name="sparkles" :size="13"/> 自动播种</Button>
+    <Button variant="ghost" @click="$emit('reroll')" :disabled="busy"
+            title="换一批种子点（形状重来一次，不满意就多点几次）"><Icon name="refresh-cw" :size="13"/> 换一批</Button>
+    <Button variant="ghost" @click="$emit('clearSeeds')" :disabled="busy" title="清空种子点（可以在画布上手动点）">
       <Icon name="x" :size="13"/> 清空种子（{{ seedCount }}）
-    </button>
-    <button @click="$emit('run')" :disabled="busy || !seedCount"
+    </Button>
+    <Button variant="ghost" @click="$emit('run')" :disabled="busy || !seedCount"
             data-testid="voronoi-run"
             title="真的切下去：会替换掉范围内的旧省份，归属与易主记录自动继承；一整批 = 一条撤销（Ctrl+Z 可整批撤回）">
       <Icon name="grid" :size="13"/> 一键切分
-    </button>
-    <button v-if="busy" @click="$emit('cancel')" data-testid="voronoi-cancel"
+    </Button>
+    <Button variant="ghost" v-if="busy" @click="$emit('cancel')" data-testid="voronoi-cancel"
             class="batch-cancel" title="取消这一批切分（当前进度会被丢弃，省份与归属都不会改动）">
       <Icon name="x" :size="13"/> 取消
-    </button>
+    </Button>
     <span class="row-hint" :class="{ ready: !busy }" data-testid="voronoi-status">{{ status }}</span>
   </div>
 </template>
 
 <script setup>
 import Icon from '../../../../components/Icon.vue';
+import { Button } from '../../../../components/ui/button';
 
 defineProps({
   /** 铺底范围：land = 全部陆地 / selection = 只重切选中的省 */

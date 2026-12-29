@@ -11,19 +11,21 @@
           placeholder="搜一搜：铺底 / 快照 / 铺省 / 快捷键…"
           aria-label="搜索手册"
         />
-        <button class="close-btn" title="关闭（Esc）" @click="close">×</button>
+        <Button variant="ghost" size="icon-sm" class="close-btn" title="关闭（Esc）" @click="close">×</Button>
       </header>
 
       <div class="guide-body">
         <nav class="guide-toc" data-testid="guide-toc">
-          <button
+          <Button
             v-for="s in filtered"
             :key="s.id"
+            variant="ghost"
+            size="xs"
             class="guide-toc-item"
             :class="{ active: s.id === currentId }"
             :data-testid="'guide-toc-' + s.id"
             @click="currentId = s.id"
-          >{{ s.title }}</button>
+          >{{ s.title }}</Button>
           <p v-if="!filtered.length" class="guide-none" data-testid="guide-none">
             没有匹配“{{ q }}”的章节 —— 换个词试试（例如“省”“快照”“导出”）
           </p>
@@ -44,8 +46,8 @@
                 <kbd>{{ pair[0] }}</kbd><span>{{ pair[1] }}</span>
               </div>
             </div>
-            <p v-else-if="b.t === 'warn'" class="g-warn">⚠️ {{ b.v }}</p>
-            <p v-else-if="b.t === 'tip'" class="g-tip">💡 {{ b.v }}</p>
+            <p v-else-if="b.t === 'warn'" class="g-warn"><Icon name="alert-triangle" :size="13" style="margin-right:4px;vertical-align:-2px"/>{{ b.v }}</p>
+            <p v-else-if="b.t === 'tip'" class="g-tip"><Icon name="sparkles" :size="13" style="margin-right:4px;vertical-align:-2px"/>{{ b.v }}</p>
           </template>
           <p v-if="currentSection.cite" class="g-cite">出处：{{ currentSection.cite }}</p>
         </article>
@@ -84,6 +86,7 @@
  */
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { GUIDE_SECTIONS, searchGuide } from '../utils/userGuide';
 
 const isOpen = ref(false);
@@ -121,12 +124,11 @@ defineExpose({ open, close, isOpen });
 </script>
 
 <style scoped>
-/* 浅色卡面（与 ProjectPanel / 关于面板同族）：文字强调色必须用深色，
-   浅色系在白底上对比度不够（本仓已踩过：1.4~1.6 对比度 = 看不见） */
+/* 卡面与 ProjectPanel / 关于面板同族：只用 --ui-* 语义 token，深浅主题自动跟随 */
 .guide-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--ui-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -137,10 +139,11 @@ defineExpose({ open, close, isOpen });
   height: min(720px, 90vh);
   display: flex;
   flex-direction: column;
-  background: var(--planet-editor-bg, #fff);
-  border: 1px solid var(--panel-border, #d5dbe3);
-  border-radius: 12px;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
+  background: var(--ui-card);
+  color: var(--ui-card-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
 }
 .guide-header {
@@ -148,27 +151,30 @@ defineExpose({ open, close, isOpen });
   align-items: center;
   gap: 12px;
   padding: 12px 16px;
-  border-bottom: 1px solid var(--separator, #e3e8ef);
+  border-bottom: 1px solid var(--ui-border-soft);
 }
-.guide-header h2 { font-size: 16px; margin: 0; color: #1c2b3a; display: flex; align-items: center; }
+.guide-header h2 {
+  font-size: 20px;
+  margin: 0;
+  color: var(--ui-foreground);
+  font-family: var(--ui-font-serif);
+  display: flex;
+  align-items: center;
+}
 .guide-search {
   flex: 1;
   min-width: 0;
-  padding: 6px 10px;
+  padding: 6px 12px;
   font-size: 13px;
-  color: #1c2b3a;                 /* preflight 关闭 → 表单控件没有 color: inherit，必须显式设色 */
-  background: #f6f8fb;
-  border: 1px solid #d5dbe3;
-  border-radius: 6px;
+  color: var(--ui-foreground);    /* preflight 关闭 → 表单控件没有 color: inherit，必须显式设色 */
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
+  border-radius: var(--radius-sm);
 }
-.guide-search:focus { outline: 2px solid #2f5fd0; outline-offset: -1px; }
+.guide-search:focus { outline: 2px solid var(--ui-ring); outline-offset: 1px; }
 .close-btn {
-  width: 28px; height: 28px;
-  font-size: 18px; line-height: 1;
-  color: #4a5568; background: transparent;
-  border: 1px solid transparent; border-radius: 6px; cursor: pointer;
+  flex-shrink: 0;
 }
-.close-btn:hover { background: #eef2f7; border-color: #d5dbe3; }
 
 .guide-body { flex: 1; display: flex; min-height: 0; }
 /* ── 2026-11-16 统一版式（暮雨授权“仅限本次手册样式统一重制”）─────────
@@ -182,66 +188,72 @@ defineExpose({ open, close, isOpen });
   width: 240px;
   flex-shrink: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 8px;
-  border-right: 1px solid var(--separator, #e3e8ef);
-  background: #fafbfd;
+  border-right: 1px solid var(--ui-border-soft);
+  background: var(--ui-muted);
 }
 .guide-toc-item {
-  display: block;
+  display: flex;
+  justify-content: flex-start;
   width: 100%;
+  height: auto;
+  min-height: 28px;
   text-align: left;
-  padding: 7px 9px;
-  margin-bottom: 3px;
-  font-size: 12.5px;
-  color: #2b3a4a;
+  white-space: normal;
+  line-height: 1.5;
+  padding: 4px 8px;
+  margin-bottom: 4px;
+  font-size: 13px;
+  color: var(--ui-muted-foreground);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 6px;
-  cursor: pointer;
+  border-radius: var(--radius-sm);
 }
-.guide-toc-item:hover { background: #eef2f7; }
-.guide-toc-item.active { background: #e6efff; border-color: #bcd2f7; color: #1c4fa1; font-weight: 600; }
-.guide-none { font-size: 12px; color: #6b7785; line-height: 1.6; padding: 6px; }
+.guide-toc-item:hover { background: var(--ui-row-hover); color: var(--ui-foreground); }
+.guide-toc-item.active { background: var(--ui-row-explicit); border-color: var(--ui-primary); color: var(--ui-primary); font-weight: 600; }
+.guide-none { font-size: 13px; color: var(--ui-muted-foreground); line-height: 1.6; padding: 8px; }
 
-.guide-content { flex: 1; min-width: 0; overflow-y: auto; padding: 18px 26px 26px; max-width: 760px; }
+.guide-content { flex: 1; min-width: 0; overflow-y: auto; padding: 20px 24px 24px; max-width: 760px; }
 /* 右留白：**真的空** —— 不画边框、不画底色。第一版给方寸加了 border-left，
    截图就是一大块带边框空白、像界面画崩了，回了话之后已废。
    窄屏先收掉它（留白不该在弹窗里挤掉正文）。 */
 .guide-rail { flex: 1 1 auto; min-width: 0; }
 @media (max-width: 900px) { .guide-rail { display: none; } .guide-content { max-width: none; } }
-.guide-content h3 { margin: 0 0 10px; font-size: 16px; color: #16222e; }
-.g-p { font-size: 13px; line-height: 1.75; color: #2b3a4a; margin: 0 0 10px; }
-.g-steps, .g-list { font-size: 13px; line-height: 1.75; color: #2b3a4a; margin: 0 0 12px; padding-left: 22px; }
+.guide-content h3 { margin: 0 0 12px; font-size: 15px; color: var(--ui-foreground); font-family: var(--ui-font-serif); }
+.g-p { font-size: 13px; line-height: 1.75; color: var(--ui-foreground); margin: 0 0 12px; }
+.g-steps, .g-list { font-size: 13px; line-height: 1.75; color: var(--ui-foreground); margin: 0 0 12px; padding-left: 24px; }
 .g-steps { list-style: decimal; }
 .g-list { list-style: disc; }
 .g-steps li, .g-list li { margin-bottom: 4px; }
 .g-keys { margin: 4px 0 12px; display: flex; flex-direction: column; gap: 4px; }
-.g-key-row { display: flex; align-items: baseline; gap: 10px; font-size: 12.5px; color: #2b3a4a; }
+.g-key-row { display: flex; align-items: baseline; gap: 12px; font-size: 13px; color: var(--ui-foreground); }
 .g-key-row kbd {
-  min-width: 62px;
+  min-width: 64px;
   text-align: center;
-  padding: 2px 6px;
+  padding: 2px 8px;
   font-family: inherit;
   font-size: 12px;
-  color: #16222e;
-  background: #f2f5f9;
-  border: 1px solid #cfd8e3;
+  color: var(--ui-foreground);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-border);
   border-bottom-width: 2px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
 }
 .g-warn, .g-tip {
-  font-size: 12.5px; line-height: 1.7;
-  margin: 0 0 12px; padding: 8px 10px; border-radius: 6px;
+  font-size: 13px; line-height: 1.7;
+  margin: 0 0 12px; padding: 8px 12px; border-radius: var(--radius-sm);
+  background: var(--ui-muted);
 }
-.g-warn { color: #8a1f14; background: #fdecea; border: 1px solid #f5c6c0; }
-.g-tip { color: #14532d; background: #eaf7ee; border: 1px solid #bfe3cb; }
-.g-cite { font-size: 11px; color: #8a95a1; margin: 18px 0 0; }
+.g-warn { color: var(--ui-warning); border: 1px solid var(--ui-warning); }
+.g-tip { color: var(--ui-success); border: 1px solid var(--ui-success); }
+.g-cite { font-size: 12px; color: var(--ui-muted-foreground); margin: 20px 0 0; }
 
 .guide-footer {
   display: flex; justify-content: space-between;
   padding: 8px 16px;
-  font-size: 11px; color: #6b7785;
-  border-top: 1px solid var(--separator, #e3e8ef);
-  background: #fafbfd;
+  font-size: 12px; color: var(--ui-muted-foreground);
+  border-top: 1px solid var(--ui-border-soft);
+  background: var(--ui-muted);
 }
 </style>

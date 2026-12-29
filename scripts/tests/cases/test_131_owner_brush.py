@@ -49,6 +49,12 @@ SEED_JS = r"""
   sm.setTool('select');
   // 笔刷半径收小：保证"一笔划过两个省"是靠**拖动**而不是一笔糊满全图
   sm.provBrushRadius = 10;
+  // 2026-12-28：UI 迁移后工具栏/时间轴更高 → 造数后的异步重排（时间轴/色调板出现）仍走
+  // handleResize 的 initialFitPending → fitToView 把相机从 1/0/0 抢走 → 下面算的屏幕点全偏。
+  // 等布局落定（250ms），钉死 initialFitPending 并把相机归位再取坐标。
+  await new Promise((r) => setTimeout(r, 250));
+  sm.initialFitPending = false;
+  sm.cameraScale = 1; sm.cameraX = 0; sm.cameraY = 0;
   const cv = document.querySelector('.scenario-map-container canvas');
   const rc = cv.getBoundingClientRect();
   const toClient = (wx, wy) => {
@@ -115,14 +121,27 @@ def run(cdp):
              ".find(x => (x.textContent || '').includes('历史剧本')); if (b) b.click(); return 'ok'; })()")
     wait_for(cdp, "!!document.querySelector('.scenario-map-container')", timeout=25, desc='剧本模式')
 
+    # 2026-12-28：左栏“历史剧本”面板按 showroom 加宽（236→292）→ 拖拽起点 x=470 落进面板
+    # （屏幕 212..504）；旧 236 宽时 470 在栏外。本用例测涂归属笔刷、不是面板避让 → 探测期间
+    # 先收起左栏（隐藏 .scenario-list-panel，同 test_73 / test_104 / test_159 的做法），测完还原。
+    _show = ("(() => { const p = document.querySelector('.scenario-list-panel');"
+             " if (p) p.style.display = ''; return 'ok'; })()")
+    cdp.eval("(() => { const p = document.querySelector('.scenario-list-panel');"
+             " if (p) p.style.display = 'none'; return 'ok'; })()")
+
     ok, seed = eval_json(cdp, _js(SEED_JS), required=None, desc='造数')
     if not (ok and isinstance(seed, dict)):
+        cdp.eval(_show)
         return False, f'造数失败：{seed}'
     a, b, c = seed['a'], seed['b'], seed['c']
     w, h = seed['rect']['w'], seed['rect']['h']
+    rl, rt = seed['rect']['left'], seed['rect']['top']
     for name, p in (('a', a), ('b', b), ('c', c)):
-        if not (0 <= p['x'] <= w and 0 <= p['y'] <= h):
-            return False, f'省份 {name} 的屏幕点落在画布外：{p}（画布 {w}×{h}）'
+        # 2026-12-28：原来拿 **client 坐标** 跟 w/h 比（把 rect.left/top 当 0）——以前 y 恰好 ≤ h 才没炸；
+        # 画布变矮后（375）必假红。改成相对画布矩形的命中判断（左/上偏移也算进去）。
+        if not (rl <= p['x'] <= rl + w and rt <= p['y'] <= rt + h):
+            cdp.eval(_show)
+            return False, f'省份 {name} 的屏幕点落在画布外：{p}（画布 {w}×{h} @ {rl},{rt}）'
 
     fails, notes = [], []
     before = _state(cdp, '涂之前')
@@ -238,6 +257,7 @@ def run(cdp):
     if geo.get('rowText', '').count('涂归属') != 1:
         fails.append(f"主行“涂归属”出现 {geo.get('rowText', '').count('涂归属')} 次（应恰好 1 次，两个同名按钮=用户实测的混淆源）")
 
+    cdp.eval(_show)
     if fails:
         return False, ' | '.join(notes) + ' ⇒ ' + ' ；'.join(fails)
     return True, ' | '.join(notes)

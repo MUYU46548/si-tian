@@ -4,7 +4,7 @@
     <div class="snapshot-body">
       <div class="snapshot-create">
         <input v-model="name" placeholder="快照名称（留空自动命名）" @keydown.enter="take" />
-        <button class="adopt-btn" @click="take"><Icon name="camera" :size="14"/> 拍摄</button>
+        <Button variant="default" size="xs" class="adopt-btn" @click="take"><Icon name="camera" :size="14"/> 拍摄</Button>
       </div>
       <div v-if="snapshots.length === 0" class="snapshot-empty">暂无快照<br />绘制前拍摄一份，后续可随时恢复</div>
       <div v-for="snap in snapshots" :key="snap.id" class="snapshot-item">
@@ -12,8 +12,8 @@
           <div class="snapshot-name">{{ snap.name }}</div>
           <div class="snapshot-time">{{ formatTime(snap.createdAt) }}</div>
         </div>
-        <button class="snapshot-restore" @click="$emit('restore', snap)">↺ 恢复</button>
-        <button class="snapshot-del" @click="$emit('remove', snap)" title="删除快照">×</button>
+        <Button variant="outline" size="xs" class="snapshot-restore" @click="$emit('restore', snap)">↺ 恢复</Button>
+        <Button variant="ghost" size="xs" class="snapshot-del" @click="$emit('remove', snap)" title="删除快照">×</Button>
       </div>
     </div>
   </PanelShell>
@@ -21,6 +21,7 @@
 
 <script setup>
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { ref } from 'vue';
 import PanelShell from './PanelShell.vue';
 
@@ -55,8 +56,9 @@ function formatTime(iso) {
   bottom: 60px;
   width: 260px;
   z-index: 100;
-  background: var(--planet-editor-bg);
-  border-color: var(--planet-editor-border);
+  background: var(--ui-card);
+  color: var(--ui-card-foreground);
+  border-color: var(--ui-border);
 }
 .snapshot-body {
   padding: 10px;
@@ -70,21 +72,22 @@ function formatTime(iso) {
 }
 .snapshot-create input {
   flex: 1;
+  min-width: 0;
   height: 28px;
   padding: 0 8px;
-  border: 1px solid var(--planet-btn-border);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
-  background: var(--planet-btn-bg);
-  color: var(--planet-text);
+  background: var(--ui-field);
+  color: var(--ui-foreground);
   font-size: 12px;
   outline: none;
 }
 .snapshot-create input:focus {
-  border-color: var(--planet-text-link);
+  border-color: var(--ui-ring);
 }
 .snapshot-empty {
   text-align: center;
-  color: var(--planet-text-secondary);
+  color: var(--ui-muted-foreground);
   font-size: 12px;
   padding: 12px 0;
   line-height: 1.6;
@@ -96,52 +99,37 @@ function formatTime(iso) {
   padding: 6px 8px;
   border-radius: var(--radius-sm);
   margin-bottom: 4px;
-  background: var(--planet-btn-bg);
+  background: var(--ui-secondary);
 }
 .snapshot-item:hover {
-  background: var(--planet-btn-hover);
+  background: var(--ui-row-hover);
 }
 .snapshot-info {
   flex: 1;
   min-width: 0;
 }
 .snapshot-name {
-  font-size: 12px;
-  color: var(--planet-text);
+  font-size: 13px;
+  color: var(--ui-foreground);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .snapshot-time {
-  font-size: 10px;
-  color: var(--planet-text-secondary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 .snapshot-restore {
-  padding: 3px 8px;
-  border: 1px solid var(--planet-btn-border);
-  border-radius: var(--radius-sm);
-  background: var(--planet-btn-bg);
-  color: var(--planet-text-link);
-  cursor: pointer;
-  font-size: 11px;
-  white-space: nowrap;
-}
-.snapshot-restore:hover {
-  background: var(--planet-btn-hover);
+  flex-shrink: 0;
 }
 .snapshot-del {
-  width: 22px;
-  height: 22px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--planet-text-secondary);
-  cursor: pointer;
-  font-size: 13px;
+  flex-shrink: 0;
+  width: 28px;
+  padding: 0;
+  font-size: 20px;
   line-height: 1;
 }
 .snapshot-del:hover {
-  background: rgba(231, 76, 60, 0.2);
-  color: #E74C3C;
+  color: var(--ui-destructive);
 }
 </style>

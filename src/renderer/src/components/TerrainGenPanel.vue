@@ -1,21 +1,28 @@
-﻿<template>
+<template>
   <div class="tgen" data-testid="terrain-gen-panel">
     <div class="tgen-head">
-      <strong>地形生成参数</strong>
-      <span class="tgen-sub">同种子 + 同参数 = 同一份地形</span>
-      <button class="tgen-x" title="收起面板" @click="$emit('close')"><Icon name="x" :size="14"/></button>
+      <span class="tgen-rule" aria-hidden="true"></span>
+      <div class="tgen-heading">
+        <strong class="tgen-title">地形生成参数</strong>
+        <span class="tgen-sub">同种子 + 同参数 = 同一份地形</span>
+      </div>
+      <Button variant="ghost" size="xs" class="tgen-x" title="收起面板" aria-label="收起面板" @click="$emit('close')">
+        <Icon name="x" :size="14" /><span>收起</span>
+      </Button>
     </div>
 
-    <!-- 预设：不是"另一套参数"，只是把下面这些滑杆摆到几组起点（参数表仍只有 utils/terrainParams.js 一份） -->
+    <!-- 预设：不是“另一套参数”，只是把下面这些滑杆摆到几组起点（参数表仍只有 utils/terrainParams.js 一份） -->
     <div class="tgen-presets">
-      <button
+      <Button
         v-for="p in presets"
         :key="p.id"
+        variant="outline"
+        size="xs"
         class="tgen-chip"
         :class="{ on: activePreset === p.id }"
         :data-testid="`tgen-preset-${p.id}`"
         @click="applyPreset(p)"
-      >{{ p.name }}</button>
+      >{{ p.name }}</Button>
     </div>
 
     <div class="tgen-rows">
@@ -46,9 +53,9 @@
             data-testid="tgen-seed-num"
             @change="setNum(f.key, $event)"
           >
-          <button class="tgen-dice" title="换一个种子（确定性推进，可复现）" data-testid="tgen-dice" @click="dice">
-            <Icon name="refresh-cw" :size="13"/><span class="tgen-dice-txt">换种子</span>
-          </button>
+          <Button variant="outline" size="xs" class="tgen-dice" title="换一个种子（确定性推进，可复现）" data-testid="tgen-dice" @click="dice">
+            <Icon name="refresh-cw" :size="13" /><span class="tgen-dice-txt">换种子</span>
+          </Button>
         </template>
         <template v-else-if="f.kind === 'optional-int'">
           <select
@@ -82,7 +89,7 @@
       </div>
     </div>
 
-    <!-- 重生成保留手绘（2026-10-28，补 §3.2 欠账）：默认开；关掉 = 用户明确要"彻底重来" -->
+    <!-- 重生成保留手绘（2026-10-28，补 §3.2 欠账）：默认开；关掉 = 用户明确要“彻底重来” -->
     <label
       class="tgen-check"
       title="重生成时把这张地图上已手绘/笔刷改过的高度按坐标写回新地形（只对同种子有效）；关掉 = 手绘全部丢弃，彻底重来"
@@ -104,15 +111,17 @@
 
     <div class="tgen-cands-head">
       <span>候选（同参数、不同种子）</span>
-      <button class="tgen-mini" :disabled="busy" data-testid="tgen-preview" @click="runPreview">
+      <Button variant="outline" size="xs" class="tgen-mini" :disabled="busy" data-testid="tgen-preview" @click="runPreview">
         {{ busy ? '生成中…' : '重新出候选' }}
-      </button>
+      </Button>
       <span v-if="elapsedMs != null" class="tgen-sub">{{ elapsedMs }} ms</span>
     </div>
     <div class="tgen-cands">
-      <button
+      <Button
         v-for="(c, i) in candidates"
         :key="c.id"
+        variant="outline"
+        size="xs"
         class="tgen-cand"
         :class="{ on: i === selected }"
         :data-testid="`tgen-cand-${i}`"
@@ -122,29 +131,31 @@
         <canvas :ref="(el) => setCanvas(i, el)" width="132" height="84" />
         <span class="tgen-cand-name">候选 {{ ['一', '二', '三', '四'][i] || i + 1 }}</span>
         <span class="tgen-cand-meta">种子 {{ c.seed }}</span>
-      </button>
+      </Button>
       <div v-if="!candidates.length && !busy" class="tgen-empty">还没有候选 —— 点“重新出候选”</div>
     </div>
 
     <div v-if="warn" class="tgen-warn">{{ warn }}</div>
     <div v-if="paramWarn" class="tgen-warn">{{ paramWarn }}</div>
-    <!-- 🔴 2026-11-08：参数改了但候选没重出 → 应用用的是**改之前**的参数（实测：把侵蚀拖到 2 轮，
+    <!-- 2026-11-08：参数改了但候选没重出 → 应用用的是**改之前**的参数（实测：把侵蚀拖到 2 轮，
          应用出来的地形与 0 轮一模一样，`structure.erode` 还是 null）。不静默，直接把话说出来。 -->
     <div v-if="stale" class="tgen-warn" data-testid="tgen-stale">
       参数已改 —— 先点“重新出候选”再应用（否则应用的是改之前的参数）
     </div>
 
     <div class="tgen-actions">
-      <button
+      <Button
+        variant="default"
+        size="xs"
         class="tgen-btn primary"
         :disabled="busy || !candidates.length || stale"
         data-testid="tgen-apply"
         @click="apply"
-      >应用所选（一条撤销）</button>
-      <button class="tgen-btn" data-testid="tgen-cancel" @click="$emit('close')">取消</button>
+      >应用所选（一条撤销）</Button>
+      <Button variant="outline" size="xs" class="tgen-btn" data-testid="tgen-cancel" @click="$emit('close')">取消</Button>
     </div>
     <div class="tgen-note">
-      ⚠️ 应用会**替换**现有地形高度图（一条 Ctrl+Z 可撤回）；缩略图是粗网格预览，应用时按你选的精度重算。
+      应用会**替换**现有地形高度图（一条 Ctrl+Z 可撤回）；缩略图是粗网格预览，应用时按你选的精度重算。
       气候（温度/降水/群系）随地形一起按纬度与离岸距离派生。
     </div>
   </div>
@@ -153,6 +164,7 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { useGeodataStore } from '../store/geodata';
 import {
   DEFAULT_TERRAIN_PARAMS, TERRAIN_PARAM_FIELDS, TERRAIN_PRESETS,
@@ -251,7 +263,7 @@ function runPreview() {
   if (!props.baseMapKey && !props.planetId) { warn.value = `先打开${isPlanet.value ? '一颗行星' : '一张底图'}`; return; }
   busy.value = true;
   warn.value = '';
-  // 逐帧让 UI 先画出"生成中"再同步算（推演是同步纯函数；预览用粗网格，单张几十毫秒）
+  // 逐帧让 UI 先画出“生成中”再同步算（推演是同步纯函数；预览用粗网格，单张几十毫秒）
   nextTick(() => {
     const t0 = performance.now();
     let r = null;
@@ -294,7 +306,7 @@ function drawAll() {
 function apply() {
   const c = candidates.value[selected.value];
   if (!c) return;
-  // 🔴 兜底（2026-11-08）：按钮虽然 `:disabled` 了，但**程序化 `.click()` 对 disabled 元素是静默 no-op**，
+  // 兜底（2026-11-08）：按钮虽然 `:disabled` 了，但**程序化 `.click()` 对 disabled 元素是静默 no-op**，
   //    测试/脚本可能绕过去；而且万一将来有人把 disabled 去掉，这里也必须挡住“用旧参数静默生成”。
   if (stale.value) {
     warn.value = '参数已改 —— 先点“重新出候选”再应用（否则应用的是改之前的参数）';
@@ -335,88 +347,126 @@ watch(candidates, () => nextTick(() => drawAll()));
 
 const summary = computed(() => describeTerrainParams(paramSnapshot()));
 
-// 打开面板即出一组候选（用户不用先猜"先在哪儿点"）
+// 打开面板即出一组候选（用户不用先猜“先在哪儿点”）
 if (props.baseMapKey || props.planetId) runPreview();
 defineExpose({ summary, keepHandEdits, autoLabels });
 </script>
 
 <style scoped>
-/* 颜色与“分辨率”面板（.resample-panel）同口径：那一片是深色面板，不跟主题切；
-   这里若用 --text-primary，浅色主题下会变成深字压深底（读不出来）。 */
+/* 面板颜色走 --ui-* token（深 / 浅主题都能读）；标题宋体 20px + 黄铜竖线 + 12px 副文。 */
 .tgen {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 2px 2px 6px;
+  gap: 4px;
   width: 100%;
   max-width: 680px;
-  font-size: 12px;
-  color: #cbd5e1;
+  padding: 12px 16px;
+  font-family: var(--ui-font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ui-card-foreground);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
 }
-.tgen-head { display: flex; align-items: baseline; gap: 10px; }
-.tgen-head strong { font-size: 13px; color: #e2e8f0; }
-.tgen-sub { color: #94a3b8; font-size: 11px; }
-.tgen-x {
-  margin-left: auto; border: none; background: transparent; color: #94a3b8;
-  cursor: pointer; line-height: 1; padding: 0 2px; display: inline-flex;
+.tgen-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--ui-border-soft);
 }
-.tgen-presets { display: flex; gap: 6px; flex-wrap: wrap; }
-.tgen-chip {
-  border: 1px solid #475569; background: transparent; color: #cbd5e1;
-  border-radius: 999px; padding: 2px 10px; font-size: 11px; cursor: pointer;
+.tgen-rule { flex: none; width: 2px; height: 36px; border-radius: 1px; background: var(--ui-primary); }
+.tgen-heading { display: flex; flex: 1 1 auto; flex-direction: column; gap: 4px; min-width: 0; }
+.tgen-title {
+  font-family: var(--ui-font-serif);
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ui-foreground);
 }
-.tgen-chip.on { border-color: #38bdf8; color: #e2e8f0; background: rgba(56, 189, 248, 0.14); }
-.tgen-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 4px 16px; }
+.tgen-sub { color: var(--ui-muted-foreground); font-size: 12px; line-height: 1.4; }
+.tgen-x { flex: none; color: var(--ui-muted-foreground); }
+.tgen-presets { display: flex; gap: 8px; flex-wrap: wrap; }
+.tgen-chip { height: 28px; border-radius: 999px; padding: 0 12px; }
+.tgen-chip.on { border-color: var(--ui-primary); color: var(--ui-foreground); background: var(--ui-row-explicit); }
+.tgen-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 4px 16px; }
 .tgen-check {
-  display: flex; align-items: center; gap: 6px;
-  color: #cbd5e1; font-size: 12px; cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  color: var(--ui-card-foreground);
+  font-size: 13px;
+  cursor: pointer;
 }
-.tgen-check input[type='checkbox'] { accent-color: #38bdf8; }
-/* 🔴 2026-11-08：标签列原来是**固定 64px** —— “河源海拔门槛 / 成河汇水面积”这种 6 字标签
+.tgen-check input[type='checkbox'] { accent-color: var(--ui-primary); }
+/* 2026-11-08：标签列原来是**固定 64px** —— “河源海拔门槛 / 成河汇水面积”这种 6 字标签
    会被滑杆压住最后两个字（真机截图才看得见；DOM 判据只查“文本存在”，查不出重叠）。
    改成 `max-content`：列宽跟着**最长标签**走，滑杆吃剩下的宽度。 */
-.tgen-row { display: grid; grid-template-columns: max-content minmax(60px, 1fr) auto; align-items: center; gap: 6px; }
-.tgen-row label { color: #94a3b8; white-space: nowrap; }
-.tgen-row input[type='range'] { width: 100%; accent-color: #38bdf8; }
+.tgen-row { display: grid; grid-template-columns: max-content minmax(60px, 1fr) auto; align-items: center; gap: 4px 8px; }
+.tgen-row > .tgen-dice { grid-column: 2 / -1; justify-self: start; }
+.tgen-row label { color: var(--ui-muted-foreground); font-size: 12px; white-space: nowrap; }
+.tgen-row input[type='range'] { width: 100%; height: 28px; accent-color: var(--ui-primary); }
 .tgen-row select {
-  background: #0f172a; color: #e2e8f0; border: 1px solid #475569;
-  border-radius: 4px; padding: 2px 6px; font-size: 12px;
+  height: 28px;
+  background: var(--ui-field);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-input);
+  border-radius: var(--radius-sm);
+  padding: 0 8px;
+  font-family: inherit;
+  font-size: 13px;
 }
 .tgen-num {
-  width: 76px; background: #0f172a; color: #e2e8f0; border: 1px solid #475569;
-  border-radius: 4px; padding: 2px 6px; font-size: 12px;
+  width: 76px;
+  height: 28px;
+  background: var(--ui-field);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-input);
+  border-radius: var(--radius-sm);
+  padding: 0 8px;
+  font-family: inherit;
+  font-size: 13px;
 }
-.tgen-val { min-width: 34px; text-align: right; color: #94a3b8; font-variant-numeric: tabular-nums; }
-.tgen-dice {
-  border: 1px solid #475569; background: transparent; color: #cbd5e1;
-  border-radius: 4px; cursor: pointer; display: inline-flex; padding: 2px 5px;
-  /* 2026-11-08：纯图标按钮补文字 */
-  align-items: center; gap: 3px;
+.tgen-row select:focus-visible,
+.tgen-num:focus-visible {
+  border-color: var(--ui-ring);
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
 }
-.tgen-dice-txt { font-size: 11px; line-height: 1; white-space: nowrap; }
-.tgen-cands-head { display: flex; align-items: center; gap: 8px; color: #94a3b8; }
-.tgen-mini {
-  border: 1px solid #475569; background: transparent; color: #cbd5e1;
-  border-radius: 4px; padding: 1px 8px; font-size: 11px; cursor: pointer;
-}
+.tgen-val { min-width: 36px; text-align: right; color: var(--ui-muted-foreground); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tgen-dice { flex: none; }
+.tgen-dice-txt { white-space: nowrap; }
+.tgen-cands-head { display: flex; align-items: center; gap: 8px; color: var(--ui-muted-foreground); font-size: 12px; }
+.tgen-mini { flex: none; }
 .tgen-cands { display: flex; gap: 8px; flex-wrap: wrap; }
 .tgen-cand {
-  display: flex; flex-direction: column; gap: 2px; padding: 4px;
-  border: 1px solid #475569; background: transparent; border-radius: 6px; cursor: pointer;
+  height: auto;
+  min-height: 28px;
+  padding: 4px;
+  gap: 4px;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  white-space: normal;
+  border-radius: var(--radius-md);
+  background: var(--ui-background);
+  color: var(--ui-foreground);
 }
-.tgen-cand.on { border-color: #38bdf8; box-shadow: 0 0 0 1px #38bdf8 inset; }
-.tgen-cand canvas { display: block; border-radius: 4px; width: 132px; height: 84px; }
-.tgen-cand-name { font-size: 11px; }
-.tgen-cand-meta { font-size: 10px; color: #94a3b8; }
-.tgen-empty { color: #94a3b8; font-size: 11px; padding: 10px 0; }
-.tgen-warn { color: #fca5a5; font-size: 11px; line-height: 1.6; }
-.tgen-actions { display: flex; gap: 8px; }
-.tgen-btn {
-  border: 1px solid #475569; background: rgba(148, 163, 184, 0.12); color: #e2e8f0;
-  border-radius: 4px; padding: 3px 12px; font-size: 12px; cursor: pointer;
-}
-.tgen-btn.primary { color: #0f172a; background: #38bdf8; border-color: #38bdf8; font-weight: 600; }
-.tgen-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.tgen-btn:not(:disabled):hover { filter: brightness(1.12); }
-.tgen-note { color: #94a3b8; font-size: 11px; line-height: 1.6; }
+.tgen-cand.on { border-color: var(--ui-primary); box-shadow: 0 0 0 1px var(--ui-primary) inset; }
+.tgen-cand canvas { display: block; border-radius: var(--radius-sm); width: 132px; height: 84px; }
+.tgen-cand-name { font-size: 12px; line-height: 1.4; }
+.tgen-cand-meta { font-size: 12px; line-height: 1.4; color: var(--ui-muted-foreground); }
+.tgen-empty { color: var(--ui-muted-foreground); font-size: 12px; padding: 12px 0; }
+.tgen-warn { color: var(--ui-warning); font-size: 12px; line-height: 1.6; }
+.tgen-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tgen-btn { white-space: nowrap; }
+.tgen-btn.primary { font-weight: 600; }
+.tgen-note { color: var(--ui-muted-foreground); font-size: 12px; line-height: 1.6; }
+.tgen::-webkit-scrollbar { width: 10px; height: 10px; }
+.tgen::-webkit-scrollbar-track { background: transparent; }
+.tgen::-webkit-scrollbar-thumb { background: var(--ui-border); border: 3px solid var(--ui-card); border-radius: 999px; }
 </style>

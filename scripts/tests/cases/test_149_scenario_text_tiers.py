@@ -100,6 +100,12 @@ def run(cdp):
       window.__SITIAN_LABEL_TIER_OVERRIDE__ = 'polity';
       const plan = (typeof SM.getLabelPlan === 'function') ? SM.getLabelPlan() : [];
       const planKinds = plan.map((p) => p.kind);
+      // 2026-12-25：首都只在省名档出（burgCapFor）；2026-12-27 起 override 也钉住 burgCaps →
+      // 同一档拿不到 capital + polity 并存。分两档各取一次（原意不变：画布真的接上了城镇/势力名）。
+      window.__SITIAN_LABEL_TIER_OVERRIDE__ = 'province';
+      const planProv = (typeof SM.getLabelPlan === 'function') ? SM.getLabelPlan() : [];
+      const planKindsProv = planProv.map((p) => p.kind);
+      window.__SITIAN_LABEL_TIER_OVERRIDE__ = 'polity';
       SM.showPlaceNames = false;
       const svgOff = String(fn({ era: 0, date: { y: 2000, m: null, d: null } }).svg || '');
       const pick = (text) => {
@@ -129,6 +135,7 @@ def run(cdp):
         offHasCapital: svgOff.indexOf('>首都甲<') >= 0,
         offHasRiver: svgOff.indexOf('>大河<') >= 0 || svgOff.indexOf('>大<') >= 0,
         planKinds,
+        planKindsProv,
         dbg: window.__SITIAN_LABEL_BURGDBG__ || null,
         dropped: window.__SITIAN_LABEL_DROPPED__ || null,
         diag2: window.__SITIAN_LABEL_DIAG2__ || null,
@@ -177,10 +184,12 @@ def run(cdp):
     # 画布侧：避让排布的结论里要真的有城镇与势力名。
     # ⚠️ 不含 river：该缩放下 `riverLabelTier` 刻意返回 -1（低缩放不标河名），导出档才标。
     kinds = out.get('planKinds') or []
-    for k in ('capital', 'polity'):
-        if k not in kinds:
+    kindsProv = out.get('planKindsProv') or []
+    # 2026-12-25 起：势力名在势力名档（polity）、首都在省名档（province）—— 分两档各查一次
+    for k, ks in (('polity', kinds), ('capital', kindsProv)):
+        if k not in ks:
             d2 = out.get('diag2') or {}
-            fails.append(f'画布标签排布里没有 {k}（kinds={kinds}, diag={out.get("diag")}, dbg={out.get("dbg")}, dropped={out.get("dropped")}, ui={d2.get("ui")}, placed={d2.get("placed")}）')
+            fails.append(f'画布标签排布里没有 {k}（kinds={ks}, diag={out.get("diag")}, dbg={out.get("dbg")}, dropped={out.get("dropped")}, ui={d2.get("ui")}, placed={d2.get("placed")}）')
     # 位置：城镇名贴着自己的点（河名的位置校验在上面的逐字断言里）。
     # ⚠️ 2026-10-26 起落点由**避让排布**决定（右侧优先，放不下换左/上/下），
     #    不再是固定的 y+10 —— 所以判据从"精确坐标"改成"离锚点足够近"；

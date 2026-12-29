@@ -3,7 +3,7 @@
     <div class="keyboard-shortcuts-panel">
       <div class="shortcuts-header">
         <h2>键盘快捷键</h2>
-        <button class="close-btn" @click="close">×</button>
+        <Button variant="ghost" size="icon-sm" class="close-btn" title="关闭" @click="close">×</Button>
       </div>
       <div class="shortcuts-content">
         <div class="shortcut-group">
@@ -121,6 +121,7 @@
 </template>
 
 <script setup>
+import { Button } from './ui/button';
 import { ref, onMounted, onUnmounted } from 'vue';
 
 const visible = ref(false);
@@ -164,7 +165,7 @@ defineExpose({ open, close });
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.7);
+  background: var(--ui-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -173,9 +174,10 @@ defineExpose({ open, close });
 }
 
 .keyboard-shortcuts-panel {
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-xl);
+  background: var(--ui-card);
+  color: var(--ui-card-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
   width: 500px;
   max-width: 90vw;
   max-height: 80vh;
@@ -189,29 +191,18 @@ defineExpose({ open, close });
   justify-content: space-between;
   align-items: center;
   padding: 16px 20px;
-  border-bottom: 1px solid var(--panel-border);
+  border-bottom: 1px solid var(--ui-border-soft);
 }
 
 .shortcuts-header h2 {
-  font-size: 16px;
-  color: var(--text-primary);
+  font-size: 20px;
+  font-family: var(--ui-font-serif);
+  color: var(--ui-foreground);
   margin: 0;
 }
 
 .close-btn {
-  background: none;
-  border: none;
-  color: var(--text-tertiary);
-  font-size: 20px;
-  cursor: pointer;
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  transition: all 0.15s;
-}
-
-.close-btn:hover {
-  color: var(--text-primary);
-  background: var(--btn-bg-hover);
+  flex-shrink: 0;
 }
 
 .shortcuts-content {
@@ -223,20 +214,20 @@ defineExpose({ open, close });
 }
 
 .shortcut-group h3 {
-  font-size: 12px;
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ui-muted-foreground);
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  margin: 0 0 10px 0;
+  margin: 0 0 12px 0;
 }
 
 .shortcut-item {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin-bottom: 8px;
-  font-size: 12px;
-  color: var(--text-secondary);
+  font-size: 13px;
+  color: var(--ui-foreground);
 }
 
 kbd {
@@ -244,26 +235,26 @@ kbd {
   align-items: center;
   justify-content: center;
   min-width: 24px;
-  height: 22px;
-  padding: 0 6px;
-  background: var(--btn-bg);
-  border: 1px solid var(--panel-border);
+  height: 24px;
+  padding: 0 8px;
+  background: var(--ui-field);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
   font-family: 'SF Mono', Monaco, Consolas, monospace;
-  font-size: 11px;
-  color: #e2e8f0;
+  font-size: 12px;
+  color: var(--ui-foreground);
   white-space: nowrap;
-  box-shadow: 0 1px 0 var(--panel-border);
+  box-shadow: 0 1px 0 var(--ui-border);
 }
 
 .shortcuts-footer {
   padding: 12px 20px;
-  border-top: 1px solid var(--panel-border);
+  border-top: 1px solid var(--ui-border-soft);
   text-align: center;
 }
 
 .shortcuts-footer .hint {
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 </style>

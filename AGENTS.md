@@ -77,7 +77,7 @@
 
 | 命令 | 什么时候用 |
 |---|---|
-| `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare a b]` | 像素基线对拍。**只在验收/发版点重立**（见下「基线政策」）。**最近一次 = `v20261227a`**（`hash 3acc1984` / `hashNoLabels 1b85ac58` / `riverHash 6e56568c`；2026-12-27 发版点重立：星图工坊闭环验收后同机位重拍，主帧 1080×445 / 河层 1080×485，riverCount 1290）。`v20261219a` 已于 2026-12-19 晚作废。作废：`v20261219a` / `v20261216a` / `v20261210a` / `v20261207d` / `v20261207c` / `v20261207a` / `v20261206f` 及更早。 |
+| `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare a b]` | 像素基线对拍。**只在验收/发版点重立**（见下「基线政策」）。**最近一次 = `v20261228a`**（`hash db5bb5c1` / `hashNoLabels 5947255d` / `riverHash cd38b1d4`；2026-12-28 发版点重立：UI 迁移落地后同机位重拍，主帧 1080×421 / 河层 1080×461，riverCount 1290）。`v20261227a` 于 12-28 作废（并行 UI 改布局失配）。作废：`v20261227a` / `v20261219a` / `v20261216a` / `v20261210a` / `v20261207d` / `v20261207c` / `v20261207a` / `v20261206f` 及更早。 |
 | `python scripts/tests/tools/shot_real_project.py --zoom N --focus center` | 真实项目截图（只读）。**日常观感验收的主力**：同机位拍改前/改后两串，自己 `read_image` 看 |
 | `python scripts/tests/tools/probe_scale_frames.py --project <f> --key <k>` | 规模帧时间（开图 / 暖帧 / 平移 / 放大），性能账唯一入口 |
 | `python scripts/tests/tools/probe_toolbar_row_styles.py [--compare]` | 动工具栏 CSS 前留底、改完对拍（84 个按钮 computedStyle） |
@@ -147,7 +147,7 @@
 - **对账 / 重连层（C2）保留**：砍联动时不许连带删 `vaultRelink.js` / `scanBrokenLinks`（见归档 §六）。
 - **空值不落盘 + 实体上没有完成态字段**（`test_entity_empty_values.js` 守）。
 - **判湖要读降水**，别只看几何（`test_lake_climate.js` 守）。
-- **动界面前先读样板房**：先读 `src/renderer/src/showroom/README.md`，再读对应样板 `.vue` 的文件头（唯一真源），以样板为准；旧 `docs/plan/UI_BASE_20261227.md` 只作历史。
+- **动界面前先读样板房**：先读 `src/renderer/src/showroom/README.md`（含“并行施工边界”：共享基座冻结、模块会话只改自己卡上的文件、用 `--scan` 自检），再读对应样板 `.vue` 的文件头（唯一真源），以样板为准；旧 `docs/plan/UI_BASE_20261227.md` 只作历史。
 - **不要整读大文件**：`ScenarioMap.vue` / `PlanetMap.vue` 先 `grep` 定位再读窗口。
 
 ### 索引：历史条目去哪了
@@ -177,7 +177,7 @@
 | 锚点 | 期望值 | 核对方式 |
 |---|---|---|
 | 测试用例数 | 189 | `ls scripts/tests/cases/test_*.py \| wc -l` |
-| Node 单测文件数 | 256 | `ls scripts/tests/unit/*.js \| wc -l` |
+| Node 单测文件数 | 258 | `ls scripts/tests/unit/*.js \| wc -l` |
 | store 模块数 | 9 | `ls src/renderer/src/store/geodataModules/` |
 | App.vue 异步面板 | 27 | `grep -c defineAsyncComponent src/renderer/src/App.vue` |
 | IPC handle 数 | 51 | `grep -c "ipcMain.handle" src/main/index.js` |

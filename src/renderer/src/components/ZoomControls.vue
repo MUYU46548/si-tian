@@ -1,6 +1,6 @@
 <template>
   <div v-if="renderer" class="zoom-controls" @mousedown.stop @wheel.stop>
-    <button class="zoom-btn" title="缩小" @click="zoomStep(-1)">−</button>
+    <Button variant="ghost" size="xs" class="zoom-btn" title="缩小" @click="zoomStep(-1)">−</Button>
     <select
       class="zoom-select"
       :value="currentPreset"
@@ -10,14 +10,15 @@
       <option v-if="!presets.includes(displayPercent)" :value="displayPercent">{{ displayPercent }}%</option>
       <option v-for="p in presets" :key="p" :value="p">{{ p }}%</option>
     </select>
-    <button class="zoom-btn" title="放大" @click="zoomStep(1)">＋</button>
-    <button v-if="onFitAll" class="zoom-btn zoom-fit" title="适配全部" @click="onFitAll">全图</button>
-    <button v-if="onFitSelection" class="zoom-btn zoom-fit" title="适配选中" @click="onFitSelection">选区</button>
+    <Button variant="ghost" size="xs" class="zoom-btn" title="放大" @click="zoomStep(1)">＋</Button>
+    <Button v-if="onFitAll" variant="ghost" size="xs" class="zoom-btn zoom-fit" title="适配全部" @click="onFitAll">全图</Button>
+    <Button v-if="onFitSelection" variant="ghost" size="xs" class="zoom-btn zoom-fit" title="适配选中" @click="onFitSelection">选区</Button>
   </div>
 </template>
 
 <script setup>
 import { computed } from 'vue';
+import { Button } from './ui/button';
 
 // U2: 显式缩放控件 — 统一走 renderer.setScale / fitView 入口，与滚轮缩放显示同步
 // props.renderer 为 useCanvasRenderer 返回对象；适配回调由宿主画布提供（画布知道自己内容的 bounds）
@@ -57,40 +58,44 @@ function onPresetChange(e) {
   align-items: center;
   gap: 4px;
   padding: 4px;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-md, 8px);
-  box-shadow: var(--shadow-md, 0 4px 16px rgba(0, 0, 0, 0.3));
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
 }
 /* 2026-11-05：不再锁死 26×26 —— “全图 / 选区”两个按钮要放得下字（UI 坑 #5） */
 .zoom-btn {
-  min-width: 26px;
-  height: 26px;
-  padding: 0 6px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
   white-space: nowrap;
   display: flex;
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: var(--radius-sm, 4px);
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--ui-secondary-foreground);
   cursor: pointer;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1;
 }
 .zoom-btn:hover {
-  background: var(--btn-bg-hover);
-  color: var(--text-primary);
+  background: var(--ui-accent);
+  color: var(--ui-foreground);
 }
 .zoom-select {
-  height: 24px;
-  border: 1px solid var(--input-border);
-  border-radius: var(--radius-sm, 4px);
-  background: var(--input-bg);
-  color: var(--text-primary);
-  font-size: 11.5px;
+  height: 28px;
+  border: 1px solid var(--ui-input);
+  border-radius: var(--radius-sm);
+  background: var(--ui-field);
+  color: var(--ui-foreground);
+  font-family: inherit;
+  font-size: 12px;
   cursor: pointer;
-  outline: none;
+}
+.zoom-select:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
 }
 </style>

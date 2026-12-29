@@ -18,28 +18,28 @@
              ⚠️ 切换只改模块，不销毁对方的视口位置（退出剧本仍保留 viewLevel，见 test_118 f0）。
              卡片墙打开时整个 header 隐藏（它自己就是模块的入场页）。 -->
         <nav class="module-switch" data-testid="module-switch" aria-label="模块切换">
-          <button :class="{ active: activeModule === 'world' }" data-testid="module-world"
+          <Button variant="ghost" size="xs" :class="{ active: activeModule === 'world' }" data-testid="module-world"
                   title="世界观模块：世界 → 星域 → 星系 → 行星 → 区域 → 室内"
-                  @click="switchModule('world')">世界观</button>
-          <button :class="{ active: activeModule === 'scenario' }" data-testid="module-scenario"
+                  @click="switchModule('world')">世界观</Button>
+          <Button variant="ghost" size="xs" :class="{ active: activeModule === 'scenario' }" data-testid="module-scenario"
                   title="历史剧本模块：剧本 / 势力 / 归属 / 时间轴"
-                  @click="switchModule('scenario')">历史剧本</button>
+                  @click="switchModule('scenario')">历史剧本</Button>
         </nav>
         <!-- ⚠️ 只在**世界观模块**出现：简易模式是"从零画第一张图"的入口，
              在剧本模块里它既用不上、又要把顶部栏挤爆（实测 test_129：多这 70px 之后
              搜索框与模块页签在 1280px 下重叠，卡片墙打开时“历史剧本”页签点不到）。
              title 里也**不许**出现 `.sitian`（test_48/49/58/75/76 靠它找项目面板入口）。 -->
-        <button v-if="activeModule === 'world'" class="simple-mode-open" data-testid="simple-mode-open"
+        <Button variant="ghost" size="xs" v-if="activeModule === 'world'" class="simple-mode-open" data-testid="simple-mode-open"
                 title="简易模式：四步画出第一张图（随时可切回完整模式）"
-                @click="openSimpleMode">简易模式</button>
+                @click="openSimpleMode">简易模式</Button>
         <span class="toolbar-divider"></span>
         <nav class="level-indicator">
           <!-- 世界（下拉选择） -->
           <div class="breadcrumb-item">
-            <button 
+            <Button variant="ghost" size="xs" 
               :class="{ active: store.viewLevel === 'world' }" 
               @click="store.backToWorld()"
-            >世界</button>
+            >世界</Button>
             <span class="dropdown-arrow" @click.stop="toggleDropdown('world')">▾</span>
             <div v-if="dropdowns.world" class="dropdown-menu" @click.stop>
               <div 
@@ -55,10 +55,10 @@
           <template v-if="store.currentWorld">
             <span class="separator">›</span>
             <div class="breadcrumb-item">
-              <button 
+              <Button variant="ghost" size="xs" 
                 :class="{ active: store.viewLevel === 'domain' }"
                 @click="store.backToDomain()"
-              >{{ store.currentWorld?.displayName || store.currentWorld?.name }}</button>
+              >{{ store.currentWorld?.displayName || store.currentWorld?.name }}</Button>
               <span class="dropdown-arrow" @click.stop="toggleDropdown('domain')">▾</span>
               <div v-if="dropdowns.domain" class="dropdown-menu" @click.stop>
                 <div 
@@ -75,10 +75,10 @@
           <template v-if="store.currentDomain && (store.viewLevel === 'system_detail' || store.viewLevel === 'planet' || store.viewLevel === 'area' || store.viewLevel === 'interior')">
             <span class="separator">›</span>
             <div class="breadcrumb-item">
-              <button 
+              <Button variant="ghost" size="xs" 
                 @click="handleBreadcrumbDomain"
                 :title="store.viewLevel === 'planet' ? '返回星域地图' : ''"
-              >{{ store.currentDomain?.displayName || store.currentDomain?.name }}</button>
+              >{{ store.currentDomain?.displayName || store.currentDomain?.name }}</Button>
               <span class="dropdown-arrow" @click.stop="toggleDropdown('system')">▾</span>
               <div v-if="dropdowns.system" class="dropdown-menu" @click.stop>
                 <div 
@@ -95,11 +95,11 @@
           <template v-if="store.currentSystem && (store.viewLevel === 'system_detail' || store.viewLevel === 'planet' || store.viewLevel === 'area' || store.viewLevel === 'interior')">
             <span class="separator">›</span>
             <div class="breadcrumb-item">
-              <button 
+              <Button variant="ghost" size="xs" 
                 :class="{ active: store.viewLevel === 'system_detail' }"
                 @click="handleBreadcrumbSystem"
                 :title="store.viewLevel !== 'system_detail' ? '返回该恒星系地图' : ''"
-              >{{ store.currentSystem?.displayName || store.currentSystem?.name }}</button>
+              >{{ store.currentSystem?.displayName || store.currentSystem?.name }}</Button>
               <span class="dropdown-arrow" @click.stop="toggleDropdown('systemDetail')">▾</span>
               <div v-if="dropdowns.systemDetail" class="dropdown-menu" @click.stop>
                 <div 
@@ -116,10 +116,10 @@
           <template v-if="store.currentPlanet">
             <span class="separator">›</span>
             <div class="breadcrumb-item">
-              <button 
+              <Button variant="ghost" size="xs" 
                 :class="{ active: store.viewLevel === 'planet' }"
                 @click="store.backToPlanet"
-              >{{ store.currentPlanet?.displayName || store.currentPlanet?.name }}</button>
+              >{{ store.currentPlanet?.displayName || store.currentPlanet?.name }}</Button>
               <span class="dropdown-arrow" @click.stop="toggleDropdown('planet')">▾</span>
               <div v-if="dropdowns.planet" class="dropdown-menu" @click.stop>
                 <div 
@@ -136,10 +136,10 @@
           <template v-if="store.currentArea">
             <span class="separator">›</span>
             <div class="breadcrumb-item">
-              <button 
+              <Button variant="ghost" size="xs" 
                 :class="{ active: store.viewLevel === 'area' }"
                 @click="store.backToArea"
-              >{{ store.currentArea?.displayName || store.currentArea?.name }}</button>
+              >{{ store.currentArea?.displayName || store.currentArea?.name }}</Button>
               <span class="dropdown-arrow" @click.stop="toggleDropdown('area')">▾</span>
               <div v-if="dropdowns.area" class="dropdown-menu" @click.stop>
                 <div 
@@ -155,34 +155,34 @@
           <!-- 建筑 -->
           <template v-if="store.currentBuilding">
             <span class="separator">›</span>
-            <button class="active">{{ store.currentBuilding?.displayName || store.currentBuilding?.name }}</button>
+            <Button variant="ghost" size="xs" class="active">{{ store.currentBuilding?.displayName || store.currentBuilding?.name }}</Button>
           </template>
         </nav>
         <span class="toolbar-divider"></span>
-        <button @click="store.undo" :disabled="!store.canUndo" :title="undoTooltip">↶</button>
-        <button @click="store.redo" :disabled="!store.canRedo" title="重做 (Ctrl+Y)">↷</button>
-        <button v-if="store.viewLevel !== 'world'" class="tb-btn" @click="panelsStore.toggle('history')" :class="{ active: panelsStore.isOpen('history') }" title="撤销历史面板 (E2)"><Icon name="history" :size="15"/><span class="tb-txt">历史</span></button>
+        <Button variant="ghost" size="xs" @click="store.undo" :disabled="!store.canUndo" :title="undoTooltip">↶</Button>
+        <Button variant="ghost" size="xs" @click="store.redo" :disabled="!store.canRedo" title="重做 (Ctrl+Y)">↷</Button>
+        <Button variant="ghost" size="xs" v-if="store.viewLevel !== 'world'" class="tb-btn" @click="panelsStore.toggle('history')" :class="{ active: panelsStore.isOpen('history') }" title="撤销历史面板 (E2)"><Icon name="history" :size="15"/><span class="tb-txt">历史</span></Button>
         <!-- “重新提取”：项目态**隐藏** —— 画布事实源=项目文件，重提取必被事实源冲突拒绝（点完才报错的坏交互）；
              要把库内容带进项目请走项目面板“导入知识库内容”。只读态保留（灰禁 + title 说明去处）。
              ⚠️ 只读态必须仍存在且 disabled（test_57 ⑤ 按 title 含“重新提取”找它），所以只加 v-if、不动 disabled。 -->
-        <button v-if="!canvasIsProject" class="tb-btn" @click="reextract" :disabled="!canReextract" :title="reextractTitle"><Icon name="refresh" :size="15"/><span class="tb-txt">提取</span></button>
-        <button class="tb-btn" @click="saveData" :disabled="!dirty || isReadOnly" title="保存"><Icon name="save" :size="15"/><span class="tb-txt">保存</span></button>
-        <button class="tb-btn" @click="panelsStore.toggle('project')" :class="{ active: panelsStore.isOpen('project') }" title="项目（.sitian 项目文件）"><Icon name="folder-open" :size="15"/><span class="tb-txt">项目</span></button>
-        <button class="tb-btn" @click="panelsStore.toggle('git-sync')" :class="{ active: panelsStore.isOpen('git-sync') }" title="同步到远程仓库（一键推送到你自己的 git 仓库）"><Icon name="cloud" :size="15"/><span class="tb-txt">同步</span></button>
+        <Button variant="ghost" size="xs" v-if="!canvasIsProject" class="tb-btn" @click="reextract" :disabled="!canReextract" :title="reextractTitle"><Icon name="refresh" :size="15"/><span class="tb-txt">提取</span></Button>
+        <Button variant="ghost" size="xs" class="tb-btn" @click="saveData" :disabled="!dirty || isReadOnly" title="保存"><Icon name="save" :size="15"/><span class="tb-txt">保存</span></Button>
+        <Button variant="ghost" size="xs" class="tb-btn" @click="panelsStore.toggle('project')" :class="{ active: panelsStore.isOpen('project') }" title="项目（.sitian 项目文件）"><Icon name="folder-open" :size="15"/><span class="tb-txt">项目</span></Button>
+        <Button variant="ghost" size="xs" class="tb-btn" @click="panelsStore.toggle('git-sync')" :class="{ active: panelsStore.isOpen('git-sync') }" title="同步到远程仓库（一键推送到你自己的 git 仓库）"><Icon name="cloud" :size="15"/><span class="tb-txt">同步</span></Button>
         <!-- 只读徽标（决策 1 终态）：状态栏只在画布视图出现，世界/选择视图必须靠这里常驻提示，
              否则用户只会在“点了没反应”时才发现自己处于只读（点它直接去项目面板 = 给出去处）。 -->
-        <button
+        <Button variant="ghost" size="xs"
           v-if="isReadOnly"
           class="readonly-badge"
           :title="readonlyTitle"
           @click="panelsStore.toggle('project')"
-        >{{ READONLY_BADGE }}</button>
+        >{{ READONLY_BADGE }}</Button>
         <span class="toolbar-divider"></span>
-        <button v-if="store.viewLevel !== 'world'" class="tb-btn" @click="panelsStore.toggle('bookmarks')" title="视口书签" :class="{ active: panelsStore.isOpen('bookmarks') }"><Icon name="bookmark" :size="15"/><span class="tb-txt">书签</span></button>
-        <button class="tb-btn" @click="panelsStore.toggle('export')" title="导出"><Icon name="export" :size="15"/><span class="tb-txt">导出</span></button>
+        <Button variant="ghost" size="xs" v-if="store.viewLevel !== 'world'" class="tb-btn" @click="panelsStore.toggle('bookmarks')" title="视口书签" :class="{ active: panelsStore.isOpen('bookmarks') }"><Icon name="bookmark" :size="15"/><span class="tb-txt">书签</span></Button>
+        <Button variant="ghost" size="xs" class="tb-btn" @click="panelsStore.toggle('export')" title="导出"><Icon name="export" :size="15"/><span class="tb-txt">导出</span></Button>
         <span class="toolbar-divider"></span>
-        <button class="tb-btn" @click="settingsPanelRef?.open()" title="设置"><Icon name="settings" :size="15"/><span class="tb-txt">设置</span></button>
-        <button @click="aboutPanelRef?.open()" title="帮助 (F1)">?</button>
+        <Button variant="ghost" size="xs" class="tb-btn" @click="settingsPanelRef?.open()" title="设置"><Icon name="settings" :size="15"/><span class="tb-txt">设置</span></Button>
+        <Button variant="ghost" size="xs" @click="aboutPanelRef?.open()" title="帮助 (F1)">?</Button>
         <!-- 更多（2026-11-08）：顶栏原来 20 个纯图标按钮，用户两次反馈“找不到/看不懂”。
              实测顶栏已用 ~1700px/1920，14 个按钮补文字要 +350~450px —— 1280 窗口必溢出，
              所以把**低频动作**收进这个带文字的浮层（与剧本工具栏的“更多”同一套做法）。
@@ -190,32 +190,32 @@
                 既有那批按 title 找按钮的用例（test_04/117/124/30/32/47）不用改一行；
                 可达性由 `shot_settings_panel.py --view header` 在真机上量（面板能开、项都可见）。 -->
         <div class="header-more" :class="{ open: headerMoreOpen }">
-          <button class="tb-btn" :class="{ active: headerMoreOpen }" data-testid="header-more"
+          <Button variant="ghost" size="xs" class="tb-btn" :class="{ active: headerMoreOpen }" data-testid="header-more"
                   @click.stop="headerMoreOpen = !headerMoreOpen"
                   :title="`更多：打开知识库 / 图层 / 快捷键 / 变更日志 / 数据检查 / 切换主题`">
             <Icon name="more-horizontal" :size="15"/><span class="tb-txt">更多</span>
-          </button>
+          </Button>
           <div v-show="headerMoreOpen" class="header-more-panel" data-testid="header-more-panel" @click.stop>
-            <button class="hm-item" title="在 Obsidian 里打开当前知识库（打不开时改为在文件管理器打开库目录）" @click="runMoreAction(openVaultFromToolbar)">
+            <Button variant="ghost" size="xs" class="hm-item" title="在 Obsidian 里打开当前知识库（打不开时改为在文件管理器打开库目录）" @click="runMoreAction(openVaultFromToolbar)">
               <Icon name="book" :size="14"/><span>打开知识库</span>
-            </button>
+            </Button>
             <!-- 2026-12-26：单系 3D 主视图没有图层开关（3D 不吃 layers store）→ system_detail 隐藏入口，
                  不放一个点了没反应的“图层”菜单项 -->
-            <button v-if="store.viewLevel !== 'world' && store.viewLevel !== 'system_detail'" class="hm-item" title="图层面板 (L)" @click="runMoreAction(toggleLayersPanel)">
+            <Button variant="ghost" size="xs" v-if="store.viewLevel !== 'world' && store.viewLevel !== 'system_detail'" class="hm-item" title="图层面板 (L)" @click="runMoreAction(toggleLayersPanel)">
               <Icon name="layers" :size="14"/><span>图层</span>
-            </button>
-            <button class="hm-item" title="快捷键 (Ctrl+?)" @click="runMoreAction(() => keyboardShortcutsRef?.open())">
+            </Button>
+            <Button variant="ghost" size="xs" class="hm-item" title="快捷键 (Ctrl+?)" @click="runMoreAction(() => keyboardShortcutsRef?.open())">
               <Icon name="keyboard" :size="14"/><span>快捷键</span>
-            </button>
-            <button class="hm-item" title="变更日志" @click="runMoreAction(() => changeLogRef?.open())">
+            </Button>
+            <Button variant="ghost" size="xs" class="hm-item" title="变更日志" @click="runMoreAction(() => changeLogRef?.open())">
               <Icon name="clipboard" :size="14"/><span>变更日志</span>
-            </button>
-            <button class="hm-item" title="数据检查（扫一遍世界观数据里明显坏掉的地方）" @click="runMoreAction(validateDataIntegrity)">
+            </Button>
+            <Button variant="ghost" size="xs" class="hm-item" title="数据检查（扫一遍世界观数据里明显坏掉的地方）" @click="runMoreAction(validateDataIntegrity)">
               <Icon name="search" :size="14"/><span>数据检查</span>
-            </button>
-            <button class="hm-item" :title="`切换到${currentTheme === 'dark' ? '亮色' : '暗色'}主题`" @click="runMoreAction(toggleTheme)">
+            </Button>
+            <Button variant="ghost" size="xs" class="hm-item" :title="`切换到${currentTheme === 'dark' ? '亮色' : '暗色'}主题`" @click="runMoreAction(toggleTheme)">
               <Icon :name="currentTheme === 'dark' ? 'moon' : 'sun'" :size="14"/><span>切换主题</span>
-            </button>
+            </Button>
             <ShowroomMenuEntry v-if="ShowroomMenuEntry" @open="openShowroom" />
           </div>
         </div>
@@ -247,19 +247,19 @@
       <!-- ⚠️ “当前视图”整图导出只在 galaxy / system / system_detail 三层可用（PlanetMap 与
            ScenarioMap 各有自己的导出工具栏）。不可用时**置灰 + 说明去处**，而不是点了静默 return
            —— 用户实测“点了没反应”（2026-09-24 修）。 -->
-      <button :disabled="!viewExportSupported" :title="viewExportSupported ? '' : VIEW_EXPORT_HINT"
-              @click="handleExportPNG">导出 PNG (当前视图)</button>
-      <button :disabled="!viewExportSupported"
+      <Button variant="ghost" size="sm" :disabled="!viewExportSupported" :title="viewExportSupported ? '' : VIEW_EXPORT_HINT"
+              @click="handleExportPNG">导出 PNG (当前视图)</Button>
+      <Button variant="ghost" size="sm" :disabled="!viewExportSupported"
               :title="viewExportSupported ? '位图封装成的 SVG（非矢量，不能进 Illustrator 二次编辑）' : VIEW_EXPORT_HINT"
-              @click="handleExportSVG">导出 SVG (当前视图，位图封装)</button>
-      <button @click="handleExportFullPNG">导出 PNG (全图)</button>
+              @click="handleExportSVG">导出 SVG (当前视图，位图封装)</Button>
+      <Button variant="ghost" size="sm" @click="handleExportFullPNG">导出 PNG (全图)</Button>
       <div class="export-divider"></div>
-      <button @click="handleExportMapConfig">导出地图配置 (JSON)</button>
-      <button @click="handleImportMapConfig">导入地图配置...</button>
+      <Button variant="ghost" size="sm" @click="handleExportMapConfig">导出地图配置 (JSON)</Button>
+      <Button variant="ghost" size="sm" @click="handleImportMapConfig">导入地图配置...</Button>
       <template v-if="store.viewLevel === 'planet'">
         <div class="export-divider"></div>
-        <button @click="handleExportGeoJSON">导出 GeoJSON (当前行星)</button>
-        <button @click="handleImportGeoJSON">导入 GeoJSON...</button>
+        <Button variant="ghost" size="sm" @click="handleExportGeoJSON">导出 GeoJSON (当前行星)</Button>
+        <Button variant="ghost" size="sm" @click="handleImportGeoJSON">导入 GeoJSON...</Button>
       </template>
     </div>
     
@@ -390,8 +390,8 @@
          位置在状态栏正上方居中：不遮画布中心、不与左下工具条抢位。 -->
     <div v-if="scenarioSteppedOut" class="scenario-return-chip" data-testid="scenario-return-chip">
       <span class="src-text">已离开历史剧本编辑器（当前：{{ currentLevelLabel }}）</span>
-      <button class="src-btn" data-testid="scenario-return-btn" @click="returnToScenarioEditor">返回剧本编辑器</button>
-      <button class="src-btn ghost" data-testid="scenario-return-exit" @click="exitScenarioMode">退出剧本</button>
+      <Button variant="default" size="xs" class="src-btn" data-testid="scenario-return-btn" @click="returnToScenarioEditor">返回剧本编辑器</Button>
+      <Button variant="ghost" size="xs" class="src-btn ghost" data-testid="scenario-return-exit" @click="exitScenarioMode">退出剧本</Button>
     </div>
 
     <status-bar />
@@ -563,6 +563,7 @@ import { measurePerformance, cleanupTestNodes } from './utils/stressTest';
 import { hasAckedDisclaimer, ackDisclaimer } from './utils/disclaimer';
 import Icon from './components/Icon.vue';
 import ProjectLoadingOverlay from './components/ProjectLoadingOverlay.vue';
+import { Button } from './components/ui/button';
 
 const store = useGeodataStore();
 const layersStore = useLayersStore();
@@ -1099,9 +1100,10 @@ function showExportProgress(msg) {
   if (!overlay) {
     overlay = document.createElement('div');
     overlay.id = 'sitian-export-overlay';
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:99998;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.6);color:#fff;font-family:system-ui,sans-serif;';
-    overlay.innerHTML = `<div style="text-align:center;"><div style="margin-bottom:12px;">${iconSvg('download', { size: 32 })}</div><div id="sitian-export-msg" style="font-size:14px;"></div><div style="margin-top:16px;width:200px;height:4px;background:rgba(255,255,255,0.2);border-radius:2px;overflow:hidden;margin-left:auto;margin-right:auto;"><div style="height:100%;width:30%;background:#4A90D9;animation:sitian-progress 1s ease-in-out infinite;"></div></div></div><style>@keyframes sitian-progress{0%{transform:translateX(-100%);}100%{transform:translateX(400%);}}</style>`;
-    document.body.appendChild(overlay);
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:99998;display:flex;align-items:center;justify-content:center;background:var(--ui-overlay);color:var(--ui-foreground);font-family:var(--ui-font-sans);';
+    overlay.innerHTML = `<div style="text-align:center;"><div style="margin-bottom:12px;">${iconSvg('download', { size: 32 })}</div><div id="sitian-export-msg" style="font-size:15px;"></div><div style="margin-top:16px;width:200px;height:4px;background:var(--ui-secondary);border-radius:2px;overflow:hidden;margin-left:auto;margin-right:auto;"><div style="height:100%;width:30%;background:var(--ui-primary);animation:sitian-progress 1s ease-in-out infinite;"></div></div></div><style>@keyframes sitian-progress{0%{transform:translateX(-100%);}100%{transform:translateX(400%);}}</style>`;
+    const host = document.querySelector('.app-layout') || document.body;
+    host.appendChild(overlay);
   }
   const msgEl = overlay.querySelector('#sitian-export-msg');
   if (msgEl) msgEl.textContent = msg;
@@ -2483,8 +2485,8 @@ async function clearCoordinateCache() {
   display: flex;
   flex-direction: column;
   height: 100vh;
-  background: var(--app-bg);
-  color: var(--text-primary);
+  background: var(--ui-background);
+  color: var(--ui-foreground);
 }
 
 /* 卡片墙是 `.main-content` 里的正常模块页（2026-12-18）：左侧导航不再卸下，
@@ -2502,161 +2504,30 @@ async function clearCoordinateCache() {
   bottom: 34px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 9px 6px 14px;
-  border-radius: 18px;
-  background: rgba(22, 27, 34, 0.96);
-  border: 1px solid #d4a72c;
-  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55);
+  gap: 12px;
+  padding: 8px 12px 8px 16px;
+  border-radius: 999px;
+  background: var(--ui-card);
+  border: 1px solid var(--ui-primary);
+  box-shadow: var(--shadow-lg);
   z-index: 1200;
 }
-.scenario-return-chip .src-text { font-size: 12.5px; color: #e6edf3; letter-spacing: .5px; }
+.scenario-return-chip .src-text { font-size: 13px; color: var(--ui-foreground); letter-spacing: .5px; }
 .scenario-return-chip .src-btn {
-  background: #1f6feb; border: 1px solid #1f6feb; color: #fff;
-  font-size: 12px; padding: 5px 14px; border-radius: 14px; cursor: pointer; letter-spacing: 1px;
+  box-sizing: border-box;
+  height: auto;
+  min-height: 28px;
+  padding: 4px 12px;
+  background: var(--ui-primary);
+  border: 1px solid var(--ui-primary);
+  color: var(--ui-primary-foreground);
+  font-size: 13px;
+  border-radius: 999px;
+  cursor: pointer;
+  letter-spacing: 1px;
 }
-.scenario-return-chip .src-btn.ghost { background: transparent; border-color: #484f58; color: #8b949e; }
+.scenario-return-chip .src-btn.ghost { background: transparent; border-color: var(--ui-border); color: var(--ui-muted-foreground); }
 .scenario-return-chip .src-btn:hover { filter: brightness(1.18); }
-
-.theme-dark {
-  --app-bg: #0d1117;
-  --toolbar-bg: #161b22;
-  --toolbar-border: #30363d;
-  --nav-bg: #161b22;
-  --nav-border: #30363d;
-  --btn-bg: #21262d;
-  --btn-bg-hover: #30363d;
-  --text-primary: #e2e8f0;
-  --text-secondary: #c9d1d9;
-  --text-tertiary: #8b949e;
-  --accent: #58a6ff;
-  --accent-bg: #388bfd22;
-  --separator: #484f58;
-  --panel-bg: #161b22;
-  --panel-border: #30363d;
-  --panel-header-bg: #0d1117;
-  --input-bg: #0d1117;
-  --input-border: #30363d;
-  /* GalaxyMap / SystemView shared */
-  --map-bg: #0c1020;
-  --map-header-bg: #101828;
-  --map-header-border: #1e2d45;
-  --map-btn-bg: #1a2540;
-  --map-btn-border: #2a3a55;
-  --map-btn-hover: #253555;
-  --map-btn-text: #d0d8e8;
-  --map-text-heading: #f0f6fc;
-  --map-text-hint: #8b9ab0;
-  --map-accent-green: #7affb4;
-  --map-accent-green-bg: #0d4718;
-  --map-accent-green-border: #2ea043;
-  --map-accent-blue: #58a6ff;
-  --map-panel-shadow: rgba(0,0,0,0.5);
-  --map-filter-border: #3a4a65;
-  /* PlanetMap */
-  --planet-bg: #E8F4F8;
-  --planet-header-bg: rgba(255,255,255,0.6);
-  --planet-header-border: #C8E6C9;
-  --planet-text: #2D3436;
-  --planet-text-secondary: #636E72;
-  --planet-text-link: #5B8DEF;
-  --planet-btn-bg: white;
-  --planet-btn-border: #C8E6C9;
-  --planet-btn-hover: #F0F7F4;
-  --planet-btn-active-bg: #4ECDC4;
-  --planet-btn-active-border: #4ECDC4;
-  --planet-editor-bg: rgba(255,255,255,0.95);
-  --planet-editor-border: #e0e0e0;
-  --planet-input-bg: #fff;
-  --planet-input-border: #ddd;
-  --planet-input-focus: #5B8DEF;
-  --planet-tag-bg: #E8F4F8;
-  --planet-tag-border: #C8E6C9;
-  /* ===== 设计令牌（P0-1）：间距/圆角/阴影/z-index/玻璃面板 ===== */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 24px;
-  --space-6: 32px;
-  --z-eagle: 20;
-  --z-panel: 30;
-  --z-context-menu: 100;
-  --z-modal: 900;
-  --panel-glass: rgba(255, 255, 255, 0.8);
-  --panel-glass-strong: rgba(255, 255, 255, 0.95);
-  --panel-glass-soft: rgba(255, 255, 255, 0.6);
-}
-
-.theme-light {
-  --app-bg: #ffffff;
-  --toolbar-bg: #f6f8fa;
-  --toolbar-border: #d0d7de;
-  --nav-bg: #f6f8fa;
-  --nav-border: #d0d7de;
-  --btn-bg: #f6f8fa;
-  --btn-bg-hover: #eaeef2;
-  --text-primary: #1f2328;
-  --text-secondary: #656d76;
-  --text-tertiary: #8c959f;
-  --accent: #0969da;
-  --accent-bg: #ddf4ff;
-  --separator: #d0d7de;
-  --panel-bg: #ffffff;
-  --panel-border: #d0d7de;
-  --panel-header-bg: #f6f8fa;
-  --input-bg: #ffffff;
-  --input-border: #d0d7de;
-  /* GalaxyMap / SystemView shared */
-  --map-bg: #f0f4f8;
-  --map-header-bg: #ffffff;
-  --map-header-border: #e2e8f0;
-  --map-btn-bg: #f6f8fa;
-  --map-btn-border: #d0d7de;
-  --map-btn-hover: #eaeef2;
-  --map-btn-text: #1f2328;
-  --map-text-heading: #1f2328;
-  --map-text-hint: #656d76;
-  --map-accent-green: #2ea043;
-  --map-accent-green-bg: #dafbe1;
-  --map-accent-green-border: #2ea043;
-  --map-accent-blue: #0969da;
-  --map-panel-shadow: rgba(0,0,0,0.1);
-  --map-filter-border: #d0d7de;
-  /* PlanetMap */
-  --planet-bg: #E8F4F8;
-  --planet-header-bg: rgba(255,255,255,0.6);
-  --planet-header-border: #C8E6C9;
-  --planet-text: #2D3436;
-  --planet-text-secondary: #636E72;
-  --planet-text-link: #5B8DEF;
-  --planet-btn-bg: white;
-  --planet-btn-border: #C8E6C9;
-  --planet-btn-hover: #F0F7F4;
-  --planet-btn-active-bg: #4ECDC4;
-  --planet-btn-active-border: #4ECDC4;
-  --planet-editor-bg: rgba(255,255,255,0.95);
-  --planet-editor-border: #e0e0e0;
-  --planet-input-bg: #fff;
-  --planet-input-border: #ddd;
-  --planet-input-focus: #5B8DEF;
-  --planet-tag-bg: #E8F4F8;
-  --planet-tag-border: #C8E6C9;
-  /* ===== 设计令牌（P0-1）：与暗色主题一致 ===== */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 24px;
-  --space-6: 32px;
-  --z-eagle: 20;
-  --z-panel: 30;
-  --z-context-menu: 100;
-  --z-modal: 900;
-  --panel-glass: rgba(255, 255, 255, 0.8);
-  --panel-glass-strong: rgba(255, 255, 255, 0.95);
-  --panel-glass-soft: rgba(255, 255, 255, 0.6);
-}
 
 .app-body {
   display: flex;
@@ -2685,14 +2556,14 @@ async function clearCoordinateCache() {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  color: #c7d2de;
-  font-size: 14px;
+  color: var(--ui-muted-foreground);
+  font-size: 15px;
 }
 .scenario-loading-dot {
   width: 14px;
   height: 14px;
-  border: 2px solid rgba(148, 163, 184, 0.35);
-  border-top-color: #7fb0ff;
+  border: 2px solid var(--ui-border);
+  border-top-color: var(--ui-primary);
   border-radius: 50%;
   animation: scenario-loading-spin 0.8s linear infinite;
 }
@@ -2702,18 +2573,18 @@ async function clearCoordinateCache() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 16px;
-  background: var(--toolbar-bg);
-  border-bottom: 1px solid var(--toolbar-border);
-  gap: 16px;
+  padding: 8px 12px;
+  background: var(--ui-card);
+  border-bottom: 1px solid var(--ui-border);
+  gap: 8px;
   position: relative;
   /* 高于所有模块页与面板（卡片墙已改为 main-content 内的正常页，不再靠 z-index 盖屏）。 */
   z-index: 6000;
 }
 
 .toolbar h1 {
-  font-size: 16px;
-  color: var(--accent);
+  font-size: 20px;
+  color: var(--ui-primary);
   min-width: 60px;
 }
 
@@ -2728,7 +2599,7 @@ async function clearCoordinateCache() {
 
 .toolbar-actions {
   display: flex;
-  gap: 8px;
+  gap: 4px;
   align-items: center;
   min-width: 280px;
   justify-content: flex-end;
@@ -2738,19 +2609,20 @@ async function clearCoordinateCache() {
    但必须常驻工具栏 —— 世界/选择视图没有状态栏，用户在那里最需要知道“现在只能读”。
    点击可达去处（项目面板），不是死标。 */
 .toolbar-actions .readonly-badge {
-  height: 24px;
-  padding: 0 9px;
-  border-radius: 12px;
-  font-size: 11px;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12px;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  color: var(--warning, #d29922);
-  background: color-mix(in srgb, var(--warning, #d29922) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--warning, #d29922) 45%, transparent);
+  color: var(--ui-warning);
+  background: color-mix(in srgb, var(--ui-warning) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ui-warning) 45%, transparent);
 }
 .toolbar-actions .readonly-badge:hover {
-  background: color-mix(in srgb, var(--warning, #d29922) 26%, transparent);
+  background: color-mix(in srgb, var(--ui-warning) 26%, transparent);
 }
 
 /* 图层按钮呼吸光圈（高频功能视觉指引） */
@@ -2765,49 +2637,53 @@ async function clearCoordinateCache() {
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 10px;
-  padding: 10px 16px;
+  gap: 12px;
+  padding: 12px 16px;
   cursor: pointer;
   user-select: none;
-  color: var(--warning, #d29922);
-  background: color-mix(in srgb, var(--warning, #d29922) 15%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--warning, #d29922) 45%, transparent);
+  color: var(--ui-warning);
+  background: color-mix(in srgb, var(--ui-warning) 15%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--ui-warning) 45%, transparent);
 }
 .readonly-notice:hover {
-  background: color-mix(in srgb, var(--warning, #d29922) 26%, transparent);
+  background: color-mix(in srgb, var(--ui-warning) 26%, transparent);
 }
 .readonly-notice .rn-main {
   font-size: 15px;
   font-weight: 700;
 }
 .readonly-notice .rn-sub {
-  font-size: 12.5px;
-  color: var(--text-secondary);
+  font-size: 13px;
+  color: var(--ui-muted-foreground);
 }
 .readonly-notice .rn-go {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--ui-primary);
   white-space: nowrap;
 }
 
 @keyframes layer-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(88, 166, 255, 0); }
-  50% { box-shadow: 0 0 0 4px rgba(88, 166, 255, 0.3); }
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ui-primary) 30%, transparent); }
 }
 
 .toolbar-actions button {
-  padding: 5px 10px;
-  border: 1px solid var(--toolbar-border);
+  box-sizing: border-box;
+  height: auto;
+  min-height: 28px;
+  min-width: 28px;
+  padding: 4px 4px;
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
-  background: var(--btn-bg);
-  color: var(--text-secondary);
+  background: var(--ui-secondary);
+  color: var(--ui-muted-foreground);
   cursor: pointer;
   font-size: 12px;
 }
 
 .toolbar-actions button:hover {
-  background: var(--btn-bg-hover);
+  background: var(--ui-accent);
 }
 
 /* ── 顶栏“图标 + 文字”与“更多”浮层（2026-11-08）──────────────────────────
@@ -2819,7 +2695,7 @@ async function clearCoordinateCache() {
   gap: 4px;
 }
 .toolbar-actions .tb-txt {
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1;
   white-space: nowrap;
 }
@@ -2829,39 +2705,44 @@ async function clearCoordinateCache() {
   display: inline-flex;
 }
 .header-more-panel {
+  box-sizing: border-box;
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
   min-width: 172px;
-  padding: 6px;
+  padding: 8px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  background: var(--panel-bg, #1b1f24);
-  border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.12));
-  border-radius: 8px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  gap: 4px;
+  background: var(--ui-popover);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
   z-index: 900;
 }
 .header-more-panel .hm-item {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 8px;
   width: 100%;
-  padding: 7px 9px;
+  height: auto;
+  min-height: 28px;
+  padding: 8px 12px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
+  color: var(--ui-muted-foreground);
+  font-size: 13px;
   line-height: 1.2;
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
 }
 .header-more-panel .hm-item:hover {
-  background: var(--btn-bg-hover);
-  color: var(--text-primary);
+  background: var(--ui-accent);
+  color: var(--ui-foreground);
 }
 
 .toolbar-actions button:disabled {
@@ -2873,7 +2754,7 @@ async function clearCoordinateCache() {
 .toolbar-divider {
   width: 1px;
   height: 18px;
-  background: var(--toolbar-border);
+  background: var(--ui-border);
   margin: 0 2px;
   flex-shrink: 0;
 }
@@ -2886,27 +2767,30 @@ async function clearCoordinateCache() {
   gap: 2px;
   padding: 2px;
   border-radius: 8px;
-  background: var(--btn-bg);
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: var(--ui-secondary);
+  border: 1px solid var(--ui-border);
   flex: none;
 }
 
 .module-switch button {
+  box-sizing: border-box;
+  height: auto;
+  min-height: 28px;
   border: none;
   background: none;
   cursor: pointer;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
   font-size: 12px;
-  padding: 3px 10px;
-  border-radius: 6px;
+  padding: 4px 8px;
+  border-radius: var(--radius-md);
   white-space: nowrap;
 }
 
-.module-switch button:hover { color: var(--accent); }
+.module-switch button:hover { color: var(--ui-primary); }
 
 .module-switch button.active {
-  color: #0f172a;
-  background: var(--accent);
+  color: var(--ui-primary-foreground);
+  background: var(--ui-primary);
   font-weight: 600;
 }
 
@@ -2915,18 +2799,21 @@ async function clearCoordinateCache() {
    ⚠️ 选择器必须比 `.toolbar-actions button`（0,1,1）更具体，否则下面这些取值会被它盖掉
       （同类名数相同、但它多一个 type 选择器 → 赢）。 */
 .toolbar-actions .simple-mode-open {
+  box-sizing: border-box;
   flex: none;
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--accent);
+  height: auto;
+  min-height: 28px;
+  border: 1px solid color-mix(in srgb, var(--ui-primary) 45%, transparent);
+  background: color-mix(in srgb, var(--ui-primary) 12%, transparent);
+  color: var(--ui-primary);
   font-size: 12px;
-  padding: 3px 10px;
-  border-radius: 6px;
+  padding: 4px 8px;
+  border-radius: var(--radius-md);
   cursor: pointer;
   white-space: nowrap;
 }
 .toolbar-actions .simple-mode-open:hover {
-  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  background: color-mix(in srgb, var(--ui-primary) 24%, transparent);
 }
 
 .level-indicator {
@@ -2939,9 +2826,12 @@ async function clearCoordinateCache() {
 }
 
 .level-indicator button {
+  box-sizing: border-box;
+  height: auto;
+  min-height: 28px;
   background: none;
   border: none;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
   cursor: pointer;
   padding: 4px 8px;
   border-radius: var(--radius-sm);
@@ -2953,19 +2843,19 @@ async function clearCoordinateCache() {
 }
 
 .level-indicator button:hover {
-  color: var(--accent);
-  background: var(--btn-bg);
+  color: var(--ui-primary);
+  background: var(--ui-secondary);
 }
 
 .level-indicator button.active {
-  color: var(--accent);
-  background: var(--accent-bg);
+  color: var(--ui-primary);
+  background: var(--ui-row-explicit);
   max-width: none; /* 当前层名称完整显示，由非当前层收缩让位 */
 }
 
 .separator {
-  color: var(--separator);
-  font-size: 14px;
+  color: var(--ui-border-soft);
+  font-size: 15px;
 }
 
 /* 面包屑下拉菜单 */
@@ -2977,8 +2867,8 @@ async function clearCoordinateCache() {
 }
 
 .dropdown-arrow {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   cursor: pointer;
   padding: 2px 4px;
   border-radius: var(--radius-sm);
@@ -2988,7 +2878,7 @@ async function clearCoordinateCache() {
 
 .dropdown-arrow:hover {
   opacity: 1;
-  color: var(--accent);
+  color: var(--ui-primary);
 }
 
 .dropdown-menu {
@@ -2998,37 +2888,37 @@ async function clearCoordinateCache() {
   min-width: 180px;
   max-height: 300px;
   overflow-y: auto;
-  background: var(--nav-bg, #1c2128);
-  border: 1px solid var(--nav-border, #30363d);
+  background: var(--ui-popover);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-md);
   z-index: 1000;
   margin-top: 4px;
   padding: 4px 0;
 }
 
 .dropdown-menu div {
-  padding: 6px 12px;
+  padding: 8px 12px;
   cursor: pointer;
-  font-size: 12px;
-  color: var(--text-secondary);
+  font-size: 13px;
+  color: var(--ui-muted-foreground);
   transition: background 0.1s ease;
 }
 
 .dropdown-menu div:hover {
-  background: var(--btn-bg-hover);
-  color: var(--text-primary);
+  background: var(--ui-accent);
+  color: var(--ui-foreground);
 }
 
 .dropdown-menu div.current {
-  color: var(--accent);
-  background: var(--accent-bg, rgba(88, 166, 255, 0.1));
+  color: var(--ui-primary);
+  background: var(--ui-row-explicit);
   font-weight: 600;
 }
 
 .status {
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   white-space: nowrap;
 }
 
@@ -3037,37 +2927,41 @@ async function clearCoordinateCache() {
   position: absolute;
   top: 50px;
   right: 16px;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
   padding: 8px;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  z-index: var(--z-context-menu);
+  z-index: 100;
   box-shadow: var(--shadow-md);
 }
 
 .export-menu button {
+  box-sizing: border-box;
+  height: auto;
+  min-height: 28px;
+  justify-content: flex-start;
   padding: 8px 16px;
   border: none;
   border-radius: var(--radius-sm);
-  background: var(--btn-bg);
-  color: var(--text-secondary);
+  background: var(--ui-secondary);
+  color: var(--ui-muted-foreground);
   cursor: pointer;
-  font-size: 12px;
+  font-size: 13px;
   white-space: nowrap;
   text-align: left;
 }
 
 .export-divider {
   height: 1px;
-  background: var(--panel-border);
+  background: var(--ui-border);
   margin: 4px 0;
 }
 
 .export-menu button:hover {
-  background: var(--btn-bg-hover);
+  background: var(--ui-accent);
 }
 
 /* 性能统计面板 */
@@ -3075,20 +2969,20 @@ async function clearCoordinateCache() {
   position: fixed;
   bottom: 16px;
   right: 16px;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
   padding: 12px;
-  font-size: 11px;
-  color: var(--text-secondary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   z-index: 100;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+  box-shadow: var(--shadow-md);
 }
 
 .perf-title {
   font-weight: bold;
   margin-bottom: 8px;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 
 .perf-row {
@@ -3096,7 +2990,7 @@ async function clearCoordinateCache() {
 }
 
 .perf-row b {
-  color: var(--accent);
+  color: var(--ui-primary);
 }
 </style>
 

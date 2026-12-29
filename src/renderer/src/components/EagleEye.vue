@@ -1,13 +1,13 @@
 <template>
   <!-- 关闭状态：迷你展开按钮 -->
-  <button v-if="!visible" class="eagle-eye-toggle" @click="open" title="显示小地图导航"><Icon name="map" :size="14"/> 小地图</button>
+  <Button v-if="!visible" variant="outline" size="xs" class="eagle-eye-toggle" @click="open" title="显示小地图导航"><Icon name="map" :size="14"/> 小地图</Button>
   <!-- 打开状态：小地图主体 -->
   <div v-else class="eagle-eye minimap" data-testid="minimap" :style="{ width: size + 'px' }">
     <div class="minimap-header">
       <span class="minimap-title"><Icon name="navigation" :size="12"/> 小地图</span>
       <div class="minimap-actions">
-        <button class="minimap-btn" :title="`缩小到 ${nextSmaller}px`" @click="cycleSize">大小</button>
-        <button class="minimap-close" title="隐藏小地图" @click="close">×</button>
+        <Button variant="ghost" size="xs" class="minimap-btn" :title="`缩小到 ${nextSmaller}px`" @click="cycleSize">大小</Button>
+        <Button variant="ghost" size="icon-sm" class="minimap-close" title="隐藏小地图" aria-label="隐藏小地图" @click="close">×</Button>
       </div>
     </div>
     <div class="minimap-body" :style="{ width: size + 'px', height: size + 'px' }">
@@ -39,6 +39,7 @@
 
 <script setup>
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 
 /**
@@ -306,14 +307,14 @@ watch(
 <style scoped>
 .eagle-eye {
   position: absolute;
-  right: 14px;
+  right: 12px;
   /* 右下角，避开底部的缩放控件条（zoom-controls 占 bottom 14~40px） */
   bottom: 96px;
   z-index: 20;
-  background: rgba(13, 17, 23, 0.82);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-sm);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
   overflow: hidden;
   backdrop-filter: blur(2px);
 }
@@ -322,17 +323,17 @@ watch(
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 3px 6px;
-  border-bottom: 1px solid var(--panel-border);
-  background: rgba(22, 27, 34, 0.9);
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--ui-border-soft);
+  background: var(--ui-card);
   cursor: move;
   user-select: none;
 }
 
 .minimap-title {
-  font-size: 10.5px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -340,25 +341,17 @@ watch(
 
 .minimap-actions {
   display: flex;
-  gap: 2px;
+  gap: 4px;
   align-items: center;
 }
 
 .minimap-btn,
 .minimap-close {
-  border: none;
-  background: transparent;
-  color: var(--text-tertiary);
-  cursor: pointer;
-  font-size: 11px;
-  line-height: 1;
-  padding: 2px 4px;
-  border-radius: 3px;
+  color: var(--ui-muted-foreground);
 }
 .minimap-btn:hover,
 .minimap-close:hover {
-  background: var(--btn-bg-hover);
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 
 .minimap-body {
@@ -375,46 +368,41 @@ watch(
 .minimap-mask {
   position: absolute;
   box-sizing: border-box;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1.5px solid rgba(255, 255, 255, 0.85);
-  border-radius: 2px;
+  background: var(--ui-row-explicit);
+  border: 2px solid var(--ui-primary);
+  border-radius: var(--radius-sm);
   cursor: move;
   transition: background 0.12s ease;
 }
 .minimap-mask:hover {
-  background: rgba(255, 255, 255, 0.26);
+  background: var(--ui-accent);
 }
 
 .eagle-eye-toggle {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 12px;
+  right: 12px;
   z-index: 20;
   /* 2026-11-05：不再锁死 34×30 —— 按钮上现在写着“小地图”（UI 坑 #5） */
   min-width: 34px;
-  height: 30px;
-  padding: 0 6px;
   white-space: nowrap;
-  border: 1px solid var(--panel-border);
   border-radius: var(--radius-sm);
-  background: var(--panel-bg);
-  color: var(--text-tertiary);
-  cursor: pointer;
-  font-size: 11px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  background: var(--ui-card);
+  color: var(--ui-muted-foreground);
+  box-shadow: var(--shadow-md);
 }
 .eagle-eye-toggle:hover {
-  color: var(--text-primary);
-  border-color: var(--accent);
+  color: var(--ui-foreground);
+  border-color: var(--ui-primary);
 }
 
 .eagle-eye-label {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   text-align: center;
-  padding: 2px 4px;
-  background: rgba(22, 27, 34, 0.9);
-  border-top: 1px solid var(--panel-border);
+  padding: 4px;
+  background: var(--ui-card);
+  border-top: 1px solid var(--ui-border-soft);
   font-variant-numeric: tabular-nums;
 }
 </style>

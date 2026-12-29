@@ -394,3 +394,16 @@
 - 像素基线（发版点重立）：`drill_scenario_pixels.py --tag v20261227a` ✓ → `hash 3acc1984` / `hashNoLabels 1b85ac58` / `riverHash 6e56568c`（主帧 1080×445，河层 1080×485，riverCount 1290；两张 PNG 已读图复核）；`drill_visual_suite.py` 的 `DEFAULT_BASELINE` 由 v20261129d 改到 v20261227a（此前已落后于 AGENTS 的 v20261219a），AGENTS 行同步。
 - 方寸任务卡：`\\.\pipe\tegula-mcp` 不存在（桌面版未运行）→ 未回写，同上一轮。
 - 并行状态（如实）：收尾期间另一会话在改 `city*` / `showroom` / `App.vue` / `AGENTS.md`（UI 基建施工中），以上数字与全量读数是“移动目标上的读数”；锚点数写完后又可能漂，以 `--check` 与代码为准。
+
+**旧失败收口（2026-12-27 晚 · 7 条 12-26 旧失败全修 + 邻接复跑）**：
+- 归因/修法（6 条测试跟着实现走 + 1 条产品修复）：① test_73 f0：`_function_body` 从 `(` 后找第一个 `{` 撞上 `buildPlanState(view, opts = {})` 的默认值 `{}` → 函数体截空（假红）→ 先括号配对跳过签名再找 `{`；② test_73 f2–f4：12-19 起省名原型默认启用（protoActive 只看 view.polityLabelTier、钉不住 override）→ 预烘位图 drawImage、fillText 抓不到 + 左栏加宽（236→292，硬保留区 [8,8,308,437]）盖住落点 → 用例期间 `__SITIAN_LABEL_PROTO__=false` + 隐藏 `.scenario-list-panel`；③ test_159：`labels.js:910` `burgCapFor(detail, tier)`（原传 view.polityLabelTier）+ 隐藏左栏；④ test_65：海界闸门改守 12-19 新口径（skipSea=true / sharedSeaZoneBorderPath+seaOnly:true / showSeaBorders / 省名档门控 / 无 setLineDash）；⑤ test_103：锚点跟 12-23 搬家（`drawAutoRiversLayer(ctx.value` / `segMax: autoRiverMaxFlow.value` + `maxFlow: a.segMax`）；⑥ test_100：对拍段 `SM.capitalStarsMode='always'`（12-25 起首都星标 far/mid 默认隐藏）；⑦ test_87：地名行是 `<input>` → 探针读 value；⑧ **test_119 产品修复**：12-19 `d526e2b` 把 riverPaths 挪到国界之上后选中高亮（原在其前）4× 被河身盖住 → `drawSelectedRiverHighlightLayer` 移到 `riverPathSteps` 之后（ScenarioMap 5762→5761 行）；⑨ 连带 test_149：分两档取 plan（polity 档查 polity / province 档查 capital）。
+- 复跑：7 条定向全绿（fix7-run1 → fix3-run2 → fix2-run3 → test73-run4）；邻接 9 条（110/112/149/154/162/187/30/47/54）除 149（已修、test149-run6 绿）外原样绿。
+- 像素基线：`drill_scenario_pixels.py --tag v20261227a-check` compare v20261227a → 7 项不一致（h 445→425 / camera scale 1.1303→1.0684 / hash·hashNoLabels·riverHash 全变）——并行 UI 会话改布局所致；v20261227a 已失配，下个验收点重立（同日不立第二个 tag）。
+- 未做：0.5.34 安装包未重出（并行会话 16:14–16:18 仍在写 toolbar/panels，dist 会打进半成品）；打包版 B 段（沙箱）；方寸任务卡（pipe 仍 MISSING）。证据：`build/round-1227-closeout/`（report.md + 6 份日志）。
+
+**2026-12-28 · 全量 189 二跑 + 像素基线 v20261228a + 0.5.34 安装包重出（UI 迁移落地后）**：
+- 全量首跑 183/189（6 红：46/65/104/115/131/145）→ 测试跟实现走（46 补 cities；104/131 藏左栏 + 相机钉住；65 clickWorld 现取 rect；115 wait_for 取消横幅；145 _wait_export）→ 二跑 188/189（唯一红 test_61 平移 20 步 419.7ms ≥ 400ms，单跑 234.6ms 绿，12-27 全量 386.4ms 也擦边 → flaky，未改判据）。
+- 像素基线 v20261228a：hash db5bb5c1 / hashNoLabels 5947255d / riverHash cd38b1d4（主帧 1080×421 / 河层 1080×461 / riverCount 1290）；DEFAULT_BASELINE 与 AGENTS 同步；v20261227a 作废；drill_visual_suite --only pixels --tag v20261228a → 2/2 过。
+- 0.5.34 安装包重出（npm run dist EXIT 0，release/sitian-setup-0.5.34.exe 12-28 21:54）；打包版 A 段 9/9 过（载荷 sha 13a076ae755e 一致），B 段沙箱起不来。
+- 并行：主控 1228a（NodeDetailPanel/SettingsPanel/App/ShowroomMenuEntry）20:35–21:04 落盘 → 已 待验收；全仓 --scan 余 166 处 / 10 文件（模块车道）。
+- 方寸：pipe 通了 → `验收点重立像素基线…` 卡 → 待验收。证据：build/round-1228-closeout/report.md。

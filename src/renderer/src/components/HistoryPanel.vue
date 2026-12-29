@@ -12,6 +12,8 @@
         v-for="entry in entries"
         :key="entry.index"
         class="history-item"
+        role="button"
+        tabindex="0"
         :data-testid="'history-item'"
         :data-index="entry.index"
         :data-state="stateOf(entry.index)"
@@ -26,6 +28,8 @@
             ? '点击撤销到此步骤'
             : '点击重做到此步骤'"
         @click="jumpTo(entry.index)"
+        @keydown.enter.prevent="jumpTo(entry.index)"
+        @keydown.space.prevent="jumpTo(entry.index)"
       >
         <span class="history-seq">{{ entry.index + 1 }}</span>
         <span class="history-icon"><Icon :name="getCategoryIcon(entry.category)" :size="13"/></span>
@@ -138,41 +142,46 @@ watch([() => props.open, () => entries.value.length, currentIndex], scrollCurren
   overflow: auto;
 }
 .history-count {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   font-variant-numeric: tabular-nums;
-  padding: 1px 6px;
-  border: 1px solid var(--panel-border);
+  padding: 2px 8px;
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
 }
 .history-empty {
   padding: 20px;
   text-align: center;
-  color: var(--text-tertiary);
-  font-size: 12.5px;
+  color: var(--ui-muted-foreground);
+  font-size: 13px;
 }
 .history-empty-hint {
-  margin-top: 6px;
-  font-size: 11px;
-  opacity: 0.75;
+  margin-top: 8px;
+  font-size: 12px;
   line-height: 1.5;
+  color: var(--ui-muted-foreground);
 }
 .history-item {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
-  font-size: 12.5px;
-  border-radius: var(--radius-sm, 4px);
+  min-height: 32px;
+  padding: 8px 12px;
+  font-size: 13px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 .history-item:hover {
-  background: var(--accent-bg, rgba(100, 150, 200, 0.15));
+  background: var(--ui-row-hover);
 }
 .history-item.current {
-  background: var(--accent-bg, rgba(88, 166, 255, 0.2));
+  background: var(--ui-row-explicit);
   font-weight: 600;
+}
+.history-item:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
 }
 .history-item.current::before {
   content: '';
@@ -180,7 +189,7 @@ watch([() => props.open, () => entries.value.length, currentIndex], scrollCurren
   vertical-align: middle;
   width: 0;
   height: 0;
-  border-left: 5px solid var(--accent);
+  border-left: 5px solid var(--ui-primary);
   border-top: 4px solid transparent;
   border-bottom: 4px solid transparent;
   margin-right: 2px;
@@ -192,12 +201,12 @@ watch([() => props.open, () => entries.value.length, currentIndex], scrollCurren
   width: 18px;
   flex-shrink: 0;
   text-align: right;
-  color: var(--text-tertiary);
-  font-size: 10.5px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 .history-item.current .history-seq {
-  color: var(--accent);
+  color: var(--ui-primary);
 }
 .history-icon {
   width: 18px;
@@ -211,19 +220,19 @@ watch([() => props.open, () => entries.value.length, currentIndex], scrollCurren
   white-space: nowrap;
 }
 .history-time {
-  color: var(--text-tertiary);
-  font-size: 11px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
 .history-footer {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
-  border-top: 1px solid var(--panel-border);
-  color: var(--text-tertiary);
-  font-size: 11px;
+  gap: 4px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--ui-border-soft);
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
 }
 .history-hint {
   line-height: 1.4;

@@ -3,7 +3,7 @@
     <div class="map-header">
       <div class="header-left">
         <div class="header-title-row">
-          <button class="back-btn" @click="store.backToPlanet()" title="返回行星地图">← 返回</button>
+          <Button variant="ghost" size="xs" class="back-btn" @click="store.backToPlanet()" title="返回行星地图">← 返回</Button>
           <h2>{{ areaNode?.name }} — 区域地图</h2>
         </div>
         <p class="hint">
@@ -28,10 +28,10 @@
         <!-- 区域地图多形态（2026-12-23 暮雨定）：3D 只是其中一种形态，2D 城市图不能丢。
              切形态不写盘、不动任何 zone/route/undo 历史；3D 关闭即销毁 three 资源。 -->
         <div class="area-form-switch" title="区域地图的呈现形态">
-          <button class="adopt-btn" :class="{ active: areaForm === '2d' }" data-testid="area-form-2d"
-                  @click="switchAreaForm('2d')" title="2D 城市图：街道与街区底稿，可编辑"><Icon name="map" :size="14"/> 2D 城市图</button>
-          <button class="adopt-btn" :class="{ active: areaForm === '3d' }" data-testid="area-form-3d"
-                  @click="switchAreaForm('3d')" title="3D 地表：查看林地与起伏，只读预览"><Icon name="mountain" :size="14"/> 3D 地表</button>
+          <Button variant="ghost" size="xs" class="adopt-btn" :class="{ active: areaForm === '2d' }" data-testid="area-form-2d"
+                  @click="switchAreaForm('2d')" title="2D 城市图：街道与街区底稿，可编辑"><Icon name="map" :size="14"/> 2D 城市图</Button>
+          <Button variant="ghost" size="xs" class="adopt-btn" :class="{ active: areaForm === '3d' }" data-testid="area-form-3d"
+                  @click="switchAreaForm('3d')" title="3D 地表：查看林地与起伏，只读预览"><Icon name="mountain" :size="14"/> 3D 地表</Button>
         </div>
         <template v-if="areaForm === '2d'">
         <select v-model="settlementPreset" data-testid="area-settlement-preset"
@@ -41,25 +41,25 @@
           <option value="dimetric">二测 2:1</option>
           <option value="high">高视 45°/60°</option>
         </select>
-        <button class="adopt-btn" data-testid="area-settlement-export" @click="exportSettlement"
+        <Button variant="ghost" size="xs" class="adopt-btn" data-testid="area-settlement-export" @click="exportSettlement"
                 :disabled="settlementBusy || settlementBuildingCount === 0"
                 :title="settlementBuildingCount === 0
                   ? '这个区域还没有建筑，先在地图上放几栋再出图'
-                  : '把这个区域里的建筑和道路合成一张鸟瞰插图（3600×2400，带比例尺与图注）'"><Icon name="map" :size="14"/> {{ settlementBusy ? '出图中…' : '聚落鸟瞰' }}</button>
+                  : '把这个区域里的建筑和道路合成一张鸟瞰插图（3600×2400，带比例尺与图注）'"><Icon name="map" :size="14"/> {{ settlementBusy ? '出图中…' : '聚落鸟瞰' }}</Button>
         <span v-if="settlementMsg" class="settlement-msg" :class="{ err: settlementMsgErr }"
               data-testid="area-settlement-msg">{{ settlementMsg }}</span>
         <template v-if="!editMode">
           <input v-model="placeQuery" class="place-search-input" data-testid="area-place-search"
                  placeholder="检索地点 / 地名…" @focus="placeSearchOpen = true" @input="placeSearchOpen = true"
                  @keyup.enter="jumpToFirstPlace" />
-          <button class="adopt-btn" data-testid="area-city-base" @click="openCityBasePanel"
+          <Button variant="ghost" size="xs" class="adopt-btn" data-testid="area-city-base" @click="openCityBasePanel"
                   :disabled="store.isReadOnly"
-                  :title="store.isReadOnly ? store.readOnlyReason : '打开城市底稿面板：选规模/街巷间距/种子后生成街道+街区（替换上次生成的城市对象，手画的区域/道路保留）'"><Icon name="building" :size="14"/> 城市底稿</button>
-          <button class="adopt-btn" data-testid="area-points-io" @click="openPointsIoPanel"
+                  :title="store.isReadOnly ? store.readOnlyReason : '打开城市底稿面板：选规模/街巷间距/种子后生成街道+街区（替换上次生成的城市对象，手画的区域/道路保留）'"><Icon name="building" :size="14"/> 城市底稿</Button>
+          <Button variant="ghost" size="xs" class="adopt-btn" data-testid="area-points-io" @click="openPointsIoPanel"
                   :disabled="store.isReadOnly"
-                  :title="store.isReadOnly ? store.readOnlyReason : '地点表：整区批量导出 JSON/CSV，导入 AI 整理好的地点 JSON 或表格（校验后一条撤销可撤回）'"><Icon name="map-pin" :size="14"/> 地点表</button>
-          <button class="adopt-btn edit-entry-btn" @click="enterEditMode" :disabled="store.isReadOnly"
-                  :title="store.isReadOnly ? store.readOnlyReason : '进入编辑模式：绘制区域/道路/标记等'"><Icon name="pencil" :size="14"/> 编辑地图</button>
+                  :title="store.isReadOnly ? store.readOnlyReason : '地点表：整区批量导出 JSON/CSV，导入 AI 整理好的地点 JSON 或表格（校验后一条撤销可撤回）'"><Icon name="map-pin" :size="14"/> 地点表</Button>
+          <Button variant="ghost" size="xs" class="adopt-btn edit-entry-btn" @click="enterEditMode" :disabled="store.isReadOnly"
+                  :title="store.isReadOnly ? store.readOnlyReason : '进入编辑模式：绘制区域/道路/标记等'"><Icon name="pencil" :size="14"/> 编辑地图</Button>
         </template>
         </template>
       </div>
@@ -69,56 +69,56 @@
     <div v-if="editMode" class="edit-toolbar-wrap">
       <div class="edit-toolbar">
         <div class="toolbar-group" title="工具">
-          <button :class="{ active: interactionMode === 'pan' }" @click="interactionMode = 'pan'" title="拖拽平移 / 点击选中"><Icon name="hand" :size="13"/> 拖手</button>
-          <button :class="{ active: interactionMode === 'add_place' }" @click="interactionMode = 'add_place'" title="点击空白处添加地点"><Icon name="plus" :size="13"/> 地点</button>
-          <button :class="{ active: interactionMode === 'route' }" @click="interactionMode = 'route'" title="绘制道路"><Icon name="route" :size="13"/> 道路</button>
-          <button :class="{ active: interactionMode === 'marker' }" @click="interactionMode = 'marker'" title="放置标记"><Icon name="map-pin" :size="13"/> 标记</button>
-          <button :class="{ active: interactionMode === 'text' }" @click="interactionMode = 'text'" title="浮动文本"><Icon name="type" :size="13"/> 文本</button>
-          <button :class="{ active: interactionMode === 'zone' }" @click="interactionMode = 'zone'" title="绘制区域"><Icon name="map" :size="13"/> 区域</button>
-          <button :class="{ active: interactionMode === 'building' }" @click="interactionMode = 'building'" title="放置建筑"><Icon name="building" :size="13"/> 建筑</button>
+          <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'pan' }" @click="interactionMode = 'pan'" title="拖拽平移 / 点击选中"><Icon name="hand" :size="13"/> 拖手</Button>
+          <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'add_place' }" @click="interactionMode = 'add_place'" title="点击空白处添加地点"><Icon name="plus" :size="13"/> 地点</Button>
+          <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'route' }" @click="interactionMode = 'route'" title="绘制道路"><Icon name="route" :size="13"/> 道路</Button>
+          <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'marker' }" @click="interactionMode = 'marker'" title="放置标记"><Icon name="map-pin" :size="13"/> 标记</Button>
+          <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'text' }" @click="interactionMode = 'text'" title="浮动文本"><Icon name="type" :size="13"/> 文本</Button>
+          <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'zone' }" @click="interactionMode = 'zone'" title="绘制区域"><Icon name="map" :size="13"/> 区域</Button>
+          <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'building' }" @click="interactionMode = 'building'" title="放置建筑"><Icon name="building" :size="13"/> 建筑</Button>
         </div>
 
         <div class="toolbar-group" title="绘制辅助">
-          <button :class="{ active: gridSnapEnabled }" @click="gridSnapEnabled = !gridSnapEnabled" title="网格对齐（绘制/放置自动吸附）">⊞ 网格</button>
+          <Button variant="ghost" size="xs" :class="{ active: gridSnapEnabled }" @click="gridSnapEnabled = !gridSnapEnabled" title="网格对齐（绘制/放置自动吸附）">⊞ 网格</Button>
           <template v-if="gridSnapEnabled">
             <span class="toolbar-label">间距</span>
-            <button v-for="s in [20, 50, 100]" :key="s" :class="{ active: gridSize === s }" @click="gridSize = s">{{ s }}</button>
+            <Button variant="ghost" size="xs" v-for="s in [20, 50, 100]" :key="s" :class="{ active: gridSize === s }" @click="gridSize = s">{{ s }}</Button>
           </template>
         </div>
 
         <!-- 道路绘制时的操作按钮 -->
         <div class="toolbar-group" v-if="interactionMode === 'route'">
-          <button class="route-confirm-btn" @click="finishRouteDraft" :disabled="routeDraftPoints.length < 2" title="完成道路绘制（至少需要2个顶点）"><Icon name="check-circle" :size="13"/> 完成</button>
-          <button class="route-cancel-btn" @click="cancelRouteDraft" title="放弃当前绘制"><Icon name="x-circle" :size="13"/> 取消</button>
-          <button @click="undoLastRoutePoint" :disabled="routeDraftPoints.length === 0" title="删除最后一个顶点">⌫ 撤销点</button>
+          <Button variant="ghost" size="xs" class="route-confirm-btn" @click="finishRouteDraft" :disabled="routeDraftPoints.length < 2" title="完成道路绘制（至少需要2个顶点）"><Icon name="check-circle" :size="13"/> 完成</Button>
+          <Button variant="ghost" size="xs" class="route-cancel-btn" @click="cancelRouteDraft" title="放弃当前绘制"><Icon name="x-circle" :size="13"/> 取消</Button>
+          <Button variant="ghost" size="xs" @click="undoLastRoutePoint" :disabled="routeDraftPoints.length === 0" title="删除最后一个顶点">⌫ 撤销点</Button>
           <span v-if="routeDraftPoints.length === 0" class="toolbar-hint">点击空白处放置第一个顶点</span>
         </div>
 
         <div class="toolbar-group" title="操作">
-          <button @click="deleteSelected" :disabled="!selectedNode && selectedNodeIds.length === 0 && !areaObjectSelection" title="删除选中对象 (Del)"><Icon name="trash" :size="13"/> 删除</button>
+          <Button variant="ghost" size="xs" @click="deleteSelected" :disabled="!selectedNode && selectedNodeIds.length === 0 && !areaObjectSelection" title="删除选中对象 (Del)"><Icon name="trash" :size="13"/> 删除</Button>
           <template v-if="selectedNodeIds.length >= 2">
-            <button @click="alignSelected('left')" title="左对齐">⇤ 左</button>
-            <button @click="alignSelected('hcenter')" title="水平居中对齐">⇹ 中</button>
-            <button @click="alignSelected('right')" title="右对齐">⇥ 右</button>
-            <button @click="alignSelected('top')" title="顶对齐">⇧ 顶</button>
-            <button @click="alignSelected('vcenter')" title="垂直居中对齐">⇳ 中</button>
-            <button @click="alignSelected('bottom')" title="底对齐">⇩ 底</button>
-            <button @click="distributeSelected('h')" title="水平等间距分布">⋯ 横</button>
-            <button @click="distributeSelected('v')" title="垂直等间距分布">⋮ 纵</button>
+            <Button variant="ghost" size="xs" @click="alignSelected('left')" title="左对齐">⇤ 左</Button>
+            <Button variant="ghost" size="xs" @click="alignSelected('hcenter')" title="水平居中对齐">⇹ 中</Button>
+            <Button variant="ghost" size="xs" @click="alignSelected('right')" title="右对齐">⇥ 右</Button>
+            <Button variant="ghost" size="xs" @click="alignSelected('top')" title="顶对齐">⇧ 顶</Button>
+            <Button variant="ghost" size="xs" @click="alignSelected('vcenter')" title="垂直居中对齐">⇳ 中</Button>
+            <Button variant="ghost" size="xs" @click="alignSelected('bottom')" title="底对齐">⇩ 底</Button>
+            <Button variant="ghost" size="xs" @click="distributeSelected('h')" title="水平等间距分布">⋯ 横</Button>
+            <Button variant="ghost" size="xs" @click="distributeSelected('v')" title="垂直等间距分布">⋮ 纵</Button>
           </template>
-          <button @click="undo" :disabled="!store.canUndo" :title="'撤销: ' + undoLabel">↶ 撤销</button>
-          <button @click="redo" :disabled="!store.canRedo">↷ 重做</button>
-          <button :class="{ active: historyPanelOpen }" @click="historyPanelOpen = !historyPanelOpen" title="撤销历史面板（列出全部操作，可跳到任意一步）"><Icon name="history" :size="13"/> 历史</button>
+          <Button variant="ghost" size="xs" @click="undo" :disabled="!store.canUndo" :title="'撤销: ' + undoLabel">↶ 撤销</Button>
+          <Button variant="ghost" size="xs" @click="redo" :disabled="!store.canRedo">↷ 重做</Button>
+          <Button variant="ghost" size="xs" :class="{ active: historyPanelOpen }" @click="historyPanelOpen = !historyPanelOpen" title="撤销历史面板（列出全部操作，可跳到任意一步）"><Icon name="history" :size="13"/> 历史</Button>
         </div>
 
         <div class="toolbar-group" title="视图">
-          <button :class="{ active: showRefImagePanel }" @click="showRefImagePanel = !showRefImagePanel" title="参考底图"><Icon name="image" :size="13"/> 参考图</button>
-          <button :class="{ active: compassVisible }" @click="compassVisible = !compassVisible" title="指北针"><Icon name="compass" :size="13"/><span class="toolbar-label">指南针</span></button>
-          <button :class="{ active: scaleBarVisible }" @click="scaleBarVisible = !scaleBarVisible" title="比例尺"><Icon name="ruler" :size="13"/><span class="toolbar-label">比例尺</span></button>
+          <Button variant="ghost" size="xs" :class="{ active: showRefImagePanel }" @click="showRefImagePanel = !showRefImagePanel" title="参考底图"><Icon name="image" :size="13"/> 参考图</Button>
+          <Button variant="ghost" size="xs" :class="{ active: compassVisible }" @click="compassVisible = !compassVisible" title="指北针"><Icon name="compass" :size="13"/><span class="toolbar-label">指南针</span></Button>
+          <Button variant="ghost" size="xs" :class="{ active: scaleBarVisible }" @click="scaleBarVisible = !scaleBarVisible" title="比例尺"><Icon name="ruler" :size="13"/><span class="toolbar-label">比例尺</span></Button>
         </div>
 
         <div class="toolbar-group toolbar-group-exit">
-          <button class="toolbar-close" @click="exitEditMode" title="退出编辑模式"><Icon name="check" :size="13"/> 退出</button>
+          <Button variant="ghost" size="xs" class="toolbar-close" @click="exitEditMode" title="退出编辑模式"><Icon name="check" :size="13"/> 退出</Button>
         </div>
       </div>
     </div>
@@ -127,13 +127,13 @@
     <div v-if="editMode && showRefImagePanel" class="province-editor refimage-editor">
       <div class="editor-header">
         <h3>参考底图</h3>
-        <button class="close-btn" @click="showRefImagePanel = false">×</button>
+        <Button variant="ghost" size="xs" class="close-btn" @click="showRefImagePanel = false">×</Button>
       </div>
       <div class="editor-field">
         <label>导入草图 / 区域轮廓</label>
-        <button class="adopt-btn" style="width:100%" @click="importReferenceImage" :disabled="refImageLoading">
+        <Button variant="ghost" size="xs" class="adopt-btn" style="width:100%" @click="importReferenceImage" :disabled="refImageLoading">
           {{ refImageLoading ? '加载中...' : (referenceImages.length > 0 ? '添加底图' : '选择图片') }}
-        </button>
+        </Button>
       </div>
       <div class="editor-field" v-if="referenceImages.length > 0">
         <label>底图列表（{{ referenceImages.length }}）</label>
@@ -141,7 +141,7 @@
           <div v-for="(img, idx) in referenceImages" :key="img.id" class="ref-item"
             :class="{ active: idx === activeRefIndex }" @click="activeRefIndex = idx">
             <span class="ref-item-name">{{ img.name || '底图 ' + (idx + 1) }}</span>
-            <button class="ref-item-del" @click.stop="removeRefListItem(idx)" title="删除该底图">×</button>
+            <Button variant="ghost" size="xs" class="ref-item-del" @click.stop="removeRefListItem(idx)" title="删除该底图">×</Button>
           </div>
         </div>
       </div>
@@ -159,27 +159,27 @@
         <div class="editor-field">
           <label>方向</label>
           <div class="line-style-row">
-            <button class="adopt-btn" @click="rotateRefImage" title="顺时针旋转 90°">↻ 旋转</button>
-            <button class="adopt-btn" @click="flipRefImageH" title="水平镜像">⇋ 镜像</button>
+            <Button variant="ghost" size="xs" class="adopt-btn" @click="rotateRefImage" title="顺时针旋转 90°">↻ 旋转</Button>
+            <Button variant="ghost" size="xs" class="adopt-btn" @click="flipRefImageH" title="水平镜像">⇋ 镜像</Button>
           </div>
         </div>
         <div class="editor-field">
           <label>锁定</label>
           <div class="line-style-row">
-            <button :class="{ active: referenceImage.locked }" @click="toggleRefLocked"><Icon name="lock" :size="13"/> 已锁定</button>
-            <button :class="{ active: !referenceImage.locked }" @click="toggleRefLocked"><Icon name="unlock" :size="13"/> 可拖动</button>
+            <Button variant="ghost" size="xs" :class="{ active: referenceImage.locked }" @click="toggleRefLocked"><Icon name="lock" :size="13"/> 已锁定</Button>
+            <Button variant="ghost" size="xs" :class="{ active: !referenceImage.locked }" @click="toggleRefLocked"><Icon name="unlock" :size="13"/> 可拖动</Button>
           </div>
         </div>
         <div class="editor-field" v-if="!referenceImage.locked">
-          <button class="adopt-btn" style="width:100%" @click="refDragMode = !refDragMode" :class="{ 'active-btn': refDragMode }">
+          <Button variant="ghost" size="xs" class="adopt-btn" style="width:100%" @click="refDragMode = !refDragMode" :class="{ 'active-btn': refDragMode }">
             {{ refDragMode ? '拖动模式已开启' : '开启拖动模式' }}
-          </button>
+          </Button>
         </div>
         <div class="editor-field">
           <label>校准</label>
-          <button class="adopt-btn" style="width:100%" @click="startCalibration" :class="{ 'active-btn': calibrationMode }">
+          <Button variant="ghost" size="xs" class="adopt-btn" style="width:100%" @click="startCalibration" :class="{ 'active-btn': calibrationMode }">
             {{ calibrationMode ? `校准中 (${calibrationPoints.length}/2)` : '两点校准' }}
-          </button>
+          </Button>
           <div v-if="calibrationMode" class="calibration-input">
             <span class="toolbar-label">距离</span>
             <input type="number" v-model.number="calibrationDist" min="0.1" step="0.1" style="width:50px" />
@@ -192,7 +192,7 @@
         </div>
         <div class="editor-field">
           <label>移除</label>
-          <button class="adopt-btn ghost" style="width:100%" @click="removeReferenceImage"><Icon name="trash" :size="13"/> 移除</button>
+          <Button variant="ghost" size="xs" class="adopt-btn ghost" style="width:100%" @click="removeReferenceImage"><Icon name="trash" :size="13"/> 移除</Button>
         </div>
       </template>
     </div>
@@ -200,17 +200,17 @@
     <!-- 区域颜色选择器 -->
     <div v-if="editMode && interactionMode === 'zone'" class="terrain-picker">
       <span class="picker-label">区域颜色：</span>
-      <button
+      <Button variant="ghost" size="xs"
         v-for="c in ZONE_COLORS"
         :key="c"
         :class="{ active: zoneColor === c }"
         :style="{ background: c }"
         @click="zoneColor = c"
         class="color-btn"
-      ></button>
+      ></Button>
       <span class="picker-label" style="margin-left:10px">模式：</span>
-      <button :class="{ active: !zoneBrushMode }" @click="zoneBrushMode = false; zoneStrokePoints = []" title="描边绘制：按住拖出手绘轮廓，松开闭合"><Icon name="pencil" :size="13"/> 描边</button>
-      <button :class="{ active: zoneBrushMode }" @click="zoneBrushMode = true; zoneDraftPoints = []" title="笔刷涂抹：按住涂抹，松开自动合并成一块区域（涂抹比描边好画）"><Icon name="brush" :size="13"/> 笔刷</button>
+      <Button variant="ghost" size="xs" :class="{ active: !zoneBrushMode }" @click="zoneBrushMode = false; zoneStrokePoints = []" title="描边绘制：按住拖出手绘轮廓，松开闭合"><Icon name="pencil" :size="13"/> 描边</Button>
+      <Button variant="ghost" size="xs" :class="{ active: zoneBrushMode }" @click="zoneBrushMode = true; zoneDraftPoints = []" title="笔刷涂抹：按住涂抹，松开自动合并成一块区域（涂抹比描边好画）"><Icon name="brush" :size="13"/> 笔刷</Button>
       <template v-if="zoneBrushMode">
         <span class="picker-label">笔刷</span>
         <input type="range" v-model.number="zoneBrushSize" min="20" max="200" step="10" class="brush-slider" />
@@ -221,30 +221,30 @@
     <!-- 道路样式选择器 -->
     <div v-if="editMode && interactionMode === 'route'" class="terrain-picker">
       <span class="picker-label">道路样式：</span>
-      <button :class="{ active: !routeDashed }" @click="routeDashed = false" title="实线（道路/边界）"><Icon name="minus" :size="13"/> 实线</button>
-      <button :class="{ active: routeDashed }" @click="routeDashed = true" title="虚线（航线/秘密路线）"><Icon name="activity" :size="13"/> 虚线</button>
+      <Button variant="ghost" size="xs" :class="{ active: !routeDashed }" @click="routeDashed = false" title="实线（道路/边界）"><Icon name="minus" :size="13"/> 实线</Button>
+      <Button variant="ghost" size="xs" :class="{ active: routeDashed }" @click="routeDashed = true" title="虚线（航线/秘密路线）"><Icon name="activity" :size="13"/> 虚线</Button>
       <span class="picker-label">颜色：</span>
-      <button
+      <Button variant="ghost" size="xs"
         v-for="c in ROUTE_COLORS"
         :key="c"
         :class="{ active: routeColor === c }"
         :style="{ background: c }"
         @click="routeColor = c"
         class="color-btn"
-      ></button>
+      ></Button>
       <span class="picker-label" v-if="routeDraftPoints.length > 0">{{ routeDraftPoints.length }} 个顶点</span>
     </div>
 
     <!-- 标记图标选择器 -->
     <div v-if="editMode && interactionMode === 'marker'" class="terrain-picker">
       <span class="picker-label">标记图标：</span>
-      <button
+      <Button variant="ghost" size="xs"
         v-for="m in MARKER_ICONS"
         :key="m.icon"
         :class="{ active: markerIcon === m.icon }"
         @click="markerIcon = m.icon"
         class="marker-btn"
-      ><Icon :name="m.icon" :size="14"/></button>
+      ><Icon :name="m.icon" :size="14"/></Button>
       <span class="picker-label">名称</span>
       <input v-model="markerName" class="marker-name-input" placeholder="标记名称（可选）" />
     </div>
@@ -252,15 +252,15 @@
     <!-- 文本样式选择器 -->
     <div v-if="editMode && interactionMode === 'text'" class="terrain-picker">
       <span class="picker-label">字号</span>
-      <button v-for="s in [12, 16, 22, 30]" :key="s" :class="{ active: textFontSize === s }" @click="textFontSize = s">{{ s }}px</button>
-      <button
+      <Button variant="ghost" size="xs" v-for="s in [12, 16, 22, 30]" :key="s" :class="{ active: textFontSize === s }" @click="textFontSize = s">{{ s }}px</Button>
+      <Button variant="ghost" size="xs"
         v-for="c in TEXT_COLORS"
         :key="c"
         :class="{ active: textColor === c }"
         :style="{ background: c }"
         @click="textColor = c"
         class="color-btn"
-      ></button>
+      ></Button>
     </div>
 
     <div class="canvas-wrapper">
@@ -283,13 +283,13 @@
         <input class="obj-name" :value="areaObjectSelection.name" :disabled="store.isReadOnly"
                :placeholder="areaObjectSelection.namePlaceholder" data-testid="area-object-name"
                @change="renameSelectedAreaObject($event.target.value)" @keydown.stop />
-        <button class="obj-btn danger" :disabled="store.isReadOnly" data-testid="area-object-delete"
-                title="删除选中对象（Delete）" @click="deleteSelectedAreaObject">删除</button>
-        <button class="obj-btn" data-testid="area-object-close" title="取消选择（Esc）"
-                @click="clearAreaSelection()">×</button>
-        <button v-if="areaObjectSelection.kind === 'route'" class="obj-btn" data-testid="area-route-simplify"
+        <Button variant="ghost" size="xs" class="obj-btn danger" :disabled="store.isReadOnly" data-testid="area-object-delete"
+                title="删除选中对象（Delete）" @click="deleteSelectedAreaObject">删除</Button>
+        <Button variant="ghost" size="xs" class="obj-btn" data-testid="area-object-close" title="取消选择（Esc）"
+                @click="clearAreaSelection()">×</Button>
+        <Button variant="ghost" size="xs" v-if="areaObjectSelection.kind === 'route'" class="obj-btn" data-testid="area-route-simplify"
                 title="简化这条道路的控制点（不明显的弯折会去掉，一条撤销可撤回）"
-                @click="simplifySelectedRoute">简化</button>
+                @click="simplifySelectedRoute">简化</Button>
         <span v-if="areaObjectSelection.kind === 'route'" class="obj-hint" data-testid="area-route-hint">
           拖控制点改线 · 点线加控制点 · 点已有点删点 · 大改请新建道路
         </span>
@@ -300,7 +300,7 @@
     <div v-if="selectedNode && !editMode" class="node-detail-popover">
       <div class="popover-header">
         <h4>{{ selectedNode.displayName || selectedNode.name }}</h4>
-        <button class="close-btn" @click="selectedNode = null">×</button>
+        <Button variant="ghost" size="xs" class="close-btn" @click="selectedNode = null">×</Button>
       </div>
       <div class="popover-body">
         <div class="detail-row">
@@ -316,12 +316,12 @@
           <span class="detail-value">{{ selectedNode.tags.join(', ') }}</span>
         </div>
         <div class="popover-actions">
-          <button class="adopt-btn" @click="enterChildArea" v-if="hasChildNodes"><Icon name="search" :size="13"/> 进入子视图</button>
-          <button class="adopt-btn" @click="enterBuildingInterior" v-if="isSelectedBuilding"><Icon name="home" :size="13"/> 建筑内部</button>
-          <button class="adopt-btn primary" @click="promoteDraft" v-if="selectedNode && !selectedNode.sourcePath" :disabled="promoting || store.isReadOnly"
-                  :title="store.isReadOnly ? store.readOnlyReason : '暂存节点尚无 Obsidian 词条：创建笔记后即可在知识库中检索/双链'"><Icon name="file-text" :size="13"/> {{ promoting ? '创建中…' : '创建 Obsidian 笔记' }}</button>
-          <button class="adopt-btn ghost" @click="openInObsidian" v-if="selectedNode.sourcePath"><Icon name="file-text" :size="13"/> Obsidian 打开</button>
-          <button class="adopt-btn ghost" @click="reparentNodeToPlanet" v-if="props.areaNode?.parentId"><Icon name="arrow-down" :size="13"/> 移出区域</button>
+          <Button variant="ghost" size="xs" class="adopt-btn" @click="enterChildArea" v-if="hasChildNodes"><Icon name="search" :size="13"/> 进入子视图</Button>
+          <Button variant="ghost" size="xs" class="adopt-btn" @click="enterBuildingInterior" v-if="isSelectedBuilding"><Icon name="home" :size="13"/> 建筑内部</Button>
+          <Button variant="ghost" size="xs" class="adopt-btn primary" @click="promoteDraft" v-if="selectedNode && !selectedNode.sourcePath" :disabled="promoting || store.isReadOnly"
+                  :title="store.isReadOnly ? store.readOnlyReason : '暂存节点尚无 Obsidian 词条：创建笔记后即可在知识库中检索/双链'"><Icon name="file-text" :size="13"/> {{ promoting ? '创建中…' : '创建 Obsidian 笔记' }}</Button>
+          <Button variant="ghost" size="xs" class="adopt-btn ghost" @click="openInObsidian" v-if="selectedNode.sourcePath"><Icon name="file-text" :size="13"/> Obsidian 打开</Button>
+          <Button variant="ghost" size="xs" class="adopt-btn ghost" @click="reparentNodeToPlanet" v-if="props.areaNode?.parentId"><Icon name="arrow-down" :size="13"/> 移出区域</Button>
         </div>
         <p v-if="promoteNotice" class="promote-notice" :class="promoteNotice.kind" data-testid="area-promote-notice">{{ promoteNotice.text }}</p>
       </div>
@@ -336,8 +336,8 @@
           <input v-model="inputDialogValue" :placeholder="inputDialogPlaceholder" @keyup.enter="confirmInputDialog" />
         </div>
         <div class="modal-actions">
-          <button class="adopt-btn primary" @click="confirmInputDialog">确定</button>
-          <button class="adopt-btn ghost" @click="inputDialogOpen = false">取消</button>
+          <Button variant="ghost" size="xs" class="adopt-btn primary" @click="confirmInputDialog">确定</Button>
+          <Button variant="ghost" size="xs" class="adopt-btn ghost" @click="inputDialogOpen = false">取消</Button>
         </div>
       </div>
     </div>
@@ -359,8 +359,8 @@
           </select>
         </div>
         <div class="modal-actions">
-          <button class="adopt-btn" @click="confirmAddPlace">添加</button>
-          <button class="adopt-btn ghost" @click="addPlaceDialogOpen = false">取消</button>
+          <Button variant="ghost" size="xs" class="adopt-btn" @click="confirmAddPlace">添加</Button>
+          <Button variant="ghost" size="xs" class="adopt-btn ghost" @click="addPlaceDialogOpen = false">取消</Button>
         </div>
       </div>
     </div>
@@ -375,7 +375,7 @@
         <div class="cb-head">
           <strong>城市底稿</strong>
           <span class="cb-sub">同种子 + 同参数 = 同一座城</span>
-          <button class="cb-x" title="收起面板" data-testid="area-citybase-close" @click="cityBaseOpen = false">×</button>
+          <Button variant="ghost" size="xs" class="cb-x" title="收起面板" data-testid="area-citybase-close" @click="cityBaseOpen = false">×</Button>
         </div>
         <div class="cb-row">
           <label for="cb-extent">城市半径</label>
@@ -410,15 +410,15 @@
           <input id="cb-seed" v-model="cityBaseParams.seed" type="text" class="cb-seed" spellcheck="false"
                  placeholder="留空 = 用区域 id" data-testid="area-citybase-seed"
                  title="同一个种子 + 同一组参数重新生成，布局完全一样" />
-          <button class="cb-btn" data-testid="area-citybase-dice" title="随机换一个种子" @click="rollCityBaseSeed">换一个</button>
+          <Button variant="ghost" size="xs" class="cb-btn" data-testid="area-citybase-dice" title="随机换一个种子" @click="rollCityBaseSeed">换一个</Button>
         </div>
         <div v-if="cityBasePrevCount" class="cb-warn" data-testid="area-citybase-warn">
           将替换上次生成的城市街区（{{ cityBasePrevCount }} 块）与街道；你手画的区域/道路保留。
         </div>
         <div class="cb-actions">
-          <button class="cb-btn primary" :disabled="cityBaseBusy" data-testid="area-citybase-generate"
-                  @click="applyCityBase">{{ cityBaseBusy ? '生成中…' : '生成（一条撤销可撤回）' }}</button>
-          <button class="cb-btn" data-testid="area-citybase-cancel" @click="cityBaseOpen = false">取消</button>
+          <Button variant="ghost" size="xs" class="cb-btn primary" :disabled="cityBaseBusy" data-testid="area-citybase-generate"
+                  @click="applyCityBase">{{ cityBaseBusy ? '生成中…' : '生成（一条撤销可撤回）' }}</Button>
+          <Button variant="ghost" size="xs" class="cb-btn" data-testid="area-citybase-cancel" @click="cityBaseOpen = false">取消</Button>
         </div>
         <div class="cb-note">
           生成街道 + 街区底稿，叠在区域地形底图上；同一区域再次生成会整份替换上次的城市对象。
@@ -433,14 +433,14 @@
         <div class="cb-head">
           <strong>地点检索</strong>
           <span class="cb-sub">{{ placeMatches.length }} 条匹配（回车跳第一条）</span>
-          <button class="cb-x" title="收起" @click="placeSearchOpen = false">×</button>
+          <Button variant="ghost" size="xs" class="cb-x" title="收起" @click="placeSearchOpen = false">×</Button>
         </div>
         <div class="place-search-list">
-          <button v-for="m in placeMatches" :key="m.id" class="place-search-item"
+          <Button variant="ghost" size="xs" v-for="m in placeMatches" :key="m.id" class="place-search-item"
                   :data-testid="'area-place-jump-' + m.id" @click="jumpToPlace(m)">
             <span class="ps-name">{{ m.name }}</span>
             <span class="ps-kind">{{ m.kindLabel }}</span>
-          </button>
+          </Button>
           <div v-if="!placeMatches.length" class="cb-note">没有匹配；可在“地点表”导入 JSON/CSV。</div>
         </div>
       </div>
@@ -452,12 +452,12 @@
         <div class="cb-head">
           <strong>地点表（导入 / 导出）</strong>
           <span class="cb-sub">{{ pointsIoCounts.markers }} 标记 · {{ pointsIoCounts.texts }} 文字</span>
-          <button class="cb-x" title="收起面板" data-testid="area-points-io-close" @click="pointsIoOpen = false">×</button>
+          <Button variant="ghost" size="xs" class="cb-x" title="收起面板" data-testid="area-points-io-close" @click="pointsIoOpen = false">×</Button>
         </div>
         <div class="cb-actions">
-          <button class="cb-btn" data-testid="area-points-export-json" @click="exportPoints('json')">导出 JSON</button>
-          <button class="cb-btn" data-testid="area-points-export-csv" @click="exportPoints('csv')">导出 CSV（Excel/WPS）</button>
-          <button class="cb-btn" data-testid="area-points-pick" @click="pickPointsFile">选择文件导入</button>
+          <Button variant="ghost" size="xs" class="cb-btn" data-testid="area-points-export-json" @click="exportPoints('json')">导出 JSON</Button>
+          <Button variant="ghost" size="xs" class="cb-btn" data-testid="area-points-export-csv" @click="exportPoints('csv')">导出 CSV（Excel/WPS）</Button>
+          <Button variant="ghost" size="xs" class="cb-btn" data-testid="area-points-pick" @click="pickPointsFile">选择文件导入</Button>
           <input ref="pointsFileInput" type="file" accept=".json,.csv,application/json,text/csv"
                  class="hidden-file-input" data-testid="area-points-file"
                  @change="onPointsFileChosen" />
@@ -470,8 +470,8 @@
           <template v-else>导入被拒（未写入）：{{ pointsIoPreview.errors.slice(0, 3).join('；') }}</template>
         </div>
         <div v-if="pointsIoPreview && pointsIoPreview.ok" class="cb-actions">
-          <button class="cb-btn primary" data-testid="area-points-confirm" @click="confirmPointsImport">确认导入（一条撤销）</button>
-          <button class="cb-btn" @click="pointsIoPreview = null">取消</button>
+          <Button variant="ghost" size="xs" class="cb-btn primary" data-testid="area-points-confirm" @click="confirmPointsImport">确认导入（一条撤销）</Button>
+          <Button variant="ghost" size="xs" class="cb-btn" @click="pointsIoPreview = null">取消</Button>
         </div>
         <div v-if="pointsIoMsg" class="cb-note" :class="{ 'cb-warn': pointsIoMsgErr }" data-testid="area-points-msg">{{ pointsIoMsg }}</div>
         <div class="cb-note">
@@ -493,6 +493,7 @@ import { canvasFont } from '../utils/mapTextStyles';
 import { drawIconOrEmoji } from '../utils/canvasIcon';
 import { nodeIdFromNoteResult } from '../utils/normalizeId';
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { ref, computed, watch, reactive, onMounted, onUnmounted } from 'vue';
 import { useGeodataStore } from '../store/geodata';
 // 单一写闸门：转正会新建 .md → 属落盘写，只读态必须拦（Phase 2.4 接线）
@@ -3400,7 +3401,7 @@ defineExpose({ canvas, renderer });
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--bg-primary);
+  background: var(--ui-card);
 }
 
 .map-header {
@@ -3408,8 +3409,8 @@ defineExpose({ canvas, renderer });
   justify-content: space-between;
   align-items: center;
   padding: 8px 16px;
-  border-bottom: 1px solid var(--nav-border);
-  background: var(--toolbar-bg);
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-card);
 }
 
 .header-left {
@@ -3424,42 +3425,54 @@ defineExpose({ canvas, renderer });
   gap: 8px;
 }
 
+.map-header h2 {
+  font-size: 15px;
+  color: var(--ui-foreground);
+  margin: 0;
+  white-space: nowrap;
+}
+
 .back-btn {
   background: none;
   border: none;
-  color: var(--text-secondary);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
   cursor: pointer;
   font-size: 13px;
   padding: 4px 8px;
 }
 
 .back-btn:hover {
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 
 .hint {
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   margin: 0;
 }
 
 .hint a {
-  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  min-width: 28px;
+  justify-content: center;
+  color: var(--ui-primary);
   text-decoration: none;
 }
 
 .edit-hint {
-  color: var(--accent);
+  color: var(--ui-primary);
 }
 
 .edit-hint a {
-  color: var(--text-secondary);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
   text-decoration: none;
 }
 
 .header-actions {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
   align-items: center;
 }
@@ -3467,14 +3480,14 @@ defineExpose({ canvas, renderer });
 /* 聚落鸟瞰的出图回执：跟着按钮走，成功几秒后自己淡出 */
 .settlement-msg {
   font-size: 12px;
-  color: var(--text-secondary, #8a93a0);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
   max-width: 320px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .settlement-msg.err {
-  color: #e06c75;
+  color: var(--ui-destructive);
 }
 
 /* 鸟瞰的投影角下拉：与按钮同一行、同一套高度 */
@@ -3482,9 +3495,9 @@ defineExpose({ canvas, renderer });
   height: 28px;
   padding: 0 6px;
   font-size: 12px;
-  color: var(--text-secondary, #8a93a0);
-  background: var(--bg-secondary, #1c2230);
-  border: 1px solid var(--border-color, #2d3646);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
+  background: var(--ui-secondary);
+  border: 1px solid var(--ui-border);
   border-radius: 6px;
   cursor: pointer;
 }
@@ -3504,64 +3517,64 @@ defineExpose({ canvas, renderer });
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: #1e293b;
-  border: 1px solid #334155;
+  background: var(--ui-secondary);
+  border: 1px solid var(--ui-secondary);
   border-radius: 8px;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
-  color: #cbd5e1;
+  box-shadow: var(--shadow-lg);
+  color: var(--ui-muted-foreground);
   font-size: 12px;
 }
 .citybase-float .cb-head { display: flex; align-items: baseline; gap: 8px; }
-.citybase-float .cb-head strong { color: #f1f5f9; font-size: 13px; }
-.citybase-float .cb-sub { opacity: 0.65; font-size: 11px; }
+.citybase-float .cb-head strong { color: var(--ui-foreground); font-size: 13px; }
+.citybase-float .cb-sub { opacity: 0.65; font-size: 12px; }
 .citybase-float .cb-x {
   margin-left: auto;
   background: transparent;
   border: none;
-  color: #94a3b8;
+  color: var(--ui-muted-foreground);
   cursor: pointer;
-  font-size: 16px;
+  font-size: 15px;
   line-height: 1;
   padding: 0 2px;
 }
-.citybase-float .cb-x:hover { color: #f1f5f9; }
+.citybase-float .cb-x:hover { color: var(--ui-foreground); }
 .citybase-float .cb-row { display: flex; align-items: center; gap: 8px; }
 .citybase-float .cb-row label { width: 64px; flex-shrink: 0; opacity: 0.85; }
-.citybase-float .cb-row input[type="range"] { flex: 1; min-width: 0; accent-color: #f59e0b; }
+.citybase-float .cb-row input[type="range"] { flex: 1; min-width: 0; accent-color: var(--ui-warning); }
 .citybase-float .cb-val { width: 132px; flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .citybase-float .cb-seed {
   flex: 1;
   min-width: 0;
   padding: 3px 6px;
-  background: #0f172a;
-  color: #e2e8f0;
-  border: 1px solid #475569;
+  background: var(--ui-field);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border);
   border-radius: 4px;
   font-size: 12px;
 }
 .citybase-float .cb-btn {
   padding: 4px 10px;
-  background: #334155;
-  color: #e2e8f0;
-  border: 1px solid #475569;
+  background: var(--ui-secondary);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border);
   border-radius: 4px;
   font-size: 12px;
   cursor: pointer;
 }
-.citybase-float .cb-btn:hover { background: #475569; }
-.citybase-float .cb-btn.primary { background: #d97706; border-color: #d97706; color: #0b1220; font-weight: 600; }
-.citybase-float .cb-btn.primary:hover { background: #f59e0b; }
+.citybase-float .cb-btn:hover { background: var(--ui-border); }
+.citybase-float .cb-btn.primary { background: var(--ui-primary); border-color: var(--ui-primary); color: var(--ui-background); font-weight: 600; }
+.citybase-float .cb-btn.primary:hover { background: var(--ui-warning); }
 .citybase-float .cb-btn:disabled { opacity: 0.5; cursor: default; }
-.citybase-float .cb-warn { color: #fca5a5; line-height: 1.6; }
+.citybase-float .cb-warn { color: var(--ui-destructive); line-height: 1.6; }
 .citybase-float .cb-actions { display: flex; gap: 8px; }
-.citybase-float .cb-note { opacity: 0.6; font-size: 11px; line-height: 1.6; }
+.citybase-float .cb-note { opacity: 0.6; font-size: 12px; line-height: 1.6; }
 .place-search-input {
   width: 152px;
   padding: 5px 8px;
-  background: var(--btn-bg, #1e293b);
-  color: var(--text-primary, #e2e8f0);
-  border: 1px solid var(--nav-border, #475569);
-  border-radius: var(--radius-sm, 4px);
+  background: var(--ui-secondary);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-sm);
   font-size: 12px;
 }
 .place-search-pop { top: 118px; width: min(380px, calc(100vw - 96px)); }
@@ -3570,20 +3583,20 @@ defineExpose({ canvas, renderer });
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 5px 8px; text-align: left;
   background: transparent; border: 1px solid transparent; border-radius: 4px;
-  color: #e2e8f0; font-size: 12px; cursor: pointer;
+  color: var(--ui-foreground); font-size: 12px; cursor: pointer;
 }
-.place-search-item:hover { background: #334155; border-color: #475569; }
+.place-search-item:hover { background: var(--ui-secondary); border-color: var(--ui-border); }
 .place-search-item .ps-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.place-search-item .ps-kind { flex-shrink: 0; opacity: 0.65; font-size: 11px; }
+.place-search-item .ps-kind { flex-shrink: 0; opacity: 0.65; font-size: 12px; }
 .citybase-float .hidden-file-input { display: none; }
-.citybase-float code { color: #fcd34d; font-size: 11px; }
+.citybase-float code { color: var(--ui-warning); font-size: 12px; }
 
 /* 与行星地图同款按钮基底（批次D4：此前缺失导致编辑入口退化为浏览器默认按钮样式） */
 .adopt-btn {
   padding: 6px 12px;
-  border: 1px solid var(--nav-border);
-  background: var(--btn-bg);
-  color: var(--text-secondary);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-secondary);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
   border-radius: var(--radius-sm);
   cursor: pointer;
   font-size: 12px;
@@ -3591,8 +3604,8 @@ defineExpose({ canvas, renderer });
 }
 
 .adopt-btn:hover {
-  background: var(--btn-bg-hover);
-  color: var(--text-primary);
+  background: var(--ui-accent);
+  color: var(--ui-foreground);
 }
 
 .adopt-btn.ghost {
@@ -3604,33 +3617,33 @@ defineExpose({ canvas, renderer });
   align-items: center;
   gap: 4px;
   padding-right: 8px;
-  border-right: 1px solid var(--nav-border);
+  border-right: 1px solid var(--ui-border);
 }
 .adopt-btn.active {
-  background: #e2f0e8;
-  border-color: #8bbda0;
-  color: #20513a;
+  background: color-mix(in srgb, var(--ui-success) 14%, transparent);
+  border-color: var(--ui-success);
+  color: var(--ui-success);
   font-weight: 600;
 }
 
 .edit-entry-btn {
   padding: 6px 14px;
   font-size: 12px;
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: var(--ui-primary);
+  border-color: var(--ui-primary);
+  color: var(--ui-primary-foreground);
   font-weight: 600;
 }
 
 .edit-entry-btn:hover {
-  background: var(--accent);
-  color: #fff;
+  background: var(--ui-primary);
+  color: var(--ui-primary-foreground);
   filter: brightness(1.15);
 }
 
 .edit-toolbar-wrap {
-  background: var(--toolbar-bg);
-  border-bottom: 1px solid var(--nav-border);
+  background: var(--ui-card);
+  border-bottom: 1px solid var(--ui-border);
   padding: 6px 12px;
   overflow-x: auto;
 }
@@ -3650,34 +3663,34 @@ defineExpose({ canvas, renderer });
 
 .toolbar-group + .toolbar-group {
   padding-left: 12px;
-  border-left: 1px solid var(--nav-border);
+  border-left: 1px solid var(--ui-border);
 }
 
 .toolbar-group button {
   padding: 4px 10px;
-  border: 1px solid var(--nav-border);
-  background: var(--btn-bg);
-  color: var(--text-secondary);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-secondary);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
   border-radius: var(--radius-sm);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
 .toolbar-group button.active {
-  background: var(--accent);
-  color: var(--panel-bg);
-  border-color: var(--accent);
+  background: var(--ui-primary);
+  color: var(--ui-card);
+  border-color: var(--ui-primary);
   animation: pulse-glow 2s ease-in-out infinite;
 }
 
 @keyframes pulse-glow {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(88, 166, 255, 0.4); }
-  50% { box-shadow: 0 0 0 6px rgba(88, 166, 255, 0); }
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ui-primary) 40%, transparent); }
+  50% { box-shadow: 0 0 0 6px transparent; }
 }
 
 .toolbar-group button:hover:not(.active) {
-  background: var(--btn-bg-hover);
+  background: var(--ui-accent);
 }
 
 .toolbar-group button:disabled {
@@ -3686,8 +3699,8 @@ defineExpose({ canvas, renderer });
 }
 
 .toolbar-label {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   margin-left: 4px;
 }
 
@@ -3696,33 +3709,33 @@ defineExpose({ canvas, renderer });
 }
 
 .toolbar-close {
-  background: #238636 !important;
-  border-color: #2ea043 !important;
+  background: var(--ui-success) !important;
+  border-color: var(--ui-success) !important;
   color: white !important;
 }
 
 .route-confirm-btn {
-  background: #238636 !important;
-  border-color: #2ea043 !important;
+  background: var(--ui-success) !important;
+  border-color: var(--ui-success) !important;
   color: white !important;
 }
 
 .route-confirm-btn:disabled {
-  background: #1a472a !important;
-  border-color: #238636 !important;
-  color: var(--text-tertiary) !important;
+  background: color-mix(in srgb, var(--ui-success) 30%, transparent) !important;
+  border-color: var(--ui-success) !important;
+  color: var(--ui-muted-foreground) !important;
   cursor: not-allowed !important;
 }
 
 .route-cancel-btn {
-  background: #da3633 !important;
-  border-color: #f85149 !important;
+  background: var(--ui-destructive) !important;
+  border-color: var(--ui-destructive) !important;
   color: white !important;
 }
 
 .toolbar-hint {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   font-style: italic;
 }
 
@@ -3731,13 +3744,13 @@ defineExpose({ canvas, renderer });
   gap: 6px;
   align-items: center;
   padding: 6px 12px;
-  background: var(--toolbar-bg);
-  border-bottom: 1px solid var(--nav-border);
+  background: var(--ui-card);
+  border-bottom: 1px solid var(--ui-border);
 }
 
 .picker-label {
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   white-space: nowrap;
 }
 
@@ -3751,35 +3764,35 @@ defineExpose({ canvas, renderer });
 
 .color-btn.active {
   border-color: white;
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.3);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ui-foreground) 30%, transparent);
 }
 
 .marker-btn {
   padding: 4px 8px;
-  border: 1px solid var(--nav-border);
-  background: var(--btn-bg);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-secondary);
   border-radius: var(--radius-sm);
   cursor: pointer;
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .marker-btn.active {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--ui-primary);
+  border-color: var(--ui-primary);
 }
 
 .marker-name-input {
   padding: 4px 8px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--nav-border);
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-  font-size: 11px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-secondary);
+  color: var(--ui-foreground);
+  font-size: 12px;
   outline: none;
 }
 
 .marker-name-input:focus {
-  border-color: var(--accent);
+  border-color: var(--ui-primary);
 }
 
 .canvas-wrapper {
@@ -3806,44 +3819,44 @@ defineExpose({ canvas, renderer });
   gap: 8px;
   max-width: calc(100% - 24px);
   padding: 6px 10px;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
   z-index: 18;
   font-size: 12px;
-  color: var(--text-secondary);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
 }
-.area-obj-bar .obj-kind { color: var(--text-primary); font-weight: 600; }
+.area-obj-bar .obj-kind { color: var(--ui-foreground); font-weight: 600; }
 .area-obj-bar .obj-name {
   width: 160px;
   padding: 3px 6px;
   font-size: 12px;
-  color: var(--text-primary);
-  background: var(--bg-secondary, #131a26);
-  border: 1px solid var(--border-color, #2d3646);
+  color: var(--ui-foreground);
+  background: var(--ui-secondary);
+  border: 1px solid var(--ui-border);
   border-radius: 4px;
 }
 .area-obj-bar .obj-btn {
   padding: 3px 8px;
   font-size: 12px;
   cursor: pointer;
-  color: var(--text-secondary);
-  background: var(--btn-bg);
-  border: 1px solid var(--nav-border);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
+  background: var(--ui-secondary);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
 }
-.area-obj-bar .obj-btn:hover { color: var(--text-primary); background: var(--btn-bg-hover); }
-.area-obj-bar .obj-btn.danger { color: #f87171; }
+.area-obj-bar .obj-btn:hover { color: var(--ui-foreground); background: var(--ui-accent); }
+.area-obj-bar .obj-btn.danger { color: var(--ui-destructive); }
 .area-obj-bar .obj-btn:disabled { opacity: 0.5; cursor: default; }
-.area-obj-bar .obj-hint { opacity: 0.7; font-size: 11px; white-space: nowrap; }
+.area-obj-bar .obj-hint { opacity: 0.7; font-size: 12px; white-space: nowrap; }
 
 .node-detail-popover {
   position: absolute;
   top: 8px;
   right: 8px;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
   min-width: 200px;
@@ -3855,7 +3868,7 @@ defineExpose({ canvas, renderer });
   justify-content: space-between;
   align-items: center;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--panel-border);
+  border-bottom: 1px solid var(--ui-border);
 }
 
 .popover-header h4 {
@@ -3866,9 +3879,9 @@ defineExpose({ canvas, renderer });
 .close-btn {
   background: none;
   border: none;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
   cursor: pointer;
-  font-size: 16px;
+  font-size: 15px;
 }
 
 .popover-body {
@@ -3882,15 +3895,15 @@ defineExpose({ canvas, renderer });
 }
 
 .detail-label {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   text-transform: uppercase;
   min-width: 50px;
 }
 
 .detail-value {
-  font-size: 11px;
-  color: var(--text-primary);
+  font-size: 12px;
+  color: var(--ui-foreground);
 }
 
 .popover-actions {
@@ -3902,17 +3915,17 @@ defineExpose({ canvas, renderer });
 
 .adopt-btn {
   padding: 4px 10px;
-  border: 1px solid var(--nav-border);
-  background: var(--btn-bg);
-  color: var(--text-secondary);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-secondary);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
   border-radius: var(--radius-sm);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
 .adopt-btn:hover {
-  background: var(--btn-bg-hover);
+  background: var(--ui-accent);
 }
 
 .adopt-btn.ghost {
@@ -3920,14 +3933,14 @@ defineExpose({ canvas, renderer });
 }
 
 .adopt-btn.primary {
-  background: var(--accent);
-  color: var(--panel-bg);
-  border-color: var(--accent);
+  background: var(--ui-primary);
+  color: var(--ui-card);
+  border-color: var(--ui-primary);
 }
 
 .adopt-btn.danger {
-  border-color: #f85149;
-  color: #f85149;
+  border-color: var(--ui-destructive);
+  color: var(--ui-destructive);
 }
 
 .modal-overlay {
@@ -3936,7 +3949,7 @@ defineExpose({ canvas, renderer });
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--ui-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3944,8 +3957,8 @@ defineExpose({ canvas, renderer });
 }
 
 .modal-dialog {
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
   padding: 20px;
   min-width: 300px;
@@ -3953,7 +3966,7 @@ defineExpose({ canvas, renderer });
 
 .modal-dialog h3 {
   margin: 0 0 16px 0;
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .form-row {
@@ -3962,8 +3975,8 @@ defineExpose({ canvas, renderer });
 
 .form-row label {
   display: block;
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   margin-bottom: 4px;
 }
 
@@ -3972,16 +3985,16 @@ defineExpose({ canvas, renderer });
   width: 100%;
   padding: 6px 10px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--input-border);
-  background: var(--input-bg);
-  color: var(--text-primary);
+  border: 1px solid var(--ui-input);
+  background: var(--ui-field);
+  color: var(--ui-foreground);
   font-size: 12px;
   outline: none;
 }
 
 .form-row input:focus,
 .form-row select:focus {
-  border-color: var(--accent);
+  border-color: var(--ui-primary);
 }
 
 .modal-actions {
@@ -3995,10 +4008,10 @@ defineExpose({ canvas, renderer });
   margin: 6px 0 0;
   padding: 5px 7px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
   word-break: break-all;
 }
-.promote-notice.ok { background: rgba(92, 184, 92, 0.16); color: #b7e5b7; }
-.promote-notice.warn { background: rgba(230, 126, 34, 0.18); color: #f0c08a; }
+.promote-notice.ok { background: color-mix(in srgb, var(--ui-success) 16%, transparent); color: var(--ui-success); }
+.promote-notice.warn { background: color-mix(in srgb, var(--ui-warning) 18%, transparent); color: var(--ui-warning); }
 </style>

@@ -18,37 +18,38 @@
       <template v-if="selCount > 1">共 {{ selCount }} 条（主：{{ selectedRiver.name || '未命名' }}）</template>
       <template v-else>{{ selectedRiver.name || '未命名' }} · {{ (selectedRiver.points || []).length }} 点</template>
     </span>
-    <button
+    <Button variant="ghost"
       class="tool-btn danger"
       data-testid="river-selected-delete"
       :title="selCount > 1
         ? '把选中的这批河一次删掉（整批 = 一条撤销）'
         : '删除这条河流（走撤销栈，Ctrl+Z 可恢复）'"
       @click="$emit('remove')"
-    >{{ selCount > 1 ? `删除选中的 ${selCount} 条` : '删除这条河' }}</button>
-    <button
+    >{{ selCount > 1 ? `删除选中的 ${selCount} 条` : '删除这条河' }}</Button>
+    <Button variant="ghost"
       class="tool-btn"
       data-testid="river-selected-edit"
       title="切到河流工具，可以拖节点 / 点河身加拐点 / 删单个节点"
       @click="$emit('edit')"
-    >编辑节点</button>
-    <button
+    >编辑节点</Button>
+    <Button variant="ghost"
       class="tool-btn"
       data-testid="river-clip-coast"
       title="把选中的河裁到海岸线（画进海里的那一段被裁掉；整批 = 一条撤销）—— 想保留三角洲/河口就别裁"
       @click="$emit('clip')"
-    >裁到海岸线</button>
-    <button
+    >裁到海岸线</Button>
+    <Button variant="ghost"
       class="tool-btn"
       data-testid="river-selected-clear"
       title="取消选中（不删除任何东西）"
       @click="$emit('clear')"
-    >取消选中</button>
+    >取消选中</Button>
     <span class="row-hint">Shift+点=多选 · Shift+拖动=框选一批</span>
   </div>
 </template>
 
 <script setup>
+import { Button } from '../../../components/ui/button';
 defineProps({
   /** 当前选中的河（父组件的 `selectedRiver`；本行只读它做文案） */
   selectedRiver: { type: Object, required: true },

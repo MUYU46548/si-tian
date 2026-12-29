@@ -16,13 +16,15 @@
         {{ store.searchResults.length > 0 ? `${store.searchMatchIndex + 1}/${store.searchResults.length}` : (showNoResults ? '无结果' : '0') }}
         <span v-if="filterCount > 0" class="filter-badge">{{ filterCount }}</span>
       </span>
-      <button v-if="query" class="clear-btn" @click="clear">×</button>
-      <button 
-        class="filter-btn" 
+      <Button v-if="query" variant="ghost" size="xs" class="clear-btn" title="清空搜索" @click="clear">×</Button>
+      <Button
+        variant="ghost"
+        size="xs"
+        class="filter-btn"
         :class="{ active: store.searchLayerFilter.length > 0 }"
-        @click="store.isFilterOpen = !store.isFilterOpen"
         title="类型过滤"
-      ><Icon name="filter" :size="13"/><span class="btn-txt">筛选</span></button>
+        @click="store.isFilterOpen = !store.isFilterOpen"
+      ><Icon name="filter" :size="13"/><span class="btn-txt">筛选</span></Button>
     </div>
 
     <!-- 浮动搜索结果面板 -->
@@ -66,7 +68,7 @@
         <span v-if="filterCount > 0">清除类型过滤 · </span>
         检查名称拼写 · 使用更短的关键词 · 用 tag:前缀 搜标签
       </div>
-      <button v-if="filterCount > 0" class="no-results-clear" @click="clearFilters">清除过滤 ({{ filterCount }})</button>
+      <Button v-if="filterCount > 0" variant="outline" size="xs" class="no-results-clear" @click="clearFilters">清除过滤 ({{ filterCount }})</Button>
     </div>
 
     <!-- 类型过滤面板 -->
@@ -113,7 +115,7 @@
           />
           <span>含剧本地点</span>
         </label>
-        <button class="filter-clear" @click="store.searchLayerFilter = []; store.searchPlaceTypeFilter = []; store.includeScenarios = false; if (store.searchQuery.trim()) store.performSearch(store.searchQuery)">清除</button>
+        <Button variant="ghost" size="xs" class="filter-clear" @click="store.searchLayerFilter = []; store.searchPlaceTypeFilter = []; store.includeScenarios = false; if (store.searchQuery.trim()) store.performSearch(store.searchQuery)">清除</Button>
       </div>
     </div>
   </div>
@@ -121,6 +123,7 @@
 
 <script setup>
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue';
 import { useGeodataStore } from '../store/geodata';
 import { useNodeNavigation } from '../composables/useNodeNavigation';
@@ -290,104 +293,116 @@ defineExpose({ focus });
   position: relative;
 }
 
+/* 顶部栏搜索：外层 32px 高，输入区 28px 高；可点控件不小于 28×28 */
 .search-input-wrapper {
   display: flex;
   align-items: center;
-  gap: 6px;
-  background: var(--input-bg);
-  border: 1px solid var(--input-border);
-  border-radius: var(--radius-sm);
-  padding: 4px 8px;
+  gap: 4px;
   min-width: 240px;
+  height: 32px;
+  padding: 0 4px 0 8px;
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
+  border-radius: var(--radius-md);
 }
 
 .search-input-wrapper:focus-within {
-  border-color: var(--accent);
+  border-color: var(--ui-ring);
 }
 
 .search-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--ui-muted-foreground);
   font-size: 12px;
-  color: var(--text-tertiary);
 }
 
-input {
+.search-input-wrapper input {
   flex: 1;
-  background: none;
-  border: none;
-  color: var(--text-primary);
-  font-size: 12px;
-  outline: none;
   min-width: 0;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: var(--ui-foreground);
+  font-family: inherit;
+  font-size: 13px;
 }
 
-input::placeholder {
-  color: var(--separator);
+.search-input-wrapper input::placeholder {
+  color: var(--ui-muted-foreground);
+}
+
+/* 原生输入框的焦点必须看得见：用焦点环替代 outline:none 的静默抹除 */
+.search-input-wrapper input:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm);
 }
 
 .match-count {
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   white-space: nowrap;
   min-width: 40px;
   text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .match-count.no-results {
-  color: #ff7b72;
-  background: rgba(255, 123, 114, 0.1);
-  padding: 1px 6px;
-  border-radius: 3px;
+  color: var(--ui-destructive);
+  background: color-mix(in srgb, var(--ui-destructive) 12%, transparent);
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
 }
 
 .filter-badge {
   display: inline-block;
-  background: var(--accent-bg);
-  color: var(--accent);
-  font-size: 10px;
-  padding: 0 4px;
-  border-radius: 3px;
   margin-left: 4px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--ui-primary) 16%, transparent);
+  color: var(--ui-primary);
+  font-size: 12px;
   font-weight: 600;
 }
 
+/* 清空 / 筛选都走基座 Button；xs = 28px 高，满足可点区 */
 .clear-btn {
-  background: none;
-  border: none;
-  color: var(--text-tertiary);
-  cursor: pointer;
-  font-size: 14px;
-  padding: 2px 4px;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  font-size: 15px;
+  line-height: 1;
 }
 
 .clear-btn:hover {
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 
 .filter-btn {
-  background: none;
-  border: none;
-  color: var(--text-tertiary);
-  cursor: pointer;
-  font-size: 14px;
-  padding: 2px 4px;
-  /* 2026-11-08：纯图标按钮补文字（用户：“不要再让我看到只有图标的按钮”） */
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
+  flex: none;
+  height: 28px;
+  padding: 0 8px;
+  gap: 4px;
+  color: var(--ui-muted-foreground);
 }
 
 .filter-btn .btn-txt {
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1;
   white-space: nowrap;
 }
 
 .filter-btn:hover {
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 
 .filter-btn.active {
-  color: var(--accent);
+  color: var(--ui-primary);
+  background: color-mix(in srgb, var(--ui-primary) 14%, transparent);
 }
 
 .search-results-panel {
@@ -395,55 +410,56 @@ input::placeholder {
   top: 100%;
   left: 0;
   right: 0;
-  margin-top: 6px;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-md);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-  max-height: 350px;
+  margin-top: 8px;
+  max-height: 360px;
   overflow-y: auto;
+  background: var(--ui-popover);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
   z-index: 200;
 }
 
-/* 无结果建议面板（P1-3） */
+/* 无结果建议面板（P1-3）：缺数据也要给出下一步建议 */
 .no-results-panel {
   position: absolute;
   top: 100%;
   left: 0;
   right: 0;
-  margin-top: 6px;
-  padding: 14px 16px;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-md);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-  z-index: 200;
+  margin-top: 8px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
+  background: var(--ui-popover);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  z-index: 200;
 }
+
 .no-results-title {
   font-size: 13px;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   font-weight: 600;
 }
+
 .no-results-hint {
   font-size: 12px;
-  color: var(--text-tertiary);
   line-height: 1.5;
+  color: var(--ui-muted-foreground);
 }
+
 .no-results-clear {
   align-self: flex-start;
-  padding: 4px 12px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
-  background: var(--accent-bg);
-  color: var(--accent);
-  font-size: 12px;
-  cursor: pointer;
+  color: var(--ui-primary);
+  background: color-mix(in srgb, var(--ui-primary) 12%, transparent);
+  border-color: color-mix(in srgb, var(--ui-primary) 45%, transparent);
 }
+
 .no-results-clear:hover {
-  background: color-mix(in srgb, var(--accent-bg) 70%, transparent);
+  color: var(--ui-primary);
+  background: color-mix(in srgb, var(--ui-primary) 22%, transparent);
 }
 
 .results-header {
@@ -451,14 +467,14 @@ input::placeholder {
   justify-content: space-between;
   align-items: center;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--panel-border);
+  border-bottom: 1px solid var(--ui-border-soft);
   font-size: 12px;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
 }
 
 .results-count {
-  font-size: 11px;
-  color: var(--separator);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 
 .results-list {
@@ -472,89 +488,88 @@ input::placeholder {
 .result-group-header {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   padding: 4px 12px;
-  background: rgba(48, 54, 61, 0.3);
-}
-
-.theme-light .result-group-header {
-  background: rgba(208, 215, 222, 0.3);
+  background: var(--ui-muted);
 }
 
 .result-group-label {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
 
 .result-group-count {
-  font-size: 10px;
-  color: var(--separator);
-  background: var(--btn-bg);
-  padding: 0 6px;
-  border-radius: 8px;
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
+  background: var(--ui-accent);
+  padding: 0 8px;
+  border-radius: 999px;
 }
 
 .result-item {
-  padding: 6px 12px 6px 20px;
+  padding: 8px 12px 8px 20px;
   cursor: pointer;
   transition: background 0.15s;
 }
 
-.result-item:hover,
+.result-item:hover {
+  background: var(--ui-row-hover);
+}
+
 .result-item.current {
-  background: var(--accent-bg);
+  background: color-mix(in srgb, var(--ui-primary) 14%, transparent);
 }
 
 .result-name {
   font-size: 13px;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   font-weight: 500;
 }
 
 .result-meta {
   display: flex;
   gap: 8px;
-  margin-top: 2px;
+  margin-top: 4px;
 }
 
 .result-faction {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
 }
 
 /* “提及”徽标：该结果靠正文 wikilink 命中（反向链接），非名称直配 */
 .result-mention-badge {
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.4;
-  padding: 0 5px;
-  border-radius: 8px;
-  color: var(--text-secondary);
-  background: var(--accent-bg);
-  border: 1px solid var(--panel-border);
+  padding: 0 4px;
+  border-radius: 999px;
+  color: var(--ui-secondary-foreground);
+  background: var(--ui-accent);
+  border: 1px solid var(--ui-border);
 }
 
 .filter-panel {
   position: absolute;
   top: 100%;
   right: 0;
-  margin-top: 6px;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
+  margin-top: 8px;
+  min-width: 176px;
+  padding: 12px;
+  background: var(--ui-popover);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
-  padding: 10px;
-  min-width: 160px;
+  box-shadow: var(--shadow-md);
   z-index: 200;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 
 .filter-header {
-  font-size: 11px;
-  color: var(--text-tertiary);
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  margin-bottom: 8px;
 }
 
 .filter-options {
@@ -566,69 +581,87 @@ input::placeholder {
 }
 
 .filter-subtitle {
-  font-size: 11px;
-  color: var(--text-tertiary);
-  margin: 6px 0 2px;
-  padding-bottom: 2px;
-  border-bottom: 1px solid var(--separator);
+  margin: 8px 0 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--ui-border-soft);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 
 .filter-option {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 6px;
-  border-radius: 3px;
+  min-height: 32px;
+  padding: 4px 8px;
+  box-sizing: border-box;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   font-size: 12px;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 
 .filter-option:hover {
-  background: var(--btn-bg);
+  background: var(--ui-accent);
 }
 
 .filter-option.active {
-  background: var(--accent-bg);
-  color: var(--accent);
+  background: color-mix(in srgb, var(--ui-primary) 14%, transparent);
+  color: var(--ui-primary);
 }
 
 .filter-option input[type="checkbox"] {
-  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--ui-primary);
+}
+
+.filter-option input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 2px;
 }
 
 .filter-footer {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--panel-border);
   display: flex;
   justify-content: space-between;
   align-items: center;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ui-border);
 }
 
 .filter-clear {
-  background: none;
-  border: none;
-  color: var(--text-tertiary);
-  font-size: 11px;
-  cursor: pointer;
-  padding: 2px 6px;
+  flex: none;
+  color: var(--ui-muted-foreground);
 }
 
 .filter-clear:hover {
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 
 .include-scenarios {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--text-tertiary);
-  cursor: pointer;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 0;
+  box-sizing: border-box;
   margin: 0;
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
+  cursor: pointer;
 }
 
 .include-scenarios input {
-  accent-color: #7c3aed;
-}</style>
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--ui-primary);
+}
+
+.include-scenarios input:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 2px;
+}
+</style>

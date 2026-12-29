@@ -238,7 +238,7 @@ function accept() {
   width: 8px;
 }
 .disclaimer-body::-webkit-scrollbar-thumb {
-  background: var(--separator);
+  background: var(--ui-input);
   border-radius: 4px;
 }
 </style>

@@ -8,51 +8,51 @@
         <span v-if="node.displayName" class="hero-source-name">原文名：{{ node.name }}</span>
         <span class="hero-layer">{{ node.layerLabel || node.layer }}</span>
       </div>
-      <button class="close-btn" @click="store.clearSelection()">×</button>
+      <Button variant="ghost" size="icon-sm" class="close-btn" @click="store.clearSelection()">×</Button>
     </div>
 
     <div class="panel-content" @click="handlePanelClick">
       <!-- 回退按钮（浏览历史非空时显示） -->
-      <button v-if="nodeHistory.length > 0" class="history-back-btn" @click="goBackToNode" title="返回上一个查看的节点">
+      <Button v-if="nodeHistory.length > 0" variant="outline" size="xs" class="history-back-btn" @click="goBackToNode" title="返回上一个查看的节点">
         ← 返回“{{ nodeHistory[nodeHistory.length - 1].displayName || nodeHistory[nodeHistory.length - 1].name }}”
-      </button>
+      </Button>
 
       <!-- 操作按钮（高频前置，任何 tab 下常驻可见） -->
       <section v-if="!isPseudoNode" class="actions-section actions-section-top">
-        <button v-if="!isDraftNode" class="action-btn primary" @click="openSourceInObsidian">
+        <Button v-if="!isDraftNode" variant="default" size="xs" class="action-btn primary" @click="openSourceInObsidian">
           <span class="btn-icon"><Icon name="file-text" :size="14"/></span> 在 Obsidian 中打开
-        </button>
-        <button v-else class="action-btn primary" @click="promoteDraft" :disabled="promoting || store.isReadOnly"
+        </Button>
+        <Button v-else variant="default" size="xs" class="action-btn primary" @click="promoteDraft" :disabled="promoting || store.isReadOnly"
                 :title="store.isReadOnly ? store.readOnlyReason : '暂存节点尚无 Obsidian 词条：创建笔记后即可在知识库中检索/双链'">
           <span class="btn-icon"><Icon name="file-text" :size="14"/></span> {{ promoting ? '创建中…' : '创建 Obsidian 笔记' }}
-        </button>
-        <button v-if="!isDraftNode && node.sourcePath" class="action-btn" @click="openSourceInReader"
+        </Button>
+        <Button v-if="!isDraftNode && node.sourcePath" variant="outline" size="xs" class="action-btn" @click="openSourceInReader"
                 title="在司天内部读这篇笔记（双链也在应用内跳，不拉起 Obsidian）">
           <span class="btn-icon"><Icon name="book" :size="14"/></span> 在资料阅读器中打开
-        </button>
-        <button class="action-btn locate-btn" @click="focusOnMap" :disabled="!canFocusOnMap"
+        </Button>
+        <Button variant="outline" size="xs" class="action-btn locate-btn" @click="focusOnMap" :disabled="!canFocusOnMap"
                 :title="boundBurgInfo ? '镜头定位到该节点绑定的聚落' : '镜头定位到该节点在地图上的位置'">
           <span class="btn-icon"><Icon name="target" :size="14"/></span> 在地图上定位
-        </button>
-        <button v-if="!isDraftNode" class="action-btn" @click="revealInExplorer">
+        </Button>
+        <Button v-if="!isDraftNode" variant="outline" size="xs" class="action-btn" @click="revealInExplorer">
           <span class="btn-icon"><Icon name="folder" :size="14"/></span> 在文件夹中显示
-        </button>
-        <button class="action-btn" @click="toggleLock" :title="isLocked ? '解除锁定（可拖拽/微调）' : '锁定位置（防误拖）'">
+        </Button>
+        <Button variant="outline" size="xs" class="action-btn" @click="toggleLock" :title="isLocked ? '解除锁定（可拖拽/微调）' : '锁定位置（防误拖）'">
           <span class="btn-icon"><Icon :name="isLocked ? 'unlock' : 'lock'" :size="14"/></span> {{ isLocked ? '解除锁定' : '锁定位置' }}
-        </button>
-        <button class="action-btn danger" @click="removeFromMap" title="从地图移除该节点及其关联航道（可撤销）">
+        </Button>
+        <Button variant="destructive" size="xs" class="action-btn danger" @click="removeFromMap" title="从地图移除该节点及其关联航道（可撤销）">
           <span class="btn-icon"><Icon name="trash" :size="14"/></span> 从地图移除
-        </button>
+        </Button>
         <p v-if="promoteNotice" class="promote-notice" :class="promoteNotice.kind" data-testid="promote-notice">{{ promoteNotice.text }}</p>
       </section>
 
       <!-- 信息分区 tab（批次A5：概览=读、关系=跳转/归属、编辑=写操作） -->
       <div class="detail-tab-bar">
-        <button class="detail-tab-btn" :class="{ active: activeTab === 'overview' }" @click="activeTab = 'overview'">概览</button>
-        <button class="detail-tab-btn" :class="{ active: activeTab === 'relations' }" @click="activeTab = 'relations'">
+        <Button variant="ghost" size="xs" class="detail-tab-btn" :class="{ active: activeTab === 'overview' }" @click="activeTab = 'overview'">概览</Button>
+        <Button variant="ghost" size="xs" class="detail-tab-btn" :class="{ active: activeTab === 'relations' }" @click="activeTab = 'relations'">
           关系<span v-if="relationsCount" class="tab-count">{{ relationsCount }}</span>
-        </button>
-        <button v-if="!isPseudoNode" class="detail-tab-btn" :class="{ active: activeTab === 'edit' }" @click="activeTab = 'edit'">编辑</button>
+        </Button>
+        <Button v-if="!isPseudoNode" variant="ghost" size="xs" class="detail-tab-btn" :class="{ active: activeTab === 'edit' }" @click="activeTab = 'edit'">编辑</Button>
       </div>
 
       <!-- ===== Tab 概览：元信息 + frontmatter(默认折叠) + 正文 ===== -->
@@ -76,16 +76,16 @@
               <span class="fm-key">{{ key }}:</span>
               <span class="fm-val">{{ formatFmValue(val) }}</span>
             </div>
-            <button class="expand-btn" @click="isFmExpanded = !isFmExpanded">
+            <Button variant="outline" size="xs" class="expand-btn" @click="isFmExpanded = !isFmExpanded">
               {{ isFmExpanded ? '收起详情' : `展开详情 (${Object.keys(note.frontmatter).length} 项)` }}
-            </button>
+            </Button>
           </div>
 
           <div v-if="note.content" class="content-body" :class="{ collapsed: isContentLong && !isContentExpanded }">
             <div class="markdown-body" v-html="renderedContent"></div>
-            <button v-if="isContentLong" class="expand-btn" @click="isContentExpanded = !isContentExpanded">
+            <Button v-if="isContentLong" variant="outline" size="xs" class="expand-btn" @click="isContentExpanded = !isContentExpanded">
               {{ isContentExpanded ? '收起全文' : '展开全文' }}
-            </button>
+            </Button>
           </div>
         </section>
 
@@ -100,9 +100,9 @@
           <p v-if="noteError" class="lore-missing-reason" data-testid="lore-missing-reason">{{ noteError }}</p>
           <p class="lore-missing-hint">可能是库已切换、或笔记被改名/删除。归属与坐标仍以项目文件为准，这里只读展示。</p>
           <div class="lore-missing-actions">
-            <button class="action-btn" data-testid="lore-retry" @click="loadNote">重试</button>
-            <button class="action-btn" data-testid="lore-search" @click="searchVaultByName"
-                    title="在全库资料里按这个名字找（只读检索，不改笔记）">全库搜索“{{ node.name }}”</button>
+            <Button variant="outline" size="xs" class="action-btn" data-testid="lore-retry" @click="loadNote">重试</Button>
+            <Button variant="outline" size="xs" class="action-btn" data-testid="lore-search" @click="searchVaultByName"
+                    title="在全库资料里按这个名字找（只读检索，不改笔记）">全库搜索“{{ node.name }}”</Button>
           </div>
         </section>
 
@@ -110,15 +110,15 @@
         <section v-if="!isDraftNode" class="linked-notes-section" data-testid="linked-notes">
           <div class="section-header">
             <span class="section-title">关联资料</span>
-            <button class="expand-btn" :disabled="store.isReadOnly" @click="notePickerOpen = true"
-                    title="把另一篇笔记挂到这个节点上（只存路径，不改笔记）">+ 绑定笔记</button>
+            <Button variant="outline" size="xs" class="expand-btn" :disabled="store.isReadOnly" @click="notePickerOpen = true"
+                    title="把另一篇笔记挂到这个节点上（只存路径，不改笔记）">+ 绑定笔记</Button>
           </div>
           <div v-if="linkedNotes.length" class="linked-note-list">
             <div v-for="p in linkedNotes" :key="p" class="linked-note-row">
               <a class="linked-note" :title="p" @click="openLinkedNote(p)">
                 <Icon name="file-text" :size="12"/> <span class="linked-note-path">{{ p }}</span>
               </a>
-              <button class="linked-note-remove" :disabled="store.isReadOnly" title="解除绑定" @click="removeLinkedNote(p)">解绑</button>
+              <Button variant="destructive" size="xs" class="linked-note-remove" :disabled="store.isReadOnly" title="解除绑定" @click="removeLinkedNote(p)">解绑</Button>
             </div>
           </div>
           <p v-else class="linked-note-empty">还没有附加笔记；主笔记就是该节点的词条。</p>
@@ -206,9 +206,9 @@
             >
               <option v-for="t in hyperlaneTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
             </select>
-            <button class="hyperlane-remove" :disabled="store.isReadOnly"
+            <Button variant="destructive" size="xs" class="hyperlane-remove" :disabled="store.isReadOnly"
                     :title="store.isReadOnly ? (store.readOnlyReason || '只读：未打开项目') : '删除航道'"
-                    @click.stop="removeHyperlane(h.id)">删除</button>
+                    @click.stop="removeHyperlane(h.id)">删除</Button>
           </div>
         </div>
       </section>
@@ -290,7 +290,7 @@
           />
         </div>
         <div v-if="nameError" class="prop-field" data-testid="entity-name-error">
-          <span style="color:#e06c75;font-size:11px">{{ nameError }}</span>
+          <span class="name-error">{{ nameError }}</span>
         </div>
         <div class="prop-field">
           <label>显示名称</label>
@@ -347,14 +347,14 @@
               v-if="currentCulture" class="culture-swatch"
               :style="{ background: currentCulture.color }" :title="currentCulture.name"
             ></span>
-            <button class="mini-add" title="新建文化" data-testid="settlement-add-culture" @click="createCulture">新建</button>
+            <Button variant="outline" size="xs" class="mini-add" title="新建文化" data-testid="settlement-add-culture" @click="createCulture">新建</Button>
           </div>
         </div>
         <div class="prop-field" v-if="isSettlementNode">
           <label>高级编辑</label>
-          <button class="burg-editor-btn" data-testid="open-burg-editor" @click="burgEditorOpen = true">
+          <Button variant="outline" size="xs" class="burg-editor-btn" data-testid="open-burg-editor" @click="burgEditorOpen = true">
             <Icon name="castle" :size="13"/> 聚落编辑（规模 / 人口 / 文化）
-          </button>
+          </Button>
         </div>
         <div class="prop-field" v-if="isSettlementNode" data-testid="settlement-burg-binding">
           <label>场景聚落</label>
@@ -383,7 +383,7 @@
           <div class="tag-editor">
             <span v-for="tag in node.tags || []" :key="tag" class="tag-badge removable">
               {{ tag }}
-              <button class="tag-remove" @click="removeTag(tag)" title="移除标签">移除</button>
+              <Button variant="destructive" size="xs" class="tag-remove" @click="removeTag(tag)" title="移除标签">移除</Button>
             </span>
             <span v-if="!(node.tags || []).length" class="tag-empty">无标签</span>
             <input
@@ -435,7 +435,7 @@
     <div class="burg-editor" data-testid="burg-editor">
       <div class="burg-header">
         <h3><Icon name="castle" :size="16"/> 聚落编辑 — {{ node.displayName || node.name }}</h3>
-        <button class="burg-close" @click="burgEditorOpen = false">关闭</button>
+        <Button variant="outline" size="xs" class="burg-close" @click="burgEditorOpen = false">关闭</Button>
       </div>
       <div class="burg-body">
         <div class="burg-row">
@@ -459,7 +459,7 @@
             <option :value="-1">无归属</option>
             <option v-for="c in cultures" :key="c.id" :value="c.id">{{ c.name }}</option>
           </select>
-          <button class="mini-add" @click="createCulture" title="新建文化">新建</button>
+          <Button variant="outline" size="xs" class="mini-add" @click="createCulture" title="新建文化">新建</Button>
           <span v-if="currentCulture" class="culture-swatch" :style="{ background: currentCulture.color }"></span>
         </div>
         <div class="burg-row">
@@ -480,7 +480,7 @@
         </div>
       </div>
       <div class="burg-footer">
-        <button class="adopt-btn" @click="burgEditorOpen = false">完成</button>
+        <Button variant="default" size="xs" class="adopt-btn" @click="burgEditorOpen = false">完成</Button>
       </div>
     </div>
   </div>
@@ -501,6 +501,7 @@ import { targetMatches, targetClosest } from '../utils/eventTarget';
 import { iconSvg } from '../utils/iconSvg';
 import Icon from './Icon.vue';
 import NotePicker from './NotePicker.vue';
+import { Button } from './ui/button';
 // 读料桥（N3a-3）：库内资料段的**唯一实现**（省份 / 标记 / 节点三处共用；这里传 node-id 才有写口）
 import VaultLoreSection from './VaultLoreSection.vue';
 import { openNote, openNoteSearch } from '../utils/noteReader';
@@ -1243,21 +1244,21 @@ function updateCoordinate(axis, value) {
 }
 .pop-slider {
   flex: 1;
-  accent-color: var(--accent, #58a6ff);
+  accent-color: var(--ui-primary);
 }
 .pop-number {
   width: 90px;
   padding: 4px 6px;
-  background: var(--input-bg);
-  border: 1px solid var(--input-border);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
   border-radius: 4px;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   font-size: 12px;
 }
 .pop-hint {
   margin-top: 4px;
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   font-variant-numeric: tabular-nums;
 }
 .culture-row {
@@ -1268,67 +1269,69 @@ function updateCoordinate(axis, value) {
 .culture-row select {
   flex: 1;
   padding: 4px 6px;
-  background: var(--input-bg);
-  border: 1px solid var(--input-border);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
   border-radius: 4px;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   font-size: 12px;
 }
 .culture-swatch {
   width: 16px;
   height: 16px;
   border-radius: 3px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  border: 1px solid var(--ui-border);
   flex-shrink: 0;
 }
 /* 2026-11-05：不再锁死 22×22 —— “新建”两个字会被裁掉（UI 坑 #5） */
 .mini-add {
-  height: 22px;
+  min-height: 28px;
   padding: 0 6px;
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
   line-height: 1;
-  background: var(--btn-bg);
-  border: 1px solid var(--panel-border);
+  background: var(--ui-secondary);
+  border: 1px solid var(--ui-border);
   border-radius: 4px;
-  color: var(--text-secondary);
+  color: var(--ui-muted-foreground);
   cursor: pointer;
   flex-shrink: 0;
 }
 .mini-add:hover {
-  color: var(--text-primary);
-  background: var(--btn-bg-hover);
+  color: var(--ui-foreground);
+  background: var(--ui-accent);
 }
 .burg-editor-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 6px 10px;
-  background: var(--btn-bg);
-  border: 1px solid var(--panel-border);
+  height: auto;
+  min-height: 28px;
+  background: var(--ui-secondary);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm, 4px);
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   font-size: 12px;
   cursor: pointer;
 }
 .burg-editor-btn:hover {
-  background: var(--btn-bg-hover);
-  border-color: var(--accent, #58a6ff);
+  background: var(--ui-accent);
+  border-color: var(--ui-primary);
 }
 .binding-value {
   font-size: 12px;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 .binding-empty {
   font-size: 12px;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
 }
 
 /* Burg Editor 弹窗 */
 .burg-editor-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--ui-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1337,8 +1340,8 @@ function updateCoordinate(axis, value) {
 .burg-editor {
   width: 520px;
   max-width: 92vw;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-lg, 8px);
   box-shadow: var(--shadow-lg);
   display: flex;
@@ -1350,23 +1353,23 @@ function updateCoordinate(axis, value) {
   align-items: center;
   justify-content: space-between;
   padding: 12px 16px;
-  border-bottom: 1px solid var(--panel-border);
-  background: var(--panel-header-bg);
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-secondary);
 }
 .burg-header h3 {
   margin: 0;
-  font-size: 14px;
-  color: var(--text-primary);
+  font-size: 15px;
+  color: var(--ui-foreground);
   display: flex;
   align-items: center;
   gap: 6px;
 }
 .burg-close {
   background: none;
-  border: 1px solid var(--panel-border);
+  border: 1px solid var(--ui-border);
   border-radius: 3px;
-  color: var(--text-tertiary);
-  font-size: 11px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
   cursor: pointer;
   line-height: 1;
   padding: 3px 8px;
@@ -1385,45 +1388,45 @@ function updateCoordinate(axis, value) {
 .burg-row > label {
   width: 46px;
   font-size: 12px;
-  color: var(--text-secondary);
+  color: var(--ui-muted-foreground);
   flex-shrink: 0;
 }
 .burg-row select {
   padding: 4px 6px;
-  background: var(--input-bg);
-  border: 1px solid var(--input-border);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
   border-radius: 4px;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   font-size: 12px;
 }
 .burg-num {
   font-size: 12px;
-  color: var(--text-secondary);
+  color: var(--ui-muted-foreground);
   font-variant-numeric: tabular-nums;
   min-width: 44px;
 }
 .burg-summary {
   margin-top: 4px;
   padding: 10px 12px;
-  border: 1px solid var(--panel-border);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm, 4px);
-  background: var(--input-bg);
+  background: var(--ui-field);
 }
 .burg-summary-tier {
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 .burg-summary-hint {
   margin-top: 3px;
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 .burg-footer {
   display: flex;
   justify-content: flex-end;
   padding: 10px 16px;
-  border-top: 1px solid var(--panel-border);
+  border-top: 1px solid var(--ui-border);
 }
 .detail-panel {
   position: fixed;
@@ -1431,12 +1434,12 @@ function updateCoordinate(axis, value) {
   top: 0;
   width: 360px;
   height: 100vh;
-  background: var(--panel-bg);
-  border-left: 1px solid var(--panel-border);
+  background: var(--ui-card);
+  border-left: 1px solid var(--ui-border);
   display: flex;
   flex-direction: column;
   z-index: 100;
-  box-shadow: -4px 0 24px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-lg);
 }
 
 /* ===== 头部区域 ===== */
@@ -1445,7 +1448,7 @@ function updateCoordinate(axis, value) {
   align-items: center;
   gap: 12px;
   padding: 16px 20px;
-  border-bottom: 1px solid var(--panel-border);
+  border-bottom: 1px solid var(--ui-border);
   min-height: 80px;
 }
 
@@ -1455,8 +1458,8 @@ function updateCoordinate(axis, value) {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 28px;
-  background: var(--btn-bg);
+  font-size: 20px;
+  background: var(--ui-secondary);
   border-radius: var(--radius-lg);
   flex-shrink: 0;
 }
@@ -1467,9 +1470,9 @@ function updateCoordinate(axis, value) {
 }
 
 .hero-title {
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 600;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   margin: 0;
   line-height: 1.3;
   overflow: hidden;
@@ -1479,8 +1482,8 @@ function updateCoordinate(axis, value) {
 
 .hero-source-name {
   display: block;
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   margin-top: 1px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1489,20 +1492,20 @@ function updateCoordinate(axis, value) {
 
 .hero-layer {
   display: inline-block;
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   margin-top: 4px;
   padding: 2px 8px;
-  background: var(--accent-bg);
+  background: var(--ui-row-explicit);
   border-radius: var(--radius-lg);
-  color: var(--accent);
+  color: var(--ui-primary);
 }
 
 .close-btn {
-  background: var(--btn-bg);
+  background: var(--ui-secondary);
   border: none;
-  color: var(--text-tertiary);
-  font-size: 18px;
+  color: var(--ui-muted-foreground);
+  font-size: 20px;
   cursor: pointer;
   padding: 6px 10px;
   border-radius: var(--radius-md);
@@ -1510,8 +1513,8 @@ function updateCoordinate(axis, value) {
 }
 
 .close-btn:hover {
-  background: var(--btn-bg-hover);
-  color: var(--text-primary);
+  background: var(--ui-accent);
+  color: var(--ui-foreground);
 }
 
 /* ===== 面板内容 ===== */
@@ -1537,27 +1540,27 @@ function updateCoordinate(axis, value) {
   align-items: center;
   gap: 8px;
   padding: 4px 8px;
-  background: var(--btn-bg);
+  background: var(--ui-secondary);
   border-radius: var(--radius-sm);
-  border: 1px solid var(--panel-border);
+  border: 1px solid var(--ui-border);
 }
 
 .meta-section-compact .meta-key {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   text-transform: uppercase;
   letter-spacing: 0.3px;
 }
 
 .meta-section-compact .meta-val {
   font-size: 12px;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   font-weight: 500;
 }
 
 .meta-section-compact .meta-tags {
-  font-size: 11px;
-  color: var(--accent);
+  font-size: 12px;
+  color: var(--ui-primary);
 }
 
 .meta-grid {
@@ -1567,16 +1570,16 @@ function updateCoordinate(axis, value) {
 }
 
 .meta-item {
-  background: var(--btn-bg);
+  background: var(--ui-secondary);
   padding: 8px 12px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--panel-border);
+  border: 1px solid var(--ui-border);
 }
 
 .meta-key {
   display: block;
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   text-transform: uppercase;
   letter-spacing: 0.3px;
   margin-bottom: 2px;
@@ -1585,16 +1588,16 @@ function updateCoordinate(axis, value) {
 .meta-val {
   display: block;
   font-size: 12px;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   font-weight: 500;
 }
 
 /* ===== Frontmatter 块 ===== */
 .frontmatter-block {
-  background: var(--btn-bg);
+  background: var(--ui-secondary);
   padding: 10px 14px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--panel-border);
+  border: 1px solid var(--ui-border);
   margin-bottom: 12px;
 }
 
@@ -1610,7 +1613,7 @@ function updateCoordinate(axis, value) {
 .fm-row {
   display: flex;
   gap: 8px;
-  font-size: 11px;
+  font-size: 12px;
   margin-bottom: 3px;
 }
 
@@ -1619,13 +1622,13 @@ function updateCoordinate(axis, value) {
 }
 
 .fm-key {
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
   min-width: 60px;
   flex-shrink: 0;
 }
 
 .fm-val {
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 
 /* ===== 正文区域 ===== */
@@ -1637,30 +1640,30 @@ function updateCoordinate(axis, value) {
 .lore-missing {
   margin-bottom: 16px;
   padding: 8px 10px;
-  border: 1px solid var(--border-subtle, #2a3442);
-  border-left: 3px solid #d08a3a;
+  border: 1px solid var(--ui-border-soft);
+  border-left: 3px solid var(--ui-warning);
   border-radius: 6px;
-  background: rgba(208, 138, 58, 0.06);
+  background: color-mix(in srgb, var(--ui-warning) 6%, transparent);
 }
 .lore-missing-line {
   margin: 4px 0 2px;
   font-size: 12px;
-  color: var(--text-secondary, #9aa7b6);
+  color: var(--ui-muted-foreground);
   word-break: break-all;
 }
 .lore-missing-line code {
-  font-size: 11px;
-  color: var(--text-primary, #e6edf5);
+  font-size: 12px;
+  color: var(--ui-foreground);
 }
 .lore-missing-reason {
   margin: 2px 0;
-  font-size: 11px;
-  color: #e05252;
+  font-size: 12px;
+  color: var(--ui-destructive);
 }
 .lore-missing-hint {
   margin: 4px 0 6px;
-  font-size: 11px;
-  color: var(--text-secondary, #9aa7b6);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 .lore-missing-actions {
   display: flex;
@@ -1690,15 +1693,15 @@ function updateCoordinate(axis, value) {
   gap: 5px;
   padding: 5px 8px;
   font-size: 12px;
-  color: var(--text-secondary);
-  background: var(--btn-bg);
-  border: 1px solid var(--panel-border);
+  color: var(--ui-muted-foreground);
+  background: var(--ui-secondary);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
 .linked-note:hover {
-  border-color: #4a90d9;
-  color: var(--text-primary);
+  border-color: var(--ui-primary);
+  color: var(--ui-foreground);
 }
 .linked-note-path {
   overflow: hidden;
@@ -1709,27 +1712,27 @@ function updateCoordinate(axis, value) {
   flex: 0 0 auto;
   background: none;
   border: none;
-  color: var(--text-tertiary);
-  font-size: 11px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
   line-height: 1;
   padding: 0 3px;
   white-space: nowrap;
   cursor: pointer;
 }
-.linked-note-remove:hover { color: #e06c75; }
+.linked-note-remove:hover { color: var(--ui-destructive); }
 .linked-note-empty {
   margin: 6px 0 0;
   font-size: 12px;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
 }
 
 .content-body {
   font-size: 12px;
   line-height: 1.6;
-  background: var(--btn-bg);
+  background: var(--ui-secondary);
   padding: 14px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--panel-border);
+  border: 1px solid var(--ui-border);
 }
 
 .content-body.collapsed {
@@ -1745,7 +1748,7 @@ function updateCoordinate(axis, value) {
   left: 0;
   right: 0;
   height: 50px;
-  background: linear-gradient(transparent, var(--btn-bg));
+  background: linear-gradient(transparent, var(--ui-secondary));
   pointer-events: none;
 }
 
@@ -1754,17 +1757,19 @@ function updateCoordinate(axis, value) {
   width: 100%;
   margin-top: 10px;
   padding: 8px;
-  background: var(--btn-bg);
-  border: 1px solid var(--panel-border);
+  height: auto;
+  min-height: 28px;
+  background: var(--ui-secondary);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
-  color: var(--accent);
+  color: var(--ui-primary);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
   text-align: center;
 }
 
 .expand-btn:hover {
-  background: var(--btn-bg-hover);
+  background: var(--ui-accent);
 }
 
 /* ===== 信息分区 tab（批次A5，样式对齐 ObjectListPanel tab-bar） ===== */
@@ -1772,16 +1777,18 @@ function updateCoordinate(axis, value) {
   display: flex;
   gap: 2px;
   margin-bottom: 12px;
-  border-bottom: 1px solid var(--panel-border);
+  border-bottom: 1px solid var(--ui-border);
 }
 
 .detail-tab-btn {
   flex: 1;
   padding: 7px 4px;
+  height: auto;
+  min-height: 28px;
   background: none;
   border: none;
   border-bottom: 2px solid transparent;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
   font-size: 12px;
   cursor: pointer;
   display: flex;
@@ -1791,17 +1798,17 @@ function updateCoordinate(axis, value) {
 }
 
 .detail-tab-btn:hover {
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 
 .detail-tab-btn.active {
-  color: var(--accent);
-  border-bottom-color: var(--accent);
+  color: var(--ui-primary);
+  border-bottom-color: var(--ui-primary);
 }
 
 .tab-count {
-  font-size: 10px;
-  background: var(--btn-bg);
+  font-size: 12px;
+  background: var(--ui-secondary);
   border-radius: 8px;
   padding: 0 5px;
   line-height: 14px;
@@ -1809,21 +1816,21 @@ function updateCoordinate(axis, value) {
 
 /* ===== Markdown 渲染 ===== */
 .markdown-body {
-  color: var(--text-secondary);
+  color: var(--ui-muted-foreground);
 }
 
 .markdown-body h1,
 .markdown-body h2,
 .markdown-body h3,
 .markdown-body h4 {
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   margin: 14px 0 8px;
   font-weight: 600;
   line-height: 1.3;
 }
 
-.markdown-body h1 { font-size: 16px; border-bottom: 1px solid var(--panel-border); padding-bottom: 6px; }
-.markdown-body h2 { font-size: 14px; }
+.markdown-body h1 { font-size: 20px; border-bottom: 1px solid var(--ui-border); padding-bottom: 6px; }
+.markdown-body h2 { font-size: 15px; }
 .markdown-body h3 { font-size: 13px; }
 .markdown-body h4 { font-size: 12px; }
 
@@ -1832,7 +1839,7 @@ function updateCoordinate(axis, value) {
 }
 
 .markdown-body a {
-  color: var(--accent);
+  color: var(--ui-primary);
   text-decoration: none;
 }
 
@@ -1851,21 +1858,21 @@ function updateCoordinate(axis, value) {
 }
 
 .markdown-body code {
-  background: var(--input-bg);
-  color: var(--text-primary);
+  background: var(--ui-field);
+  color: var(--ui-foreground);
   padding: 2px 5px;
   border-radius: 3px;
-  font-size: 11px;
+  font-size: 12px;
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
 }
 
 .markdown-body pre {
-  background: var(--input-bg);
+  background: var(--ui-field);
   padding: 10px;
   border-radius: var(--radius-md);
   overflow-x: auto;
   margin: 0 0 10px;
-  border: 1px solid var(--separator);
+  border: 1px solid var(--ui-border-soft);
 }
 
 .markdown-body pre code {
@@ -1874,9 +1881,9 @@ function updateCoordinate(axis, value) {
 }
 
 .markdown-body blockquote {
-  border-left: 3px solid var(--panel-border);
+  border-left: 3px solid var(--ui-border);
   padding-left: 12px;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
   margin: 0 0 10px;
 }
 
@@ -1884,36 +1891,36 @@ function updateCoordinate(axis, value) {
   border-collapse: collapse;
   width: 100%;
   margin: 0 0 10px;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .markdown-body th,
 .markdown-body td {
-  border: 1px solid var(--panel-border);
+  border: 1px solid var(--ui-border);
   padding: 5px 10px;
   text-align: left;
 }
 
 .markdown-body th {
-  background: var(--btn-bg);
-  color: var(--text-primary);
+  background: var(--ui-secondary);
+  color: var(--ui-foreground);
   font-weight: 600;
 }
 
 .markdown-body hr {
   border: none;
-  border-top: 1px solid var(--panel-border);
+  border-top: 1px solid var(--ui-border);
   margin: 14px 0;
 }
 
-.markdown-body strong { color: var(--text-primary); font-weight: 600; }
-.markdown-body em { color: var(--text-primary); }
+.markdown-body strong { color: var(--ui-foreground); font-weight: 600; }
+.markdown-body em { color: var(--ui-foreground); }
 
 /* Wikilinks */
 .wikilink {
-  color: var(--accent);
+  color: var(--ui-primary);
   text-decoration: none;
-  border-bottom: 1px dashed var(--accent);
+  border-bottom: 1px dashed var(--ui-primary);
   cursor: pointer;
 }
 
@@ -1925,11 +1932,11 @@ function updateCoordinate(axis, value) {
 /* Obsidian 图片占位 */
 .obsidian-image {
   display: inline-block;
-  background: var(--btn-bg);
-  color: var(--text-tertiary);
+  background: var(--ui-secondary);
+  color: var(--ui-muted-foreground);
   padding: 2px 6px;
   border-radius: 3px;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* Obsidian Callouts */
@@ -1937,52 +1944,52 @@ function updateCoordinate(axis, value) {
   margin: 0 0 10px;
   padding: 10px 14px;
   border-radius: var(--radius-md);
-  border-left: 3px solid var(--accent);
-  background: var(--accent-bg);
+  border-left: 3px solid var(--ui-primary);
+  background: var(--ui-row-explicit);
 }
 
 .callout-title {
   font-weight: 600;
-  color: var(--accent);
+  color: var(--ui-primary);
   margin-bottom: 4px;
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
 
 .callout-content {
-  color: var(--text-secondary);
+  color: var(--ui-muted-foreground);
 }
 
-.callout-info { border-left-color: var(--accent); background: var(--accent-bg); }
-.callout-info .callout-title { color: var(--accent); }
+.callout-info { border-left-color: var(--ui-primary); background: var(--ui-row-explicit); }
+.callout-info .callout-title { color: var(--ui-primary); }
 
 .callout-warning, .callout-caution, .callout-attention { 
-  border-left-color: #d29922; 
-  background: rgba(210, 153, 34, 0.08); 
+  border-left-color: var(--ui-warning); 
+  background: color-mix(in srgb, var(--ui-warning) 8%, transparent); 
 }
 .callout-warning .callout-title, .callout-caution .callout-title, .callout-attention .callout-title { 
-  color: #d29922; 
+  color: var(--ui-warning); 
 }
 
 .callout-danger, .callout-error { 
-  border-left-color: #f85149; 
-  background: rgba(248, 81, 73, 0.08); 
+  border-left-color: var(--ui-destructive); 
+  background: color-mix(in srgb, var(--ui-destructive) 8%, transparent); 
 }
 .callout-danger .callout-title, .callout-error .callout-title { 
-  color: #f85149; 
+  color: var(--ui-destructive); 
 }
 
 .callout-success, .callout-check, .callout-done { 
-  border-left-color: #3fb950; 
-  background: rgba(63, 185, 80, 0.08); 
+  border-left-color: var(--ui-success); 
+  background: color-mix(in srgb, var(--ui-success) 8%, transparent); 
 }
 .callout-success .callout-title, .callout-check .callout-title, .callout-done .callout-title { 
-  color: #3fb950; 
+  color: var(--ui-success); 
 }
 
-.callout-note { border-left-color: #a371f7; background: rgba(163, 113, 247, 0.08); }
-.callout-note .callout-title { color: #a371f7; }
+.callout-note { border-left-color: var(--ui-info); background: color-mix(in srgb, var(--ui-info) 8%, transparent); }
+.callout-note .callout-title { color: var(--ui-info); }
 
 /* ===== 关系区域 ===== */
 .relations-section {
@@ -1996,9 +2003,9 @@ function updateCoordinate(axis, value) {
 }
 
 .section-title {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
@@ -2008,8 +2015,8 @@ function updateCoordinate(axis, value) {
 }
 
 .relation-label {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   margin-bottom: 6px;
   text-transform: uppercase;
   letter-spacing: 0.3px;
@@ -2023,20 +2030,20 @@ function updateCoordinate(axis, value) {
   border-radius: var(--radius-md);
   cursor: pointer;
   font-size: 12px;
-  color: var(--text-primary);
-  background: var(--btn-bg);
-  border: 1px solid var(--panel-border);
+  color: var(--ui-foreground);
+  background: var(--ui-secondary);
+  border: 1px solid var(--ui-border);
   margin-bottom: 4px;
   transition: background 0.1s ease, border-color 0.1s ease;
 }
 
 .relation-link:hover {
-  background: var(--btn-bg-hover);
-  border-color: var(--accent);
+  background: var(--ui-accent);
+  border-color: var(--ui-primary);
 }
 
 .relation-icon {
-  font-size: 14px;
+  font-size: 15px;
   flex-shrink: 0;
 }
 
@@ -2048,10 +2055,10 @@ function updateCoordinate(axis, value) {
 }
 
 .relation-type {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   padding: 1px 6px;
-  background: var(--input-bg);
+  background: var(--ui-field);
   border-radius: 3px;
 }
 
@@ -2059,20 +2066,20 @@ function updateCoordinate(axis, value) {
   flex-shrink: 0;
   max-width: 64px;
   padding: 2px 4px;
-  background: var(--input-bg);
-  border: 1px solid var(--input-border);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
   border-radius: var(--radius-sm);
-  color: var(--accent);
-  font-size: 10px;
+  color: var(--ui-primary);
+  font-size: 12px;
   outline: none;
   cursor: pointer;
 }
 
 .hyperlane-type-select:focus {
-  border-color: var(--accent);
+  border-color: var(--ui-primary);
 }
 
-/* 只读灰禁要看得见：上面的 color: var(--accent) 会盖掉浏览器的 disabled 默认灰
+/* 只读灰禁要看得见：上面的 color: var(--ui-primary) 会盖掉浏览器的 disabled 默认灰
    （A-3 收尾，待决① C） */
 .hyperlane-type-select:disabled {
   opacity: 0.45;
@@ -2083,8 +2090,8 @@ function updateCoordinate(axis, value) {
   flex-shrink: 0;
   background: none;
   border: none;
-  color: var(--text-tertiary);
-  font-size: 11px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
   line-height: 1;
   padding: 0 4px;
   white-space: nowrap;
@@ -2093,40 +2100,40 @@ function updateCoordinate(axis, value) {
 }
 
 .hyperlane-remove:hover {
-  color: #f85149;
+  color: var(--ui-destructive);
 }
 
 /* 同款：只读态不该还在悬停时变红（看起来能删）（A-3 收尾，待决① C） */
 .hyperlane-remove:disabled,
 .hyperlane-remove:disabled:hover {
   opacity: 0.4;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
   cursor: default;
 }
 
 .relation-more {
   display: block;
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   padding: 6px 10px;
   text-align: center;
   font-style: italic;
 }
 
 .parent-link {
-  border-color: #58a6ff44;
+  border-color: color-mix(in srgb, var(--ui-primary) 27%, transparent);
 }
 
 .parent-link:hover {
-  border-color: var(--accent);
+  border-color: var(--ui-primary);
 }
 
 .wikilink-item {
-  border-color: #a371f744;
+  border-color: color-mix(in srgb, var(--ui-info) 27%, transparent);
 }
 
 .wikilink-item:hover {
-  border-color: #a371f7;
+  border-color: var(--ui-info);
 }
 
 /* ===== 标签云 ===== */
@@ -2143,16 +2150,16 @@ function updateCoordinate(axis, value) {
 .tag-badge {
   display: inline-block;
   padding: 4px 10px;
-  background: var(--accent-bg);
-  color: var(--accent);
+  background: var(--ui-row-explicit);
+  color: var(--ui-primary);
   border-radius: 14px;
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
   transition: background 0.1s ease, transform 0.1s ease;
 }
 
 .tag-badge:hover {
-  background: #388bfd44;
+  background: color-mix(in srgb, var(--ui-primary) 27%, transparent);
   transform: translateY(-1px);
 }
 
@@ -2166,10 +2173,15 @@ function updateCoordinate(axis, value) {
 }
 
 .section-note {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   font-weight: normal;
   margin-left: 8px;
+}
+
+.name-error {
+  color: var(--ui-destructive);
+  font-size: 12px;
 }
 
 .prop-field {
@@ -2178,8 +2190,8 @@ function updateCoordinate(axis, value) {
 
 .prop-field label {
   display: block;
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   text-transform: uppercase;
   letter-spacing: 0.3px;
   margin-bottom: 4px;
@@ -2189,10 +2201,10 @@ function updateCoordinate(axis, value) {
 .prop-field select {
   width: 100%;
   padding: 6px 8px;
-  background: var(--input-bg);
-  border: 1px solid var(--input-border);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
   border-radius: var(--radius-sm);
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   font-size: 12px;
   outline: none;
   transition: border-color 0.15s;
@@ -2205,7 +2217,7 @@ function updateCoordinate(axis, value) {
 
 .prop-field select:focus,
 .prop-field input[type="text"]:not(:disabled):focus {
-  border-color: var(--accent);
+  border-color: var(--ui-primary);
 }
 
 .tag-editor {
@@ -2229,8 +2241,8 @@ function updateCoordinate(axis, value) {
 .tag-remove {
   background: none;
   border: none;
-  color: var(--accent);
-  font-size: 11px;
+  color: var(--ui-primary);
+  font-size: 12px;
   line-height: 1;
   padding: 0 3px;
   white-space: nowrap;
@@ -2239,12 +2251,12 @@ function updateCoordinate(axis, value) {
 }
 
 .tag-remove:hover {
-  color: #f85149;
+  color: var(--ui-destructive);
 }
 
 .tag-empty {
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 
 .tag-input {
@@ -2252,21 +2264,21 @@ function updateCoordinate(axis, value) {
   min-width: 90px;
   padding: 4px 8px;
   background: transparent;
-  border: 1px dashed var(--panel-border);
+  border: 1px dashed var(--ui-border);
   border-radius: var(--radius-xl);
-  color: var(--text-primary);
-  font-size: 11px;
+  color: var(--ui-foreground);
+  font-size: 12px;
   outline: none;
   transition: border-color 0.15s;
 }
 
 .tag-input:focus {
-  border-color: var(--accent);
+  border-color: var(--ui-primary);
   border-style: solid;
 }
 
 .tag-input::placeholder {
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
 }
 
 /* ===== 坐标编辑 ===== */
@@ -2287,18 +2299,18 @@ function updateCoordinate(axis, value) {
 }
 
 .coord-field label {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   text-transform: uppercase;
   letter-spacing: 0.3px;
 }
 
 .coord-field input {
   padding: 6px 8px;
-  background: var(--input-bg);
-  border: 1px solid var(--input-border);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
   border-radius: var(--radius-sm);
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   font-size: 12px;
   font-family: 'SF Mono', Monaco, Consolas, monospace;
   outline: none;
@@ -2306,11 +2318,11 @@ function updateCoordinate(axis, value) {
 }
 
 .coord-field input:focus {
-  border-color: var(--accent);
+  border-color: var(--ui-primary);
 }
 
 .coord-field input::placeholder {
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
 }
 
 /* ===== 操作按钮 ===== */
@@ -2331,14 +2343,14 @@ function updateCoordinate(axis, value) {
   gap: 10px;
   padding: 12px 14px;
   margin-bottom: 16px;
-  background: var(--card-bg, rgba(255,255,255,0.6));
-  border: 1px solid var(--border, #ddd);
+  background: var(--ui-secondary);
+  border: 1px solid var(--ui-border);
   border-radius: 8px;
-  border-left: 3px solid #4A90D9;
+  border-left: 3px solid var(--ui-primary);
 }
 
 .pseudo-node-tip .tip-icon {
-  font-size: 18px;
+  font-size: 20px;
   line-height: 1.3;
   flex-shrink: 0;
 }
@@ -2347,24 +2359,26 @@ function updateCoordinate(axis, value) {
   margin: 0;
   font-size: 12px;
   line-height: 1.5;
-  color: var(--text-secondary, #555);
+  color: var(--ui-muted-foreground);
 }
 
 .pseudo-node-tip .tip-content .tip-sub {
   margin-top: 4px;
-  font-size: 11px;
-  color: var(--text-tertiary, #888);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 
 /* 回退按钮：返回上一个查看的节点 */
 .history-back-btn {
   width: 100%;
   padding: 6px 12px;
+  height: auto;
+  min-height: 28px;
   margin-bottom: 12px;
-  border: 1px dashed var(--panel-border);
+  border: 1px dashed var(--ui-border);
   border-radius: var(--radius-md);
-  background: var(--btn-bg);
-  color: var(--text-tertiary);
+  background: var(--ui-secondary);
+  color: var(--ui-muted-foreground);
   cursor: pointer;
   font-size: 12px;
   text-align: left;
@@ -2372,17 +2386,19 @@ function updateCoordinate(axis, value) {
 }
 
 .history-back-btn:hover {
-  background: var(--btn-bg-hover);
-  color: var(--text-primary);
+  background: var(--ui-accent);
+  color: var(--ui-foreground);
 }
 
 .action-btn {
   flex: 1;
   padding: 10px 14px;
-  border: 1px solid var(--panel-border);
+  height: auto;
+  min-height: 28px;
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
-  background: var(--btn-bg);
-  color: var(--text-primary);
+  background: var(--ui-secondary);
+  color: var(--ui-foreground);
   cursor: pointer;
   font-size: 12px;
   display: flex;
@@ -2393,55 +2409,55 @@ function updateCoordinate(axis, value) {
 }
 
 .action-btn:hover {
-  background: var(--btn-bg-hover);
+  background: var(--ui-accent);
 }
 
 /* 定位按钮高亮（金色呼吸光圈） */
 .action-btn.locate-btn {
-  border-color: #FFD70055;
-  background: #FFD70014;
-  color: #FFD700;
+  border-color: color-mix(in srgb, var(--ui-warning) 33%, transparent);
+  background: color-mix(in srgb, var(--ui-warning) 8%, transparent);
+  color: var(--ui-warning);
   animation: locate-pulse 2.5s ease-in-out infinite;
 }
 
 .action-btn.locate-btn:hover {
-  background: #FFD70028;
+  background: color-mix(in srgb, var(--ui-warning) 16%, transparent);
 }
 
 @keyframes locate-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 215, 0, 0.3); }
-  50% { box-shadow: 0 0 0 5px rgba(255, 215, 0, 0); }
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ui-warning) 30%, transparent); }
+  50% { box-shadow: 0 0 0 5px transparent; }
 }
 
 .action-btn.danger {
-  border-color: #f8514933;
-  background: #f8514914;
-  color: #f85149;
+  border-color: color-mix(in srgb, var(--ui-destructive) 20%, transparent);
+  background: color-mix(in srgb, var(--ui-destructive) 8%, transparent);
+  color: var(--ui-destructive);
 }
 
 .action-btn.danger:hover {
-  background: #f8514933;
-  border-color: #f85149;
+  background: color-mix(in srgb, var(--ui-destructive) 20%, transparent);
+  border-color: var(--ui-destructive);
 }
 
 .action-btn.primary {
-  background: #238636;
-  border-color: #2ea043;
-  color: #f0f6fc;
+  background: var(--ui-success);
+  border-color: var(--ui-success);
+  color: var(--ui-primary-foreground);
 }
 
 .action-btn.primary:hover {
-  background: #2ea043;
+  background: var(--ui-success);
 }
 
 .btn-icon {
-  font-size: 14px;
+  font-size: 15px;
 }
 
 /* 层级迁移 */
 .reparent-section {
   padding: 16px 18px;
-  border-top: 1px solid var(--separator);
+  border-top: 1px solid var(--ui-border-soft);
 }
 
 .reparent-control {
@@ -2452,16 +2468,16 @@ function updateCoordinate(axis, value) {
 
 .reparent-control label {
   font-size: 12px;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
   font-weight: 500;
 }
 
 .reparent-control select {
   padding: 8px 10px;
   border-radius: 6px;
-  border: 1px solid var(--input-border);
-  background: var(--input-bg);
-  color: var(--text-primary);
+  border: 1px solid var(--ui-input);
+  background: var(--ui-field);
+  color: var(--ui-foreground);
   font-size: 13px;
   cursor: pointer;
   max-width: 100%;
@@ -2470,28 +2486,28 @@ function updateCoordinate(axis, value) {
 .reparent-search-input {
   padding: 6px 10px;
   border-radius: 6px;
-  border: 1px solid var(--input-border);
-  background: var(--input-bg);
-  color: var(--text-primary);
+  border: 1px solid var(--ui-input);
+  background: var(--ui-field);
+  color: var(--ui-foreground);
   font-size: 13px;
   outline: none;
 }
 
 .reparent-search-input:focus {
-  border-color: var(--accent);
+  border-color: var(--ui-primary);
 }
 
 .reparent-search-input::placeholder {
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
 }
 
 .reparent-control select:hover {
-  border-color: var(--accent);
+  border-color: var(--ui-primary);
 }
 
 .reparent-hint {
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   margin: 0;
 }
 
@@ -2501,25 +2517,25 @@ function updateCoordinate(axis, value) {
   margin: 6px 0 0;
   padding: 6px 8px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
 }
-.promote-notice.ok { background: rgba(92, 184, 92, 0.14); color: #3f7d3f; }
-.promote-notice.warn { background: rgba(230, 126, 34, 0.16); color: #a85a12; }
+.promote-notice.ok { background: color-mix(in srgb, var(--ui-success) 14%, transparent); color: var(--ui-success); }
+.promote-notice.warn { background: color-mix(in srgb, var(--ui-warning) 16%, transparent); color: var(--ui-warning); }
 /* 叙事状态（2026-09-24） */
 .status-select {
   width: 100%;
   padding: 5px 8px;
   font-size: 12px;
   border-radius: 6px;
-  border: 1px solid var(--panel-border);
-  background: var(--input-bg, var(--btn-bg));
-  color: var(--text-primary);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-field);
+  color: var(--ui-foreground);
 }
 .status-hint {
   margin: 4px 0 0;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.4;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
 }
 </style>

@@ -12,27 +12,28 @@
   <div class="toolbar-row">
     <label class="row-label">省份：</label>
     <div class="tool-group">
-      <button
+      <Button variant="ghost"
         :class="{ active: tool === 'split' }"
         @click="$emit('setTool', 'split')"
         title="拆分省份 (X) — 点击两个点定义分割线"
-      ><Icon name="scissors" :size="15"/>拆分</button>
-      <button
+      ><Icon name="scissors" :size="15"/>拆分</Button>
+      <Button variant="ghost"
         :class="{ active: tool === 'merge' }"
         @click="$emit('setTool', 'merge')"
         title="合并省份 (M) — 依次点击两个省份"
-      >⊕合并</button>
-      <button
+      >⊕合并</Button>
+      <Button variant="ghost"
         :class="{ active: tool === 'erase' }"
         @click="$emit('setTool', 'erase')"
         title="删除 (E) — 点击省份删除"
-      ><Icon name="trash" :size="15"/>删除</button>
+      ><Icon name="trash" :size="15"/>删除</Button>
     </div>
   </div>
 </template>
 
 <script setup>
 import Icon from '../../../components/Icon.vue';
+import { Button } from '../../../components/ui/button';
 
 defineProps({
   /** 当前工具 id（父组件的 `tool`）；本行只关心 split / merge / erase 三个 */

@@ -13,9 +13,9 @@
       <div class="sys3d-card-head">
         <strong>{{ picked.name }}</strong>
         <span class="sys3d-card-sub">{{ classLabel(picked.classId) }}</span>
-        <button class="sys3d-card-x" title="取消选择" @click="picked = null">
+        <Button variant="ghost" size="icon-sm" class="sys3d-card-x" title="取消选择" @click="picked = null">
           <Icon name="x" :size="12" />
-        </button>
+        </Button>
       </div>
       <label class="sys3d-card-row" title="行星类型：落数据（node.planetClass），下次打开 3D / 2D 图标都按它">
         <span>类型</span>
@@ -47,7 +47,7 @@
       <label class="sys3d-card-row">
         <input class="sys3d-preset-name" data-testid="sys3d-preset-name" v-model="presetName"
                placeholder="名字（配色 / 类别共用）" />
-        <button class="sys3d-preset-save" data-testid="sys3d-preset-save" @click="onSavePreset">存为配色</button>
+        <Button variant="ghost" size="xs" class="sys3d-preset-save" data-testid="sys3d-preset-save" @click="onSavePreset">存为配色</Button>
       </label>
       <!-- 2026-11-25 第六轮：配色库 → **自定义类别**。与“存为配色”的区别是存在哪儿：
            配色在本机（localStorage，跨项目）；类别写进项目文件（.sitian，随项目共享、换机器也在）。 -->
@@ -55,8 +55,8 @@
              :title="canSaveClass
                ? '把当前这颗的观感存成项目类别：写进 .sitian，出现在上面的类型下拉里，换台机器打开同一个项目也在'
                : '要存类别，先打开（或新建）一个项目文件 —— 类别是项目数据，不写在未保存的临时画布里'">
-        <button class="sys3d-preset-save sys3d-class-save" data-testid="sys3d-class-save"
-                :disabled="!canSaveClass" @click="onSaveClass">存为类别（随项目）</button>
+        <Button variant="ghost" size="xs" class="sys3d-preset-save sys3d-class-save" data-testid="sys3d-class-save"
+                :disabled="!canSaveClass" @click="onSaveClass">存为类别（随项目）</Button>
       </label>
       <label v-if="customClasses.length" class="sys3d-card-row"
              title="删除一个本项目自定义类别；还有天体在用它时会被拒绝（那些天体是用户一颗颗调过的，不替人重置）">
@@ -66,12 +66,12 @@
           <option value="">选一个…</option>
           <option v-for="c in customClasses" :key="c.id" :value="c.id">{{ c.label }}</option>
         </select>
-        <button class="sys3d-preset-save" data-testid="sys3d-class-delete"
-                :disabled="!manageClassId" @click="onDeleteClass">删除</button>
+        <Button variant="ghost" size="xs" class="sys3d-preset-save" data-testid="sys3d-class-delete"
+                :disabled="!manageClassId" @click="onDeleteClass">删除</Button>
       </label>
-      <button class="sys3d-card-go" data-testid="sys3d-drill" @click="onDrill">
+      <Button variant="ghost" size="xs" class="sys3d-card-go" data-testid="sys3d-drill" @click="onDrill">
         进入行星地图 <Icon name="chevron-right" :size="12" />
-      </button>
+      </Button>
     </div>
 
     <div class="sys3d-hud">
@@ -92,16 +92,16 @@
 
     <div ref="fpsEl" class="sys3d-fps">-- fps</div>
 
-    <button v-if="!mainView" class="sys3d-close" data-testid="system-3d-close" @click="requestClose">
+    <Button v-if="!mainView" variant="ghost" size="xs" class="sys3d-close" data-testid="system-3d-close" @click="requestClose">
       <Icon name="x" :size="14" /> 返回 2D
-    </button>
+    </Button>
 
     <div v-if="status" class="sys3d-status" data-testid="system-3d-status">{{ status }}</div>
     <div v-if="qualityBadge" class="sys3d-quality" data-testid="system-3d-quality">{{ qualityBadge }}</div>
     <div v-if="error" class="sys3d-error" data-testid="system-3d-error">
       <div class="sys3d-error-title">3D 观景不可用</div>
       <div class="sys3d-error-body">{{ error }}</div>
-      <button v-if="!mainView" @click="requestClose">返回 2D</button>
+      <Button v-if="!mainView" variant="outline" size="xs" @click="requestClose">返回 2D</Button>
     </div>
   </div>
 </template>
@@ -125,6 +125,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import {
   PLANET_CLASSES, SeededRng, atmosphereForClass, customClassFromPalette, getCloudTexture, getPlanetTexture,
   hashString, hexAlpha, paletteForClass, planetClassLabel,
@@ -1583,7 +1584,7 @@ defineExpose({
   position: absolute;
   inset: 0;
   z-index: 40;
-  background: #04050c;
+  background: var(--ui-background);
   overflow: hidden;
 }
 .sys3d-host { position: absolute; inset: 0; }
@@ -1591,63 +1592,75 @@ defineExpose({
 .sys3d-hud {
   position: absolute;
   top: 14px; left: 18px;
-  color: #cfd8ea;
+  padding: 6px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--ui-card) 84%, transparent);
+  color: var(--ui-foreground);
   pointer-events: none;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
 }
-.sys3d-title { font-size: 15px; font-weight: 600; letter-spacing: 0.04em; }
-.sys3d-sub { margin-top: 4px; font-size: 11px; color: #8b98b3; }
-.sys3d-count { margin-left: 8px; color: #6f7d99; }
+.sys3d-title { font-size: 15px; font-weight: 600; letter-spacing: 0.04em; color: var(--ui-foreground); }
+.sys3d-sub { margin-top: 4px; font-size: 12px; color: var(--ui-muted-foreground); }
+.sys3d-count { margin-left: 8px; color: var(--ui-muted-foreground); }
 .sys3d-nameplate {
   position: absolute; left: 50%; bottom: 18px;
   transform: translateX(-50%);
   text-align: center;
+  padding: 4px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--ui-card) 84%, transparent);
   pointer-events: none;
-  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.95);
 }
-.sys3d-nameplate-name { font-size: 18px; font-weight: 600; letter-spacing: 0.06em; color: #e6edf9; }
+.sys3d-nameplate-name { font-size: 20px; font-weight: 600; letter-spacing: 0.06em; color: var(--ui-foreground); }
 .sys3d-nameplate-sector {
   margin-top: 3px; font-size: 12px; font-style: italic;
-  letter-spacing: 0.22em; color: #8b98b3;
+  letter-spacing: 0.22em; color: var(--ui-muted-foreground);
 }
 .sys3d-fps {
   position: absolute; top: 14px; right: 16px;
-  font: 11px/1 ui-monospace, monospace;
-  color: #5f6c85;
+  font: 12px/1 ui-monospace, monospace;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--ui-card) 76%, transparent);
+  color: var(--ui-muted-foreground);
   pointer-events: none;
 }
 .sys3d-close {
   position: absolute; right: 16px; bottom: 16px;
   display: inline-flex; align-items: center; gap: 6px;
   padding: 7px 12px;
-  border: 1px solid rgba(140, 160, 200, 0.35);
-  border-radius: 6px;
-  background: rgba(16, 22, 36, 0.82);
-  color: #cfd8ea;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--ui-card) 88%, transparent);
+  color: var(--ui-foreground);
   font-size: 12px;
   cursor: pointer;
 }
-.sys3d-close:hover { background: rgba(30, 42, 64, 0.92); }
+.sys3d-close:hover { background: var(--ui-accent); }
 .sys3d-status {
   position: absolute; left: 50%; bottom: 68px;
   transform: translateX(-50%);
-  font-size: 12px; color: #8b98b3;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--ui-card) 80%, transparent);
+  font-size: 12px; color: var(--ui-muted-foreground);
   pointer-events: none;
 }
 .sys3d-error {
   position: absolute; inset: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-  background: rgba(6, 8, 14, 0.94);
-  color: #d7dee9;
+  background: var(--ui-background);
+  color: var(--ui-foreground);
   text-align: center;
   padding: 24px;
 }
-.sys3d-error-title { font-size: 16px; font-weight: 600; color: #ff8f8f; }
-.sys3d-error-body { font-size: 12px; color: #9aa6bd; max-width: 420px; line-height: 1.7; }
+.sys3d-error-title { font-size: 15px; font-weight: 600; color: var(--ui-destructive); }
+.sys3d-error-body { font-size: 12px; color: var(--ui-muted-foreground); max-width: 420px; line-height: 1.7; }
 .sys3d-error button {
   margin-top: 6px; padding: 6px 14px;
-  border: 1px solid rgba(140, 160, 200, 0.35);
-  border-radius: 6px; background: rgba(24, 32, 48, 0.9); color: #cfd8ea; cursor: pointer;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md); background: var(--ui-secondary); color: var(--ui-foreground); cursor: pointer;
 }
 </style>
 
@@ -1659,9 +1672,9 @@ defineExpose({
   left: 0;
   padding: 1px 5px;
   border-radius: 4px;
-  background: rgba(8, 12, 20, 0.55);
-  color: #c3cde0;
-  font-size: 11px;
+  background: color-mix(in srgb, var(--ui-card) 82%, transparent);
+  color: var(--ui-foreground);
+  font-size: 12px;
   line-height: 1.5;
   white-space: nowrap;
   pointer-events: none;
@@ -1678,57 +1691,57 @@ defineExpose({
   display: flex;
   flex-direction: column;
   gap: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  border-radius: 8px;
-  background: rgba(12, 18, 30, 0.88);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  background: var(--ui-card);
   backdrop-filter: blur(6px);
-  color: #dbe4f3;
+  color: var(--ui-card-foreground);
   font-size: 12px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-lg);
 }
 .sys3d-card-head { display: flex; align-items: baseline; gap: 8px; }
-.sys3d-card-head strong { font-size: 14px; color: #f1f5fb; }
-.sys3d-card-sub { color: #8b98b3; font-size: 11px; }
+.sys3d-card-head strong { font-size: 15px; color: var(--ui-card-foreground); }
+.sys3d-card-sub { color: var(--ui-muted-foreground); font-size: 12px; }
 .sys3d-card-x {
   margin-left: auto;
-  border: none; background: transparent; color: #8b98b3;
+  border: none; background: transparent; color: var(--ui-muted-foreground);
   cursor: pointer; display: inline-flex; padding: 0 2px;
 }
-.sys3d-card-row { display: flex; align-items: center; gap: 8px; color: #9fb0c8; }
+.sys3d-card-row { display: flex; align-items: center; gap: 8px; color: var(--ui-muted-foreground); }
 .sys3d-card-row select {
   flex: 1;
-  background: #0f172a; color: #dbe4f3;
-  border: 1px solid rgba(148, 163, 184, 0.4); border-radius: 4px;
+  background: var(--ui-field); color: var(--ui-foreground);
+  border: 1px solid var(--ui-input); border-radius: var(--radius-sm);
   padding: 2px 6px; font-size: 12px;
 }
 .sys3d-color {
   width: 30px; height: 20px;
-  padding: 0; border: 1px solid rgba(148, 163, 184, 0.45); border-radius: 4px;
+  padding: 0; border: 1px solid var(--ui-input); border-radius: var(--radius-sm);
   background: transparent; cursor: pointer;
 }
 .sys3d-preset-name {
   flex: 1; min-width: 0;
-  background: #0f172a; color: #dbe4f3;
-  border: 1px solid rgba(148, 163, 184, 0.4); border-radius: 4px;
+  background: var(--ui-field); color: var(--ui-foreground);
+  border: 1px solid var(--ui-input); border-radius: var(--radius-sm);
   padding: 2px 6px; font-size: 12px;
 }
 .sys3d-preset-save {
-  border: 1px solid rgba(148, 163, 184, 0.45); border-radius: 4px;
-  background: rgba(30, 41, 59, 0.9); color: #dbe4f3;
+  border: 1px solid var(--ui-border); border-radius: var(--radius-sm);
+  background: var(--ui-secondary); color: var(--ui-foreground);
   padding: 3px 8px; font-size: 12px; cursor: pointer; white-space: nowrap;
 }
-.sys3d-preset-save:hover { background: rgba(51, 65, 85, 0.95); }
+.sys3d-preset-save:hover { background: var(--ui-accent); }
 .sys3d-preset-save:disabled { opacity: 0.42; cursor: not-allowed; }
 /* “存为类别”独占一行：它和“存为配色”是两个去处（项目 vs 本机），别挤在同一行的按钮组里 */
 .sys3d-class-save { flex: 1; }
 .sys3d-card-go {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-  border: 1px solid rgba(56, 189, 248, 0.55);
-  background: rgba(56, 189, 248, 0.16);
-  color: #e2f3ff; border-radius: 4px;
+  border: 1px solid var(--ui-primary);
+  background: var(--ui-primary);
+  color: var(--ui-primary-foreground); border-radius: var(--radius-sm);
   padding: 5px 10px; font-size: 12px; cursor: pointer;
 }
-.sys3d-card-go:hover { background: rgba(56, 189, 248, 0.26); }
+.sys3d-card-go:hover { background: color-mix(in srgb, var(--ui-primary) 86%, var(--ui-foreground)); }
 
 /* E5（2026-10-29）：自动降档提示（只在真的降了才出现） */
 .sys3d-quality {
@@ -1737,10 +1750,10 @@ defineExpose({
   top: 78px;
   padding: 3px 9px;
   border-radius: 999px;
-  border: 1px solid rgba(250, 204, 21, 0.45);
-  background: rgba(120, 53, 15, 0.55);
-  color: #fde68a;
-  font-size: 11px;
+  border: 1px solid var(--ui-warning);
+  background: color-mix(in srgb, var(--ui-warning) 20%, var(--ui-card));
+  color: var(--ui-warning);
+  font-size: 12px;
   pointer-events: none;
 }
 </style>

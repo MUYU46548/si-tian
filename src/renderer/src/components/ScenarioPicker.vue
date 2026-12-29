@@ -8,21 +8,28 @@
   <div class="scenario-picker" data-testid="scenario-picker">
     <div class="sp-bg"></div>
     <div class="sp-inner">
-      <div class="sp-title">选择历史剧本</div>
+      <div class="sp-head">
+        <span class="sp-head-rule" aria-hidden="true"></span>
+        <div class="sp-head-text">
+          <div class="sp-title">选择历史剧本</div>
+          <div class="sp-sub">共 {{ cards.length }} 个剧本 · 点一张卡片进入该剧本的起始年</div>
+        </div>
+      </div>
       <!-- 搜索 / 筛选 / 计数：12 个剧本时一屏放不下，必须能找；也让人一眼看到“不是只显示了 4 个” -->
       <div v-if="cards.length" class="sp-toolbar">
         <div class="sp-search-wrap">
           <Icon name="search" :size="14" />
           <input v-model="query" class="sp-search" data-testid="sp-search"
-                 placeholder="搜索剧本名 / 钩子 / 年代…" />
-          <button v-if="query" class="sp-clear" data-testid="sp-clear" title="清空搜索"
-                  @click="query = ''">×</button>
+                 aria-label="搜索剧本" placeholder="搜索剧本名 / 钩子 / 年代…" />
+          <Button v-if="query" variant="ghost" size="xs" class="sp-clear" data-testid="sp-clear"
+                  title="清空搜索" @click="query = ''">清空</Button>
         </div>
-        <select v-if="ownerOptions.length > 1" v-model="ownerFilter" class="sp-select" data-testid="sp-owner-filter">
+        <select v-if="ownerOptions.length > 1" v-model="ownerFilter" class="sp-select"
+                data-testid="sp-owner-filter" aria-label="按底图筛选">
           <option value="">全部底图</option>
           <option v-for="o in ownerOptions" :key="o.key" :value="o.key">{{ o.name }}</option>
         </select>
-        <select v-model="sortBy" class="sp-select" data-testid="sp-sort">
+        <select v-model="sortBy" class="sp-select" data-testid="sp-sort" aria-label="排序方式">
           <option value="year">按起始年</option>
           <option value="name">按名称</option>
           <option value="owned">按控制疆土</option>
@@ -53,17 +60,17 @@
             也可以在那里点“新建空底图，自己画”。底图进来后回到这里就能建剧本了。
           </div>
           <div class="sp-empty-actions">
-            <button class="sp-btn primary" data-testid="sp-empty-editor"
-                    @click="$emit('edit', { openManager: false })">进入编辑器导入底图</button>
-            <button class="sp-btn" data-testid="sp-empty-back" @click="$emit('exit')">返回世界</button>
+            <Button variant="default" size="sm" class="sp-btn primary" data-testid="sp-empty-editor"
+                    @click="$emit('edit', { openManager: false })">进入编辑器导入底图</Button>
+            <Button variant="outline" size="sm" class="sp-btn" data-testid="sp-empty-back"
+                    @click="$emit('exit')">返回世界</Button>
           </div>
         </template>
         <template v-else>
           <div class="sp-empty-text">还没有剧本</div>
           <div class="sp-empty-sub">进入编辑器后，在“剧本管理”里新建第一条剧本</div>
-          <button class="sp-btn primary" data-testid="sp-new" @click="$emit('edit', { openManager: true })">
-            ＋ 新建剧本
-          </button>
+          <Button variant="default" size="sm" class="sp-btn primary" data-testid="sp-new"
+                  @click="$emit('edit', { openManager: true })">＋ 新建剧本</Button>
         </template>
       </div>
 
@@ -71,8 +78,11 @@
         <div v-if="!filteredCards.length" class="sp-no-match" data-testid="sp-no-match">没有匹配的剧本</div>
         <div v-for="c in filteredCards" :key="c.id"
              class="sp-card" :class="{ featured: c.featured }"
+             role="button" tabindex="0" :aria-label="`进入剧本：${c.name}`"
              :data-testid="'sp-card-' + c.testId"
-             @click="$emit('edit', { scenarioId: c.id })">
+             @click="$emit('edit', { scenarioId: c.id })"
+             @keydown.enter.prevent="$emit('edit', { scenarioId: c.id })"
+             @keydown.space.prevent="$emit('edit', { scenarioId: c.id })">
           <div class="sp-thumb">
             <canvas :ref="(el) => regCanvas(c.id, el)" :width="baker.THUMB_W" :height="baker.THUMB_H"></canvas>
             <span v-if="!bakedIds.has(c.id) && c.hasMap" class="sp-baking">烘图中…</span>
@@ -99,10 +109,10 @@
       </div>
 
       <div class="sp-foot">
-        <button class="sp-btn primary" data-testid="sp-manage" @click="$emit('edit', { openManager: true })">
-          进入编辑器
-        </button>
-        <button class="sp-btn" data-testid="sp-back" @click="$emit('exit')">返回世界</button>
+        <Button variant="default" size="sm" class="sp-btn primary" data-testid="sp-manage"
+                @click="$emit('edit', { openManager: true })">进入编辑器</Button>
+        <Button variant="outline" size="sm" class="sp-btn" data-testid="sp-back"
+                @click="$emit('exit')">返回世界</Button>
       </div>
       <div class="sp-foot-hint">点一张卡片直接进入该剧本的起始年 · “进入编辑器”打开地图编辑与剧本管理</div>
     </div>
@@ -116,7 +126,7 @@
  * 形态依据 `docs/assets/scenario-picker-mockup.png`（暮雨拍板）：
  * 深空背景 + 一排卡片（缩略图 / 罗马数字 / 起止年 / 钩子文案 / 开局势力条）+ 底部两按钮。
  *
- * 🔴 三条口径：
+ * 注意事项：
  * ① **数据只读**：本组件不写 store —— 新建/编辑剧本在编辑器里做（那里有 undo 与写闸门）。
  * ② **缩略图逐张烘 + 帧让出**：`requestAnimationFrame` 之间烘一张（不是 setTimeout(0)——
  *    后者不保证插进渲染，进度会假卡，见底图铺底的让出方式教训）。
@@ -129,6 +139,7 @@
  */
 import { ref, computed, onMounted, onUnmounted, nextTick, reactive, toRaw } from 'vue';
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { useGeodataStore } from '../store/geodata.js';
 import { buildTimeline } from '../utils/scenarioTimeline.js';
 import { openingSituation, cardYearsText, cardHookText, provinceAreaIndex } from '../utils/scenarioCards.js';
@@ -161,15 +172,15 @@ const cards = computed(() => {
   const out = [];
   for (const { ownerKey, groupId, list } of byGroup.values()) {
     list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-    // 🔴 传给 buildTimeline 的对象必须**带 id**，且下标对齐只能靠 id ——
+    // 注意：传给 buildTimeline 的对象必须**带 id**，且下标对齐只能靠 id ——
     //    buildTimeline 内部还会 sortScenarios 再排一次（order 优先），与这里的排序
     //    未必一致 → 用 `list[k]` 对 `tl.scenarios[k]` 会错位到别的剧本（k 错 = 缩略图/态势全错）。
     const payload = list.map(({ id, ...s }) => ({ ...s, id }));
     const tl = buildTimeline(payload);
-    // 🔴 面积索引**按底图算一次、该底图的每条剧本复用**（2026-10-17 第三轮，实测）：
+    // 注意：面积索引**按底图算一次、该底图的每条剧本复用**（2026-10-17 第三轮，实测）：
     //    逐条剧本现算面积 = 同一份净面积被算 N 遍，400 省 × 10 剧本实测 597.7ms，
     //    是“第二次进卡片墙仍要 1 秒”的真凶（缩略图那时已全命中缓存）。
-    //    ⚠️ 刻意**不跨渲染缓存**这份索引：几何改了就该重算，缓存只会换来"面积悄悄是旧的"。
+    //    注意：刻意**不跨渲染缓存**这份索引：几何改了就该重算，缓存只会换来"面积悄悄是旧的"。
     const baseMap = store.baseMaps?.[ownerKey] ? toRaw(store.baseMaps[ownerKey]) : null;
     const terrain = baseMap?.terrain || [];
     const areaOf = provinceAreaIndex(terrain);
@@ -230,7 +241,7 @@ const filteredCards = computed(() => {
 
 /* ---- 逐张烘缩略图（帧让出；组件卸载即停） ---- */
 const canvasMap = new Map();   // cardId -> HTMLCanvasElement
-// 🔴 已烘完的卡片 id 集合必须是**响应式**的（reactive Set）——
+// 注意：已烘完的卡片 id 集合必须是**响应式**的（reactive Set）——
 //    computed 返回的卡片对象是普通对象，直接改 `c.baking` 不触发重渲染，
 //    “烘图中…”会永远挂着（本项目"改了没反应"的经典形态）。
 const bakedIds = reactive(new Set());
@@ -272,7 +283,7 @@ async function bakeAll() {
     }
     bakedIds.add(c.id);
     // 让出到下一帧（真让出渲染，不是定时器队列）。
-    // 🔴 **命中成品缓存时不让出** —— 那种情况没有任何绘制成本（一次 drawImage），
+    // 注意：**命中成品缓存时不让出** —— 那种情况没有任何绘制成本（一次 drawImage），
     //    再逐张等 16ms 只会让"第二次进卡片墙"凭空慢 N 帧；全命中时应当同一拍就完整。
     if (!cached) await new Promise((res) => { rafId = requestAnimationFrame(res); });
   }
@@ -289,121 +300,356 @@ onUnmounted(() => { dead = true; cancelAnimationFrame(rafId); });
   position: relative;
   height: 100%;
   width: 100%;
-  display: flex; align-items: flex-start; justify-content: center;
-  overflow-y: auto; overflow-x: hidden;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  overflow-y: auto;
+  overflow-x: hidden;
   padding: 24px 0;
-  background: #0a0d13;
+  background: var(--ui-background);
+}
+.scenario-picker::-webkit-scrollbar { width: 10px; height: 10px; }
+.scenario-picker::-webkit-scrollbar-track { background: transparent; }
+.scenario-picker::-webkit-scrollbar-thumb {
+  background: var(--ui-border);
+  border: 3px solid var(--ui-background);
+  border-radius: 999px;
 }
 .sp-bg {
   /* 相对 picker 本身绝对定位：卡片墙内部滚动时背景不跟着滚走，也不会越界盖到导航/顶栏。 */
-  position: absolute; inset: 0;
-  background: radial-gradient(1200px 500px at 50% -10%, #131a26 0%, #0a0d13 70%);
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(1200px 500px at 50% -10%, var(--ui-card) 0%, var(--ui-background) 70%);
 }
-.sp-inner { position: relative; max-width: 1400px; width: 100%; padding: 30px 40px 40px; margin: 0 auto; }
+.sp-inner {
+  position: relative;
+  max-width: 1400px;
+  width: 100%;
+  padding: 24px 32px 40px;
+  margin: 0 auto;
+}
+.sp-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 24px;
+}
+.sp-head-rule {
+  flex: none;
+  width: 2px;
+  height: 36px;
+  border-radius: 1px;
+  background: var(--ui-primary);
+}
+.sp-head-text { min-width: 0; }
 .sp-title {
-  text-align: center; color: #e6edf3; letter-spacing: 6px;
-  font-size: 17px; font-weight: 600; margin: 6px 0 18px;
+  margin: 0;
+  font-family: var(--ui-font-serif);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.04em;
+  color: var(--ui-foreground);
+}
+.sp-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ui-muted-foreground);
+  font-variant-numeric: tabular-nums;
 }
 /* 搜索 / 筛选 / 计数（2026-10-19 暮雨实测：12 个剧本一屏放不下，且看不出到底有几个） */
 .sp-toolbar {
-  display: flex; align-items: center; justify-content: center; gap: 14px;
-  flex-wrap: wrap; margin: 0 0 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 0 0 24px;
 }
 .sp-search-wrap {
-  display: flex; align-items: center; gap: 7px;
-  padding: 0 10px;
-  background: #0d1117;
-  border: 1px solid #30363d;
-  border-radius: 7px;
-  color: #8b949e;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 320px;
+  min-width: 200px;
+  height: 32px;
+  padding: 0 8px;
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
+  border-radius: var(--radius-md);
+  color: var(--ui-muted-foreground);
 }
-.sp-search-wrap:focus-within { border-color: #58a6ff; }
+.sp-search-wrap:focus-within { border-color: var(--ui-ring); }
 .sp-search {
-  width: min(300px, 52vw);
-  padding: 7px 0;
-  font-size: 12.5px;
-  color: #e6edf3;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--ui-foreground);
   background: transparent;
   border: none;
 }
-.sp-search:focus { outline: none; }
-.sp-clear {
-  border: none; background: transparent; color: #8b949e; cursor: pointer;
-  font-size: 16px; line-height: 1; padding: 0 2px;
+.sp-search::placeholder { color: var(--ui-muted-foreground); }
+.sp-search:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm);
 }
-.sp-clear:hover { color: #e6edf3; }
+.sp-clear { flex: none; }
 .sp-select {
-  padding: 7px 8px; font-size: 12px;
-  color: #cbd5e1; background: #0d1117;
-  border: 1px solid #30363d; border-radius: 7px;
+  height: 32px;
+  padding: 0 8px;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--ui-foreground);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
+  border-radius: var(--radius-md);
 }
-.sp-only { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #9aa4b1; cursor: pointer; }
-.sp-count { font-size: 12px; color: #8b949e; }
-.sp-no-match { width: 100%; padding: 40px 0; text-align: center; color: #8b949e; font-size: 13px; }
+.sp-select:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
+}
+.sp-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 13px;
+  color: var(--ui-muted-foreground);
+  cursor: pointer;
+}
+.sp-only input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--ui-primary);
+}
+.sp-only input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 2px;
+}
+.sp-count {
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.sp-no-match {
+  width: 100%;
+  padding: 40px 0;
+  text-align: center;
+  color: var(--ui-muted-foreground);
+  font-size: 13px;
+}
 .sp-progress {
-  position: fixed; left: 50%; bottom: 12vh; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 8px;
-  background: rgba(22, 27, 34, 0.92); border: 1px solid #30363d;
-  color: #8b949e; font-size: 12.5px; letter-spacing: 1px;
-  padding: 8px 18px; border-radius: 18px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  position: fixed;
+  left: 50%;
+  bottom: 12vh;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: var(--ui-popover);
+  border: 1px solid var(--ui-border);
+  border-radius: 999px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  box-shadow: var(--shadow-md);
   z-index: 10;
 }
 .sp-progress-dot {
-  width: 8px; height: 8px; border-radius: 50%;
-  background: #58a6ff; animation: sp-pulse 1s ease-in-out infinite;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ui-primary);
+  animation: sp-pulse 1s ease-in-out infinite;
 }
 @keyframes sp-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
-.sp-cards { display: flex; gap: 26px; justify-content: center; flex-wrap: wrap; }
-.sp-card {
-  width: 340px; background: #161b22; border: 1px solid #30363d; border-radius: 10px;
-  overflow: hidden; cursor: pointer; transition: transform .15s;
+.sp-cards {
+  display: flex;
+  gap: 24px;
+  justify-content: center;
+  flex-wrap: wrap;
 }
-.sp-card:hover { transform: translateY(-4px); }
-.sp-card.featured { border-color: rgba(212,167,44,0.55); box-shadow: 0 12px 32px rgba(0,0,0,.5); }
-.sp-thumb { position: relative; height: 200px; background: #0d1117; }
-.sp-thumb canvas { width: 100%; height: 100%; display: block; }
+.sp-card {
+  width: 340px;
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.sp-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--ui-input);
+  box-shadow: var(--shadow-md);
+}
+.sp-card:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 2px;
+}
+.sp-card.featured {
+  border-color: var(--ui-primary);
+  box-shadow: var(--shadow-lg);
+}
+.sp-thumb {
+  position: relative;
+  height: 200px;
+  background: var(--ui-field);
+}
+.sp-thumb canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
 .sp-baking {
-  position: absolute; inset: auto 0 8px 0; text-align: center;
-  color: #7d8590; font-size: 11px; letter-spacing: 2px;
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  padding: 4px 8px;
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
+  border-radius: 999px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
 }
 .sp-roman {
-  position: absolute; top: 10px; left: 10px;
-  background: rgba(10,13,19,.82); border: 1px solid #30363d; color: #d4a72c;
-  font-size: 12px; letter-spacing: 2px; padding: 2px 10px; border-radius: 4px; font-weight: 600;
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 4px 8px;
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-sm);
+  color: var(--ui-primary);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
 }
 .sp-years {
-  position: absolute; top: 10px; right: 10px;
-  background: rgba(10,13,19,.82); border: 1px solid #30363d; color: #8b949e;
-  font-size: 11px; padding: 2px 8px; border-radius: 4px; letter-spacing: 1px;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 4px 8px;
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-sm);
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
 }
-.sp-body { padding: 14px 18px 16px; }
-.sp-name { color: #f0f3f6; font-size: 16px; font-weight: 600; letter-spacing: 1px; margin-bottom: 6px; }
+.sp-body { padding: 16px; }
+.sp-name {
+  margin-bottom: 8px;
+  color: var(--ui-foreground);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
 .sp-group {
-  display: inline-block; margin: 0 0 6px; padding: 1px 7px; border-radius: 999px;
-  font-size: 10.5px; color: #c4b5fd; background: rgba(124, 58, 237, 0.18);
-  border: 1px solid rgba(124, 58, 237, 0.55);
+  display: inline-block;
+  margin: 0 0 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--ui-border);
+  border-radius: 999px;
+  background: var(--ui-muted);
+  color: var(--ui-info);
+  font-size: 12px;
 }
 .sp-hook {
-  color: #9aa4b1; font-size: 12.5px; line-height: 1.75; height: 44px; overflow: hidden;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; margin-bottom: 12px;
+  height: 44px;
+  margin-bottom: 12px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  color: var(--ui-muted-foreground);
+  font-size: 13px;
+  line-height: 1.6;
 }
-.sp-situation { border-top: 1px solid #21262d; padding-top: 10px; }
-.sp-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
-.sp-sw { width: 22px; height: 10px; border-radius: 2px; }
-.sp-fname { color: #8b949e; font-size: 11.5px; }
-.sp-pct { color: #6e7681; font-size: 11px; margin-left: auto; }
-.sp-sum { color: #7d8590; font-size: 11.5px; margin-top: 4px; }
-.sp-foot { display: flex; justify-content: center; gap: 14px; margin-top: 26px; }
-.sp-foot-hint { text-align: center; color: #484f58; font-size: 11.5px; margin-top: 10px; letter-spacing: 1px; }
+.sp-situation {
+  padding-top: 12px;
+  border-top: 1px solid var(--ui-border-soft);
+}
+.sp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.sp-sw {
+  flex: none;
+  width: 16px;
+  height: 8px;
+  border-radius: 2px;
+}
+.sp-fname {
+  color: var(--ui-muted-foreground);
+  font-size: 13px;
+}
+.sp-pct {
+  margin-left: auto;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.sp-sum {
+  margin-top: 4px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
+}
+.sp-foot {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 24px;
+}
+.sp-foot-hint {
+  margin-top: 8px;
+  text-align: center;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
 .sp-btn {
-  background: #21262d; border: 1px solid #30363d; color: #8b949e;
-  font-size: 12.5px; padding: 7px 22px; border-radius: 6px; letter-spacing: 2px; cursor: pointer;
+  min-width: 104px;
+  letter-spacing: 0.08em;
 }
-.sp-btn.primary { background: #1f6feb; border-color: #1f6feb; color: #fff; letter-spacing: 3px; }
-.sp-btn:hover { filter: brightness(1.15); }
-.sp-empty { text-align: center; padding: 70px 0; }
-.sp-empty-text { color: #e6edf3; font-size: 16px; letter-spacing: 2px; margin-bottom: 8px; }
-.sp-empty-sub { color: #7d8590; font-size: 12.5px; line-height: 2; margin-bottom: 22px; }
-.sp-empty-actions { display: flex; justify-content: center; gap: 14px; }
+.sp-btn.primary { letter-spacing: 0.12em; }
+.sp-empty {
+  padding: 64px 0;
+  text-align: center;
+}
+.sp-empty-text {
+  margin-bottom: 8px;
+  color: var(--ui-foreground);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.sp-empty-sub {
+  margin-bottom: 24px;
+  color: var(--ui-muted-foreground);
+  font-size: 13px;
+  line-height: 1.8;
+}
+.sp-empty-sub b {
+  color: var(--ui-foreground);
+  font-weight: 600;
+}
+.sp-empty-actions {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+}
 </style>

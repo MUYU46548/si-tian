@@ -12,15 +12,16 @@
       绿色那半保留原省份身份（Shift 切换）
     </label>
     <span class="row-hint" data-testid="polysplit-points">已点 {{ pointCount }} 个点</span>
-    <button @click="$emit('finish')" :disabled="pointCount < 2"
+    <Button variant="ghost" @click="$emit('finish')" :disabled="pointCount < 2"
             data-testid="polysplit-finish"
-            title="沿折线切开（也可以双击画布 / 按 Enter）"><Icon name="check" :size="13"/> 切开</button>
-    <button @click="$emit('clear')" title="清空这条折线（Esc 同效）"><Icon name="x" :size="13"/> 取消</button>
+            title="沿折线切开（也可以双击画布 / 按 Enter）"><Icon name="check" :size="13"/> 切开</Button>
+    <Button variant="ghost" @click="$emit('clear')" title="清空这条折线（Esc 同效）"><Icon name="x" :size="13"/> 取消</Button>
   </div>
 </template>
 
 <script setup>
 import Icon from '../../../../components/Icon.vue';
+import { Button } from '../../../../components/ui/button';
 
 defineProps({
   /** 当前折线已点的点数（< 2 时“切开”禁用） */

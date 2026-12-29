@@ -3,7 +3,7 @@
     <div class="batch-import-panel">
       <div class="panel-header">
         <h3><Icon name="download" :size="16" style="margin-right:6px"/>批量导入笔记</h3>
-        <button class="close-btn" @click="close" title="关闭">×</button>
+        <Button variant="ghost" size="icon-sm" class="close-btn" @click="close" title="关闭">×</Button>
       </div>
       <div class="panel-body">
         <p class="hint">
@@ -66,11 +66,11 @@
         <p class="import-tip">导入后需在设置面板执行“<Icon name="refresh" :size="12"/>重新提取数据”，新节点才会出现在地图中。</p>
       </div>
       <div class="panel-footer">
-        <button class="btn-secondary" @click="close">取消</button>
-        <button class="btn-primary" @click="runImport" :disabled="importing || store.isReadOnly"
+        <Button variant="outline" size="sm" class="btn-secondary" @click="close">取消</Button>
+        <Button variant="default" size="sm" class="btn-primary" @click="runImport" :disabled="importing || store.isReadOnly"
                 :title="store.isReadOnly ? store.readOnlyReason : ''">
           {{ importing ? '导入中...' : '开始导入' }}
-        </button>
+        </Button>
       </div>
     </div>
   </div>
@@ -78,6 +78,7 @@
 
 <script setup>
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { ref, computed } from 'vue';
 import { useGeodataStore } from '../store/geodata';
 // 单一写闸门：批量导入会新建 .md → 属落盘写，只读态必须拦（Phase 2.4 接线）
@@ -145,7 +146,7 @@ defineExpose({ open, close });
 .batch-import-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--ui-overlay);
   z-index: 200;
   display: flex;
   align-items: center;
@@ -157,10 +158,11 @@ defineExpose({ open, close });
   max-height: 86vh;
   display: flex;
   flex-direction: column;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-lg, 10px);
-  box-shadow: var(--shadow-lg, 0 12px 40px rgba(0, 0, 0, 0.4));
+  background: var(--ui-card);
+  color: var(--ui-card-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
 }
 .panel-header {
@@ -168,15 +170,14 @@ defineExpose({ open, close });
   align-items: center;
   justify-content: space-between;
   padding: 14px 18px;
-  border-bottom: 1px solid var(--panel-border);
+  border-bottom: 1px solid var(--ui-border-soft);
   cursor: move;
 }
 .panel-header h3 { margin: 0; font-size: 15px; }
 .close-btn {
-  background: none; border: none; color: var(--text-tertiary);
-  font-size: 18px; cursor: pointer; padding: 2px 8px; border-radius: 4px;
+  font-size: 20px;
+  padding: 0;
 }
-.close-btn:hover { background: var(--btn-bg-hover); color: var(--text-primary); }
 .panel-body {
   padding: 14px 18px;
   overflow-y: auto;
@@ -187,7 +188,7 @@ defineExpose({ open, close });
 .hint {
   margin: 0 0 4px;
   font-size: 12px;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
   line-height: 1.6;
 }
 .form-row {
@@ -199,25 +200,27 @@ defineExpose({ open, close });
   width: 76px;
   flex-shrink: 0;
   font-size: 13px;
-  color: var(--text-secondary);
+  color: var(--ui-muted-foreground);
 }
 .form-row select, .form-row input {
   flex: 1;
+  min-width: 0;
   padding: 6px 10px;
-  background: var(--input-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: 6px;
-  color: var(--text-primary);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-sm);
+  color: var(--ui-foreground);
   font-size: 13px;
 }
 .textarea-row { align-items: flex-start; }
 .textarea-row textarea {
   flex: 1;
+  min-width: 0;
   padding: 8px 10px;
-  background: var(--input-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: 6px;
-  color: var(--text-primary);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-sm);
+  color: var(--ui-foreground);
   font-size: 13px;
   line-height: 1.6;
   resize: vertical;
@@ -225,47 +228,30 @@ defineExpose({ open, close });
 }
 .result-box {
   padding: 10px 12px;
-  border-radius: 6px;
-  background: rgba(46, 160, 67, 0.1);
-  border: 1px solid rgba(46, 160, 67, 0.3);
+  border-radius: var(--radius-sm);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-success);
   font-size: 13px;
-  color: #7ee2a8;
+  color: var(--ui-success);
 }
 .result-box.error {
-  background: rgba(248, 81, 73, 0.1);
-  border-color: rgba(248, 81, 73, 0.3);
-  color: #ffa198;
+  border-color: var(--ui-destructive);
+  color: var(--ui-destructive);
 }
 .result-box p { margin: 2px 0; }
-.result-path { font-size: 12px; opacity: 0.8; word-break: break-all; }
-.result-detail { font-size: 12px; opacity: 0.8; }
-.error-text { color: #ffa198; }
+.result-path { font-size: 12px; color: var(--ui-muted-foreground); word-break: break-all; }
+.result-detail { font-size: 12px; color: var(--ui-muted-foreground); }
+.error-text { color: var(--ui-destructive); }
 .import-tip {
   margin: 0;
   font-size: 12px;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
 }
 .panel-footer {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
   padding: 12px 18px;
-  border-top: 1px solid var(--panel-border);
+  border-top: 1px solid var(--ui-border-soft);
 }
-.btn-secondary, .btn-primary {
-  padding: 7px 16px;
-  border-radius: 6px;
-  font-size: 13px;
-  cursor: pointer;
-  border: 1px solid var(--panel-border);
-}
-.btn-secondary { background: transparent; color: var(--text-secondary); }
-.btn-secondary:hover { background: var(--btn-bg-hover); }
-.btn-primary {
-  background: var(--accent);
-  color: var(--panel-bg);
-  border-color: var(--accent);
-}
-.btn-primary:hover { background: #2f6fe0; }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 </style>

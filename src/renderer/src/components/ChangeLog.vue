@@ -3,16 +3,18 @@
     <div class="change-log-panel">
       <div class="change-log-header">
         <h2>变更日志</h2>
-        <button class="close-btn" @click="close">×</button>
+        <Button variant="ghost" size="icon-sm" class="close-btn" title="关闭" @click="close">×</Button>
       </div>
       <div class="change-log-filters">
-        <button 
+        <Button
           v-for="cat in categories" 
           :key="cat.value"
+          variant="ghost"
+          size="xs"
           class="filter-btn"
           :class="{ active: activeFilter === cat.value }"
           @click="activeFilter = cat.value"
-        >{{ cat.label }}</button>
+        >{{ cat.label }}</Button>
       </div>
       <div class="change-log-content">
         <div v-if="filteredLogs.length === 0" class="empty-hint">
@@ -37,6 +39,7 @@
 
 <script setup>
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { ref, computed } from 'vue';
 import { getHistory } from '../store/undo';
 
@@ -93,7 +96,7 @@ defineExpose({ open, close });
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.7);
+  background: var(--ui-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -102,9 +105,10 @@ defineExpose({ open, close });
 }
 
 .change-log-panel {
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-xl);
+  background: var(--ui-card);
+  color: var(--ui-card-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
   width: 500px;
   max-width: 90vw;
   max-height: 80vh;
@@ -118,57 +122,40 @@ defineExpose({ open, close });
   justify-content: space-between;
   align-items: center;
   padding: 16px 20px;
-  border-bottom: 1px solid var(--panel-border);
+  border-bottom: 1px solid var(--ui-border-soft);
 }
 
 .change-log-header h2 {
-  font-size: 16px;
-  color: var(--text-primary);
+  font-size: 20px;
+  font-family: var(--ui-font-serif);
+  color: var(--ui-foreground);
   margin: 0;
 }
 
 .close-btn {
-  background: none;
-  border: none;
-  color: var(--text-tertiary);
-  font-size: 20px;
-  cursor: pointer;
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  transition: all 0.15s;
-}
-
-.close-btn:hover {
-  color: var(--text-primary);
-  background: var(--btn-bg-hover);
+  flex-shrink: 0;
 }
 
 .change-log-filters {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   padding: 12px 20px;
-  border-bottom: 1px solid var(--panel-border);
+  border-bottom: 1px solid var(--ui-border-soft);
 }
 
 .filter-btn {
-  padding: 4px 12px;
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-xl);
-  background: var(--btn-bg);
-  color: var(--text-secondary);
-  font-size: 11px;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.filter-btn:hover {
-  background: var(--btn-bg-hover);
+  padding: 0 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
 }
 
 .filter-btn.active {
-  background: var(--accent-bg);
-  border-color: var(--accent);
-  color: var(--accent);
+  background: var(--ui-row-explicit);
+  border-color: var(--ui-primary);
+  color: var(--ui-primary);
 }
 
 .change-log-content {
@@ -181,15 +168,15 @@ defineExpose({ open, close });
   padding: 32px;
   text-align: center;
   font-size: 13px;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
 }
 
 .log-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--separator);
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--ui-border-soft);
 }
 
 .log-item:last-child {
@@ -197,13 +184,13 @@ defineExpose({ open, close });
 }
 
 .log-icon {
-  font-size: 18px;
   width: 32px;
   height: 32px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--btn-bg);
+  color: var(--ui-primary);
+  background: var(--ui-muted);
   border-radius: var(--radius-md);
   flex-shrink: 0;
 }
@@ -212,24 +199,24 @@ defineExpose({ open, close });
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
 .log-label {
-  font-size: 12px;
-  color: var(--text-primary);
+  font-size: 13px;
+  color: var(--ui-foreground);
 }
 
 .log-time {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 
 .log-type {
-  font-size: 10px;
-  color: var(--text-tertiary);
-  padding: 2px 6px;
-  background: var(--btn-bg);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
+  padding: 0 8px;
+  background: var(--ui-secondary);
   border-radius: var(--radius-sm);
 }
 </style>

@@ -46,49 +46,118 @@
          :style="{ left: bookmarkMenu.x + 'px', top: bookmarkMenu.y + 'px' }"
          data-testid="tl-bookmark-menu">
       <div class="tl-bookmark-menu-title">{{ bookmarkMenu.title }}</div>
-      <button data-testid="tl-bookmark-rename" @click="bookmarkAction('rename')">改名</button>
-      <button data-testid="tl-bookmark-date" @click="bookmarkAction('date')">改日期</button>
-      <button data-testid="tl-bookmark-delete" @click="bookmarkAction('delete')">删除</button>
+      <Button
+        variant="ghost"
+        size="xs"
+        data-testid="tl-bookmark-rename"
+        @click="bookmarkAction('rename')"
+      >改名</Button>
+      <Button
+        variant="ghost"
+        size="xs"
+        data-testid="tl-bookmark-date"
+        @click="bookmarkAction('date')"
+      >改日期</Button>
+      <Button
+        variant="ghost"
+        size="xs"
+        data-testid="tl-bookmark-delete"
+        @click="bookmarkAction('delete')"
+      >删除</Button>
     </div>
 
     <!-- 控制条 -->
     <div class="tl-controls">
-      <button :class="{ active: playing }" data-testid="tl-play"
-              :title="playing ? '暂停演变' : '播放演变（按剧本推进，约 1.3s/剧本）'"
-              @click="emit('update:playing', !playing)">
-        <Icon :name="playing ? 'pause' : 'play'" :size="13"/> {{ playing ? '暂停' : '播放演变' }}
-      </button>
-      <button data-testid="tl-prev" @click="stepEra(-1)"><Icon name="chevron-left" :size="13"/> 上一剧本</button>
-      <button data-testid="tl-next" @click="stepEra(1)">下一剧本 <Icon name="chevron-right" :size="13"/></button>
+      <Button
+        :class="{ active: playing }"
+        :variant="playing ? 'default' : 'outline'"
+        size="xs"
+        data-testid="tl-play"
+        :title="playing ? '暂停演变' : '播放演变（按剧本推进，约 1.3s/剧本）'"
+        @click="emit('update:playing', !playing)"
+      >
+        <Icon :name="playing ? 'pause' : 'play'" :size="13" />
+        <span>{{ playing ? '暂停' : '播放演变' }}</span>
+      </Button>
+      <Button variant="outline" size="xs" data-testid="tl-prev" @click="stepEra(-1)">
+        <Icon name="chevron-left" :size="13" />
+        <span>上一剧本</span>
+      </Button>
+      <Button variant="outline" size="xs" data-testid="tl-next" @click="stepEra(1)">
+        <span>下一剧本</span>
+        <Icon name="chevron-right" :size="13" />
+      </Button>
 
       <span class="tl-spacer"></span>
 
-      <span class="tl-grp"><span class="tl-grp-label">轴向</span>
-        <button :class="{ active: axisMode === 'year' }" data-testid="tl-axis-year"
-                title="按真实年份线性排布（短时代会缩得很窄）"
-                @click="emit('update:axisMode', 'year')">按年比例</button>
-        <button :class="{ active: axisMode === 'equal' }" data-testid="tl-axis-equal"
-                title="每个剧本等宽（短时代也点得中）"
-                @click="emit('update:axisMode', 'equal')">等宽</button>
+      <span class="tl-grp">
+        <span class="tl-grp-label">轴向</span>
+        <Button
+          :class="{ active: axisMode === 'year' }"
+          :variant="axisMode === 'year' ? 'default' : 'outline'"
+          size="xs"
+          data-testid="tl-axis-year"
+          title="按真实年份线性排布（短时代会缩得很窄）"
+          @click="emit('update:axisMode', 'year')"
+        >按年比例</Button>
+        <Button
+          :class="{ active: axisMode === 'equal' }"
+          :variant="axisMode === 'equal' ? 'default' : 'outline'"
+          size="xs"
+          data-testid="tl-axis-equal"
+          title="每个剧本等宽（短时代也点得中）"
+          @click="emit('update:axisMode', 'equal')"
+        >等宽</Button>
       </span>
 
-      <span class="tl-grp"><span class="tl-grp-label">变化图层</span>
-        <button :class="{ active: diffMode === 'eu4' }" data-testid="tl-diff-eu4"
-                title="斜线占领：旧主底色 + 新主斜线（易主落定后出现）"
-                @click="emit('update:diffMode', 'eu4')">斜线占领</button>
-        <button :class="{ active: diffMode === 'outline' }" data-testid="tl-diff-outline"
-                title="只给谱系变化省加白描边"
-                @click="emit('update:diffMode', 'outline')">白描边</button>
-        <button :class="{ active: diffMode === 'off' }" data-testid="tl-diff-off"
-                @click="emit('update:diffMode', 'off')">关</button>
+      <span class="tl-grp">
+        <span class="tl-grp-label">变化图层</span>
+        <Button
+          :class="{ active: diffMode === 'eu4' }"
+          :variant="diffMode === 'eu4' ? 'default' : 'outline'"
+          size="xs"
+          data-testid="tl-diff-eu4"
+          title="斜线占领：旧主底色 + 新主斜线（易主落定后出现）"
+          @click="emit('update:diffMode', 'eu4')"
+        >斜线占领</Button>
+        <Button
+          :class="{ active: diffMode === 'outline' }"
+          :variant="diffMode === 'outline' ? 'default' : 'outline'"
+          size="xs"
+          data-testid="tl-diff-outline"
+          title="只给谱系变化省加白描边"
+          @click="emit('update:diffMode', 'outline')"
+        >白描边</Button>
+        <Button
+          :class="{ active: diffMode === 'off' }"
+          :variant="diffMode === 'off' ? 'default' : 'outline'"
+          size="xs"
+          data-testid="tl-diff-off"
+          @click="emit('update:diffMode', 'off')"
+        >关</Button>
       </span>
 
-      <button data-testid="tl-save-slice-point"
-              title="把当前日期存为一个命名的切片点（切片导出会默认带上它；月日精度）"
-              @click="emit('save-slice-point')"><Icon name="bookmark" :size="13"/> 存为切片点</button>
+      <Button
+        variant="secondary"
+        size="xs"
+        data-testid="tl-save-slice-point"
+        title="把当前日期存为一个命名的切片点（切片导出会默认带上它；月日精度）"
+        @click="emit('save-slice-point')"
+      >
+        <Icon name="bookmark" :size="13" />
+        <span>存为切片点</span>
+      </Button>
 
-      <button data-testid="tl-lineage" title="势力谱系管理（可视化纠正 successorOf / 显式易主日期）"
-              @click="emit('open-lineage')"><Icon name="git-branch" :size="13"/> 谱系</button>
+      <Button
+        variant="outline"
+        size="xs"
+        data-testid="tl-lineage"
+        title="势力谱系管理（可视化纠正 successorOf / 显式易主日期）"
+        @click="emit('open-lineage')"
+      >
+        <Icon name="git-branch" :size="13" />
+        <span>谱系</span>
+      </Button>
     </div>
   </div>
 </template>
@@ -98,6 +167,7 @@
 // 纯展示组件：所有状态由父级（ScenarioMap）持有，通过多个 v-model 同步。
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue';
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { yearToU, uToYear, eraIndexOfYear, axisTicks, dateToYearValue } from '../utils/scenarioTimeline';
 import { formatDate } from '../utils/scenarioDates';
 
@@ -227,7 +297,8 @@ async function fitLabels() {
     b.classList.remove('is-tiny');
     const l = b.querySelector('.tl-l');
     const badge = b.querySelector('.tl-badge');
-    return (l ? l.scrollWidth : 0) + (badge ? 20 : 0) + 12;
+    // 左右 padding 各 8px，与 .tl-block 的 padding: 0 8px 对齐；12px 徽标按 24px 预留
+    return (l ? l.scrollWidth : 0) + (badge ? 24 : 0) + 16;
   });
   // 第二趟：按宽度判定
   const flags = {};
@@ -377,9 +448,11 @@ defineExpose({ fitLabels, eraIndexOfYear });
 
 <style scoped>
 .scenario-timeline-root {
-  background: #172033;
-  border-top: 1px solid #334155;
   flex: none;
+  background: var(--ui-card);
+  border-top: 1px solid var(--ui-border);
+  color: var(--ui-foreground);
+  font-family: var(--ui-font-sans);
 }
 
 .tl-railwrap {
@@ -394,9 +467,9 @@ defineExpose({ fitLabels, eraIndexOfYear });
 .tl-rail {
   position: absolute;
   inset: 16px 0 0 0;
-  background: #1e293b;
-  border: 1px solid #334155;
-  border-radius: 5px;
+  background: var(--ui-field);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-sm);
 }
 
 .tl-block {
@@ -406,38 +479,41 @@ defineExpose({ fitLabels, eraIndexOfYear });
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 0 6px;
+  padding: 0 8px;
   overflow: hidden;
-  border-right: 1px solid #334155;
+  border-right: 1px solid var(--ui-border-soft);
   cursor: pointer;
 }
 .tl-block:last-child { border-right: none; }
+.tl-block:not(.is-gap):not(.is-on):hover { background: var(--ui-row-hover); }
+.tl-block:focus-visible { outline: 2px solid var(--ui-ring); outline-offset: 1px; }
 .tl-block .tl-l {
-  font-size: 11px;
-  color: #e2e8f0;
+  font-size: 13px;
+  color: var(--ui-foreground);
   white-space: nowrap;
   line-height: 1.25;
 }
 .tl-block .tl-y {
-  font-size: 9px;
-  color: #64748b;
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   white-space: nowrap;
+  line-height: 1.25;
 }
-.tl-block.is-past .tl-l { color: #94a3b8; }
+.tl-block.is-past .tl-l { color: var(--ui-muted-foreground); }
 .tl-block.is-on {
-  background: rgba(124, 58, 237, 0.22);
-  box-shadow: inset 0 0 0 1px #7c3aed;
+  background: var(--ui-row-explicit);
+  box-shadow: inset 0 0 0 1px var(--ui-primary);
 }
 .tl-badge {
   position: absolute;
-  right: 3px;
-  top: 3px;
-  font-size: 8px;
-  background: rgba(124, 58, 237, 0.85);
-  color: #fff;
-  border-radius: 7px;
+  right: 4px;
+  top: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  background: var(--ui-primary);
+  color: var(--ui-primary-foreground);
+  border-radius: 999px;
   padding: 0 4px;
-  line-height: 12px;
 }
 /* 极窄块（真朝 6 年 ≈ 1.6px）放不下标签 → 收成小圆点，信息交给 title 悬停 */
 .tl-block.is-tiny { padding: 0; }
@@ -451,28 +527,28 @@ defineExpose({ fitLabels, eraIndexOfYear });
   top: 50%;
   width: 4px;
   height: 4px;
-  margin: -2px 0 0 -2px;
   border-radius: 50%;
-  background: #64748b;
+  background: var(--ui-muted-foreground);
+  transform: translate(-50%, -50%);
 }
 .tl-block.is-tiny.is-on::after {
-  background: #a78bfa;
+  background: var(--ui-primary);
   width: 6px;
   height: 6px;
-  margin: -3px 0 0 -3px;
 }
 .tl-block.is-gap {
-  background: repeating-linear-gradient(45deg, rgba(148, 163, 184, 0.10) 0 4px, transparent 4px 9px);
+  background: repeating-linear-gradient(45deg, var(--ui-border-soft) 0 4px, transparent 4px 8px);
   cursor: default;
 }
-.tl-block.is-gap .tl-l { color: #64748b; font-size: 10px; }
+.tl-block.is-gap .tl-l { color: var(--ui-muted-foreground); font-size: 12px; }
 
 .tl-tick {
   position: absolute;
-  top: -15px;
+  top: -16px;
   transform: translateX(-50%);
-  font-size: 9px;
-  color: #64748b;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ui-muted-foreground);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
@@ -481,24 +557,28 @@ defineExpose({ fitLabels, eraIndexOfYear });
   top: 0;
   bottom: 0;
   width: 1px;
-  background: rgba(148, 163, 184, 0.15);
+  background: var(--ui-border-soft);
 }
 
-/* 切片点书签：轨道上的小菱形。金色 = 用户自己标的时间点，与紫色的时代块区分开 */
+/* 切片点书签：轨道上的小菱形。金色 = 用户自己标的时间点，与时代块区分开 */
 .tl-bookmark {
   position: absolute;
-  top: -3px;
+  top: -4px;
   width: 7px;
   height: 7px;
-  margin-left: -3.5px;
-  background: #fbbf24;
-  border: 1px solid #0f172a;
-  transform: rotate(45deg);
+  background: var(--ui-warning);
+  border: 1px solid var(--ui-background);
+  transform: translateX(-50%) rotate(45deg);
   pointer-events: auto;
   cursor: pointer;
   z-index: 3;
 }
-.tl-bookmark.is-on { background: #fde68a; box-shadow: 0 0 5px rgba(251, 191, 36, 0.9); }
+.tl-bookmark:focus-visible { outline: 2px solid var(--ui-ring); outline-offset: 2px; }
+.tl-bookmark.is-on {
+  background: var(--ui-primary);
+  box-shadow: var(--shadow-sm);
+  transform: translateX(-50%) rotate(45deg) scale(1.4);
+}
 .tl-bookmark::after {
   content: "";
   position: absolute;
@@ -516,90 +596,69 @@ defineExpose({ fitLabels, eraIndexOfYear });
   z-index: 41;
   min-width: 170px;
   padding: 4px;
-  background: #1e293b;
-  border: 1px solid #475569;
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  color: var(--ui-popover-foreground);
+  background: var(--ui-popover);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
 }
 .tl-bookmark-menu-title {
-  padding: 6px 8px 5px;
-  font-size: 11px;
-  color: #94a3b8;
-  border-bottom: 1px solid #334155;
-  margin-bottom: 3px;
+  padding: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ui-muted-foreground);
+  border-bottom: 1px solid var(--ui-border-soft);
+  margin-bottom: 4px;
   max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .tl-bookmark-menu button {
-  display: block;
+  display: flex;
   width: 100%;
   min-height: 28px;
-  padding: 6px 10px;
-  text-align: left;
-  background: transparent;
-  border: 0;
-  border-radius: 5px;
-  color: #e2e8f0;
-  font-size: 12px;
-  cursor: pointer;
-}
-.tl-bookmark-menu button:hover {
-  background: #334155;
+  justify-content: flex-start;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  line-height: 1.4;
 }
 .tl-bookmark-menu button[data-testid="tl-bookmark-delete"] {
-  color: #fca5a5;
+  color: var(--ui-destructive);
 }
 
 .tl-playhead {
   position: absolute;
   top: 8px;
-  bottom: -2px;
+  bottom: -4px;
   width: 2px;
-  background: #a78bfa;
+  background: var(--ui-primary);
   transform: translateX(-1px);
   pointer-events: none;
 }
 .tl-playhead::after {
   content: "";
   position: absolute;
-  left: -5px;
-  top: -9px;
+  left: 50%;
+  top: -8px;
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: #a78bfa;
-  border: 2px solid #0f172a;
+  background: var(--ui-primary);
+  border: 2px solid var(--ui-background);
+  transform: translateX(-50%);
 }
 
 .tl-controls {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 12px 10px;
+  gap: 8px;
+  padding: 8px 12px 12px;
   flex-wrap: wrap;
 }
-.tl-controls button {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  background: #1e293b;
-  border: 1px solid #475569;
-  color: #cbd5e1;
-  border-radius: 6px;
-  padding: 4px 9px;
-  font-size: 11px;
-  cursor: pointer;
-  font-family: inherit;
-}
-.tl-controls button:hover { background: #334155; }
-.tl-controls button.active {
-  background: rgba(124, 58, 237, 0.9);
-  border-color: #7c3aed;
-  color: #fff;
-}
+.tl-controls .active { font-weight: 600; }
 .tl-spacer { flex: 1; }
 .tl-grp { display: inline-flex; align-items: center; gap: 4px; }
-.tl-grp-label { font-size: 10px; color: #64748b; }
+.tl-grp-label { font-size: 12px; color: var(--ui-muted-foreground); }
 </style>

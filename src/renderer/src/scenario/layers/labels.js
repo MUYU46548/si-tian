@@ -907,7 +907,9 @@ export function createLabelLayers() {
     const detail = view.labelDetail();
     const caps = detailCaps(detail);
     // 2026-12-25（用户：首都到省名缩放挡位再显示，防止混乱）：城镇/首都名按档位判定收在 burgCapFor
-    const burgCaps = burgCapFor(detail, view.polityLabelTier);
+    // 2026-12-27：传 `tier`（含排障口 __SITIAN_LABEL_TIER_OVERRIDE__ 钉住的档位）而不是
+    // `view.polityLabelTier` —— 否则 override 钉住了省名/势力名，却钉不住城镇/首都名（test_159 红）。
+    const burgCaps = burgCapFor(detail, tier);
     const fontScale = view.labelScale();
     const toScreen = (x, y) => ({ x: view.cameraX + x * scale, y: view.cameraY + y * scale });
     const tl0 = view.screenToWorld(0, 0);

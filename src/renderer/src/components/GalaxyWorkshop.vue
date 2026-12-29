@@ -10,29 +10,31 @@
   <div class="gworkshop" data-testid="galaxy-workshop-page">
     <header class="gw-header">
       <div class="gw-header-left">
-        <button type="button" class="gw-back" data-testid="gworkshop-back" @click="$emit('close')">
+        <Button variant="ghost" size="xs" class="gw-back" data-testid="gworkshop-back" @click="$emit('close')">
           <Icon name="chevron-left" :size="14" /> 返回星图
-        </button>
+        </Button>
         <h2 class="gw-title">星图工坊</h2>
         <span class="gw-sub" v-if="world">{{ world.name }}</span>
       </div>
       <div class="gw-header-actions">
         <span v-if="readOnly" class="gw-ro" data-testid="gworkshop-readonly">{{ readOnlyReason || '只读：打开或新建项目后才能写入' }}</span>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="xs"
           class="gw-btn"
           data-testid="gworkshop-reroll"
           title="换一个种子，其它参数不变（只重画内存预览）"
           @click="rollSeed"
-        ><Icon name="refresh-cw" :size="14" /> 换一批</button>
-        <button
-          type="button"
+        ><Icon name="refresh-cw" :size="14" /> 换一批</Button>
+        <Button
+          variant="default"
+          size="xs"
           class="gw-btn gw-btn-primary"
           data-testid="gworkshop-apply"
           :disabled="applyBusy || readOnly || !preview"
           :title="applyTitle"
           @click="applyCandidate"
-        >{{ applyLabel }}</button>
+        >{{ applyLabel }}</Button>
       </div>
     </header>
 
@@ -41,10 +43,11 @@
         <section class="gw-section">
           <div class="gw-section-title">预设</div>
           <div class="gw-presets" role="group" aria-label="预设">
-            <button
+            <Button
               v-for="p in PRESETS"
               :key="p.key"
-              type="button"
+              variant="ghost"
+              size="xs"
               class="gw-preset"
               :class="{ active: activePreset === p.key }"
               :data-testid="'gw-preset-' + p.key"
@@ -53,7 +56,7 @@
             >
               <b>{{ p.key }} · {{ p.name }}</b>
               <em>{{ p.hint }}</em>
-            </button>
+            </Button>
           </div>
         </section>
 
@@ -164,6 +167,7 @@
 <script setup>
 import { ref, reactive, shallowRef, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { useGeodataStore } from '../store/geodata';
 import { generateGalaxy, presetParams, toSiTianEntities } from '../galaxy/generator';
 import {
@@ -491,27 +495,16 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+/* 2026-12-28：按 showroom 样板房（GeneratorBlock）套 UI 基座 —— 自建 --gw-* 色板退役，
+   颜色 / 圆角走 tailwind.css 的 --ui-* / --radius-*；字号收到 12 / 13 / 15 / 20 四档 */
 .gworkshop {
-  --gw-bg: #070b16;
-  --gw-panel: #0a1122;
-  --gw-line: rgba(116, 148, 210, 0.18);
-  --gw-line-strong: rgba(126, 160, 230, 0.38);
-  --gw-text: #e6eefb;
-  --gw-muted: #8fa0bd;
-  --gw-input-bg: rgba(18, 28, 50, 0.85);
-  --gw-input-line: rgba(126, 160, 230, 0.28);
-  --gw-accent: #8ec5ff;
-  --gw-accent-bg: rgba(88, 166, 255, 0.16);
-  --gw-primary-bg: #3d8bfd;
-  --gw-primary-text: #ffffff;
-  --gw-radius: 8px;
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
   height: 100%;
-  background: var(--gw-bg);
-  color: var(--gw-text);
+  background: var(--ui-background);
+  color: var(--ui-foreground);
   font-size: 13px;
 }
 
@@ -524,8 +517,8 @@ onUnmounted(() => {
   justify-content: space-between;
   gap: 12px;
   padding: 0 16px;
-  border-bottom: 1px solid var(--gw-line);
-  background: var(--gw-panel);
+  border-bottom: 1px solid var(--ui-border-soft);
+  background: var(--ui-card);
 }
 .gw-header-left {
   display: flex;
@@ -540,29 +533,28 @@ onUnmounted(() => {
   height: 28px;
   padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: var(--gw-radius);
+  border-radius: var(--radius-md);
   background: none;
-  color: var(--gw-muted);
+  color: var(--ui-muted-foreground);
   font-size: 13px;
   font-family: inherit;
   cursor: pointer;
 }
-.gw-back:hover { color: var(--gw-text); background: var(--gw-accent-bg); }
-.gw-back:focus-visible,
-.gw-btn:focus-visible,
-.gw-input:focus-visible,
-.gw-preset:focus-visible { outline: 2px solid var(--gw-accent); outline-offset: 1px; }
+.gw-back:hover { color: var(--ui-foreground); background: var(--ui-row-explicit); }
+.gw-input:focus-visible { outline: 2px solid var(--ui-ring); outline-offset: 1px; }
 .gw-title {
   margin: 0;
-  font-size: 17px;
+  font-family: var(--ui-font-serif);
+  font-size: 20px;
   font-weight: 600;
+  line-height: 1.25;
   letter-spacing: 0.02em;
-  color: var(--gw-text);
+  color: var(--ui-foreground);
   white-space: nowrap;
 }
 .gw-sub {
   font-size: 12px;
-  color: var(--gw-muted);
+  color: var(--ui-muted-foreground);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -575,7 +567,7 @@ onUnmounted(() => {
 .gw-ro {
   max-width: 280px;
   font-size: 12px;
-  color: var(--gw-muted);
+  color: var(--ui-muted-foreground);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -586,24 +578,24 @@ onUnmounted(() => {
   gap: 5px;
   height: 30px;
   padding: 0 14px;
-  border: 1px solid var(--gw-line-strong);
-  border-radius: var(--gw-radius);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
   background: transparent;
-  color: var(--gw-text);
+  color: var(--ui-foreground);
   font-size: 13px;
   font-family: inherit;
   cursor: pointer;
   white-space: nowrap;
 }
-.gw-btn:hover:not(:disabled) { background: var(--gw-accent-bg); border-color: var(--gw-accent); }
+.gw-btn:hover:not(:disabled) { background: var(--ui-row-explicit); border-color: var(--ui-primary); }
 .gw-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .gw-btn-primary {
-  background: var(--gw-primary-bg);
+  background: var(--ui-primary);
   border-color: transparent;
-  color: var(--gw-primary-text);
+  color: var(--ui-primary-foreground);
   font-weight: 600;
 }
-.gw-btn-primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--gw-primary-bg); }
+.gw-btn-primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--ui-primary); }
 
 .gw-body {
   flex: 1;
@@ -615,20 +607,20 @@ onUnmounted(() => {
   width: 304px;
   overflow-y: auto;
   padding: 8px 16px 8px;
-  border-right: 1px solid var(--gw-line);
-  background: var(--gw-panel);
+  border-right: 1px solid var(--ui-border-soft);
+  background: var(--ui-card);
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
-.gw-section { padding: 4px 0 6px; border-bottom: 1px solid var(--gw-line); }
+.gw-section { padding: 4px 0 6px; border-bottom: 1px solid var(--ui-border-soft); }
 .gw-section:last-of-type { border-bottom: 0; }
 .gw-section-title {
   margin-bottom: 6px;
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  color: var(--gw-muted);
+  letter-spacing: 0.02em;
+  color: var(--ui-foreground);
 }
 .gw-presets { display: flex; gap: 6px; }
 .gw-preset {
@@ -640,18 +632,18 @@ onUnmounted(() => {
   gap: 2px;
   min-height: 40px;
   padding: 5px 8px;
-  border: 1px solid var(--gw-line);
-  border-radius: var(--gw-radius);
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--radius-md);
   background: transparent;
-  color: var(--gw-text);
+  color: var(--ui-foreground);
   font-family: inherit;
   cursor: pointer;
   text-align: left;
 }
 .gw-preset b { font-size: 13px; font-weight: 600; white-space: nowrap; }
-.gw-preset em { font-style: normal; font-size: 12px; color: var(--gw-muted); white-space: nowrap; }
-.gw-preset:hover { border-color: var(--gw-line-strong); }
-.gw-preset.active { border-color: var(--gw-accent); background: var(--gw-accent-bg); }
+.gw-preset em { font-style: normal; font-size: 12px; color: var(--ui-muted-foreground); white-space: nowrap; }
+.gw-preset:hover { border-color: var(--ui-primary); }
+.gw-preset.active { border-color: var(--ui-primary); background: var(--ui-row-explicit); }
 .gw-row {
   display: flex;
   align-items: center;
@@ -661,7 +653,7 @@ onUnmounted(() => {
 .gw-row > span {
   flex: 0 0 64px;
   font-size: 13px;
-  color: var(--gw-muted);
+  color: var(--ui-muted-foreground);
 }
 .gw-input {
   flex: 1;
@@ -670,20 +662,20 @@ onUnmounted(() => {
   padding: 0 8px;
   font-size: 13px;
   font-family: inherit;
-  color: var(--gw-text);
-  background: var(--gw-input-bg);
-  border: 1px solid var(--gw-input-line);
-  border-radius: var(--gw-radius);
+  color: var(--ui-foreground);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
+  border-radius: var(--radius-md);
   outline: none;
 }
 select.gw-input { padding: 0 4px; }
-.gw-input:hover { border-color: var(--gw-line-strong); }
-.gw-input:focus { border-color: var(--gw-accent); }
+.gw-input:hover { border-color: var(--ui-primary); }
+.gw-input:focus { border-color: var(--ui-primary); }
 .gw-hint {
   margin: 2px 0 0;
   font-size: 12px;
   line-height: 1.45;
-  color: var(--gw-muted);
+  color: var(--ui-muted-foreground);
 }
 .gw-radio {
   display: flex;
@@ -694,20 +686,20 @@ select.gw-input { padding: 0 4px; }
   line-height: 1.45;
   cursor: pointer;
 }
-.gw-radio input { margin-top: 3px; accent-color: var(--gw-accent); }
+.gw-radio input { margin-top: 3px; accent-color: var(--ui-primary); }
 .gw-radio span { display: flex; flex-direction: column; }
-.gw-radio em { font-style: normal; font-size: 12px; color: var(--gw-muted); }
+.gw-radio em { font-style: normal; font-size: 12px; color: var(--ui-muted-foreground); }
 .gw-foot {
   margin: 6px 0 0;
   font-size: 12px;
   line-height: 1.55;
-  color: var(--gw-muted);
+  color: var(--ui-muted-foreground);
 }
 .gw-apply-msg {
   margin: 6px 0 0;
   font-size: 12px;
   line-height: 1.45;
-  color: #f0c6c6;
+  color: var(--ui-destructive);
 }
 
 .gw-stage {
@@ -730,10 +722,10 @@ select.gw-input { padding: 0 4px; }
   flex: 1;
   min-height: 0;
   position: relative;
-  border: 1px solid var(--gw-line);
-  border-radius: var(--gw-radius);
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--radius-md);
   overflow: hidden;
-  background: #02030a;
+  background: var(--ui-field);
 }
 .gw-preview canvas { display: block; width: 100%; height: 100%; }
 .gw-preview-error {
@@ -746,40 +738,40 @@ select.gw-input { padding: 0 4px; }
   gap: 6px;
   padding: 16px;
   text-align: center;
-  color: #f0c6c6;
+  color: var(--ui-destructive);
   font-size: 13px;
-  background: rgba(7, 11, 22, 0.86);
+  background: color-mix(in srgb, var(--ui-background) 88%, transparent);
 }
-.gw-preview-error b { font-size: 17px; }
+.gw-preview-error b { font-size: 15px; }
 .gw-caption {
   display: flex;
   justify-content: space-between;
   gap: 12px;
   font-size: 12px;
-  color: var(--gw-muted);
+  color: var(--ui-muted-foreground);
 }
 .gw-metrics {
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
-  border: 1px solid var(--gw-line);
-  border-radius: var(--gw-radius);
-  background: var(--gw-panel);
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--radius-md);
+  background: var(--ui-card);
 }
 .gw-metric {
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: 8px 10px;
-  border-left: 1px solid var(--gw-line);
+  border-left: 1px solid var(--ui-border-soft);
   min-width: 0;
 }
 .gw-metric:first-child { border-left: 0; }
-.gw-metric-label { font-size: 12px; color: var(--gw-muted); white-space: nowrap; }
+.gw-metric-label { font-size: 12px; color: var(--ui-muted-foreground); white-space: nowrap; }
 .gw-metric-value {
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: var(--gw-text);
+  color: var(--ui-foreground);
 }
 
 </style>

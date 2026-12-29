@@ -39,14 +39,14 @@
             <option value="high">高视 45°/60°</option>
           </select>
         </label>
-        <button class="ex-btn" @click="exportAxo" :disabled="!ready || axoBusy || emptyBuilding"
+        <Button variant="ghost" size="xs" class="ex-btn" @click="exportAxo" :disabled="!ready || axoBusy || emptyBuilding"
                 data-testid="exterior-axo-export"
                 :title="emptyBuilding ? '这栋楼还没有墙，没有可出的图' : '把当前屋顶/楼层渲成一张轴测插图（3600×2400），带墨线、比例人与树、底部图注，存成 PNG'">
           {{ axoBusy ? '出图中…' : '轴测出图' }}
-        </button>
+        </Button>
         <span v-if="axoMsg" class="ex-axo-msg" :class="{ err: axoMsgErr }" data-testid="exterior-axo-msg">{{ axoMsg }}</span>
-        <button class="ex-btn" @click="resetView" :disabled="!ready" title="回到初始机位">复位视角</button>
-        <button class="ex-btn primary" @click="$emit('close')" title="回到平面图">关闭</button>
+        <Button variant="ghost" size="xs" class="ex-btn" @click="resetView" :disabled="!ready" title="回到初始机位">复位视角</Button>
+        <Button variant="ghost" size="xs" class="ex-btn primary" @click="$emit('close')" title="回到平面图">关闭</Button>
       </div>
     </div>
 
@@ -81,6 +81,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { buildBuildingShell, ROOF_DEFAULTS, SHELL_COLORS } from '../interior/buildShell';
 // 轴测插图：取景（纯函数、可单测）与离屏渲染分开，后者只在这里用（three 已是动态 import）
 import { axoFrame, axoCanvas, AXO_PRESETS } from '../interior/axonometric';
@@ -690,15 +691,15 @@ defineExpose({
   z-index: 60;
   display: flex;
   flex-direction: column;
-  background: #f4f5f7;
+  background: var(--ui-background);
 }
 .ex-top {
   display: flex;
   align-items: center;
   gap: 14px;
   padding: 8px 12px;
-  border-bottom: 1px solid #dfe3e8;
-  background: #fff;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-card);
   flex-wrap: wrap;
 }
 .ex-title {
@@ -707,11 +708,11 @@ defineExpose({
   gap: 6px;
   font-size: 13px;
   font-weight: 600;
-  color: #2b3138;
+  color: var(--ui-foreground);
 }
 .ex-stats {
   font-size: 12px;
-  color: #6b7280;
+  color: var(--ui-muted-foreground);
 }
 .ex-actions {
   margin-left: auto;
@@ -724,46 +725,48 @@ defineExpose({
   align-items: center;
   gap: 4px;
   font-size: 12px;
-  color: #4b5563;
+  color: var(--ui-muted-foreground);
 }
 .ex-roof select {
-  height: 24px;
+  height: 28px;
   font-size: 12px;
-  color: #2b3138;
-  background: #fff;
-  border: 1px solid #d5dae1;
-  border-radius: 4px;
+  color: var(--ui-foreground);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
+  border-radius: var(--radius-sm);
   padding: 0 4px;
 }
 /* 吊顶开关（A15）：和下拉同一行，方框靠得近一点，别看着像另一个控件组 */
 .ex-check {
   cursor: pointer;
   user-select: none;
+  min-height: 28px;
 }
 .ex-check input {
-  width: 13px;
-  height: 13px;
+  width: 16px;
+  height: 16px;
   margin: 0;
-  accent-color: #4b7ea8;
+  accent-color: var(--ui-primary);
 }
 .ex-check input:disabled + span {
   opacity: 0.55;
 }
 .ex-btn {
-  height: 24px;
+  min-height: 28px;
+  height: 28px;
   padding: 0 10px;
   font-size: 12px;
-  color: #2b3138;
-  background: #fff;
-  border: 1px solid #d5dae1;
-  border-radius: 4px;
+  color: var(--ui-foreground);
+  background: var(--ui-secondary);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-sm);
   cursor: pointer;
   min-width: 64px;
 }
-.ex-btn:hover:not(:disabled) { background: #f1f3f6; }
+.ex-btn:hover:not(:disabled) { background: var(--ui-accent); }
 .ex-btn:disabled { opacity: 0.5; cursor: default; }
-.ex-btn.primary { background: #3b6ea5; border-color: #3b6ea5; color: #fff; }
-.ex-btn.primary:hover { background: #345f8d; }
+.ex-btn.primary { background: var(--ui-primary); border-color: var(--ui-primary); color: var(--ui-primary-foreground); }
+.ex-btn.primary:hover { background: color-mix(in srgb, var(--ui-primary) 86%, var(--ui-foreground)); }
 .ex-host {
   position: relative;
   flex: 1;
@@ -781,10 +784,10 @@ defineExpose({
   top: 50%;
   transform: translate(-50%, -50%);
   font-size: 13px;
-  color: #4b5563;
-  background: rgba(255, 255, 255, 0.86);
+  color: var(--ui-muted-foreground);
+  background: color-mix(in srgb, var(--ui-card) 86%, transparent);
   padding: 10px 16px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 .ex-fallback {
   position: absolute;
@@ -797,34 +800,34 @@ defineExpose({
   align-items: center;
   gap: 8px;
   text-align: center;
-  color: #8a4b2a;
-  background: #fff8f2;
-  border: 1px solid #f0dcc8;
-  border-radius: 8px;
+  color: var(--ui-warning);
+  background: color-mix(in srgb, var(--ui-warning) 10%, var(--ui-card));
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
   padding: 18px 22px;
   font-size: 13px;
   line-height: 1.6;
 }
 .ex-fallback p { margin: 0; }
-.ex-fallback-sub { color: #7c6a5c; font-size: 12px; }
+.ex-fallback-sub { color: var(--ui-muted-foreground); font-size: 12px; }
 .ex-axo-msg {
-  font-size: 11px;
-  color: #9fb0c0;
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ex-axo-msg.err { color: #e0705f; }
+.ex-axo-msg.err { color: var(--ui-destructive); }
 
 .ex-hint {
   position: absolute;
   left: 12px;
   bottom: 10px;
-  font-size: 11px;
-  color: #6b7280;
-  background: rgba(255, 255, 255, 0.8);
-  border-radius: 4px;
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
+  background: color-mix(in srgb, var(--ui-card) 82%, transparent);
+  border-radius: var(--radius-sm);
   padding: 3px 8px;
 }
 .ex-empty {
@@ -833,10 +836,10 @@ defineExpose({
   top: 50%;
   transform: translate(-50%, -50%);
   font-size: 13px;
-  color: #4b5563;
-  background: #fff;
-  border: 1px solid #e3e7ec;
-  border-radius: 8px;
+  color: var(--ui-muted-foreground);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
   padding: 16px 20px;
   max-width: 380px;
   text-align: center;

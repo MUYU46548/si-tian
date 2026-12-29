@@ -6,10 +6,10 @@
           <BrandMark class="logo-icon" :size="34" />
           <div class="logo-info">
             <h2>司天</h2>
-            <span class="version" :title="'点击复制版本号'" style="cursor: pointer;" @click="copyVersion"><template v-if="copiedVersion"><Icon name="check" :size="12"/> 已复制</template><template v-else>v{{ appVersion }}</template></span>
+            <Button variant="link" size="xs" class="version" :title="'点击复制版本号'" @click="copyVersion"><template v-if="copiedVersion"><Icon name="check" :size="12"/> 已复制</template><template v-else>v{{ appVersion }}</template></Button>
           </div>
         </div>
-        <button class="close-btn" @click="close">×</button>
+        <Button variant="ghost" size="icon-sm" class="close-btn" title="关闭" @click="close">×</Button>
       </div>
 
       <div class="about-content">
@@ -196,8 +196,8 @@
         <span class="copyright">© 2026 暮雨 · 司天</span>
         <span class="license">MIT License</span>
         <div class="footer-actions">
-          <button class="update-btn" @click="checkForUpdates">检查更新</button>
-          <button class="uninstall-btn" @click="confirmUninstall">卸载司天</button>
+          <Button variant="outline" size="xs" class="update-btn" @click="checkForUpdates">检查更新</Button>
+          <Button variant="outline" size="xs" class="uninstall-btn" @click="confirmUninstall">卸载司天</Button>
         </div>
       </div>
 
@@ -208,10 +208,10 @@
           <p>将打开系统卸载程序移除司天及其安装项。你的 Obsidian 知识库与笔记<strong>不会被删除</strong>。</p>
           <p class="uninstall-hint" v-if="uninstallHint">{{ uninstallHint }}</p>
           <div class="uninstall-modal-actions">
-            <button class="btn-cancel" @click="showUninstallConfirm = false">取消</button>
-            <button class="btn-danger" @click="doUninstall" :disabled="uninstalling">
+            <Button variant="outline" size="xs" class="btn-cancel" @click="showUninstallConfirm = false">取消</Button>
+            <Button variant="destructive" size="xs" class="btn-danger" @click="doUninstall" :disabled="uninstalling">
               {{ uninstalling ? '正在打开卸载程序…' : '确认卸载' }}
-            </button>
+            </Button>
           </div>
         </div>
       </div>
@@ -389,20 +389,20 @@ defineExpose({ open, close });
 .disclaimer-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 10px;
+  gap: 12px;
+  margin-top: 12px;
   flex-wrap: wrap;
 }
 
 .disclaimer-state {
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 
 .about-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--ui-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -413,9 +413,10 @@ defineExpose({ open, close });
 .about-panel {
   width: 560px;
   max-height: 80vh;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-xl);
+  background: var(--ui-card);
+  color: var(--ui-card-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
@@ -427,34 +428,42 @@ defineExpose({ open, close });
   justify-content: space-between;
   align-items: center;
   padding: 20px 24px;
-  border-bottom: 1px solid var(--panel-border);
-  background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+  border-bottom: 1px solid var(--ui-border-soft);
+  background: var(--ui-secondary);
 }
 
 .about-logo {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 16px;
 }
 
 .logo-icon {
-  color: #e8c66a;   /* 品牌强调色：与 splash 的金色光晕一致 */
+  color: var(--ui-primary);   /* 品牌强调色：与 splash 的金色光晕一致 */
 }
 
 .logo-info h2 {
   font-size: 20px;
+  font-family: var(--ui-font-serif);
   font-weight: 700;
-  color: #f0f6fc;
+  color: var(--ui-foreground);
   margin: 0;
   line-height: 1.2;
 }
 
 .version {
-  font-size: 12px;
-  color: #58a6ff;
-  background: rgba(88, 166, 255, 0.15);
-  padding: 2px 8px;
+  height: 28px;
+  padding: 0 8px;
   border-radius: var(--radius-lg);
+  background: var(--ui-row-explicit);
+  color: var(--ui-primary);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.version:hover {
+  text-decoration: none;
+  opacity: 0.85;
 }
 
 .about-content {
@@ -472,18 +481,19 @@ defineExpose({ open, close });
 }
 
 .about-section h3 {
-  font-size: 14px;
+  font-size: 15px;
+  font-family: var(--ui-font-serif);
   font-weight: 600;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   margin: 0 0 12px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--separator);
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--ui-border-soft);
 }
 
 .description {
   font-size: 13px;
   line-height: 1.6;
-  color: var(--text-tertiary);
+  color: var(--ui-foreground);
   margin: 0;
 }
 
@@ -498,25 +508,25 @@ defineExpose({ open, close });
 .guide-entry {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 0 0 10px;
+  gap: 12px;
+  margin: 0 0 12px;
 }
 .guide-entry-hint {
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 .guide-list code {
-  font-size: 11px;
-  padding: 1px 4px;
-  border-radius: 3px;
-  background: rgba(127, 127, 127, 0.16);
+  font-size: 12px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: var(--ui-secondary);
+  color: var(--ui-foreground);
 }
 
 .guide-list li {
-  font-size: 12px;
-  color: var(--text-secondary);
-  padding: 6px 0;
-  padding-left: 16px;
+  font-size: 13px;
+  color: var(--ui-foreground);
+  padding: 4px 0 4px 16px;
   position: relative;
 }
 
@@ -524,11 +534,12 @@ defineExpose({ open, close });
   content: '•';
   position: absolute;
   left: 0;
-  color: var(--accent);
+  color: var(--ui-primary);
 }
 
 .guide-list li b {
-  color: var(--text-primary);
+  color: var(--ui-foreground);
+  font-weight: 600;
 }
 
 .shortcuts-grid {
@@ -541,62 +552,63 @@ defineExpose({ open, close });
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
-  color: var(--text-secondary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 
 .shortcut-item kbd {
-  background: var(--btn-bg);
-  border: 1px solid var(--panel-border);
-  padding: 2px 6px;
-  border-radius: 3px;
+  background: var(--ui-field);
+  border: 1px solid var(--ui-border);
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
   font-family: 'SFMono-Regular', Consolas, monospace;
-  font-size: 10px;
-  color: var(--text-primary);
-  min-width: 20px;
+  font-size: 12px;
+  color: var(--ui-foreground);
+  min-width: 24px;
   text-align: center;
 }
 
 .shortcut-desc {
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
 }
 
 .edit-modes {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .mode-item {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 10px;
-  background: var(--btn-bg);
+  padding: 12px;
+  background: var(--ui-muted);
   border-radius: var(--radius-md);
-  border: 1px solid var(--panel-border);
+  border: 1px solid var(--ui-border-soft);
 }
 
 .mode-icon {
   font-size: 20px;
+  color: var(--ui-primary);
   flex-shrink: 0;
 }
 
 .mode-info {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
 .mode-name {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 
 .mode-desc {
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 
 .data-info {
@@ -610,94 +622,80 @@ defineExpose({ open, close });
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .data-label {
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
 }
 
 .data-path {
-  color: var(--accent);
+  color: var(--ui-primary);
   font-family: 'SFMono-Regular', Consolas, monospace;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .note {
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   line-height: 1.5;
-  padding: 10px;
-  background: var(--btn-bg);
+  padding: 12px;
+  background: var(--ui-muted);
   border-radius: var(--radius-md);
-  border-left: 3px solid var(--accent);
+  border-left: 3px solid var(--ui-primary);
   margin: 0;
 }
 
 .tech-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .tech-tag {
-  font-size: 11px;
-  padding: 4px 10px;
-  background: var(--accent-bg);
-  color: var(--accent);
-  border-radius: 14px;
+  font-size: 12px;
+  padding: 4px 12px;
+  background: var(--ui-secondary);
+  color: var(--ui-foreground);
+  border-radius: 999px;
 }
 
 .about-footer {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 14px 24px;
-  border-top: 1px solid var(--separator);
-  background: var(--panel-header-bg);
+  gap: 8px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--ui-border-soft);
+  background: var(--ui-muted);
 }
 
 .copyright {
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 
 .license {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   font-style: italic;
 }
 
-.update-btn {
-  font-size: 11px;
-  color: var(--accent);
-  background: transparent;
-  border: 1px solid var(--accent);
-  border-radius: 4px;
-  padding: 2px 8px;
-  cursor: pointer;
-  opacity: 0.8;
-  transition: opacity 0.2s;
+.footer-actions {
+  display: flex;
+  gap: 8px;
 }
 
-.update-btn:hover {
-  opacity: 1;
+.update-btn {
+  flex-shrink: 0;
+  color: var(--ui-primary);
+  border-color: var(--ui-primary);
 }
 
 .uninstall-btn {
-  font-size: 11px;
-  color: #f85149;
-  background: transparent;
-  border: 1px solid #f85149;
-  border-radius: 4px;
-  padding: 2px 8px;
-  cursor: pointer;
-  opacity: 0.8;
-  transition: opacity 0.2s;
-}
-
-.uninstall-btn:hover {
-  opacity: 1;
+  flex-shrink: 0;
+  color: var(--ui-destructive);
+  border-color: var(--ui-destructive);
 }
 
 /* 卸载确认模态 */
@@ -708,95 +706,53 @@ defineExpose({ open, close });
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--ui-overlay);
   backdrop-filter: blur(4px);
 }
 
 .uninstall-modal {
   width: 380px;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-xl);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   padding: 24px;
 }
 
 .uninstall-modal h3 {
-  font-size: 16px;
-  color: var(--text-primary);
+  font-size: 20px;
+  font-family: var(--ui-font-serif);
+  color: var(--ui-foreground);
   margin: 0 0 12px;
 }
 
 .uninstall-modal p {
-  font-size: 12px;
-  color: var(--text-secondary);
+  font-size: 13px;
+  color: var(--ui-foreground);
   line-height: 1.6;
-  margin: 0 0 10px;
+  margin: 0 0 12px;
 }
 
 .uninstall-modal strong {
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 
 .uninstall-hint {
-  color: #f85149 !important;
-  font-size: 11px !important;
+  color: var(--ui-destructive) !important;
+  font-size: 12px !important;
 }
 
 .uninstall-modal-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
   margin-top: 8px;
 }
 
-.btn-cancel {
-  padding: 7px 16px;
-  background: var(--btn-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-md);
-  color: var(--text-tertiary);
-  cursor: pointer;
-  font-size: 12px;
-}
-
-.btn-cancel:hover {
-  background: var(--btn-bg-hover);
-  color: var(--text-primary);
-}
-
-.btn-danger {
-  padding: 7px 16px;
-  background: #f85149;
-  border: 1px solid #f85149;
-  border-radius: var(--radius-md);
-  color: #fff;
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.btn-danger:hover:not(:disabled) {
-  background: #da3633;
-}
-
-.btn-danger:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
+.btn-cancel { flex-shrink: 0; }
+.btn-danger { flex-shrink: 0; }
 
 .close-btn {
-  background: var(--btn-bg);
-  border: none;
-  color: var(--text-tertiary);
-  font-size: 20px;
-  cursor: pointer;
-  padding: 6px 10px;
-  border-radius: var(--radius-md);
-}
-
-.close-btn:hover {
-  background: var(--btn-bg-hover);
-  color: var(--text-primary);
+  flex-shrink: 0;
 }
 </style>

@@ -46,12 +46,12 @@ const readOnlyReason = writeModeReason;
   display: flex;
   align-items: center;
   gap: 16px;
-  height: 26px;
+  height: 28px;
   padding: 0 12px;
-  font-size: 11.5px;
-  color: var(--text-tertiary);
-  background: var(--panel-bg);
-  border-top: 1px solid var(--panel-border);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
+  background: var(--ui-card);
+  border-top: 1px solid var(--ui-border-soft);
   user-select: none;
   flex-shrink: 0;
 }
@@ -59,46 +59,46 @@ const readOnlyReason = writeModeReason;
   white-space: nowrap;
 }
 .sb-view {
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   font-weight: 600;
 }
 .sb-coord {
   font-variant-numeric: tabular-nums;
-  min-width: 130px;
+  min-width: 128px;
 }
 .sb-selection {
-  color: var(--accent, #4a90d9);
+  color: var(--ui-info);
 }
 /* 只读徽标：常驻可见 + 悬停给出“打开项目后即可编辑”的能力说明（能力不减） */
 .sb-readonly {
   padding: 0 8px;
-  border-radius: 9px;
-  color: var(--warning, #d29922);
-  background: color-mix(in srgb, var(--warning, #d29922) 14%, transparent);
+  border-radius: 8px;
+  color: var(--ui-warning);
+  background: color-mix(in srgb, var(--ui-warning) 14%, transparent);
   font-weight: 600;
   cursor: help;
 }
 /* 保存状态（B5）：ok/warn/err/busy 四档；err 用高对比红，不自动消失 */
 .sb-save {
   padding: 0 8px;
-  border-radius: 9px;
+  border-radius: 8px;
   font-weight: 600;
   cursor: help;
 }
 .sb-save-ok {
-  color: #3fb950;
-  background: color-mix(in srgb, #3fb950 14%, transparent);
+  color: var(--ui-success);
+  background: color-mix(in srgb, var(--ui-success) 14%, transparent);
 }
 .sb-save-warn {
-  color: var(--warning, #d29922);
-  background: color-mix(in srgb, var(--warning, #d29922) 14%, transparent);
+  color: var(--ui-warning);
+  background: color-mix(in srgb, var(--ui-warning) 14%, transparent);
 }
 .sb-save-err {
-  color: #f85149;
-  background: color-mix(in srgb, #f85149 18%, transparent);
+  color: var(--ui-destructive);
+  background: color-mix(in srgb, var(--ui-destructive) 18%, transparent);
 }
 .sb-save-busy {
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
 }
 .sb-spacer {
   flex: 1;

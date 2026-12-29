@@ -6,7 +6,7 @@
     :stop-mouse-down="true"
     @close="$emit('close')"
   >
-    <template #title><Icon name="cloud" :size="15" style="margin-right:6px" />同步到远程仓库</template>
+    <template #title><Icon name="cloud" :size="15" class="gs-title-icon" />同步到远程仓库</template>
 
     <div class="gs-body">
       <p class="gs-lead">
@@ -20,7 +20,7 @@
         <div class="gs-empty-body">
           同步的对象是<b>项目文件所在目录</b>。请先在“项目”面板里新建或打开一个项目，再回到这里。
         </div>
-        <button class="gs-btn gs-btn-ghost" @click="$emit('open-project')">去项目面板</button>
+        <Button variant="outline" size="sm" class="gs-btn gs-btn-ghost" @click="$emit('open-project')">去项目面板</Button>
       </div>
 
       <template v-else>
@@ -60,8 +60,8 @@
             @keyup.enter="saveRemote"
           />
           <div class="gs-row">
-            <button class="gs-btn" :disabled="busy || !remoteUrl" @click="saveRemote">{{ busy === 'save' ? '保存中…' : '保存并连接' }}</button>
-            <button class="gs-btn" :disabled="busy || !remoteUrl" data-testid="test-connection" @click="testConnection">{{ busy === 'test' ? '检查中…' : '测试连接' }}</button>
+            <Button variant="outline" size="sm" class="gs-btn" :disabled="busy || !remoteUrl" @click="saveRemote">{{ busy === 'save' ? '保存中…' : '保存并连接' }}</Button>
+            <Button variant="outline" size="sm" class="gs-btn" :disabled="busy || !remoteUrl" data-testid="test-connection" @click="testConnection">{{ busy === 'test' ? '检查中…' : '测试连接' }}</Button>
           </div>
           <div class="gs-dim gs-tip">
             地址里带了令牌（<code>https://token@github.com/…</code>）也没关系：保存时会自动抽出令牌、
@@ -91,10 +91,10 @@
               @keyup.enter="saveToken"
             />
             <div class="gs-row">
-              <button class="gs-btn" :disabled="busy === 'token' || !token" @click="saveToken">
+              <Button variant="outline" size="sm" class="gs-btn" :disabled="busy === 'token' || !token" @click="saveToken">
                 {{ busy === 'token' ? '保存中…' : '保存令牌' }}
-              </button>
-              <button v-if="hasToken" class="gs-btn gs-btn-ghost" :disabled="busy === 'forget'" @click="forgetToken">清除令牌</button>
+              </Button>
+              <Button v-if="hasToken" variant="ghost" size="sm" class="gs-btn gs-btn-ghost" :disabled="busy === 'forget'" @click="forgetToken">清除令牌</Button>
             </div>
             <div class="gs-dim gs-tip">
               GitHub 令牌在“Settings → Developer settings → Personal access tokens”生成：
@@ -106,9 +106,9 @@
 
         <!-- 一键同步 -->
         <div class="gs-section">
-          <button class="gs-btn gs-btn-primary gs-btn-lg" :disabled="busy || !canSync" @click="doSync">
+          <Button variant="default" size="lg" class="gs-btn gs-btn-primary gs-btn-lg" :disabled="busy || !canSync" @click="doSync">
             {{ busy === 'sync' ? '同步中…' : '立即同步' }}
-          </button>
+          </Button>
           <div class="gs-dim gs-tip">
             同步 = 把当前改动提交并推到远程。本地还有 <b>10 份滚动备份 + 1 份会话基线</b>，推送失败也不会丢数据。
           </div>
@@ -117,9 +117,9 @@
         <!-- 从远程恢复（拉取）：破坏性操作，必须有警告 + 二次确认 -->
         <div class="gs-section gs-danger-section">
           <div class="gs-label gs-danger-label">从远程恢复（拉取）</div>
-          <button class="gs-btn gs-btn-danger" :disabled="busy || !canSync" data-testid="pull-btn" @click="preparePull">
+          <Button variant="destructive" size="sm" class="gs-btn gs-btn-danger" :disabled="busy || !canSync" data-testid="pull-btn" @click="preparePull">
             {{ busy === 'pull' ? '处理中…' : '读取远程版本…' }}
-          </button>
+          </Button>
           <div class="gs-warn">
             ⚠️ 恢复会<b>把本地改成与远程一致</b>：本地未同步的改动会被远端版本覆盖。
             为防意外，司天会先自动（1）保存、（2）在本地留一个<b>带名字的快照</b>（只在本机、不会被推送）、
@@ -135,8 +135,8 @@
               确认恢复？
             </div>
             <div class="gs-row">
-              <button class="gs-btn gs-btn-danger" :disabled="busy === 'pull'" @click="confirmPull">确认恢复</button>
-              <button class="gs-btn gs-btn-ghost" @click="pullPlan = null">取消</button>
+              <Button variant="destructive" size="sm" class="gs-btn gs-btn-danger" :disabled="busy === 'pull'" @click="confirmPull">确认恢复</Button>
+              <Button variant="ghost" size="sm" class="gs-btn gs-btn-ghost" @click="pullPlan = null">取消</Button>
             </div>
           </div>
         </div>
@@ -163,6 +163,7 @@
 import { ref, computed, onMounted, nextTick } from 'vue';
 import PanelShell from './PanelShell.vue';
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { useProjectStore } from '../store/projectStore';
 
 const emit = defineEmits(['close', 'open-project']);
@@ -382,171 +383,221 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-/* 面板是浅色卡面（--planet-editor-bg 两套主题都是白）→ 强调色必须用深色，否则白底上看不见 */
+/* 面板定位与滚动保持原布局；颜色、字号、圆角全部走界面基座的语义 token。 */
 .git-sync-panel {
   position: absolute;
   top: 60px;
   right: 20px;
   width: 390px;
-  max-height: calc(100% - 110px);
+  max-height: calc(100% - 112px);
   z-index: 200;
   display: flex;
   flex-direction: column;
+  font-family: var(--ui-font-sans);
 }
+.gs-title-icon { margin-right: 8px; }
 .gs-body {
-  padding: 12px 14px 16px;
+  padding: 12px 16px 16px;
   overflow-y: auto;
-  /* ⚠️ 面板底色是 PanelShell 的 var(--panel-bg)（暗色主题下是深色）→
-     直接坐在面板底色上的文字必须用主题变量；写死的深色在暗色主题下 = 深底深字（用户实测"难以阅读"）。
-     反之，自带浅色底的块（.gs-warn / .gs-tip-line / .gs-danger-section / .gs-pill）继续用深色字，两个主题都可读。 */
-  color: var(--text-primary);
-  font-size: 12.5px;
+  color: var(--ui-foreground);
+  font-size: 13px;
   line-height: 1.65;
 }
 .gs-lead {
   margin: 0 0 12px;
-  color: var(--text-secondary);
+  color: var(--ui-muted-foreground);
+  font-size: 13px;
 }
-.gs-lead b { color: var(--accent); }
+.gs-lead b { color: var(--ui-primary); font-weight: 600; }
 
 .gs-empty {
-  /* 自带浅色底：内部沿用深色字，两个主题都读得清 */
-  border: 1px dashed #cfd6da;
-  border-radius: 8px;
-  padding: 14px;
+  padding: 16px;
+  border: 1px dashed var(--ui-border);
+  border-radius: var(--radius-md);
+  background: var(--ui-field);
   text-align: left;
-  background: #f7f9fb;
 }
-.gs-empty-title { font-weight: 600; color: #b3261e; margin-bottom: 6px; }
-.gs-empty-body { color: #4a5257; margin-bottom: 10px; }
+.gs-empty-title {
+  margin-bottom: 8px;
+  color: var(--ui-warning);
+  font-size: 15px;
+  font-weight: 600;
+}
+.gs-empty-body {
+  margin-bottom: 12px;
+  color: var(--ui-muted-foreground);
+  font-size: 13px;
+}
+.gs-empty-body b { color: var(--ui-foreground); font-weight: 600; }
 
 .gs-section {
-  border-top: 1px solid #eef1f3;
-  padding: 10px 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--ui-border-soft);
 }
 .gs-section:first-of-type { border-top: none; }
 .gs-label {
+  margin-bottom: 4px;
+  color: var(--ui-primary);
+  font-size: 13px;
   font-weight: 600;
-  color: var(--accent);
-  margin-bottom: 5px;
 }
 .gs-path {
+  padding: 4px 8px;
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--ui-field);
+  color: var(--ui-foreground);
   font-family: Consolas, Menlo, monospace;
-  font-size: 11.5px;
-  color: #2d3436;
-  background: #f4f6f8;
-  border: 1px solid #e6eaee;
-  border-radius: 6px;
-  padding: 5px 7px;
+  font-size: 12px;
   word-break: break-all;
 }
-.gs-status { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 7px; }
-.gs-pill {
-  border-radius: 10px;
-  padding: 1px 8px;
-  font-size: 11.5px;
-  font-weight: 600;
+.gs-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
 }
-.gs-pill.ok { background: #e7f4ec; color: #1b6b3a; }
-.gs-pill.warn { background: #fdf1e7; color: #b3261e; }
-.gs-dim { color: var(--text-secondary); font-size: 11.5px; }
+.gs-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+.gs-pill.ok {
+  border-color: color-mix(in srgb, var(--ui-success) 40%, var(--ui-border));
+  background: color-mix(in srgb, var(--ui-success) 14%, transparent);
+  color: var(--ui-foreground);
+}
+.gs-pill.warn {
+  border-color: color-mix(in srgb, var(--ui-warning) 40%, var(--ui-border));
+  background: color-mix(in srgb, var(--ui-warning) 14%, transparent);
+  color: var(--ui-foreground);
+}
+.gs-dim {
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
+}
 .gs-last { margin-top: 4px; }
 
 .gs-input {
-  width: 100%;
   box-sizing: border-box;
-  border: 1px solid var(--input-border, #d4dade);
-  border-radius: 6px;
-  padding: 7px 9px;
-  font-size: 12.5px;
-  color: var(--text-primary, #2d3436);
-  background: var(--input-bg, #fff);
-  outline: none;
+  width: 100%;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--ui-input);
+  border-radius: var(--radius-md);
+  background: var(--ui-field);
+  color: var(--ui-foreground);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  transition: border-color 0.15s ease;
 }
-.gs-input:focus { border-color: #1c4fa1; box-shadow: 0 0 0 2px rgba(28, 79, 161, 0.15); }
-
-.gs-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 7px; }
-
-.gs-btn {
-  border: 1px solid #c8d0d6;
-  background: #fff;
-  color: #1c4fa1;
-  border-radius: 6px;
-  padding: 6px 12px;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
+.gs-input::placeholder { color: var(--ui-muted-foreground); }
+.gs-input:focus { border-color: var(--ui-ring); }
+.gs-input:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
 }
-.gs-btn:hover:not(:disabled) { background: #f2f6fb; }
-.gs-btn:disabled { opacity: 0.5; cursor: default; }
-.gs-btn-primary { background: #1c4fa1; border-color: #1c4fa1; color: #fff; }
-.gs-btn-primary:hover:not(:disabled) { background: #163f82; }
-.gs-btn-lg { width: 100%; padding: 10px; font-size: 13.5px; }
-.gs-btn-ghost { color: #2f5fd0; }
 
-.gs-tip { margin-top: 7px; }
+.gs-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.gs-btn { font-weight: 600; }
+.gs-btn-primary { letter-spacing: 0.04em; }
+.gs-btn-ghost { font-weight: 500; }
+.gs-btn-danger { letter-spacing: 0.02em; }
+.gs-btn-lg { width: 100%; }
+
+.gs-tip { margin-top: 8px; }
+.gs-tip b { color: var(--ui-foreground); }
+.gs-tip code {
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: var(--ui-muted);
+  color: var(--ui-foreground);
+  font-family: Consolas, Menlo, monospace;
+  font-size: 12px;
+}
 
 .gs-adv {
-  border-top: 1px solid #eef1f3;
-  padding: 10px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--ui-border-soft);
 }
 .gs-adv summary {
   cursor: pointer;
-  color: var(--accent);
+  color: var(--ui-primary);
+  font-size: 13px;
   font-weight: 600;
+}
+.gs-adv summary:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 2px;
 }
 .gs-adv-body { padding-top: 8px; }
 .gs-adv-body .gs-label { margin-top: 8px; }
 
 .gs-tip-line {
   margin-top: 12px;
-  padding: 8px 10px;
-  border-radius: 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--radius-sm);
   font-size: 12px;
+  line-height: 1.6;
 }
-.gs-tip-line.ok { background: #e7f4ec; color: #1b6b3a; }
-.gs-tip-line.err { background: #fdecea; color: #b3261e; }
+.gs-tip-line.ok {
+  border-left: 3px solid var(--ui-success);
+  background: color-mix(in srgb, var(--ui-success) 12%, transparent);
+  color: var(--ui-foreground);
+}
+.gs-tip-line.err {
+  border-left: 3px solid var(--ui-destructive);
+  background: color-mix(in srgb, var(--ui-destructive) 12%, transparent);
+  color: var(--ui-foreground);
+}
 
 /* 从远程恢复（拉取）：破坏性操作用危险色独立成块，避免和“同步”混在一起误点 */
 .gs-danger-section {
   margin-top: 4px;
-  border: 1px solid #f3c8c3;
-  border-radius: 8px;
-  padding: 10px 12px;
-  background: #fdf7f6;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--ui-destructive) 35%, var(--ui-border));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--ui-destructive) 6%, transparent);
 }
-.gs-danger-label { color: #b3261e !important; }
-.gs-btn-danger {
-  background: #fff;
-  border-color: #b3261e;
-  color: #b3261e;
-}
-.gs-btn-danger:hover:not(:disabled) { background: #fdecea; }
+.gs-danger-label { color: var(--ui-destructive); }
 .gs-warn {
   margin-top: 8px;
-  font-size: 11.5px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--ui-destructive) 25%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--ui-destructive) 8%, transparent);
+  color: var(--ui-foreground);
+  font-size: 12px;
   line-height: 1.65;
-  color: #8a4b45;
-  background: #fdecea;
-  border-radius: 6px;
-  padding: 7px 9px;
 }
-.gs-warn b { color: #b3261e; }
+.gs-warn b { color: var(--ui-foreground); font-weight: 700; }
 .gs-confirm {
-  margin-top: 9px;
-  border-top: 1px dashed #e2b3ae;
-  padding-top: 9px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed color-mix(in srgb, var(--ui-destructive) 40%, transparent);
 }
-.gs-confirm-text { font-size: 12px; color: #8a4b45; margin-bottom: 7px; }
-.gs-confirm-text b { color: #b3261e; }
+.gs-confirm-text {
+  margin-bottom: 8px;
+  color: var(--ui-foreground);
+  font-size: 12px;
+}
+.gs-confirm-text b { color: var(--ui-destructive); }
 .gs-token-state { margin-bottom: 8px; }
-.gs-tip code {
-  font-family: Consolas, Menlo, monospace;
-  font-size: 11px;
-  /* ⚠️ 这枚 code 自带浅色底 → 文字必须是深色：用主题变量（暗色下是浅色字）会变成浅底浅字（实测对比度 1.4） */
-  color: #2d3436;
-  background: #f1f4f7;
-  border-radius: 3px;
-  padding: 0 3px;
-}
 </style>

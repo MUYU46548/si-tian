@@ -96,7 +96,9 @@ function scanMore(more) {
   const walk = (n) => {
     if (!n || typeof n !== 'object') return;
     if (n.type === 1) {
-      if (n.tag === 'button') buttons.push({ text: textOf(n).replace(/\s+/g, ' ').trim(), line: n.loc.start.line });
+      // 2026-12-27（S-02 基座迁移）：面板按钮改走 `components/ui/button` 的 `<Button>`（源码里没有裸
+      // `<button>`）；两种标签都算“按钮”，否则迁移后判据扫空。
+      if (n.tag === 'button' || n.tag === 'Button') buttons.push({ text: textOf(n).replace(/\s+/g, ' ').trim(), line: n.loc.start.line });
       const tid = attrOf(n, 'data-testid');
       if (/^more-sec-/.test(tid)) sections.push({ tid, text: textOf(n).replace(/\s+/g, ' ').trim(), line: n.loc.start.line, style: attrOf(n, 'style') });
     }

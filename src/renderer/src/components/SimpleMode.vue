@@ -8,7 +8,7 @@
             —— 零数据分叉（`unit/test_simple_mode_contract.js` 读源码守这一条）。
          ③ 状态只从 store 读，绝不预填"完成了"：做不到的步骤就灰禁 + 写出原因。 -->
   <div
-    class="fixed inset-0 z-[6500] flex justify-center overflow-y-auto bg-slate-950/85"
+    class="fixed inset-0 z-[6500] flex justify-center overflow-y-auto bg-[var(--ui-overlay)]"
     data-testid="simple-mode"
     role="dialog"
     aria-modal="true"
@@ -16,26 +16,28 @@
   >
     <div class="w-full max-w-3xl px-4 py-6">
       <!-- ── 头部：一句承诺 + 回完整模式 ───────────────────────────────── -->
-      <header class="rounded-xl border border-slate-700 bg-slate-900/95 p-5 shadow-2xl">
+      <header class="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-lg)]">
         <div class="flex flex-wrap items-start gap-3">
           <div class="min-w-0 flex-1">
-            <h2 class="text-lg font-bold text-slate-100">简易模式 · 四步画出第一张图</h2>
-            <p class="mt-1 text-xs leading-relaxed text-slate-400">
-              这里只摆四件事，做完就有第一张地图。数据仍是同一个 <b class="text-slate-300">.sitian</b> 文件
+            <h2 class="text-xl font-bold text-card-foreground">简易模式 · 四步画出第一张图</h2>
+            <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
+              这里只摆四件事，做完就有第一张地图。数据仍是同一个 <b class="text-foreground">.sitian</b> 文件
               —— 切回完整模式不会丢任何东西，也不会多出第二份数据。
             </p>
           </div>
-          <button
-            class="shrink-0 rounded-lg border border-sky-400/60 bg-sky-500/15 px-3 py-2 text-sm font-semibold text-sky-200 hover:bg-sky-500/25"
+          <Button
+            variant="outline"
+            size="sm"
+            class="shrink-0"
             data-testid="simple-close"
             title="回完整编辑器（同一个项目文件，数据不变）"
             @click="emit('close')"
-          >切换到完整模式</button>
+          >切换到完整模式</Button>
         </div>
 
         <!-- 当前真实状态（一步一读 store；没有历史回执时显示汇总） -->
         <p
-          class="mt-3 rounded-lg bg-slate-800/70 px-3 py-2 text-xs leading-relaxed text-slate-300"
+          class="mt-3 rounded-lg bg-secondary px-3 py-2 text-xs leading-relaxed text-secondary-foreground"
           data-testid="simple-status"
           role="status"
         >{{ statusLine }}</p>
@@ -43,82 +45,82 @@
         <!-- 只读：说清原因，别让新手以为按钮坏了 -->
         <p
           v-if="readOnly"
-          class="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-200"
+          class="mt-2 rounded-lg border border-warning bg-muted px-3 py-2 text-xs leading-relaxed text-warning"
         >只读：{{ readOnlyReason }} —— 第②步“一键生成 / 导入 .map”与第③步“画省份”需要先有项目（第①步）。</p>
       </header>
 
       <!-- ── 第 ① 步：打开或新建项目 ─────────────────────────────────── -->
       <section
-        class="mt-3 rounded-xl border border-slate-700 bg-slate-900/90 p-4"
+        class="mt-3 rounded-xl border border-border bg-card p-4"
         data-testid="simple-step-1"
       >
         <div class="flex items-start gap-3">
-          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-700 text-sm font-bold text-slate-100">1</span>
+          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary text-[13px] font-bold text-secondary-foreground">1</span>
           <div class="min-w-0 flex-1">
-            <h3 class="text-sm font-semibold text-slate-100">打开或新建项目</h3>
-            <p class="mt-1 text-xs leading-relaxed text-slate-400">
+            <h3 class="text-[15px] font-semibold text-card-foreground">打开或新建项目</h3>
+            <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
               项目就是一个 .sitian 文件。没有打开项目时司天是只读的 —— 新建一个或打开已有的，后面三步才有东西可写。
             </p>
-            <p class="mt-2 text-xs text-slate-300">
+            <p class="mt-2 text-xs text-secondary-foreground">
               <template v-if="projectName">
-                已打开：<b class="text-sky-300">“{{ projectName }}”</b>
-                <span class="text-slate-500">{{ projectFile ? `（${projectFile}）` : '（还没有落盘位置）' }}</span>
+                已打开：<b class="text-primary">“{{ projectName }}”</b>
+                <span class="text-muted-foreground">{{ projectFile ? `（${projectFile}）` : '（还没有落盘位置）' }}</span>
               </template>
               <template v-else>还没有打开项目</template>
             </p>
             <div class="mt-2 flex flex-wrap items-center gap-2">
-              <label class="text-xs text-slate-400">新项目名称</label>
+              <label class="text-xs text-muted-foreground">新项目名称</label>
               <input
                 v-model="newName"
                 type="text"
-                class="w-44 rounded-md border border-slate-600 bg-slate-800 px-2 py-1 text-xs text-slate-100"
+                class="h-8 w-44 rounded-md border border-input bg-field px-2 text-xs text-foreground"
                 placeholder="我的第一张地图"
                 :disabled="!!busy"
               />
             </div>
             <div class="mt-3 flex flex-wrap items-center gap-2">
-              <button
-                class="rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
+              <Button
+                variant="default"
                 data-testid="simple-action-1"
                 :disabled="!!busy"
                 title="项目文件的新建 / 打开不受写闸门管辖（否则没有项目就永远建不了第一个项目）"
                 @click="projectName ? openProjectNow() : createProjectNow()"
-              >{{ projectName ? '打开另一个项目…' : '新建项目' }}</button>
-              <button
-                class="rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
-                style="background:#1e293b;color:#e2e8f0;border:1px solid #475569"
+              >{{ projectName ? '打开另一个项目…' : '新建项目' }}</Button>
+              <Button
+                variant="outline"
+                size="sm"
                 :disabled="!!busy"
                 @click="projectName ? createProjectNow() : openProjectNow()"
-              >{{ projectName ? '新建一个项目' : '打开已有项目…' }}</button>
+              >{{ projectName ? '新建一个项目' : '打开已有项目…' }}</Button>
             </div>
-            <p v-if="busy === 'project'" class="mt-2 text-xs text-slate-400">正在处理项目文件…</p>
+            <p v-if="busy === 'project'" class="mt-2 text-xs text-muted-foreground">正在处理项目文件…</p>
           </div>
         </div>
       </section>
 
       <!-- ── 第 ② 步：底图（导入 .map / 一键生成）───────────────────── -->
       <section
-        class="mt-3 rounded-xl border border-slate-700 bg-slate-900/90 p-4"
+        class="mt-3 rounded-xl border border-border bg-card p-4"
         data-testid="simple-step-2"
       >
         <div class="flex items-start gap-3">
-          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-700 text-sm font-bold text-slate-100">2</span>
+          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary text-[13px] font-bold text-secondary-foreground">2</span>
           <div class="min-w-0 flex-1">
-            <h3 class="text-sm font-semibold text-slate-100">底图（导入 .map / 一键生成）</h3>
-            <p class="mt-1 text-xs leading-relaxed text-slate-400">
+            <h3 class="text-[15px] font-semibold text-card-foreground">底图（导入 .map / 一键生成）</h3>
+            <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
               底图是省份落脚的那张纸。导入 Azgaar 导出的 .map 会一并带进地形、河流和已有省份；
               一键生成则从零造一块大陆并自动切成省份（一整次 = 一条 Ctrl+Z）。
             </p>
-            <p class="mt-2 text-xs text-slate-300">
-              共 <b class="text-sky-300">{{ baseMapKeys.length }}</b> 张底图<template v-if="activeKey">；当前“<b class="text-sky-300">{{ activeKey }}</b>”
+            <p class="mt-2 text-xs text-secondary-foreground">
+              共 <b class="text-primary">{{ baseMapKeys.length }}</b> 张底图<template v-if="activeKey">；当前“<b class="text-primary">{{ activeKey }}</b>”
                 <template v-if="provinceCount > 0">已经有 {{ provinceCount }} 块省份</template>
                 <template v-else>还没有省份</template></template><template v-else>；还没有底图</template>
             </p>
             <div v-if="baseMapKeys.length > 1" class="mt-2 flex flex-wrap items-center gap-2">
-              <label class="text-xs text-slate-400">用哪一张</label>
+              <label class="text-xs text-muted-foreground">用哪一张</label>
               <select
                 :value="activeKey"
-                class="rounded-md border border-slate-600 bg-slate-800 px-2 py-1 text-xs text-slate-100"
+                class="h-8 rounded-md border border-input bg-field px-2 text-xs text-foreground"
                 :disabled="!!busy"
                 @change="pickedKey = $event.target.value"
               >
@@ -127,37 +129,37 @@
             </div>
             <!-- 2026-12-23（用户：“生成器参数尽量全部暴露”）：一键生成的两个写死值（360 省 / 14 势力）改成可调；默认不变 -->
             <div class="mt-2 flex flex-wrap items-center gap-3" data-testid="simple-gen-params">
-              <label class="text-xs text-slate-400">省数
+              <label class="text-xs text-muted-foreground">省数
                 <input
                   type="number" min="60" max="3000" step="20" :disabled="!!busy"
-                  class="ml-1 w-24 rounded-md border border-slate-600 bg-slate-800 px-2 py-1 text-xs text-slate-100"
+                  class="ml-1 h-8 w-24 rounded-md border border-input bg-field px-2 text-xs text-foreground"
                   data-testid="simple-gen-provinces" v-model.number="genProvinces"
                 />
               </label>
-              <label class="text-xs text-slate-400">势力数
+              <label class="text-xs text-muted-foreground">势力数
                 <input
                   type="number" min="2" max="300" step="1" :disabled="!!busy"
-                  class="ml-1 w-20 rounded-md border border-slate-600 bg-slate-800 px-2 py-1 text-xs text-slate-100"
+                  class="ml-1 h-8 w-20 rounded-md border border-input bg-field px-2 text-xs text-foreground"
                   data-testid="simple-gen-polities" v-model.number="genPolities"
                 />
               </label>
-              <span class="text-xs text-slate-500">默认 360 省 / 14 势力；更多参数到完整模式的“现成模板 → 高级参数”</span>
+              <span class="text-xs text-muted-foreground">默认 360 省 / 14 势力；更多参数到完整模式的“现成模板 → 高级参数”</span>
             </div>
             <div class="mt-3 flex flex-wrap items-center gap-2">
-              <button
-                class="rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
+              <Button
+                variant="default"
                 data-testid="simple-action-2"
                 :disabled="!canGenerate"
                 :title="generateReason || '造一块大陆并自动切成省份'"
                 @click="generateNow"
-              >{{ provinceCount > 0 ? '一键生成（这张图已有省份 · 已停用）' : (activeKey ? '一键生成大陆与省份' : '新建底图并一键生成') }}</button>
-              <button
-                class="rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
-                style="background:#1e293b;color:#e2e8f0;border:1px solid #475569"
+              >{{ provinceCount > 0 ? '一键生成（这张图已有省份 · 已停用）' : (activeKey ? '一键生成大陆与省份' : '新建底图并一键生成') }}</Button>
+              <Button
+                variant="outline"
+                size="sm"
                 :disabled="!!busy || readOnly"
                 :title="readOnly ? readOnlyReason : '选一份 Azgaar（FMG）导出的 .map'"
                 @click="pickMapFile"
-              >导入 .map 底图…</button>
+              >导入 .map 底图…</Button>
               <input
                 ref="fileInput"
                 type="file"
@@ -166,75 +168,75 @@
                 @change="handleMapFile"
               />
             </div>
-            <p v-if="generateReason" class="mt-2 text-xs leading-relaxed text-amber-300/90">{{ generateReason }}</p>
-            <p v-else-if="readOnly" class="mt-2 text-xs leading-relaxed text-amber-300/90">导入已停用：{{ readOnlyReason }}</p>
+            <p v-if="generateReason" class="mt-2 text-xs leading-relaxed text-warning">{{ generateReason }}</p>
+            <p v-else-if="readOnly" class="mt-2 text-xs leading-relaxed text-warning">导入已停用：{{ readOnlyReason }}</p>
           </div>
         </div>
       </section>
 
       <!-- ── 第 ③ 步：画省份 ──────────────────────────────────────────── -->
       <section
-        class="mt-3 rounded-xl border border-slate-700 bg-slate-900/90 p-4"
+        class="mt-3 rounded-xl border border-border bg-card p-4"
         data-testid="simple-step-3"
       >
         <div class="flex items-start gap-3">
-          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-700 text-sm font-bold text-slate-100">3</span>
+          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary text-[13px] font-bold text-secondary-foreground">3</span>
           <div class="min-w-0 flex-1">
-            <h3 class="text-sm font-semibold text-slate-100">画省份</h3>
-            <p class="mt-1 text-xs leading-relaxed text-slate-400">
+            <h3 class="text-[15px] font-semibold text-card-foreground">画省份</h3>
+            <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
               省份只能在历史剧本编辑器里画（左侧工具栏的“画省份 / 批量铺底”），这里把你送到那个编辑器 ——
               工具与手感跟完整模式完全一样，一笔一条撤销。
             </p>
-            <p class="mt-2 text-xs text-slate-300">
-              <template v-if="provinceCount > 0">已有 <b class="text-sky-300">{{ provinceCount }}</b> 块省份（当前底图“{{ activeKey }}”）</template>
+            <p class="mt-2 text-xs text-secondary-foreground">
+              <template v-if="provinceCount > 0">已有 <b class="text-primary">{{ provinceCount }}</b> 块省份（当前底图“{{ activeKey }}”）</template>
               <template v-else-if="activeKey">当前底图“{{ activeKey }}”还没有省份</template>
               <template v-else>还没有底图 —— 先做第②步</template>
             </p>
             <div class="mt-3">
-              <button
-                class="rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
+              <Button
+                variant="default"
                 data-testid="simple-action-3"
                 :disabled="!canDraw"
                 :title="drawReason || '进入历史剧本编辑器画省份'"
                 @click="goDraw"
-              >进入历史剧本编辑器</button>
+              >进入历史剧本编辑器</Button>
             </div>
-            <p v-if="drawReason" class="mt-2 text-xs leading-relaxed text-amber-300/90">{{ drawReason }}</p>
+            <p v-if="drawReason" class="mt-2 text-xs leading-relaxed text-warning">{{ drawReason }}</p>
           </div>
         </div>
       </section>
 
       <!-- ── 第 ④ 步：导出图片 ────────────────────────────────────────── -->
       <section
-        class="mt-3 rounded-xl border border-slate-700 bg-slate-900/90 p-4"
+        class="mt-3 rounded-xl border border-border bg-card p-4"
         data-testid="simple-step-4"
       >
         <div class="flex items-start gap-3">
-          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-700 text-sm font-bold text-slate-100">4</span>
+          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary text-[13px] font-bold text-secondary-foreground">4</span>
           <div class="min-w-0 flex-1">
-            <h3 class="text-sm font-semibold text-slate-100">导出图片</h3>
-            <p class="mt-1 text-xs leading-relaxed text-slate-400">
+            <h3 class="text-[15px] font-semibold text-card-foreground">导出图片</h3>
+            <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
               导出在剧本编辑器顶部工具栏的图片按钮上（导出当前剧本 / 年份为 PNG）。
               简易模式不另写一份导出，只把你送到那个按钮。
             </p>
-            <p class="mt-2 text-xs text-slate-300">
+            <p class="mt-2 text-xs text-secondary-foreground">
               <template v-if="canExport">可以导出：{{ provinceCount }} 块省份 / {{ baseScenarios.length }} 段剧本</template>
               <template v-else>{{ exportReason }}</template>
             </p>
             <div class="mt-3">
-              <button
-                class="rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
+              <Button
+                variant="default"
                 data-testid="simple-action-4"
                 :disabled="!canExport"
                 :title="canExport ? '进入剧本编辑器并指到导出按钮' : exportReason"
                 @click="goExport"
-              >去导出 PNG</button>
+              >去导出 PNG</Button>
             </div>
           </div>
         </div>
       </section>
 
-      <p class="mt-4 px-1 text-[11px] leading-relaxed text-slate-500">
+      <p class="mt-4 px-1 text-xs leading-relaxed text-muted-foreground">
         简易模式不新增任何数据：省份、底图、剧本都写在原来的 .sitian 里，完整模式看到的就是这份。
       </p>
     </div>
@@ -265,6 +267,7 @@
  *      （`useScenarioExport.exportScenarioPNG` 依赖 ScenarioMap 的 canvas/timeline，只能在那边跑）。
  */
 import { computed, ref } from 'vue';
+import { Button } from './ui/button';
 import { useGeodataStore } from '../store/geodata';
 import { useProjectStore } from '../store/projectStore';
 // .map 的解析与“拿到一份 .map 之后”的三件共用件：与 ScenarioMap / PlanetMap 同源，不另写一份

@@ -464,7 +464,15 @@ def run(cdp):
     res, err = _eval(cdp, _js(JS_CONFIRM_CANCEL), '115 覆盖确认-取消')
     if err:
         fails.append(err)
-    time.sleep(1.2)
+    # 2026-12-28：固定 sleep(1.2) 在负载高时不够 —— importPlanetMapFile 是 async（先 await 读文件 +
+    # 主进程留底 IPC），回执还没出来就读了 → 全量跑时假红“取消覆盖没有回执”、单跑绿。
+    # 改成等“取消”横幅出现（超时不抛，交给下面的断言照旧报红）。
+    try:
+        wait_for(cdp, "(() => { const el = document.querySelector('[data-testid^=\"planet-save-banner-\"]');"
+                      " return !!(el && (el.textContent || '').includes('取消')); })()",
+                 timeout=12, desc='115 取消回执')
+    except RuntimeError:
+        pass
     res, err = _eval(cdp, '''(() => {
       const s = __STORE__, pm = __PM__;
       const md = s.mapData[pm.currentMapData.planetId];

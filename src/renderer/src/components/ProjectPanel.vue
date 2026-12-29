@@ -6,9 +6,9 @@
     :stop-mouse-down="true"
     @close="$emit('close')"
   >
-    <template #title><Icon name="folder-open" :size="15" style="margin-right:6px" />项目</template>
+    <template #title><Icon name="folder-open" :size="15" style="margin-right:8px" />项目</template>
     <template #actions>
-      <button class="mini-btn" title="刷新目录中的项目列表" @click="refresh"><Icon name="refresh" :size="13" /> 刷新</button>
+      <Button variant="outline" size="xs" class="mini-btn" title="刷新目录中的项目列表" @click="refresh"><Icon name="refresh" :size="13" /> 刷新</Button>
     </template>
 
     <div class="pp-body">
@@ -30,22 +30,24 @@
             aria-label="项目名称"
             @keydown.enter="doCreate"
           />
-          <button class="pp-btn primary" :disabled="!canCreate" @click="doCreate">新建</button>
+          <Button variant="default" size="xs" class="pp-btn primary" :disabled="!canCreate" @click="doCreate">新建</Button>
         </div>
         <div class="pp-row">
-          <button
+          <Button
+            variant="outline"
+            size="xs"
             class="pp-btn"
             :disabled="!canCreate || !vaultSeed.available || seeding"
             :title="vaultSeed.hint"
             @click="doCreateFromVault"
-          >{{ seeding ? '导入中…' : '新建并导入知识库内容' }}</button>
+          >{{ seeding ? '导入中…' : '新建并导入知识库内容' }}</Button>
         </div>
         <div class="pp-hint pp-seed">
           {{ vaultSeed.hint }}
         </div>
         <div class="pp-hint">
           目录：<span class="pp-path" :title="proj.projectDir">{{ proj.projectDir || '（默认：我的文档 / SiTianProjects）' }}</span>
-          <button class="link-btn" @click="pickDir">更改…</button>
+          <Button variant="link" size="xs" class="link-btn" @click="pickDir">更改…</Button>
         </div>
       </div>
 
@@ -53,36 +55,42 @@
       <div class="pp-section">
         <div class="pp-label">项目操作</div>
         <div class="pp-row wrap">
-          <button class="pp-btn" @click="openExisting">打开项目…</button>
-          <button
+          <Button variant="outline" size="xs" class="pp-btn" @click="openExisting">打开项目…</Button>
+          <Button
+            variant="outline"
+            size="xs"
             class="pp-btn"
             data-testid="pp-open-sample"
             title="自带示例：72 省 / 4 势力 / 两段时代；会复制一份到文档目录再打开（安装包里的原件不动）"
             @click="openSample"
-          >示例项目</button>
+          >示例项目</Button>
           <template v-if="proj.isOpen">
-            <button class="pp-btn" :disabled="proj.saveStatus === 'saving'" @click="doSave">保存</button>
-            <button class="pp-btn" @click="doBackup">备份</button>
-            <button
+            <Button variant="outline" size="xs" class="pp-btn" :disabled="proj.saveStatus === 'saving'" @click="doSave">保存</Button>
+            <Button variant="outline" size="xs" class="pp-btn" @click="doBackup">备份</Button>
+            <Button
+              variant="outline"
+              size="xs"
               class="pp-btn"
               title="把项目所在目录当作 git 仓库提交一次快照。⚠️ 司天不会自动初始化 git 仓库：目录不是仓库时会跳过（如需 git 备份，请自行在项目目录 git init）"
               @click="doGitSnapshot"
-            >Git 快照</button>
-            <button class="pp-btn" @click="doReveal">定位文件</button>
-            <button class="pp-btn danger" @click="doClose">关闭</button>
+            >Git 快照</Button>
+            <Button variant="outline" size="xs" class="pp-btn" @click="doReveal">定位文件</Button>
+            <Button variant="outline" size="xs" class="pp-btn danger" @click="doClose">关闭</Button>
           </template>
         </div>
         <!-- “导入知识库内容”（2026-09-22 用户实测反馈）：
              新建的空项目此前**没有任何入口**把知识库既有内容带进来（“新建并导入知识库内容”只管新建那条路，
              而“重新提取”在项目态被正确拒绝）→ 用户卡在"项目里空空的"。这里补上唯一的缺口。 -->
         <div v-if="proj.isOpen" class="pp-row">
-          <button
+          <Button
+            variant="default"
+            size="xs"
             class="pp-btn primary"
             data-testid="import-from-vault"
             :disabled="!vaultImport.available || importing"
             :title="vaultImport.hint"
             @click="doImportFromVault"
-          >{{ importing ? '导入中…' : '导入知识库内容' }}</button>
+          >{{ importing ? '导入中…' : '导入知识库内容' }}</Button>
         </div>
         <div v-if="proj.isOpen" class="pp-hint" data-testid="import-hint">{{ vaultImport.hint }}</div>
         <div v-if="proj.isOpen" class="pp-hint pp-file">
@@ -95,13 +103,15 @@
              旧实体成孤儿。这里把它**显式化**：查一次 → 给出可读理由 → 点一下重连。
              重连保持实体 id 不变，所以坐标与编辑成果（地图/区域/建筑内部）天然全部保留。 -->
         <div v-if="proj.isOpen" class="pp-row">
-          <button
+          <Button
+            variant="outline"
+            size="xs"
             class="pp-btn"
             data-testid="check-broken-links"
             :disabled="scanning"
             title="对账“项目实体指向的笔记”与“库里现有的笔记”，找出被改名 / 移动的笔记"
             @click="doScanBrokenLinks"
-          >{{ scanning ? '检查中…' : '检查笔记改名' }}</button>
+          >{{ scanning ? '检查中…' : '检查笔记改名' }}</Button>
           <span
             v-if="brokenScan && brokenScan.clean"
             class="pp-broken-clean"
@@ -124,7 +134,7 @@
                   {{ c.name }}（{{ describeCand(c) }}）{{ c.recommended ? ' — 推荐' : '' }}
                 </option>
               </select>
-              <button class="pp-btn primary" :data-testid="'relink-' + d.id" @click="doRelink(d)">重连</button>
+              <Button variant="default" size="xs" class="pp-btn primary" :data-testid="'relink-' + d.id" @click="doRelink(d)">重连</Button>
             </div>
             <div v-else class="pp-hint">库里没有无主笔记可以重连（笔记可能已被删除，或改名后的笔记还没建）</div>
           </div>
@@ -159,12 +169,14 @@
             <span v-if="it.error" class="pp-warn" title="文件读取失败（可能是损坏的 JSON）">!</span>
             <!-- 删除项目（2026-11-24 用户拍板：必须有，可撤回）。带文字而不是纯图标：
                  这个按钮平时隐藏（只在悬停该行时出现），纯图标 + title 在没看到按钮时毫无提示。 -->
-            <button
+            <Button
+              variant="ghost"
+              size="xs"
               class="pp-item-del"
               :data-testid="'pp-del-' + it.name"
               :title="`删除 ${(it.meta && it.meta.name) || it.name}：可撤回（进本面板的回收站）`"
               @click.stop="askDeleteProject(it)"
-            ><Icon name="trash" :size="12" /><span class="pp-item-del-txt">删除</span></button>
+            ><Icon name="trash" :size="12" /><span class="pp-item-del-txt">删除</span></Button>
           </div>
 
           <!-- 删除确认：**紧跟被点的那一行**（不是排在列表末尾）。
@@ -203,14 +215,16 @@
               只删项目文件，保留备份历史
             </label>
             <div class="pp-confirm-actions">
-              <button
+              <Button
+                variant="outline"
+                size="xs"
                 class="pp-btn danger"
                 data-testid="pp-delete-confirm-btn"
                 :disabled="deletingProject || !deleteTypedOk"
                 :title="deleteTypedOk ? '' : '请先输入完整的项目名'"
                 @click="confirmDeleteProject"
-              >{{ deletingProject ? '删除中…' : '删除（可撤回）' }}</button>
-              <button class="pp-btn" @click="pendingProjectDelete = null">取消</button>
+              >{{ deletingProject ? '删除中…' : '删除（可撤回）' }}</Button>
+              <Button variant="outline" size="xs" class="pp-btn" @click="pendingProjectDelete = null">取消</Button>
             </div>
           </div>
         </template>
@@ -223,12 +237,14 @@
           <span class="pp-restore-text">
             已删除 {{ proj.lastDeleted.label }}
           </span>
-          <button
+          <Button
+            variant="outline"
+            size="xs"
             class="pp-btn"
             data-testid="pp-restore-deleted-btn"
             :disabled="restoringDeleted"
             @click="doRestoreDeleted"
-          >{{ restoringDeleted ? '撤回中…' : '撤回' }}</button>
+          >{{ restoringDeleted ? '撤回中…' : '撤回' }}</Button>
         </div>
 
         <!-- 回收站清单：让用户知道"还能找回哪些"（同样在 v-for 外面） -->
@@ -246,12 +262,14 @@
               <div class="pp-item-name">{{ d.base || d.filePath }}</div>
               <div class="pp-item-sub">删除于 {{ fmtTime(d.deletedAt) }}</div>
             </div>
-            <button
+            <Button
+              variant="outline"
+              size="xs"
               class="pp-btn"
               :data-testid="'pp-restore-' + d.entryId"
               :disabled="restoringDeleted"
               @click.stop="doRestoreEntry(d)"
-            >撤回</button>
+            >撤回</Button>
           </div>
         </template>
       </div>
@@ -260,7 +278,7 @@
       <div class="pp-section">
         <div class="pp-label">
           实体（{{ proj.entityCount }}）
-          <button class="link-btn" :disabled="!proj.isOpen" :title="proj.isOpen ? '' : '先新建或打开项目'" @click="creatorOpen = true">+ 新建实体</button>
+          <Button variant="link" size="xs" class="link-btn" :disabled="!proj.isOpen" :title="proj.isOpen ? '' : '先新建或打开项目'" @click="creatorOpen = true">+ 新建实体</Button>
         </div>
         <div v-if="!proj.isOpen" class="pp-empty">打开项目后可在这里浏览实体树</div>
         <div v-else-if="!proj.entityCount" class="pp-empty">还没有实体。点“+ 新建实体”开始。</div>
@@ -304,7 +322,7 @@
                 dragging: draggingId === row.id,
                 forbid: !!draggingId && !canDropInto(row.id),
               }"
-              :style="{ paddingLeft: (8 + row.depth * 14) + 'px' }"
+              :style="{ paddingLeft: (8 + row.depth * 16) + 'px' }"
               :draggable="editingId !== row.id"
               title="拖动到别的行可改父级；双击名称可改名；Ctrl/⌘ 点击可多选"
               @click="select(row, $event)"
@@ -353,8 +371,8 @@
                 <option v-for="t in placeTypeOptions(row.placeType)" :key="t" :value="t">{{ t }}</option>
               </select>
               <span v-if="editingId !== row.id" class="pp-row-actions">
-                <button class="icon-btn" title="改名" @click.stop="startRename(row)"><Icon name="pencil" :size="12" /> 改名</button>
-                <button class="icon-btn danger" title="删除（含子实体）" @click.stop="askDelete(row)"><Icon name="trash" :size="12" /> 删除</button>
+                <Button variant="ghost" size="xs" class="icon-btn" title="改名" @click.stop="startRename(row)"><Icon name="pencil" :size="12" /> 改名</Button>
+                <Button variant="ghost" size="xs" class="icon-btn danger" title="删除（含子实体）" @click.stop="askDelete(row)"><Icon name="trash" :size="12" /> 删除</Button>
               </span>
             </div>
           </div>
@@ -370,16 +388,16 @@
               <option value="">（顶层）</option>
               <option v-for="e in batchParentOptions" :key="e.id" :value="e.id">{{ e.name }}（{{ e.layerLabel }}）</option>
             </select>
-            <button class="pp-btn primary" :disabled="isReadOnly" @click="doBatchMove">移到此父级</button>
-            <button class="pp-btn" @click="clearMulti">取消多选</button>
+            <Button variant="default" size="xs" class="pp-btn primary" :disabled="isReadOnly" @click="doBatchMove">移到此父级</Button>
+            <Button variant="outline" size="xs" class="pp-btn" @click="clearMulti">取消多选</Button>
             <div class="pp-batch-hint">把散落的设施/地点一次归入城市或区域（一条 undo）</div>
           </div>
           <div v-if="pendingDelete" class="pp-confirm">
             <span class="pp-confirm-text">
               删除“{{ pendingDelete.name }}”{{ pendingDelete.kids ? `及其 ${pendingDelete.kids} 个子实体` : '' }}？
             </span>
-            <button class="pp-btn danger" @click="confirmDelete">删除</button>
-            <button class="pp-btn" @click="pendingDelete = null">取消</button>
+            <Button variant="outline" size="xs" class="pp-btn danger" @click="confirmDelete">删除</Button>
+            <Button variant="outline" size="xs" class="pp-btn" @click="pendingDelete = null">取消</Button>
           </div>
         </template>
         <div v-if="selectedEntity" class="pp-detail">
@@ -410,13 +428,12 @@
         <div class="pp-label">快照（保留最近 50 份 · 保存时自动生成）</div>
         <!-- 快照范围必须写明（A1/R1，2026-09-25）：高度图等重字段**不进快照**（一份 1.2 MB，
              每涂一笔就整份进 patch → 满 50 份 38 MB）。回滚不恢复它们，但也不会删掉它们。 -->
-        <div data-testid="snapshot-scope-note" style="font-size: 11px; line-height: 1.5; color: #4a5568; margin: 2px 0 6px;">
+        <div data-testid="snapshot-scope-note" class="pp-note">
           快照记的是实体 / 航道 / 剧本结构（<b>含省份边界多边形</b> —— 切省切坏了可以直接回滚）；
           <b>不含地形高度图与参考图</b>（体积考量）。
           地形另有“备份”按钮的整文件副本（保留 10 份），回滚不会改动它。
         </div>
-        <div v-if="snapshotSizeText" data-testid="snapshot-size-note"
-             style="font-size: 11px; line-height: 1.5; color: #4a5568; margin: 0 0 6px;">
+        <div v-if="snapshotSizeText" data-testid="snapshot-size-note" class="pp-note pp-note-tight">
           {{ snapshotSizeText }}
         </div>
         <div v-if="!proj.snapshots.length" class="pp-empty">还没有快照：保存一次即可生成第一份</div>
@@ -429,7 +446,7 @@
               <div class="pp-item-name">{{ s.label || ('快照 ' + (s.index + 1)) }}</div>
               <div class="pp-item-sub">{{ fmtTime(s.at) }} · {{ s.changes }} 处改动</div>
             </div>
-            <button class="link-btn" title="回滚到这份快照（可撤销）" @click="doRestore(s)">恢复</button>
+            <Button variant="link" size="xs" class="link-btn" title="回滚到这份快照（可撤销）" @click="doRestore(s)">恢复</Button>
           </div>
         </div>
       </div>
@@ -452,6 +469,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import Icon from './Icon.vue';
 import PanelShell from './PanelShell.vue';
+import { Button } from './ui/button';
 import EntityCreator from './EntityCreator.vue';
 import { useProjectStore } from '../store/projectStore';
 import { isReadOnly as gateReadOnly, writeMode as gateWriteMode } from '../store/writeGate';
@@ -1192,7 +1210,7 @@ refresh();
 </script>
 
 <style scoped>
-/* 定位与宽度由本类提供；外观/拖拽/关闭由 PanelShell 统一处理（planet 主题变量） */
+/* 定位与宽度由本类提供；外观/拖拽/关闭由 PanelShell 统一处理（--ui-* token） */
 .project-panel {
   position: absolute;
   top: 60px;
@@ -1200,65 +1218,54 @@ refresh();
   width: 340px;
   max-height: calc(100% - 110px);
   z-index: 200;
-  background: var(--planet-editor-bg);
-  border-color: var(--planet-editor-border);
+  background: var(--ui-card);
+  border-color: var(--ui-border);
   display: flex;
   flex-direction: column;
+  font-family: var(--ui-font-sans);
 }
 .pp-body {
-  padding: 10px;
+  padding: 12px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 .mini-btn {
-  background: transparent;
-  border: 1px solid var(--planet-btn-border);
-  border-radius: var(--radius-sm);
-  /* 2026-11-07：这枚按钮长在 PanelShell 的**表头**上，而表头底色是 --panel-header-bg
-     （暗色 #0d1117）—— 原来的 --planet-text-secondary(#636e72) 在那儿只有 **3.61:1**，
-     低于 WCAG AA 小字 4.5（test_58 的 1208 处探针里唯一不合格的一处）。
-     换成随主题翻转的正文次级色：暗色 #c9d1d9（≈12.4:1）/ 亮色 #656d76（≈4.9:1）。
-     悬停也跟着走 app 令牌 —— 原来配的是 --planet-btn-hover(#f0f7f4 浅底)，
-     暗色下配浅色文字会变成“浅底浅字”。 */
-  color: var(--text-secondary);
-  cursor: pointer;
-  padding: 1px 5px;
-  line-height: 1.2;
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
-.mini-btn:hover {
-  color: var(--text-primary);
-  background: var(--btn-bg-hover);
+.mini-btn:hover:not(:disabled) {
+  color: var(--ui-foreground);
 }
 .pp-status {
-  border: 1px solid var(--planet-btn-border);
+  border: 1px solid var(--ui-border);
   border-left-width: 3px;
   border-radius: var(--radius-sm);
-  padding: 7px 9px;
-  background: var(--planet-btn-bg);
+  padding: 8px;
+  background: var(--ui-muted);
 }
-.pp-status.ok { border-left-color: #2ecc71; }
-.pp-status.none { border-left-color: #95a5a6; }
-.pp-status.readonly { border-left-color: #d29922; }
+.pp-status.ok { border-left-color: var(--ui-success); }
+.pp-status.none { border-left-color: var(--ui-muted-foreground); }
+.pp-status.readonly { border-left-color: var(--ui-warning); }
 .pp-status-name {
-  color: var(--planet-text);
+  color: var(--ui-foreground);
   font-weight: 600;
   font-size: 13px;
 }
 .pp-status-sub {
-  color: var(--planet-text-secondary);
-  font-size: 11.5px;
-  margin-top: 2px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
+  margin-top: 4px;
 }
 .pp-section {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 .pp-label {
-  color: var(--planet-text-secondary);
-  font-size: 11.5px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -1267,140 +1274,158 @@ refresh();
 }
 .pp-row {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
 }
 .pp-row.wrap { flex-wrap: wrap; }
-/* “项目名称”整行都是点击区（面板刚打开时用户不用精确点中 24px 高的输入框） */
+/* “项目名称”整行都是点击区（面板刚打开时用户不用精确点中 28px 高的输入框） */
 .pp-name-row { cursor: text; }
 .pp-input {
   flex: 1;
   min-width: 0;
-  padding: 4px 7px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  font-family: inherit;
   font-size: 12px;
-  color: var(--planet-text);
-  background: var(--planet-btn-bg);
-  border: 1px solid var(--planet-btn-border);
+  color: var(--ui-foreground);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
   border-radius: var(--radius-sm);
 }
+.pp-input::placeholder { color: var(--ui-muted-foreground); }
 /* 聚焦必须**看得见**：浅色卡面上只改 border 颜色太弱（用户会以为没点中）→ 加深色描边 */
-.pp-input:focus {
-  outline: 2px solid #2f5fd0;
+.pp-input:focus,
+.pp-input:focus-visible {
+  outline: 2px solid var(--ui-ring);
   outline-offset: 1px;
-  border-color: #2f5fd0;
-  background: #ffffff;
+  border-color: var(--ui-ring);
+  background: var(--ui-field);
 }
 .pp-btn {
-  padding: 4px 9px;
-  font-size: 12px;
-  color: var(--planet-text);
-  background: var(--planet-btn-bg);
-  border: 1px solid var(--planet-btn-border);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  white-space: nowrap;
+  flex: none;
 }
-.pp-btn:hover:not(:disabled) { background: var(--planet-btn-hover); }
-.pp-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.pp-btn.primary:not(:disabled) { color: #1c4fa1; border-color: #3a6b8f; }
-.pp-btn.danger:hover:not(:disabled) { color: #b3261e; border-color: #8f4a3a; }
+.pp-btn.danger {
+  color: var(--ui-destructive);
+  border-color: color-mix(in srgb, var(--ui-destructive) 45%, transparent);
+}
+.pp-btn.danger:hover:not(:disabled) {
+  color: var(--ui-destructive);
+  background: color-mix(in srgb, var(--ui-destructive) 12%, transparent);
+  border-color: color-mix(in srgb, var(--ui-destructive) 65%, transparent);
+}
 .link-btn {
-  background: none;
-  border: none;
-  color: #2f5fd0;   /* 面板卡面是浅色（--planet-editor-bg 两套主题都是白），链接必须用深蓝才看得清 */
-  font-size: 11.5px;
-  cursor: pointer;
-  padding: 0;
+  font-size: 12px;
+  padding: 0 4px;
 }
-.link-btn:disabled { color: var(--planet-text-secondary); cursor: not-allowed; opacity: 0.55; }
+.link-btn:disabled {
+  color: var(--ui-muted-foreground);
+  cursor: not-allowed;
+  opacity: 0.55;
+}
 .pp-hint, .pp-path {
-  color: var(--planet-text-secondary);
-  font-size: 11px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
 }
 /* “新建并导入知识库内容”的说明：要写清“会导入什么”，不能只留一个按钮 */
 .pp-seed {
   white-space: normal;
   line-height: 1.5;
-  margin: 4px 0 2px;
-  color: #1c4fa1;
+  margin: 4px 0;
+  color: var(--ui-info);
 }
 .pp-path {
   word-break: break-all;
   font-family: ui-monospace, Consolas, monospace;
 }
-.pp-tip {
-  font-size: 11.5px;
-  padding: 4px 7px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--planet-btn-border);
+.pp-note {
+  margin: 4px 0 8px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
+  line-height: 1.5;
 }
-.pp-tip.ok { color: #1b6b3a; border-color: #2e6b48; background: rgba(46, 204, 113, 0.10); }
-.pp-tip.err { color: #b3261e; border-color: #8f4a3a; background: rgba(231, 76, 60, 0.10); }
-.pp-tip.warn { color: #8a5a00; border-color: #8a6a2a; background: rgba(230, 180, 60, 0.12); }
+.pp-note-tight { margin: 0 0 8px; }
+.pp-tip {
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-card);
+}
+.pp-tip.ok { color: var(--ui-success); border-color: color-mix(in srgb, var(--ui-success) 45%, transparent); }
+.pp-tip.err { color: var(--ui-destructive); border-color: color-mix(in srgb, var(--ui-destructive) 45%, transparent); }
+.pp-tip.warn { color: var(--ui-warning); border-color: color-mix(in srgb, var(--ui-warning) 45%, transparent); }
 
 /* ── R15/A-0：笔记改名断线清单 ─────────────────────────────────────────
    每条断线 = 一块（实体名 + 原路径 + 候选下拉 + “重连”按钮）。
    候选的**理由**直接写在下拉选项文本里（措辞与纯函数同源），不另加小字 —— 面板本来就窄。 */
-.pp-broken-clean { font-size: 11.5px; color: #1b6b3a; }
+.pp-broken-clean { font-size: 12px; color: var(--ui-success); }
 .pp-broken {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   padding: 8px;
-  border: 1px solid #d29922;
+  border: 1px solid color-mix(in srgb, var(--ui-warning) 45%, transparent);
   border-radius: var(--radius-sm);
-  background: rgba(210, 153, 34, 0.10);
+  background: color-mix(in srgb, var(--ui-warning) 8%, transparent);
 }
 .pp-broken-item {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 6px;
-  border-left: 3px solid #d29922;
+  gap: 4px;
+  padding: 8px;
+  border-left: 3px solid var(--ui-warning);
   border-radius: var(--radius-sm);
-  background: var(--planet-btn-bg);
+  background: var(--ui-muted);
 }
-.pp-broken-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.pp-broken-cand { display: flex; gap: 6px; align-items: center; }
+.pp-broken-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pp-broken-cand { display: flex; gap: 8px; align-items: center; }
 .pp-broken-cand select {
   flex: 1;
   min-width: 0;
-  padding: 3px 5px;
-  font-size: 11.5px;
-  color: var(--planet-text);
-  background: var(--planet-btn-bg);
-  border: 1px solid var(--planet-btn-border);
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--ui-foreground);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
   border-radius: var(--radius-sm);
 }
+.pp-broken-cand select:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
+  border-color: var(--ui-ring);
+}
 .pp-empty {
-  color: var(--planet-text-secondary);
-  font-size: 11.5px;
-  padding: 6px 2px;
-  opacity: 0.8;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
+  padding: 8px 4px;
 }
 .pp-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 7px;
+  padding: 4px 8px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
-.pp-item:hover { background: var(--planet-btn-hover); }
-.pp-item.active { border-color: var(--planet-text-link); }
+.pp-item:hover { background: var(--ui-row-hover); }
+.pp-item.active { border-color: var(--ui-primary); }
 .pp-item-main { min-width: 0; }
 .pp-item-name {
-  color: var(--planet-text);
+  color: var(--ui-foreground);
   font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.pp-item-sub { color: var(--planet-text-secondary); font-size: 10.5px; }
-/* 删除项目：只在悬停/聚焦该行时出现（平时不抢"点开项目"这一下的命中区）。
-   ⚠️ 必须可见文字之外还有 title —— 纯图标按钮由 test_icon_buttons 闸门管，
+.pp-item-sub { color: var(--ui-muted-foreground); font-size: 12px; }
+/* 删除项目：只在悬停/聚焦该行时出现（平时不抢“点开项目”这一下的命中区）。
+   必须可见文字之外还有 title —— 纯图标按钮由 test_icon_buttons 闸门管，
    `title` 是它的可读性判据（同 2026-11-08 顶栏收口的做法）。 */
 .pp-item-del {
   flex: none;
@@ -1408,22 +1433,21 @@ refresh();
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 24px;
-  padding: 0 7px;
+  height: 28px;
+  padding: 0 8px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--planet-text-secondary);
-  font-size: 11px;
-  cursor: pointer;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
 }
 .pp-item-del-txt { white-space: nowrap; }
 .pp-item:hover .pp-item-del,
 .pp-item:focus-within .pp-item-del { display: inline-flex; }
 .pp-item-del:hover {
-  background: rgba(255, 123, 114, 0.18);
-  border-color: rgba(255, 123, 114, 0.5);
-  color: #ff7b72;
+  background: color-mix(in srgb, var(--ui-destructive) 14%, transparent);
+  border-color: color-mix(in srgb, var(--ui-destructive) 45%, transparent);
+  color: var(--ui-destructive);
 }
 .pp-confirm-project {
   flex-direction: column;
@@ -1432,91 +1456,106 @@ refresh();
 }
 .pp-confirm-sub {
   margin-top: 4px;
-  color: var(--planet-text-secondary);
-  font-size: 11px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
   line-height: 1.5;
 }
 .pp-confirm-opt {
   display: flex;
   align-items: center;
-  gap: 6px;
-  color: var(--planet-text-secondary);
-  font-size: 11.5px;
+  gap: 8px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
   cursor: pointer;
+}
+.pp-confirm-opt input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--ui-primary);
+}
+.pp-confirm-opt input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 2px;
 }
 .pp-confirm-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .pp-confirm-tic { display: flex; flex-direction: column; gap: 4px; }
-.pp-confirm-tic-label { font-size: 11.5px; color: var(--planet-text-secondary); line-height: 1.5; }
+.pp-confirm-tic-label { font-size: 12px; color: var(--ui-muted-foreground); line-height: 1.5; }
 .pp-confirm-tic .pp-input { width: 100%; box-sizing: border-box; }
-/* 撤回条 + 回收站列表（2026-11-24）：删除之后必须有一条"就在手边"的撤回路径 */
+/* 撤回条 + 回收站列表（2026-11-24）：删除之后必须有一条“就在手边”的撤回路径 */
 .pp-restore {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 7px;
+  padding: 4px 8px;
   margin: 4px 0;
-  border: 1px solid var(--planet-editor-border, #2b4a63);
+  border: 1px solid color-mix(in srgb, var(--ui-info) 45%, transparent);
   border-radius: var(--radius-sm);
-  background: rgba(88, 166, 255, 0.08);
+  background: color-mix(in srgb, var(--ui-info) 8%, transparent);
 }
-.pp-restore-text { flex: 1; min-width: 0; color: var(--planet-text); font-size: 11.5px; }
-.pp-label-sub { margin-top: 8px; font-size: 11px; opacity: 0.85; }
+.pp-restore-text { flex: 1; min-width: 0; color: var(--ui-foreground); font-size: 12px; }
+.pp-label-sub { margin-top: 8px; font-size: 12px; }
 .pp-item-deleted { opacity: 0.9; }
 /* 文件名（只在显示名与文件名不一致时出现，用来分辨同名副本）；等宽 + 可换行，路径尾巴不能看丢 */
 .pp-item-file {
-  color: var(--planet-text-secondary);
-  font-size: 10.5px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
   font-family: ui-monospace, Consolas, monospace;
   word-break: break-all;
-  opacity: 0.85;
 }
 /* 快照列表：全量时可滚动 —— 面板高度有限，但**不许再靠截断**来解决（见 allSnapshots 注释） */
 .pp-snapshot-list { max-height: 300px; overflow-y: auto; overscroll-behavior: contain; }
-.pp-warn { color: #a06b00; font-weight: 700; }
+.pp-warn { color: var(--ui-warning); font-weight: 700; }
 .pp-tree {
-  border: 1px solid var(--planet-btn-border);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
-  max-height: 190px;
+  max-height: 192px;
   overflow-y: auto;
-  padding: 3px 0;
+  padding: 4px 0;
 }
 .pp-node-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 8px;
+  gap: 8px;
+  padding: 4px 8px;
   cursor: pointer;
 }
-.pp-node-row:hover { background: var(--planet-btn-hover); }
-.pp-node-row.sel { background: rgba(74, 144, 217, 0.16); }
+.pp-node-row:hover { background: var(--ui-row-hover); }
+.pp-node-row.sel { background: color-mix(in srgb, var(--ui-primary) 12%, transparent); }
 /* 多选（Ctrl/⌘ 点击）：比单选更明显的整体高亮，方便确认“要归位的是哪几个” */
-.pp-node-row.multi { background: rgba(47, 95, 208, 0.14); box-shadow: inset 2px 0 0 #2f5fd0; }
+.pp-node-row.multi {
+  background: color-mix(in srgb, var(--ui-primary) 16%, transparent);
+  box-shadow: inset 2px 0 0 var(--ui-primary);
+}
 .pp-batch {
-  margin: 6px 0 0;
+  margin: 8px 0 0;
   padding: 8px;
-  border: 1px solid #2f5fd0;
-  border-radius: 5px;
-  background: rgba(47, 95, 208, 0.06);
+  border: 1px solid color-mix(in srgb, var(--ui-primary) 45%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--ui-primary) 8%, transparent);
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
 }
-.pp-batch-count { font-size: 11px; color: #1c4fa1; font-weight: 600; }
-.pp-batch-hint { flex-basis: 100%; font-size: 10px; color: #1c4fa1; opacity: 0.85; }
+.pp-batch-count { font-size: 12px; color: var(--ui-primary); font-weight: 600; }
+.pp-batch-hint { flex-basis: 100%; font-size: 12px; color: var(--ui-primary); }
 .pp-node-row.dragging { opacity: 0.45; }
-.pp-node-row.drop { outline: 1px solid var(--planet-text-link); background: rgba(74, 144, 217, 0.22); }
+.pp-node-row.drop {
+  outline: 1px solid var(--ui-primary);
+  background: color-mix(in srgb, var(--ui-primary) 16%, transparent);
+}
 .pp-node-row.forbid { cursor: no-drop; }
 .pp-badge {
   flex-shrink: 0;
-  font-size: 10px;
-  padding: 0 5px;
-  border-radius: 3px;
-  color: var(--planet-text-secondary);
-  border: 1px solid var(--planet-btn-border);
+  font-size: 12px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  color: var(--ui-muted-foreground);
+  border: 1px solid var(--ui-border);
 }
 .pp-node-name {
-  color: var(--planet-text);
+  color: var(--ui-foreground);
   font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
@@ -1527,7 +1566,7 @@ refresh();
 .pp-row-actions {
   margin-left: auto;
   display: flex;
-  gap: 2px;
+  gap: 4px;
   opacity: 0.45;
   transition: opacity 0.12s;
 }
@@ -1536,132 +1575,165 @@ refresh();
 .pp-node-row.sel .pp-row-actions { opacity: 1; }
 /* 2026-11-05：加了“改名 / 删除”文字，按钮不能再是无边框无内边距的图标位（会挤成一团字）。 */
 .icon-btn {
-  background: none;
-  border: 1px solid var(--planet-btn-border);
-  border-radius: var(--radius-sm);
+  height: 28px;
   padding: 0 4px;
-  height: 18px;
-  color: var(--planet-text-secondary);
-  cursor: pointer;
-  line-height: 1;
-  font-size: 10px;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-sm);
 }
-.icon-btn:hover { color: var(--planet-text); background: var(--planet-btn-hover); }
-.icon-btn.danger:hover { color: #f85149; border-color: #f85149; }
+.icon-btn:hover:not(:disabled) { color: var(--ui-foreground); background: var(--ui-accent); }
+.icon-btn.danger:hover:not(:disabled) {
+  color: var(--ui-destructive);
+  border-color: color-mix(in srgb, var(--ui-destructive) 45%, transparent);
+  background: color-mix(in srgb, var(--ui-destructive) 12%, transparent);
+}
 .pp-rename {
   flex: 1;
   min-width: 0;
-  padding: 1px 5px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  font-family: inherit;
   font-size: 12px;
-  color: var(--planet-text);
-  background: var(--planet-btn-bg);
-  border: 1px solid var(--planet-text-link);
+  color: var(--ui-foreground);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
   border-radius: var(--radius-sm);
 }
-.pp-rename:focus { outline: none; }
+.pp-rename:focus,
+.pp-rename:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
+  border-color: var(--ui-ring);
+}
 .pp-drop-root {
-  border: 1px dashed #2f5fd0;
+  border: 1px dashed var(--ui-primary);
   border-radius: var(--radius-sm);
   padding: 4px 8px;
-  font-size: 11px;
-  color: #2f5fd0;
+  font-size: 12px;
+  color: var(--ui-primary);
+  background: color-mix(in srgb, var(--ui-primary) 8%, transparent);
   text-align: center;
 }
 .pp-confirm {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 7px;
-  border: 1px solid #8f4a3a;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--ui-destructive) 45%, transparent);
   border-radius: var(--radius-sm);
-  background: rgba(231, 76, 60, 0.1);
+  background: color-mix(in srgb, var(--ui-destructive) 8%, transparent);
 }
 .pp-confirm-text {
   flex: 1;
   min-width: 0;
-  color: #b3261e;
-  font-size: 11.5px;
+  color: var(--ui-destructive);
+  font-size: 12px;
 }
 .pp-detail {
-  border: 1px dashed var(--planet-btn-border);
+  border: 1px dashed var(--ui-border);
   border-radius: var(--radius-sm);
-  padding: 6px 8px;
-  font-size: 11px;
-  color: var(--planet-text);
+  padding: 8px;
+  font-size: 12px;
+  color: var(--ui-foreground);
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 .pp-parent-row { display: flex; align-items: center; gap: 4px; }
 .pp-parent {
   flex: 1;
   min-width: 0;
-  font-size: 11px;
-  color: var(--planet-text);
-  background: var(--planet-btn-bg);
-  border: 1px solid var(--planet-btn-border);
+  height: 28px;
+  box-sizing: border-box;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--ui-foreground);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
   border-radius: var(--radius-sm);
-  padding: 1px 3px;
+  padding: 0 4px;
+}
+.pp-parent:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
+  border-color: var(--ui-ring);
 }
 .pp-k {
   display: inline-block;
-  width: 46px;
-  color: var(--planet-text-secondary);
+  width: 48px;
+  color: var(--ui-muted-foreground);
 }
 /* 叙事状态徽标（2026-09-24）
-   ⚠️ 类名必须与既有的 `.pp-status`（当前项目状态区，见模板第 16 行）**错开** ——
-      同名会让我的 padding/边框/背景套到那个区块上，把 `.pp-status-sub` 的对比度打下去（test_58 抓到）。
-   ⚠️ 面板是**浅色卡面**：强调色必须用深色 —— 浅色系在白底上对比度只有 1.4~1.6 = 看不见 */
+   类名必须与既有的 `.pp-status`（当前项目状态区）**错开** ——
+   同名会让我的 padding/边框/背景套到那个区块上，把 `.pp-status-sub` 的对比度打下去（test_58 抓到）。
+   面板是**浅色卡面**：强调色必须用深色 —— 浅色系在白底上对比度只有 1.4~1.6 = 看不见 */
 .pp-status-badge {
-  margin-left: 6px;
-  padding: 0 6px;
+  margin-left: 8px;
+  padding: 0 8px;
   border-radius: 8px;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
-  color: #8a4b00;
-  background: rgba(210, 153, 34, 0.18);
-  border: 1px solid rgba(210, 153, 34, 0.45);
+  color: var(--ui-warning);
+  background: color-mix(in srgb, var(--ui-warning) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ui-warning) 45%, transparent);
   white-space: nowrap;
   flex-shrink: 0;
 }
 /* ── A-3 中文点选糙版：行内类型下拉 + 只看空白过滤 ─────────────────────────
-   面板是浅色卡面：控件底色用主题变量、文字继承 planet 文本色（与 .pp-parent 同一套） */
+   面板是浅色卡面：控件底色用主题变量、文字继承主题文本色（与 .pp-parent 同一套） */
 .pp-gap-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin: 0 0 4px;
 }
 .pp-gap-filter {
   flex: 1;
   min-width: 0;
-  font-size: 11px;
-  color: var(--planet-text);
-  background: var(--planet-btn-bg);
-  border: 1px solid var(--planet-btn-border);
+  height: 28px;
+  box-sizing: border-box;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--ui-foreground);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
   border-radius: var(--radius-sm);
-  padding: 1px 3px;
+  padding: 0 4px;
+}
+.pp-gap-filter:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
+  border-color: var(--ui-ring);
 }
 .pp-gap-count {
-  font-size: 10px;
-  color: var(--planet-text-secondary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   white-space: nowrap;
 }
 .pp-type {
   flex: 0 1 auto;
   min-width: 44px;
   max-width: 88px;
-  font-size: 10.5px;
-  color: var(--planet-text);
-  background: var(--planet-btn-bg);
-  border: 1px solid var(--planet-btn-border);
+  height: 28px;
+  box-sizing: border-box;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--ui-foreground);
+  background: var(--ui-field);
+  border: 1px solid var(--ui-input);
   border-radius: var(--radius-sm);
-  padding: 0 2px;
+  padding: 0 4px;
+}
+.pp-type:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
+  border-color: var(--ui-ring);
 }
 .pp-type:disabled,
-.pp-gap-filter:disabled { opacity: 0.55; cursor: not-allowed; }
+.pp-gap-filter:disabled,
+.pp-parent:disabled,
+.pp-broken-cand select:disabled { opacity: 0.55; cursor: not-allowed; }
 </style>

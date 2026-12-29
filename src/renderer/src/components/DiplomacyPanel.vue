@@ -14,16 +14,17 @@
 //   · 年份：父级 `ScenarioMap` 的 `tlDate`（时间轴游标 = 唯一真源）经 `date` prop 传入、
 //     `update:date` 回写，本组件**不持有第二个年份状态**。
 //
-// 🔴 读写纪律：本组件不直接改 `scenario.timelineEvents`、不自己存数组 —— 只调 store 写口；
+// 读写纪律：本组件不直接改 `scenario.timelineEvents`、不自己存数组 —— 只调 store 写口；
 //    落盘由 store 的防抖调度（撤销也会落盘，见 `applyTimelineEvents`）。
 //    年份步进仍然只移动时间轴游标（改的是 UI 游标，不是世界观数据）。
 //
-// 样式：只用 Tailwind utilities + 内联色值。刻意**不依赖 `.theme-*` 的 CSS 变量** ——
-//   父级把它 Teleport 到 body（与既有生成类浮层同一做法），出了主题作用域变量会断，
-//   所以关系色写死成字面色值（深色面板，与既有 `.gen-float` 同族）。
+// 样式（2026-12-27 按 showroom 样板房迁移）：只走 `--ui-*` / `--radius-*` / `--shadow-*`
+//   token 与基座 Button；原生 select / input 保留并 token 化。关系色改为语义 token。
+//   面板挂在 `.theme-*` 作用域内（挂载点见 ScenarioMap.vue 的 diplomacy-wrap），不再写死色值。
 import { computed, ref, watch } from 'vue';
 import { useGeodataStore } from '../store/geodata';
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import {
   RELATIONS, RELATION_LABELS, typeLabel, formatEventSpan, timelineEventsOf,
   activeEventsAt, relationsAt, EVENT_TYPE_LIST, opinionBetween, opinionsAt,
@@ -182,16 +183,16 @@ const why = computed(() => {
   return `由 ${what} 确立（${spanText.value || dateText.value}${tail}）`;
 });
 
-// ── 关系配色（字面色值，不依赖主题变量；未知关系回落到中立）──────────────────
+// ── 关系配色（语义 token；未知关系回落到中立）────────────────────────────────
 const RELATION_STYLE = {
-  [RELATIONS.NEUTRAL]: { dot: '#94a3b8', bg: 'rgba(148, 163, 184, 0.18)', fg: '#cbd5e1' },
-  [RELATIONS.ALLY]: { dot: '#34d399', bg: 'rgba(52, 211, 153, 0.18)', fg: '#6ee7b7' },
-  [RELATIONS.FRIENDLY]: { dot: '#60a5fa', bg: 'rgba(96, 165, 250, 0.18)', fg: '#93c5fd' },
-  [RELATIONS.SUSPICIOUS]: { dot: '#fbbf24', bg: 'rgba(251, 191, 36, 0.18)', fg: '#fcd34d' },
-  [RELATIONS.ENEMY]: { dot: '#f87171', bg: 'rgba(248, 113, 113, 0.22)', fg: '#fca5a5' },
-  [RELATIONS.RIVAL]: { dot: '#fb923c', bg: 'rgba(251, 146, 60, 0.22)', fg: '#fdba74' },
-  [RELATIONS.VASSAL]: { dot: '#a78bfa', bg: 'rgba(196, 181, 253, 0.18)', fg: '#c4b5fd' },
-  [RELATIONS.SUZERAIN]: { dot: '#818cf8', bg: 'rgba(129, 140, 248, 0.22)', fg: '#a5b4fc' },
+  [RELATIONS.NEUTRAL]: { dot: 'var(--ui-muted-foreground)', bg: 'var(--ui-row-explicit)', fg: 'var(--ui-muted-foreground)' },
+  [RELATIONS.ALLY]: { dot: 'var(--ui-success)', bg: 'var(--ui-row-explicit)', fg: 'var(--ui-success)' },
+  [RELATIONS.FRIENDLY]: { dot: 'var(--ui-info)', bg: 'var(--ui-row-explicit)', fg: 'var(--ui-info)' },
+  [RELATIONS.SUSPICIOUS]: { dot: 'var(--ui-warning)', bg: 'var(--ui-row-explicit)', fg: 'var(--ui-warning)' },
+  [RELATIONS.ENEMY]: { dot: 'var(--ui-destructive)', bg: 'var(--ui-row-explicit)', fg: 'var(--ui-destructive)' },
+  [RELATIONS.RIVAL]: { dot: 'var(--ui-warning)', bg: 'var(--ui-row-explicit)', fg: 'var(--ui-warning)' },
+  [RELATIONS.VASSAL]: { dot: 'var(--ui-primary)', bg: 'var(--ui-row-explicit)', fg: 'var(--ui-primary)' },
+  [RELATIONS.SUZERAIN]: { dot: 'var(--ui-primary)', bg: 'var(--ui-row-explicit)', fg: 'var(--ui-primary)' },
 };
 function styleOf(relation) {
   return RELATION_STYLE[relation] || RELATION_STYLE[RELATIONS.NEUTRAL];
@@ -217,9 +218,9 @@ function cellLabel(rowId, colId) {
 }
 function cellStyle(rowId, colId) {
   const cell = cellFor(rowId, colId);
-  if (!cell) return { color: '#64748b', background: 'transparent' };
+  if (!cell) return { color: 'var(--ui-muted-foreground)' };
   const s = styleOf(cell.relation);
-  return { color: s.fg, background: s.bg };
+  return { color: s.fg };
 }
 function cellTitle(row, col) {
   const cell = cellFor(row.id, col.id);
@@ -307,10 +308,10 @@ function opinionCellValue(rowId, colId) {
 }
 function opinionCellStyle(rowId, colId) {
   const v = opinionCellValue(rowId, colId);
-  if (v === null || v === 0) return { color: '#64748b', background: 'transparent' };
+  if (v === null || v === 0) return { color: 'var(--ui-muted-foreground)' };
   return v > 0
-    ? { color: '#86efac', background: 'rgba(22,101,52,.28)' }
-    : { color: '#fca5a5', background: 'rgba(127,29,29,.30)' };
+    ? { color: 'var(--ui-success)' }
+    : { color: 'var(--ui-destructive)' };
 }
 function opinionCellTitle(row, col) {
   const c = opinionCell(row.id, col.id);
@@ -463,36 +464,41 @@ function runDiploAction(act) {
 
 <template>
   <div
-    class="w-[min(1040px,calc(100vw-3rem))] max-h-[calc(100vh-8rem)] overflow-auto rounded-xl border border-slate-600 bg-slate-900/95 p-4 text-[13px] text-slate-200 shadow-2xl"
+    class="dp-panel"
     data-testid="diplomacy-panel"
   >
     <!-- 头部：标题 + 能力徽标 + 当前剧本 -->
-    <div class="mb-3 flex items-start gap-2">
-      <span class="mt-0.5 text-sky-300"><Icon name="flag" :size="16" /></span>
-      <div class="min-w-0 flex-1">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="text-sm font-semibold text-slate-100">外交 · 某年谁与谁</span>
-          <span class="rounded border border-emerald-700/60 bg-emerald-900/30 px-1.5 py-0.5 text-[10px] text-emerald-300">可录入</span>
-          <span v-if="scenario" class="truncate text-[11px] text-slate-400">{{ scenario.name }}</span>
+    <div class="dp-head">
+      <span class="dp-head-icon"><Icon name="flag" :size="16" /></span>
+      <div class="dp-heading">
+        <div class="dp-title-row">
+          <span class="dp-title">外交 · 某年谁与谁</span>
+          <span class="dp-badge dp-badge-success">可录入</span>
+          <span v-if="scenario" class="dp-head-scenario">{{ scenario.name }}</span>
         </div>
-        <div class="mt-1 text-[11px] leading-relaxed text-slate-400">
+        <div class="dp-head-sub">
           数据来自当前剧本的事件账本（谁和谁 · 什么事 · 起止）。这里可以查关系，也可以在下面补录一条 ——
           一次录入 = 一条撤销，写进项目文件。
         </div>
       </div>
-      <button
+      <Button
         type="button"
-        class="shrink-0 cursor-pointer rounded border border-slate-600 bg-slate-800 px-2 py-0.5 text-xs text-slate-300 hover:bg-slate-700"
+        variant="ghost"
+        size="xs"
+        class="dp-close"
         data-testid="diplomacy-close"
         title="关闭外交面板（不影响任何数据）"
         @click="emit('close')"
-      >✕ 关闭</button>
+      >
+        <Icon name="x" :size="14" />
+        <span>关闭</span>
+      </Button>
     </div>
 
     <!-- 空状态 1：没有剧本 -->
     <div
       v-if="!scenario"
-      class="rounded-lg border border-dashed border-slate-600 bg-slate-800/40 px-4 py-6 text-center text-[12px] leading-relaxed text-slate-400"
+      class="dp-empty"
       data-testid="diplomacy-empty-scenario"
     >
       没有剧本 —— 先在左侧“历史剧本”里选一个时期（或用“新建 / 管理剧本…”建一个），
@@ -501,12 +507,12 @@ function runDiploAction(act) {
 
     <template v-else>
       <!-- 甲 / 乙 + 年份 -->
-      <div class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <label class="flex items-center gap-1 text-slate-400">
-          <span class="inline-block h-2.5 w-2.5 rounded-full" :style="{ background: colorA }"></span>甲
+      <div class="dp-filters">
+        <label class="dp-label">
+          <span class="dp-dot" :style="{ background: colorA }"></span>甲
           <select
             v-model="aId"
-            class="cursor-pointer rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-200"
+            class="dp-select"
             data-testid="diplomacy-a"
             :disabled="!polities.length"
             title="甲方势力（来自当前剧本的势力表）"
@@ -516,13 +522,13 @@ function runDiploAction(act) {
           </select>
         </label>
 
-        <span class="text-slate-500">×</span>
+        <span class="dp-filters-x">×</span>
 
-        <label class="flex items-center gap-1 text-slate-400">
-          <span class="inline-block h-2.5 w-2.5 rounded-full" :style="{ background: colorB }"></span>乙
+        <label class="dp-label">
+          <span class="dp-dot" :style="{ background: colorB }"></span>乙
           <select
             v-model="bId"
-            class="cursor-pointer rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-200"
+            class="dp-select"
             data-testid="diplomacy-b"
             :disabled="polities.length < 2"
             title="乙方势力（来自当前剧本的势力表）"
@@ -532,342 +538,343 @@ function runDiploAction(act) {
           </select>
         </label>
 
-        <span class="mx-1 h-4 w-px bg-slate-600"></span>
+        <span class="dp-sep" aria-hidden="true"></span>
 
-        <label class="flex items-center gap-1 text-slate-400" title="改年份 = 移动时间轴游标（画布年份一起变）；这里查的就是游标那一天">
+        <label class="dp-label dp-year-group" title="改年份 = 移动时间轴游标（画布年份一起变）；这里查的就是游标那一天">
           年份
-          <button
+          <Button
             type="button"
-            class="cursor-pointer rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-200 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+            variant="outline"
+            size="xs"
             data-testid="diplomacy-year-prev"
             title="上一年"
             @click="stepYear(-1)"
-          >−</button>
+          >上一年</Button>
           <input
             type="number"
-            class="w-20 rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-100"
+            class="dp-input dp-year-input"
             data-testid="diplomacy-year"
             :value="year"
             title="年份（回车或失焦生效）"
             @change="onYearChange"
           />
-          <button
+          <Button
             type="button"
-            class="cursor-pointer rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-200 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+            variant="outline"
+            size="xs"
             data-testid="diplomacy-year-next"
             title="下一年"
             @click="stepYear(1)"
-          >＋</button>
+          >下一年</Button>
         </label>
 
-        <span v-if="eraText" class="text-[11px] text-slate-500">{{ eraText }}</span>
-        <span v-if="scenario && !events.length" class="text-[11px] text-amber-200">该剧本没有时间线事件</span>
+        <span v-if="eraText" class="dp-note">{{ eraText }}</span>
+        <span v-if="scenario && !events.length" class="dp-note dp-note-warning">该剧本没有时间线事件</span>
       </div>
 
       <!-- 外交动作（2026-12-19 用户要求）：状态徽标 + 分组动作。数值/规则取自本机离线百科
            （build/eu4-wiki/）；状态全部由账本推导；动作经 store.addTimelineEvents 一次写入（一条撤销）。 -->
-      <div v-if="polities.length >= 2" class="mb-3 rounded-lg border border-slate-700 bg-slate-800/60 p-3" data-testid="diplomacy-actions">
-        <div class="mb-2 flex flex-wrap items-center gap-2">
-          <span class="text-[12px] font-semibold text-slate-200">外交动作</span>
-          <span class="text-[11px] text-slate-400">{{ nameA }} × {{ nameB }} · {{ dateText }}</span>
-          <span class="text-[10px] text-slate-500">数值取自本机离线百科（粗模型；未建模项见悬停/卡片说明）</span>
+      <div v-if="polities.length >= 2" class="dp-section" data-testid="diplomacy-actions">
+        <div class="dp-section-head">
+          <span class="dp-section-title">外交动作</span>
+          <span class="dp-meta">{{ nameA }} × {{ nameB }} · {{ dateText }}</span>
+          <span class="dp-muted">数值取自本机离线百科（粗模型；未建模项见悬停/卡片说明）</span>
         </div>
-        <div class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-300" data-testid="diplomacy-status">
+        <div class="dp-status" data-testid="diplomacy-status">
           <span>观点：{{ nameA }} 对 {{ nameB }} <b data-testid="diplo-op-ab">{{ diploNow.opAB.known ? diploNow.opAB.value : 0 }}</b>
             · {{ nameB }} 对 {{ nameA }} <b data-testid="diplo-op-ba">{{ diploNow.opBA.known ? diploNow.opBA.value : 0 }}</b></span>
-          <span v-if="diploNow.atWar" class="rounded bg-rose-900/60 px-1.5 py-0.5 text-rose-200" data-testid="diplo-flag-war">战争中</span>
-          <span v-if="diploNow.allied" class="rounded bg-emerald-900/60 px-1.5 py-0.5 text-emerald-200" data-testid="diplo-flag-alliance">同盟</span>
-          <span v-if="diploNow.married" class="rounded bg-fuchsia-900/60 px-1.5 py-0.5 text-fuchsia-200" data-testid="diplo-flag-marriage">王室联姻</span>
-          <span v-if="diploNow.aIsSuzerainOfB" class="rounded bg-amber-900/60 px-1.5 py-0.5 text-amber-200">甲是乙的宗主</span>
-          <span v-if="diploNow.aIsVassalOfB" class="rounded bg-amber-900/60 px-1.5 py-0.5 text-amber-200">甲是乙的藩属</span>
-          <span v-if="diploNow.rivals" class="rounded bg-orange-900/60 px-1.5 py-0.5 text-orange-200" data-testid="diplo-flag-rival">宿敌</span>
-          <span v-if="diploNow.truce" class="rounded bg-slate-700 px-1.5 py-0.5 text-slate-200" data-testid="diplo-flag-truce">停战至 {{ diploNow.truce.until ? diploNow.truce.until.y : '' }}</span>
-          <span v-if="diploNow.cbAB" class="rounded bg-sky-900/60 px-1.5 py-0.5 text-sky-200" data-testid="diplo-flag-cb">甲有对乙的宣战理由（至 {{ diploNow.cbAB.until ? diploNow.cbAB.until.y : '' }}）</span>
-          <span v-if="diploNow.cbBA" class="rounded bg-sky-900/60 px-1.5 py-0.5 text-sky-200">乙有对甲的宣战理由（至 {{ diploNow.cbBA.until ? diploNow.cbBA.until.y : '' }}）</span>
-          <span class="text-slate-500" data-testid="diplo-relation-limit">外交关系 {{ relationLimitNow.used }} / {{ relationLimitNow.limit }}</span>
-          <span class="text-slate-400" data-testid="diplo-stats">国势（{{ nameA }}）：稳定度 <b data-testid="diplo-stat-stability">{{ diploNow.statsA.stability }}</b>
+          <span v-if="diploNow.atWar" class="dp-badge dp-badge-danger" data-testid="diplo-flag-war">战争中</span>
+          <span v-if="diploNow.allied" class="dp-badge dp-badge-success" data-testid="diplo-flag-alliance">同盟</span>
+          <span v-if="diploNow.married" class="dp-badge dp-badge-primary" data-testid="diplo-flag-marriage">王室联姻</span>
+          <span v-if="diploNow.aIsSuzerainOfB" class="dp-badge dp-badge-warning">甲是乙的宗主</span>
+          <span v-if="diploNow.aIsVassalOfB" class="dp-badge dp-badge-warning">甲是乙的藩属</span>
+          <span v-if="diploNow.rivals" class="dp-badge dp-badge-warning" data-testid="diplo-flag-rival">宿敌</span>
+          <span v-if="diploNow.truce" class="dp-badge dp-badge-muted" data-testid="diplo-flag-truce">停战至 {{ diploNow.truce.until ? diploNow.truce.until.y : '' }}</span>
+          <span v-if="diploNow.cbAB" class="dp-badge dp-badge-info" data-testid="diplo-flag-cb">甲有对乙的宣战理由（至 {{ diploNow.cbAB.until ? diploNow.cbAB.until.y : '' }}）</span>
+          <span v-if="diploNow.cbBA" class="dp-badge dp-badge-info">乙有对甲的宣战理由（至 {{ diploNow.cbBA.until ? diploNow.cbBA.until.y : '' }}）</span>
+          <span class="dp-status-meta" data-testid="diplo-relation-limit">外交关系 {{ relationLimitNow.used }} / {{ relationLimitNow.limit }}</span>
+          <span class="dp-status-meta" data-testid="diplo-stats">国势（{{ nameA }}）：稳定度 <b data-testid="diplo-stat-stability">{{ diploNow.statsA.stability }}</b>
             · 厌战度 <b data-testid="diplo-stat-we">{{ diploNow.statsA.warExhaustion }}</b>
             · 侵略扩张 <b data-testid="diplo-stat-ae">{{ diploNow.statsA.aggressiveExpansion }}</b>
             · 威望 <b data-testid="diplo-stat-prestige">{{ diploNow.statsA.prestige }}</b></span>
         </div>
-        <div v-if="diploNow.atWar" class="mb-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-300" data-testid="diplo-war-score">
+        <div v-if="diploNow.atWar" class="dp-war-score" data-testid="diplo-war-score">
           <span>战争分数（{{ nameA }} 对 {{ nameB }}）：<b data-testid="diplo-war-score-now">{{ diploNow.warScoreAB }}</b>%</span>
           <input
             type="number" min="-100" max="100" step="1" v-model.number="warScoreInput"
-            class="w-16 rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-200"
+            class="dp-input dp-score-input"
             data-testid="diplo-war-score-input" title="-100 ~ 100（甲对乙的战争分数）"
           />
-          <button
-            type="button" class="cursor-pointer rounded border border-sky-700 bg-sky-900/40 px-2 py-0.5 text-[11px] text-sky-200 hover:bg-sky-900/70"
+          <Button
+            type="button" variant="secondary" size="xs"
             data-testid="diplo-war-score-set" @click="submitWarScore"
-          >记下战争分数</button>
-          <span class="text-slate-500">乙对甲 = 相反数；和约条款（支付赔款/战争赔款/承认战败/羞辱）按它判定</span>
+          >记下战争分数</Button>
+          <span class="dp-hint">乙对甲 = 相反数；和约条款（支付赔款/战争赔款/承认战败/羞辱）按它判定</span>
         </div>
-        <div class="space-y-1.5" data-testid="diplo-action-list">
-          <div v-for="g in diploActionGroups" :key="'dg-' + g" class="flex flex-wrap items-center gap-1.5">
-            <span class="w-8 shrink-0 text-[10px] text-slate-500">{{ g }}</span>
-            <button v-for="act in diploActions.filter((x) => x.group === g)" :key="'da-' + act.id" type="button"
-                    class="cursor-pointer rounded border px-2 py-0.5 text-[11px] disabled:cursor-not-allowed disabled:opacity-35"
-                    :class="act.id === 'declare_war' ? 'border-rose-700 bg-rose-900/40 text-rose-200 hover:bg-rose-900/70' : 'border-slate-600 bg-slate-800 text-slate-200 hover:bg-slate-700'"
+        <div class="dp-action-list" data-testid="diplo-action-list">
+          <div v-for="g in diploActionGroups" :key="'dg-' + g" class="dp-action-group">
+            <span class="dp-action-group-label">{{ g }}</span>
+            <Button v-for="act in diploActions.filter((x) => x.group === g)" :key="'da-' + act.id" type="button"
+                    :variant="act.id === 'declare_war' ? 'destructive' : 'outline'" size="xs" class="dp-action"
                     :disabled="!act.enabled" :title="act.enabled ? act.desc : (act.reason || act.desc)"
-                    :data-testid="'diplo-act-' + act.id" @click="runDiploAction(act)">{{ act.label }}</button>
+                    :data-testid="'diplo-act-' + act.id" @click="runDiploAction(act)">{{ act.label }}</Button>
           </div>
         </div>
-        <div class="mt-1 text-[10px] leading-relaxed text-slate-500" data-testid="diplo-action-hint">
+        <div class="dp-hint" data-testid="diplo-action-hint">
           {{ (diploActions.find((x) => x.enabled) || {}).desc || '当前没有可执行的动作 —— 看按钮悬停里的原因' }}
         </div>
-        <div v-if="actionMsg" class="mt-1 text-[11px] leading-relaxed" :class="actionOk ? 'text-emerald-300' : 'text-rose-300'" data-testid="diplo-action-msg">{{ actionMsg }}</div>
+        <div v-if="actionMsg" class="dp-msg" :class="actionOk ? 'dp-msg-success' : 'dp-msg-danger'" data-testid="diplo-action-msg">{{ actionMsg }}</div>
       </div>
 
       <!-- 补录一条关系（A1，2026-11-05）：读与写在同一块面板里 —— 看的是事件账本，
            递进去的也是同一条账本（store.addTimelineEvent = 唯一写口，一条 undo） -->
       <div
         v-if="polities.length >= 2"
-        class="mb-3 rounded-lg border border-slate-700 bg-slate-800/60 p-3"
+        class="dp-section"
         data-testid="diplomacy-compose"
       >
-        <div class="mb-2 flex flex-wrap items-center gap-2">
-          <span class="text-[12px] font-semibold text-slate-200">补录一条关系</span>
-          <span class="text-[11px] text-slate-400">{{ nameA }} × {{ nameB }}</span>
-          <span class="text-[11px] text-slate-500">· 一次录入 = 一条撤销（Ctrl+Z 可撤回）</span>
+        <div class="dp-section-head">
+          <span class="dp-section-title">补录一条关系</span>
+          <span class="dp-meta">{{ nameA }} × {{ nameB }}</span>
+          <span class="dp-muted">· 一次录入 = 一条撤销（Ctrl+Z 可撤回）</span>
         </div>
-        <div class="flex flex-wrap items-end gap-x-3 gap-y-2">
-          <label class="flex flex-col gap-0.5 text-[11px] text-slate-400">
+        <div class="dp-form-row">
+          <label class="dp-field">
             类型
             <select
               v-model="draftType"
-              class="cursor-pointer rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-200"
+              class="dp-select"
               data-testid="diplomacy-type"
               title="关系类型（战争 / 同盟 / 臣属…；记事不改关系）"
             >
               <option v-for="t in COMPOSE_TYPES" :key="'ct-' + t.id" :value="t.id">{{ t.label }}</option>
             </select>
           </label>
-          <label class="flex flex-col gap-0.5 text-[11px] text-slate-400">
+          <label class="dp-field">
             起（年）
             <input
               v-model="draftFrom"
               type="number"
-              class="w-20 rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-100"
+              class="dp-input dp-year-input"
               data-testid="diplomacy-from-year"
               :placeholder="String(year)"
               title="起始年份；留空 = 用上面时间轴那一年"
             />
           </label>
-          <label class="flex flex-col gap-0.5 text-[11px] text-slate-400">
+          <label class="dp-field">
             止（年，可留空）
             <input
               v-model="draftTo"
               type="number"
-              class="w-20 rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-100"
+              class="dp-input dp-year-input"
               data-testid="diplomacy-to-year"
               placeholder="至今"
               title="终止年份；留空 = 至今"
             />
           </label>
-          <label class="flex min-w-[9rem] flex-1 flex-col gap-0.5 text-[11px] text-slate-400">
+          <label class="dp-field dp-field-grow">
             标题（可留空）
             <input
               v-model="draftTitle"
               type="text"
-              class="rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-100"
+              class="dp-input dp-input-wide"
               data-testid="diplomacy-title"
               placeholder="留空 = 自动取“甲 × 乙：类型”"
               title="这条事件的名字（留空会自动生成）"
             />
           </label>
-          <button
+          <Button
             type="button"
-            class="cursor-pointer rounded border border-sky-600 bg-sky-700/60 px-3 py-1 text-xs font-semibold text-sky-50 hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-40"
+            variant="default"
+            size="sm"
             data-testid="diplomacy-add"
             title="把这条事件记进当前剧本的事件账本（一条撤销）"
             @click="submitDraft"
-          >记下这条</button>
+          >记下这条</Button>
         </div>
-        <div v-if="draftHint" class="mt-1 text-[11px] leading-relaxed text-slate-400">{{ draftHint }}</div>
+        <div v-if="draftHint" class="dp-hint">{{ draftHint }}</div>
         <div
           v-if="draftMsg"
-          class="mt-1 text-[11px] leading-relaxed"
-          :class="draftOk ? 'text-emerald-300' : 'text-rose-300'"
+          class="dp-msg"
+          :class="draftOk ? 'dp-msg-success' : 'dp-msg-danger'"
           data-testid="diplomacy-add-msg"
         >{{ draftMsg }}</div>
       </div>
 
       <!-- 好感度视图（2026-12-19 用户要求）：有方向数值好感 + 全势力好感矩阵（查询走 ledger 的
            opinionBetween / opinionsAt；写入仍只经 store.addTimelineEvents = 一条撤销） -->
-      <div class="mb-3 rounded-lg border border-slate-700 bg-slate-800/40 p-3" data-testid="diplomacy-opinion">
-        <div class="mb-2 flex flex-wrap items-center gap-2">
-          <span class="text-[12px] font-semibold text-slate-200">好感度视图 · {{ dateText }}</span>
-          <span class="text-[11px] text-slate-400">行 = 谁看，列 = 看谁；没记 = 0（范围 {{ OPINION_MIN }} ~ {{ OPINION_MAX }}）</span>
+      <div class="dp-section" data-testid="diplomacy-opinion">
+        <div class="dp-section-head">
+          <span class="dp-section-title">好感度视图 · {{ dateText }}</span>
+          <span class="dp-meta">行 = 谁看，列 = 看谁；没记 = 0（范围 {{ OPINION_MIN }} ~ {{ OPINION_MAX }}）</span>
         </div>
-        <div v-if="polities.length < 2" class="text-[11px] text-slate-400" data-testid="diplomacy-opinion-hint">
+        <div v-if="polities.length < 2" class="dp-hint" data-testid="diplomacy-opinion-hint">
           这个剧本还不到两个势力，没有可看的好感配对。
         </div>
         <template v-else>
-          <div class="mb-2 flex flex-wrap items-end gap-x-3 gap-y-2" data-testid="diplomacy-opinion-form">
-            <span class="text-[11px] text-slate-300">
+          <div class="dp-form-row" data-testid="diplomacy-opinion-form">
+            <span class="dp-opinion-pair">
               {{ nameA }} 对 {{ nameB }}：<b data-testid="diplomacy-opinion-a2b">{{ opinionPair.a2b.known ? opinionPair.a2b.value : 0 }}</b>
               · {{ nameB }} 对 {{ nameA }}：<b data-testid="diplomacy-opinion-b2a">{{ opinionPair.b2a.known ? opinionPair.b2a.value : 0 }}</b>
             </span>
-            <label class="flex flex-col gap-0.5 text-[11px] text-slate-400">
+            <label class="dp-field">
               好感数值
               <input v-model="opinionValue" type="number" :min="OPINION_MIN" :max="OPINION_MAX" step="5"
-                     class="w-20 rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-100"
+                     class="dp-input dp-year-input"
                      data-testid="diplomacy-opinion-input" title="好感数值 -200 ~ 200" />
             </label>
-            <label class="flex flex-col gap-0.5 text-[11px] text-slate-400">
+            <label class="dp-field">
               方向
-              <select v-model="opinionDir" class="cursor-pointer rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-200"
+              <select v-model="opinionDir" class="dp-select"
                       data-testid="diplomacy-opinion-dir" title="好感是有方向的：谁对谁">
                 <option value="a2b">甲 → 乙</option>
                 <option value="b2a">乙 → 甲</option>
                 <option value="both">双向都记</option>
               </select>
             </label>
-            <button type="button" class="cursor-pointer rounded border border-sky-600 bg-sky-700/60 px-3 py-1 text-xs font-semibold text-sky-50 hover:bg-sky-700"
+            <Button type="button" variant="default" size="sm"
                     data-testid="diplomacy-opinion-add" title="写进当前事件账本（沿用上方补录区的起 / 止年份；一条撤销）"
-                    @click="submitOpinion">记下好感</button>
+                    @click="submitOpinion">记下好感</Button>
           </div>
-          <div v-if="opinionMsg" class="mb-1 text-[11px] leading-relaxed" :class="opinionOk ? 'text-emerald-300' : 'text-rose-300'" data-testid="diplomacy-opinion-msg">{{ opinionMsg }}</div>
-          <div v-if="polities.length > MATRIX_MAX" class="text-[11px] leading-relaxed text-amber-200" data-testid="diplomacy-opinion-matrix-hint">
+          <div v-if="opinionMsg" class="dp-msg" :class="opinionOk ? 'dp-msg-success' : 'dp-msg-danger'" data-testid="diplomacy-opinion-msg">{{ opinionMsg }}</div>
+          <div v-if="polities.length > MATRIX_MAX" class="dp-hint dp-hint-warning" data-testid="diplomacy-opinion-matrix-hint">
             势力共 {{ polities.length }} 个（超过 {{ MATRIX_MAX }} 个）—— 好感矩阵太宽，已收起；请用上方甲 / 乙查询单个方向。
           </div>
-          <div v-else class="max-h-72 overflow-auto">
-            <table class="border-collapse text-[10px]" data-testid="diplomacy-opinion-matrix">
+          <div v-else class="dp-table-wrap dp-table-scroll">
+            <table class="dp-table dp-matrix" data-testid="diplomacy-opinion-matrix">
               <thead>
                 <tr>
-                  <th class="px-1 py-0.5"></th>
-                  <th v-for="p in polities" :key="'oh-' + p.id" class="px-1 py-0.5 text-center font-normal text-slate-400" :title="p.name || p.id">{{ shortName(p) }}</th>
+                  <th class="dp-matrix-corner"></th>
+                  <th v-for="p in polities" :key="'oh-' + p.id" class="dp-matrix-col" :title="p.name || p.id">{{ shortName(p) }}</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="row in polities" :key="'or-' + row.id">
-                  <th class="px-1 py-0.5 text-right font-normal text-slate-400" :title="row.name || row.id">{{ shortName(row) }}</th>
-                  <td v-for="col in polities" :key="'oc-' + row.id + '-' + col.id" class="border border-slate-700/70 p-0 text-center">
-                    <button v-if="!sameId(row.id, col.id)" type="button"
-                            class="block w-full min-w-[3.25rem] cursor-pointer px-1 py-0.5 text-center hover:brightness-125"
+                  <th class="dp-matrix-row" :title="row.name || row.id">{{ shortName(row) }}</th>
+                  <td v-for="col in polities" :key="'oc-' + row.id + '-' + col.id" class="dp-cell">
+                    <Button v-if="!sameId(row.id, col.id)" type="button" variant="ghost" size="xs" class="dp-cell-btn"
                             :style="opinionCellStyle(row.id, col.id)" :title="opinionCellTitle(row, col)"
-                            @click="pickPair(row.id, col.id)">{{ opinionCellValue(row.id, col.id) === null ? '0' : opinionCellValue(row.id, col.id) }}</button>
-                    <span v-else class="block w-full min-w-[3.25rem] px-1 py-0.5 text-slate-600">—</span>
+                            @click="pickPair(row.id, col.id)">{{ opinionCellValue(row.id, col.id) === null ? '0' : opinionCellValue(row.id, col.id) }}</Button>
+                    <span v-else class="dp-cell-self">—</span>
                   </td>
                 </tr>
               </tbody>
             </table>
           </div>
-          <div class="mt-1 text-[10px] leading-relaxed text-slate-500">好感 = 事件账本里的“好感”事件（有方向 · 数值 · 起止）；点格子把这一对设为甲 / 乙；查询年份来自上方时间轴游标。</div>
+          <div class="dp-hint">好感 = 事件账本里的“好感”事件（有方向 · 数值 · 起止）；点格子把这一对设为甲 / 乙；查询年份来自上方时间轴游标。</div>
         </template>
       </div>
 
       <!-- 批量编辑外交关系（2026-12-19 用户要求）：甲固定、勾选多位乙 → 每位各记一条（一条撤销） -->
-      <div class="mb-3 rounded-lg border border-slate-700 bg-slate-800/40 p-3" data-testid="diplomacy-batch">
-        <div class="mb-2 flex flex-wrap items-center gap-2">
-          <span class="text-[12px] font-semibold text-slate-200">批量编辑外交关系</span>
-          <span class="text-[11px] text-slate-400">甲固定，勾选多位“另一方” → 每位各记一条（同类型 / 同起止）· 一条撤销</span>
+      <div class="dp-section" data-testid="diplomacy-batch">
+        <div class="dp-section-head">
+          <span class="dp-section-title">批量编辑外交关系</span>
+          <span class="dp-meta">甲固定，勾选多位“另一方” → 每位各记一条（同类型 / 同起止）· 一条撤销</span>
         </div>
-        <div class="flex flex-wrap items-end gap-x-3 gap-y-2">
-          <label class="flex flex-col gap-0.5 text-[11px] text-slate-400">类型
-            <select v-model="batchType" class="cursor-pointer rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-200"
+        <div class="dp-form-row">
+          <label class="dp-field">类型
+            <select v-model="batchType" class="dp-select"
                     data-testid="diplomacy-batch-type" title="批量写入的事件类型（关系或好感）">
               <option v-for="t in BATCH_TYPES" :key="'bt-' + t.id" :value="t.id">{{ t.label }}</option>
             </select>
           </label>
-          <label class="flex flex-col gap-0.5 text-[11px] text-slate-400">甲（固定）
-            <select v-model="batchA" class="cursor-pointer rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-200"
+          <label class="dp-field">甲（固定）
+            <select v-model="batchA" class="dp-select"
                     data-testid="diplomacy-batch-a" title="固定的一方（有方向的类型里 = 第一方）">
               <option v-for="p in polities" :key="'ba-' + p.id" :value="p.id">{{ p.name || p.id }}</option>
             </select>
           </label>
-          <label v-if="batchType === 'opinion'" class="flex flex-col gap-0.5 text-[11px] text-slate-400">好感数值
+          <label v-if="batchType === 'opinion'" class="dp-field">好感数值
             <input v-model="batchValue" type="number" :min="OPINION_MIN" :max="OPINION_MAX" step="5"
-                   class="w-20 rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-100"
+                   class="dp-input dp-year-input"
                    data-testid="diplomacy-batch-value" title="-200 ~ 200" />
           </label>
-          <label class="flex flex-col gap-0.5 text-[11px] text-slate-400">起（年）
+          <label class="dp-field">起（年）
             <input v-model="batchFrom" type="number"
-                   class="w-20 rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-100"
+                   class="dp-input dp-year-input"
                    data-testid="diplomacy-batch-from" :placeholder="String(year)" title="留空 = 用上方时间轴那一年" />
           </label>
-          <label class="flex flex-col gap-0.5 text-[11px] text-slate-400">止（年，可留空）
+          <label class="dp-field">止（年，可留空）
             <input v-model="batchTo" type="number"
-                   class="w-20 rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-100"
+                   class="dp-input dp-year-input"
                    data-testid="diplomacy-batch-to" placeholder="至今" title="留空 = 至今" />
           </label>
         </div>
-        <div class="mt-2">
-          <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+        <div class="dp-batch-pick">
+          <div class="dp-batch-tools">
             <span>另一方（可多选）：</span>
-            <button type="button" class="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-slate-700"
-                    data-testid="diplomacy-batch-all" @click="batchSelectAll">全选</button>
-            <button type="button" class="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-slate-700"
-                    data-testid="diplomacy-batch-clear" @click="batchClear">清空</button>
+            <Button type="button" variant="outline" size="xs"
+                    data-testid="diplomacy-batch-all" @click="batchSelectAll">全选</Button>
+            <Button type="button" variant="outline" size="xs"
+                    data-testid="diplomacy-batch-clear" @click="batchClear">清空</Button>
           </div>
-          <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1" data-testid="diplomacy-batch-b">
-            <label v-for="p in batchTargets" :key="'bb-' + p.id" class="flex cursor-pointer items-center gap-1 text-[11px] text-slate-300">
-              <input type="checkbox" :value="p.id" v-model="batchB" />{{ p.name || p.id }}
+          <div class="dp-batch-targets" data-testid="diplomacy-batch-b">
+            <label v-for="p in batchTargets" :key="'bb-' + p.id" class="dp-check">
+              <input type="checkbox" class="dp-checkbox" :value="p.id" v-model="batchB" />{{ p.name || p.id }}
             </label>
-            <span v-if="!batchTargets.length" class="text-[11px] text-slate-500">这个剧本还没有第二方势力</span>
+            <span v-if="!batchTargets.length" class="dp-muted">这个剧本还没有第二方势力</span>
           </div>
         </div>
-        <div class="mt-2 flex flex-wrap items-center gap-2">
-          <button type="button" class="cursor-pointer rounded border border-sky-600 bg-sky-700/60 px-3 py-1 text-xs font-semibold text-sky-50 hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-40"
+        <div class="dp-batch-apply-row">
+          <Button type="button" variant="default" size="sm"
                   data-testid="diplomacy-batch-apply" :disabled="!batchA || !batchB.length"
-                  title="把甲与勾选的每一位各记一条（一条撤销）" @click="submitBatch">批量应用（{{ batchB.length }} 条，一条撤销）</button>
-          <span class="text-[11px] text-slate-400">{{ batchHint }}</span>
+                  title="把甲与勾选的每一位各记一条（一条撤销）" @click="submitBatch">批量应用（{{ batchB.length }} 条，一条撤销）</Button>
+          <span class="dp-meta">{{ batchHint }}</span>
         </div>
-        <div v-if="batchMsg" class="mt-1 text-[11px] leading-relaxed" :class="batchOk ? 'text-emerald-300' : 'text-rose-300'" data-testid="diplomacy-batch-msg">{{ batchMsg }}</div>
+        <div v-if="batchMsg" class="dp-msg" :class="batchOk ? 'dp-msg-success' : 'dp-msg-danger'" data-testid="diplomacy-batch-msg">{{ batchMsg }}</div>
       </div>
 
       <!-- 空状态 2：没有时间线事件 -->
       <div
         v-if="!events.length"
-        class="rounded-lg border border-dashed border-slate-600 bg-slate-800/40 px-4 py-5 text-[12px] leading-relaxed text-slate-400"
+        class="dp-empty"
         data-testid="diplomacy-empty-events"
       >
-        没有时间线事件 —— 这个剧本的 <code class="text-slate-300">timelineEvents</code> 还是空的。
+        没有时间线事件 —— 这个剧本的 <code class="dp-code">timelineEvents</code> 还是空的。
         用上面“补录一条关系”记一条（战争 / 同盟 / 臣属 / 和约…），关系就会出现在这里。
       </div>
 
       <template>
         <!-- 结果 -->
-        <div class="mb-3 rounded-lg border border-slate-700 bg-slate-800/60 p-3" data-testid="diplomacy-result">
-          <div v-if="!pair" class="text-[12px] leading-relaxed text-slate-400">
+        <div class="dp-section" data-testid="diplomacy-result">
+          <div v-if="!pair" class="dp-result-empty">
             选择两个<b>不同</b>的势力（甲 / 乙），就能查出“这一年的它们是什么关系”。
           </div>
           <template v-else>
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="inline-block h-3 w-3 rounded-full" :style="dotStyle"></span>
-              <span class="rounded px-2 py-0.5 text-sm font-semibold" :style="chipStyle">{{ pair.label }}</span>
-              <span class="text-slate-300">{{ nameA }} × {{ nameB }}</span>
-              <span class="text-[11px] text-slate-500">@ {{ dateText }}</span>
-              <span v-if="spanText" class="text-[11px] text-slate-400">生效窗口 {{ spanText }}</span>
+            <div class="dp-result-row">
+              <span class="dp-result-dot" :style="dotStyle"></span>
+              <span class="dp-chip" :style="chipStyle">{{ pair.label }}</span>
+              <span class="dp-result-pair">{{ nameA }} × {{ nameB }}</span>
+              <span class="dp-meta">@ {{ dateText }}</span>
+              <span v-if="spanText" class="dp-meta">生效窗口 {{ spanText }}</span>
             </div>
 
             <!-- store 的同一句话答案（describeRelation；与命令行同源） -->
-            <div class="mt-2 text-[12px] leading-relaxed text-slate-300">{{ pair.text }}</div>
+            <div class="dp-result-text">{{ pair.text }}</div>
 
             <!-- 为什么 = 哪条事件把关系写成现在这样 -->
-            <div class="mt-1 text-[12px] leading-relaxed" :class="pair.known ? 'text-amber-200' : 'text-slate-400'">
+            <div class="dp-why" :class="pair.known ? 'dp-why-known' : 'dp-why-unknown'">
               <span class="font-semibold">为什么：</span>{{ why }}
             </div>
 
             <!-- 该年生效的双方事件 -->
-            <div class="mt-2 border-t border-slate-700/70 pt-2">
-              <div class="text-[11px] text-slate-400">
+            <div class="dp-events">
+              <div class="dp-events-head">
                 该年生效的双方事件（{{ pairEvents.length }}）
-                <span class="text-slate-500">· 记事类不改关系，但同样列出来</span>
+                <span class="dp-muted">· 记事类不改关系，但同样列出来</span>
               </div>
-              <div v-if="!pairEvents.length" class="mt-1 text-[11px] leading-relaxed text-slate-500" data-testid="diplomacy-no-relation">
+              <div v-if="!pairEvents.length" class="dp-hint" data-testid="diplomacy-no-relation">
                 该年两方无关系：账本里没有任何在这两方之间生效的事件（中立）。
               </div>
-              <ul v-else class="mt-1 space-y-1">
+              <ul v-else class="dp-event-list">
                 <li
                   v-for="(ev, i) in pairEvents"
                   :key="ev.id || ('ev-' + i)"
-                  class="flex flex-wrap items-center gap-2 text-[11px] text-slate-300"
+                  class="dp-event-item"
                 >
-                  <span class="rounded bg-slate-700/70 px-1.5 py-0.5 text-slate-200">{{ typeLabel(ev.type) }}</span>
-                  <span class="min-w-0 truncate">{{ ev.title || ev.id || '（无标题）' }}</span>
-                  <span class="text-slate-400">{{ formatEventSpan(ev) }}</span>
+                  <span class="dp-tag">{{ typeLabel(ev.type) }}</span>
+                  <span class="dp-event-title">{{ ev.title || ev.id || '（无标题）' }}</span>
+                  <span class="dp-meta">{{ formatEventSpan(ev) }}</span>
                 </li>
               </ul>
             </div>
@@ -875,59 +882,61 @@ function runDiploAction(act) {
         </div>
 
         <!-- 矩阵 -->
-        <div class="rounded-lg border border-slate-700 bg-slate-800/40 p-3" data-testid="diplomacy-matrix">
-          <div class="mb-2 flex flex-wrap items-center gap-2">
-            <span class="text-[12px] font-semibold text-slate-200">关系矩阵 · {{ dateText }}</span>
-            <span class="text-[11px] text-slate-400">行 = 甲，列 = 乙；共 {{ polities.length }} 个势力</span>
+        <div class="dp-section" data-testid="diplomacy-matrix">
+          <div class="dp-section-head">
+            <span class="dp-section-title">关系矩阵 · {{ dateText }}</span>
+            <span class="dp-meta">行 = 甲，列 = 乙；共 {{ polities.length }} 个势力</span>
           </div>
 
-          <div v-if="polities.length > MATRIX_MAX" class="text-[11px] leading-relaxed text-amber-200" data-testid="diplomacy-matrix-hint">
+          <div v-if="polities.length > MATRIX_MAX" class="dp-hint dp-hint-warning" data-testid="diplomacy-matrix-hint">
             势力共 {{ polities.length }} 个（超过 {{ MATRIX_MAX }} 个）—— 矩阵会挤成一团，已收起。
             请用上方甲 / 乙查询单个配对。
           </div>
-          <div v-else-if="polities.length < 2" class="text-[11px] text-slate-400" data-testid="diplomacy-matrix-hint">
+          <div v-else-if="polities.length < 2" class="dp-hint" data-testid="diplomacy-matrix-hint">
             这个剧本还不到两个势力，没有可比的配对。
           </div>
 
-          <div v-else class="max-h-72 overflow-auto">
-            <table class="border-collapse text-[10px]">
+          <div v-else class="dp-table-wrap dp-table-scroll">
+            <table class="dp-table dp-matrix">
               <thead>
                 <tr>
-                  <th class="px-1 py-0.5"></th>
+                  <th class="dp-matrix-corner"></th>
                   <th
                     v-for="p in polities"
                     :key="'mh-' + p.id"
-                    class="px-1 py-0.5 text-center font-normal text-slate-400"
+                    class="dp-matrix-col"
                     :title="p.name || p.id"
                   >{{ shortName(p) }}</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="row in polities" :key="'mr-' + row.id">
-                  <th class="px-1 py-0.5 text-right font-normal text-slate-400" :title="row.name || row.id">
+                  <th class="dp-matrix-row" :title="row.name || row.id">
                     {{ shortName(row) }}
                   </th>
                   <td
                     v-for="col in polities"
                     :key="'mc-' + row.id + '-' + col.id"
-                    class="border border-slate-700/70 p-0 text-center"
+                    class="dp-cell"
                   >
-                    <button
+                    <Button
                       v-if="!sameId(row.id, col.id)"
                       type="button"
-                      class="block w-full min-w-[3.25rem] cursor-pointer px-1 py-0.5 text-center hover:brightness-125"
+                      variant="ghost"
+                      size="xs"
+                      class="dp-cell-btn"
                       :style="cellStyle(row.id, col.id)"
                       :title="cellTitle(row, col)"
                       @click="pickPair(row.id, col.id)"
-                    >{{ cellLabel(row.id, col.id) }}</button>
-                    <span v-else class="block w-full min-w-[3.25rem] px-1 py-0.5 text-slate-600">—</span>
+                    >{{ cellLabel(row.id, col.id) }}</Button>
+                    <span v-else class="dp-cell-self">—</span>
                   </td>
                 </tr>
               </tbody>
             </table>
           </div>
 
-          <div class="mt-2 text-[10px] leading-relaxed text-slate-500">
+          <div class="dp-hint">
             “{{ NEUTRAL_LABEL }}”有两层意思：账本里没有这一对的事件，或事件已到期 ——
             想知道是哪一种，点开该格子看上方结果里的“为什么”。
           </div>
@@ -936,3 +945,665 @@ function runDiploAction(act) {
     </template>
   </div>
 </template>
+
+<style scoped>
+.dp-panel {
+  box-sizing: border-box;
+  width: min(1040px, calc(100vw - 48px));
+  max-height: calc(100vh - 128px);
+  overflow: auto;
+  padding: 16px;
+  color: var(--ui-card-foreground);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  font-family: var(--ui-font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.dp-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.dp-head::before {
+  content: "";
+  flex: none;
+  width: 2px;
+  height: 36px;
+  border-radius: 1px;
+  background: var(--ui-primary);
+}
+
+.dp-head-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--ui-primary);
+}
+
+.dp-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dp-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dp-title {
+  font-family: var(--ui-font-serif);
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ui-foreground);
+}
+
+.dp-head-scenario {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ui-muted-foreground);
+}
+
+.dp-head-sub {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ui-muted-foreground);
+}
+
+.dp-close {
+  flex: none;
+  color: var(--ui-muted-foreground);
+}
+
+.dp-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: var(--ui-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.dp-badge-success {
+  color: var(--ui-success);
+}
+
+.dp-badge-danger {
+  color: var(--ui-destructive);
+}
+
+.dp-badge-primary {
+  color: var(--ui-primary);
+}
+
+.dp-badge-warning {
+  color: var(--ui-warning);
+}
+
+.dp-badge-info {
+  color: var(--ui-info);
+}
+
+.dp-badge-muted {
+  color: var(--ui-muted-foreground);
+}
+
+.dp-empty {
+  margin-bottom: 12px;
+  padding: 24px 16px;
+  border: 1px dashed var(--ui-border);
+  border-radius: var(--radius-md);
+  background: var(--ui-muted);
+  color: var(--ui-muted-foreground);
+  font-size: 13px;
+  line-height: 1.7;
+  text-align: center;
+}
+
+.dp-code {
+  padding: 0 4px;
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--ui-muted);
+  color: var(--ui-foreground);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+}
+
+.dp-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.dp-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-muted-foreground);
+  white-space: nowrap;
+}
+
+.dp-filters-x {
+  color: var(--ui-muted-foreground);
+}
+
+.dp-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--ui-border);
+}
+
+.dp-dot {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--ui-border);
+  vertical-align: middle;
+}
+
+.dp-select,
+.dp-input {
+  box-sizing: border-box;
+  height: 28px;
+  border: 1px solid var(--ui-input);
+  border-radius: var(--radius-sm);
+  background: var(--ui-field);
+  color: var(--ui-foreground);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.dp-select {
+  max-width: 240px;
+  padding: 0 24px 0 8px;
+  cursor: pointer;
+}
+
+.dp-input {
+  padding: 0 8px;
+}
+
+.dp-select:focus-visible,
+.dp-input:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
+}
+
+.dp-select:disabled,
+.dp-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dp-input::placeholder {
+  color: var(--ui-muted-foreground);
+}
+
+.dp-year-input {
+  width: 80px;
+}
+
+.dp-score-input {
+  width: 64px;
+}
+
+.dp-input-wide {
+  width: 100%;
+}
+
+.dp-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+
+.dp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ui-muted-foreground);
+}
+
+.dp-field-grow {
+  flex: 1 1 160px;
+  min-width: 144px;
+}
+
+.dp-opinion-pair {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 28px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ui-foreground);
+}
+
+.dp-opinion-pair b,
+.dp-status b,
+.dp-war-score b {
+  color: var(--ui-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.dp-section {
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--radius-md);
+  background: var(--ui-muted);
+}
+
+.dp-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+
+.dp-section-title {
+  font-size: 15px;
+  line-height: 1.4;
+  font-weight: 600;
+  color: var(--ui-foreground);
+}
+
+.dp-meta,
+.dp-muted,
+.dp-hint,
+.dp-note {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ui-muted-foreground);
+}
+
+.dp-hint {
+  margin-top: 4px;
+}
+
+.dp-hint-warning,
+.dp-note-warning {
+  color: var(--ui-warning);
+}
+
+.dp-msg {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.dp-msg-success {
+  color: var(--ui-success);
+}
+
+.dp-msg-danger {
+  color: var(--ui-destructive);
+}
+
+.dp-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ui-foreground);
+}
+
+.dp-status-meta {
+  color: var(--ui-muted-foreground);
+}
+
+.dp-war-score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ui-foreground);
+}
+
+.dp-war-score .dp-hint {
+  margin-top: 0;
+}
+
+.dp-action-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dp-action-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.dp-action-group-label {
+  flex: none;
+  width: 32px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-muted-foreground);
+}
+
+.dp-batch-pick {
+  margin-top: 8px;
+}
+
+.dp-batch-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-muted-foreground);
+}
+
+.dp-batch-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 4px;
+}
+
+.dp-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ui-foreground);
+  cursor: pointer;
+}
+
+.dp-checkbox {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--ui-primary);
+  cursor: pointer;
+}
+
+.dp-checkbox:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
+}
+
+.dp-batch-apply-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.dp-table-wrap {
+  margin-top: 8px;
+  overflow: auto;
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--radius-md);
+  background: var(--ui-background);
+}
+
+.dp-table-scroll {
+  max-height: 288px;
+}
+
+.dp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.dp-table th,
+.dp-table td {
+  border: 1px solid var(--ui-border-soft);
+}
+
+.dp-matrix th,
+.dp-matrix td {
+  padding: 0;
+  text-align: center;
+}
+
+.dp-matrix th {
+  height: 28px;
+  padding: 0 8px;
+  background: var(--ui-muted);
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.dp-matrix th.dp-matrix-row {
+  text-align: right;
+}
+
+.dp-matrix-corner {
+  width: 48px;
+}
+
+.dp-cell {
+  padding: 0;
+  text-align: center;
+}
+
+.dp-cell-btn {
+  display: flex;
+  justify-content: center;
+  gap: 0;
+  width: 100%;
+  min-width: 52px;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.dp-cell-btn:hover {
+  background: transparent;
+}
+
+.dp-cell-btn:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: -2px;
+}
+
+.dp-table tbody tr:hover td {
+  background: var(--ui-row-hover);
+}
+
+.dp-cell-self {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 52px;
+  height: 28px;
+  padding: 0 4px;
+  color: var(--ui-muted-foreground);
+}
+
+.dp-result-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dp-result-dot {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--ui-border);
+}
+
+.dp-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 13px;
+  line-height: 1.2;
+  font-weight: 600;
+}
+
+.dp-result-pair {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ui-foreground);
+}
+
+.dp-result-empty {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ui-muted-foreground);
+}
+
+.dp-result-text {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ui-foreground);
+}
+
+.dp-why {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.dp-why-known {
+  color: var(--ui-warning);
+}
+
+.dp-why-unknown {
+  color: var(--ui-muted-foreground);
+}
+
+.dp-events {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ui-border-soft);
+}
+
+.dp-events-head {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-muted-foreground);
+}
+
+.dp-event-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dp-event-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-foreground);
+}
+
+.dp-tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--ui-muted);
+  color: var(--ui-foreground);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.dp-event-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dp-panel::-webkit-scrollbar,
+.dp-table-wrap::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.dp-panel::-webkit-scrollbar-track,
+.dp-table-wrap::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dp-panel::-webkit-scrollbar-thumb,
+.dp-table-wrap::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--ui-border);
+}
+
+.dp-panel::-webkit-scrollbar-thumb {
+  border: 3px solid var(--ui-card);
+}
+
+.dp-table-wrap::-webkit-scrollbar-thumb {
+  border: 3px solid var(--ui-background);
+}
+</style>

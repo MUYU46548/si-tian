@@ -313,13 +313,15 @@ F2_JS = r"""(async () => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   window.confirm = () => true;
 
+  // 2026-12-22 起地名行是可编辑 <input>（改名入口）：input 的 textContent 恒为空 → 读 value。
+  const elText = (el) => (el && el.tagName === 'INPUT' ? String(el.value || '') : String((el && el.textContent) || '')).trim();
   const texts = () => {
     const rows = Array.from(document.querySelectorAll('[data-testid="anno-label"] .anno-text'));
-    return rows.map((r) => r.textContent.trim());
+    return rows.map((r) => elText(r));
   };
   const textsM = () => {
     const rows = Array.from(document.querySelectorAll('[data-testid="anno-marker"] .anno-text'));
-    return rows.map((r) => r.textContent.trim());
+    return rows.map((r) => elText(r));
   };
 
   notes.listBefore = texts().concat(textsM());
@@ -329,7 +331,7 @@ F2_JS = r"""(async () => {
 
   // ① 删“无id地名二”= 列表里的第 3 行（它没有 id）
   const rows = Array.from(document.querySelectorAll('[data-testid="anno-label"]'));
-  const target = rows.find((r) => r.textContent.includes('无id地名二'));
+  const target = rows.find((r) => elText(r.querySelector('.anno-text')).includes('无id地名二'));
   if (!target) return JSON.stringify({ fails: ['清单里找不到“无id地名二”'], notes });
   target.querySelector('[data-testid="anno-del"]').click();
   await wait(300);
@@ -344,7 +346,7 @@ F2_JS = r"""(async () => {
 
   // ② 删有 id 的标记（走 id 寻址那条路）
   const mrows = Array.from(document.querySelectorAll('[data-testid="anno-marker"]'));
-  const mt = mrows.find((r) => r.textContent.includes('有id标记'));
+  const mt = mrows.find((r) => elText(r.querySelector('.anno-text')).includes('有id标记'));
   if (!mt) return JSON.stringify({ fails: ['清单里找不到“有id标记”'], notes });
   mt.querySelector('[data-testid="anno-del"]').click();
   await wait(300);

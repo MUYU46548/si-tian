@@ -8,7 +8,7 @@
   <div v-if="province && open" class="province-props" data-testid="province-props">
     <div class="props-header">
       <input ref="nameInput" :value="province.name || ''" @change="$emit('name', $event)" class="props-name" />
-      <button class="props-close" title="收起省份面板" @click="$emit('close')">×</button>
+      <Button variant="ghost" size="icon-sm" class="props-close" title="收起省份面板" @click="$emit('close')">×</Button>
     </div>
     <!-- 归属：2026-10-21 用户实测“看不到归属 / 看不到省份详情”。
          归属按**时间轴当前日期**显示（与地图着色同一口径），无主就明说；
@@ -22,12 +22,12 @@
         </template>
         <template v-else>无主</template>
       </span>
-      <button v-if="polity" class="props-mini" :disabled="readOnly"
+      <Button v-if="polity" variant="ghost" size="xs" class="props-mini" :disabled="readOnly"
               :title="`按当前日期 ${dateText} 清空归属（无主；时间轴记一条“该年变无主”，一笔撤销）`"
-              @click="$emit('clearOwner')" data-testid="province-owner-clear">清成无主</button>
-      <button v-else class="props-mini" :disabled="readOnly || !selectedPolity"
+              @click="$emit('clearOwner')" data-testid="province-owner-clear">清成无主</Button>
+      <Button v-else variant="ghost" size="xs" class="props-mini" :disabled="readOnly || !selectedPolity"
               :title="selectedPolity ? `按当前日期 ${dateText} 记为“${selectedPolity.name}”` : '先在色板选一个势力'"
-              @click="$emit('assignOwner')" data-testid="province-owner-assign">设为当前势力</button>
+              @click="$emit('assignOwner')" data-testid="province-owner-assign">设为当前势力</Button>
     </div>
     <div class="props-sub" v-if="scenario">归属随“{{ dateText }}”变化（拖时间轴可看不同年份）</div>
     <div class="props-row">
@@ -95,6 +95,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import VaultLoreSection from '../../components/VaultLoreSection.vue';
+import { Button } from '../../components/ui/button';
 import { SOIL_TYPES } from '../../utils/popThemeDefs';
 
 const props = defineProps({

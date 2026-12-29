@@ -3,15 +3,15 @@
     <!-- 顶部细条（覆盖在画布上，不挤矮画布） -->
     <div class="cc-topbar">
       <div class="cc-tb-left">
-        <button class="cc-btn" data-testid="city-back" @click="goBack" title="返回上一层">← 返回</button>
+        <Button variant="ghost" size="xs" class="cc-btn" data-testid="city-back" @click="goBack" title="返回上一层">← 返回</Button>
         <strong class="cc-title">{{ cityName }}</strong>
         <span class="cc-sub">{{ eraLabel }} · {{ authored ? '手改稿' : '生成底稿' }}</span>
       </div>
       <div class="cc-modes">
-        <button data-testid="city-mode-browse" :class="{ active: mode === 'browse' }" @click="setMode('browse')">浏览</button>
-        <button data-testid="city-mode-generate" :class="{ active: mode === 'generate' }" @click="setMode('generate')">生成</button>
-        <button data-testid="city-mode-edit" :class="{ active: mode === 'edit' }" @click="setMode('edit')"
-                :disabled="readOnly" :title="readOnly ? readOnlyReason : '进入编辑模式：画路 / 房屋 / 标注 / POI …'">编辑</button>
+        <Button variant="ghost" size="xs" data-testid="city-mode-browse" :class="{ active: mode === 'browse' }" @click="setMode('browse')">浏览</Button>
+        <Button variant="ghost" size="xs" data-testid="city-mode-generate" :class="{ active: mode === 'generate' }" @click="setMode('generate')">生成</Button>
+        <Button variant="ghost" size="xs" data-testid="city-mode-edit" :class="{ active: mode === 'edit' }" @click="setMode('edit')"
+                :disabled="readOnly" :title="readOnly ? readOnlyReason : '进入编辑模式：画路 / 房屋 / 标注 / POI …'">编辑</Button>
       </div>
       <div class="cc-tb-right">
         <div v-if="mode !== 'generate'" class="cc-search-wrap">
@@ -19,19 +19,19 @@
                  placeholder="搜索地名 / 店铺 / 路名…" @focus="searchOpen = true" @input="searchOpen = true"
                  @keyup.enter="focusFirstMatch" @keyup.esc="searchOpen = false" />
           <div v-if="searchOpen && searchQuery.trim()" class="cc-search-drop" data-testid="city-search-panel">
-            <button v-for="(m, i) in searchMatches" :key="m.key" class="cc-search-item"
+            <Button variant="ghost" size="xs" v-for="(m, i) in searchMatches" :key="m.key" class="cc-search-item"
                     :data-testid="'city-search-item-' + i" @click="pickSearch(m)">
               <span class="cc-si-kind">{{ m.kindLabel }}</span>
               <span class="cc-si-name">{{ m.name }}</span>
               <span class="cc-si-extra">{{ m.extra }}</span>
-            </button>
+            </Button>
             <div v-if="!searchMatches.length" class="cc-empty">没有匹配的地点或路名</div>
           </div>
         </div>
-        <button v-if="mode === 'edit'" class="cc-btn" data-testid="city-drawer-toggle" @click="drawerOpen = !drawerOpen"
-                :title="drawerOpen ? '收起图层与属性抽屉' : '展开图层与属性抽屉'">{{ drawerOpen ? '收起属性' : '图层属性' }}</button>
+        <Button variant="ghost" size="xs" v-if="mode === 'edit'" class="cc-btn" data-testid="city-drawer-toggle" @click="drawerOpen = !drawerOpen"
+                :title="drawerOpen ? '收起图层与属性抽屉' : '展开图层与属性抽屉'">{{ drawerOpen ? '收起属性' : '图层属性' }}</Button>
         <span v-if="saveHint" class="cc-save-hint" data-testid="city-save-hint">{{ saveHint }}</span>
-        <button class="cc-btn" data-testid="city-export-png" @click="exportPng" title="把整座城导出成 PNG 图片">导出 PNG</button>
+        <Button variant="ghost" size="xs" class="cc-btn" data-testid="city-export-png" @click="exportPng" title="把整座城导出成 PNG 图片">导出 PNG</Button>
       </div>
     </div>
 
@@ -45,13 +45,13 @@
       <div v-if="mode === 'browse' && selected && selInfo" class="cc-panel cc-info-card" data-testid="city-info-card">
         <div class="cc-card-head">
           <span class="cc-badge">{{ selInfo.kindLabel }}</span>
-          <button class="cc-x" @click="clearSelection" title="关闭">×</button>
+          <Button variant="ghost" size="xs" class="cc-x" @click="clearSelection" title="关闭">×</Button>
         </div>
         <div class="cc-card-name" data-testid="city-info-name">{{ selInfo.name }}</div>
         <div v-if="selInfo.coords" class="cc-card-meta">{{ selInfo.coords }}</div>
         <div v-if="selInfo.description" class="cc-card-desc">{{ selInfo.description }}</div>
         <div class="cc-card-actions">
-          <button class="cc-btn primary" data-testid="city-bridge-open" @click="openBridge(selInfo.name)">名字当桥 · 查三处文字</button>
+          <Button variant="ghost" size="xs" class="cc-btn primary" data-testid="city-bridge-open" @click="openBridge(selInfo.name)">名字当桥 · 查三处文字</Button>
         </div>
       </div>
 
@@ -93,7 +93,7 @@
           <label>种子</label>
           <input v-model="genForm.seed" type="text" class="cc-input" spellcheck="false"
                  placeholder="留空 = 用城市 id" data-testid="city-gen-seed" />
-          <button class="cc-btn" data-testid="city-gen-dice" @click="rollSeed">换一个</button>
+          <Button variant="ghost" size="xs" class="cc-btn" data-testid="city-gen-dice" @click="rollSeed">换一个</Button>
         </div>
         <div class="cc-row" :class="{ dim: genForm.era !== 'modern' }">
           <label>建筑风格库</label>
@@ -118,17 +118,17 @@
         </div>
         <div v-if="backupAt" class="cc-note" data-testid="city-gen-backup">
           已备份上次重生成前的城市（{{ backupAt }}）
-          <button class="cc-btn tiny" data-testid="city-gen-restore-backup" @click="restoreBackup">恢复备份</button>
+          <Button variant="ghost" size="xs" class="cc-btn tiny" data-testid="city-gen-restore-backup" @click="restoreBackup">恢复备份</Button>
         </div>
         <div v-if="regenReport" class="cc-report" data-testid="city-gen-report">{{ regenReport }}</div>
         <div class="cc-gen-actions">
-          <button class="cc-btn primary" data-testid="city-gen-apply" :disabled="genBusy || readOnly"
-                  @click="applyGenerate">{{ genBusy ? '生成中…' : '生成 / 重生成' }}</button>
-          <button class="cc-btn" data-testid="city-gen-blank" :disabled="genBusy || readOnly"
-                  title="清空成一张空白城市，从零开始手画" @click="startBlank">从空白起手</button>
-          <button class="cc-btn" data-testid="city-gen-restore-generated" :disabled="genBusy || readOnly || !authored"
-                  title="丢掉手改，回到按当前参数生成的底稿">还原为生成底稿</button>
-          <button class="cc-btn" data-testid="city-gen-cancel" @click="setMode('browse')">收起</button>
+          <Button variant="ghost" size="xs" class="cc-btn primary" data-testid="city-gen-apply" :disabled="genBusy || readOnly"
+                  @click="applyGenerate">{{ genBusy ? '生成中…' : '生成 / 重生成' }}</Button>
+          <Button variant="ghost" size="xs" class="cc-btn" data-testid="city-gen-blank" :disabled="genBusy || readOnly"
+                  title="清空成一张空白城市，从零开始手画" @click="startBlank">从空白起手</Button>
+          <Button variant="ghost" size="xs" class="cc-btn" data-testid="city-gen-restore-generated" :disabled="genBusy || readOnly || !authored"
+                  title="丢掉手改，回到按当前参数生成的底稿">还原为生成底稿</Button>
+          <Button variant="ghost" size="xs" class="cc-btn" data-testid="city-gen-cancel" @click="setMode('browse')">收起</Button>
         </div>
         <div class="cc-note">
           现代/未来城用 8 套 OFMP 建筑模板（© OpenStreetMap contributors，ODbL-1.0，经 OFMP building 整理）。
@@ -139,10 +139,10 @@
       <!-- 编辑态：左工具条 -->
       <div v-if="mode === 'edit'" class="cc-edit-tools" data-testid="city-edit-tools">
         <div class="cc-tools-title">工具</div>
-        <button v-for="t in tools" :key="t.key" class="cc-tool" :class="{ active: editTool === t.key }"
+        <Button variant="ghost" size="xs" v-for="t in tools" :key="t.key" class="cc-tool" :class="{ active: editTool === t.key }"
                 :data-testid="'tool-' + t.key" :title="t.hint" @click="chooseTool(t.key)">
           <span class="cc-tool-ico">{{ t.icon }}</span><span>{{ t.label }}</span>
-        </button>
+        </Button>
         <div v-if="editTool === 'poi'" class="cc-tool-extra">
           <select v-model.number="poiPresetIdx" data-testid="tool-poi-preset">
             <option v-for="(p, i) in poiPresets" :key="p.kind + i" :value="i">{{ p.name }}</option>
@@ -156,8 +156,8 @@
         </div>
         <div v-if="draft" class="cc-tool-extra">
           <div class="cc-note">已点 {{ draft.pts.length }} 个点（双击或点“完成”）</div>
-          <button class="cc-btn tiny primary" data-testid="tool-finish" @click="finishDraft">完成</button>
-          <button class="cc-btn tiny" @click="cancelDraft">取消</button>
+          <Button variant="ghost" size="xs" class="cc-btn tiny primary" data-testid="tool-finish" @click="finishDraft">完成</Button>
+          <Button variant="ghost" size="xs" class="cc-btn tiny" @click="cancelDraft">取消</Button>
         </div>
         <div class="cc-tools-hint">{{ currentToolHint }}</div>
       </div>
@@ -167,8 +167,8 @@
         <div class="cc-panel-head">
           <strong>图层与属性</strong>
           <div class="cc-hist">
-            <button class="cc-btn tiny" data-testid="city-undo" :disabled="!undoStack.length" @click="undo">撤销</button>
-            <button class="cc-btn tiny" data-testid="city-redo" :disabled="!redoStack.length" @click="redo">重做</button>
+            <Button variant="ghost" size="xs" class="cc-btn tiny" data-testid="city-undo" :disabled="!undoStack.length" @click="undo">撤销</Button>
+            <Button variant="ghost" size="xs" class="cc-btn tiny" data-testid="city-redo" :disabled="!redoStack.length" @click="redo">重做</Button>
           </div>
         </div>
         <div class="cc-sec">图层（显隐 / 锁定）</div>
@@ -179,9 +179,9 @@
             <span>{{ l.label }}</span>
             <span class="cc-count">{{ layerCount(l) }}</span>
           </label>
-          <button class="cc-lockbtn" :class="{ on: isLayerLocked(locks, l.key) }"
+          <Button variant="ghost" size="xs" class="cc-lockbtn" :class="{ on: isLayerLocked(locks, l.key) }"
                   :data-testid="'layer-lock-' + l.key" :title="isLayerLocked(locks, l.key) ? '解锁图层' : '锁定图层（重生成不动）'"
-                  @click="toggleLayerLock(l.key)">{{ isLayerLocked(locks, l.key) ? '已锁' : '锁定' }}</button>
+                  @click="toggleLayerLock(l.key)">{{ isLayerLocked(locks, l.key) ? '已锁' : '锁定' }}</Button>
         </div>
         <div class="cc-sec">选中对象</div>
         <div v-if="!selected || !selObj" class="cc-empty">在画布上点选道路 / 房屋 / 标注 / POI / 街区 / 城门 / 河流 / 地标</div>
@@ -192,9 +192,9 @@
           </div>
           <div class="cc-row">
             <label>锁定</label>
-            <button class="cc-btn tiny" :class="{ primary: isSelLocked }" data-testid="prop-lock" @click="toggleSelLock">
+            <Button variant="ghost" size="xs" class="cc-btn tiny" :class="{ primary: isSelLocked }" data-testid="prop-lock" @click="toggleSelLock">
               {{ isSelLocked ? '已锁定（重生成不动）' : '锁定此对象' }}
-            </button>
+            </Button>
           </div>
           <div v-if="selected.layer === 'label'" class="cc-row">
             <label>文字</label>
@@ -266,12 +266,12 @@
             </select>
           </div>
           <div class="cc-card-actions">
-            <button class="cc-btn tiny" data-testid="prop-bridge" @click="openBridge(selInfo.name)">名字当桥</button>
-            <button class="cc-btn tiny danger" data-testid="prop-delete" @click="deleteSelected">删除</button>
+            <Button variant="ghost" size="xs" class="cc-btn tiny" data-testid="prop-bridge" @click="openBridge(selInfo.name)">名字当桥</Button>
+            <Button variant="ghost" size="xs" class="cc-btn tiny danger" data-testid="prop-delete" @click="deleteSelected">删除</Button>
           </div>
         </template>
         <div class="cc-sec">备选</div>
-        <button class="cc-btn tiny" :disabled="!backupAt || readOnly" data-testid="city-drawer-restore-backup" @click="restoreBackup">恢复重生成前的备份</button>
+        <Button variant="ghost" size="xs" class="cc-btn tiny" :disabled="!backupAt || readOnly" data-testid="city-drawer-restore-backup" @click="restoreBackup">恢复重生成前的备份</Button>
       </aside>
 
       <!-- 编辑态：底部选中条 -->
@@ -279,18 +279,18 @@
         <span class="cc-badge">{{ selInfo.kindLabel }}</span>
         <span class="cc-selbar-name">{{ selInfo.name }}</span>
         <span class="cc-selbar-hint">{{ selHint }}</span>
-        <button class="cc-btn tiny" :class="{ primary: isSelLocked }" data-testid="sel-lock" @click="toggleSelLock">
+        <Button variant="ghost" size="xs" class="cc-btn tiny" :class="{ primary: isSelLocked }" data-testid="sel-lock" @click="toggleSelLock">
           {{ isSelLocked ? '已锁定' : '锁定' }}
-        </button>
-        <button class="cc-btn tiny danger" data-testid="sel-delete" @click="deleteSelected">删除</button>
-        <button class="cc-x" @click="clearSelection" title="取消选中">×</button>
+        </Button>
+        <Button variant="ghost" size="xs" class="cc-btn tiny danger" data-testid="sel-delete" @click="deleteSelected">删除</Button>
+        <Button variant="ghost" size="xs" class="cc-x" @click="clearSelection" title="取消选中">×</Button>
       </div>
 
       <!-- 名字当桥面板（只读全文检索三源） -->
       <aside v-if="bridgeOpen" class="cc-panel cc-bridge" data-testid="city-bridge-panel">
         <div class="cc-panel-head">
           <strong>名字当桥 · “{{ bridgeQuery }}”</strong>
-          <button class="cc-x" @click="bridgeOpen = false" title="关闭">×</button>
+          <Button variant="ghost" size="xs" class="cc-x" @click="bridgeOpen = false" title="关闭">×</Button>
         </div>
         <div class="cc-note">
           只读全文检索三处：Obsidian 知识库 + 司天文字（实体/节点/地点备注）+ 外部文稿。
@@ -299,25 +299,25 @@
         <div class="cc-bridge-q">
           <input v-model="bridgeQuery" class="cc-input" data-testid="city-bridge-query"
                  @keyup.enter="runBridgeSearch()" />
-          <button class="cc-btn tiny primary" data-testid="city-bridge-search" @click="runBridgeSearch()">{{ bridgeBusy ? '搜索中…' : '搜索' }}</button>
+          <Button variant="ghost" size="xs" class="cc-btn tiny primary" data-testid="city-bridge-search" @click="runBridgeSearch()">{{ bridgeBusy ? '搜索中…' : '搜索' }}</Button>
         </div>
         <div class="cc-bridge-tools">
           <input ref="ronghuaInput" type="file" webkitdirectory directory multiple class="cc-hidden"
                  data-testid="city-ronghua-input" @change="onRonghuaFolder" />
-          <button class="cc-btn tiny" data-testid="city-ronghua-pick" @click="pickRonghuaFolder">
+          <Button variant="ghost" size="xs" class="cc-btn tiny" data-testid="city-ronghua-pick" @click="pickRonghuaFolder">
             {{ ronghuaLabel || '选择外部文稿文件夹（只读）' }}
-          </button>
+          </Button>
           <span v-if="ronghuaNote" class="cc-note inline">{{ ronghuaNote }}</span>
         </div>
         <div v-for="grp in bridgeGroups" :key="grp.key" class="cc-bridge-group" :data-testid="'city-bridge-group-' + grp.key">
           <div class="cc-sec">{{ grp.label }} <span class="cc-count">{{ grp.items.length }}</span></div>
           <div v-if="grp.note" class="cc-note">{{ grp.note }}</div>
           <div v-if="!grp.items.length && !grp.note" class="cc-empty">没有命中</div>
-          <button v-for="(r, i) in grp.items" :key="grp.key + i" class="cc-bridge-item"
+          <Button variant="ghost" size="xs" v-for="(r, i) in grp.items" :key="grp.key + i" class="cc-bridge-item"
                   :data-testid="'city-bridge-result-' + grp.key + '-' + i" @click="openBridgeDetail(grp, r)">
             <span class="cc-bi-title">{{ r.title }}</span>
             <span class="cc-bi-snippet">{{ r.snippet }}</span>
-          </button>
+          </Button>
         </div>
         <div v-if="bridgeDetail" class="cc-bridge-detail" data-testid="city-bridge-detail">
           <div class="cc-sec">原文 · {{ bridgeDetail.title }}</div>
@@ -337,6 +337,7 @@
 import { ref, reactive, computed, shallowRef, watch, onMounted, onBeforeUnmount, nextTick, toRaw } from 'vue';
 import { useGeodataStore } from '../store/geodata';
 import { useProjectStore } from '../store/projectStore';
+import { Button } from './ui/button';
 import { generateCityDoc, normalizeCityDoc } from '../utils/cityDoc';
 import { fitCityDocView, bakeCityBaseLayer, drawCityDoc, paintCityDecor, paintCityTerrain, CITY_DOC_PALETTE } from '../utils/cityDocRender';
 import { OFMP_STYLE_LABELS } from '../utils/ofmpStyles';
@@ -1665,97 +1666,98 @@ defineExpose({
 });
 </script>
 
-<style scoped>
-.city-canvas { position: relative; display: flex; flex-direction: column; height: 100%; width: 100%; overflow: hidden; background: #e3e7e2; color: #2c2a25; font-size: 13px; }
-.cc-topbar { position: absolute; z-index: 20; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 12px; background: rgba(250, 248, 242, 0.92); border-bottom: 1px solid rgba(90, 80, 60, 0.18); backdrop-filter: blur(4px); }
+﻿<style scoped>
+.city-canvas { position: relative; display: flex; flex-direction: column; height: 100%; width: 100%; overflow: hidden; background: var(--ui-background); color: var(--ui-foreground); font-size: 13px; }
+.cc-topbar { position: absolute; z-index: 20; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 12px; background: color-mix(in srgb, var(--ui-card) 92%, transparent); border-bottom: 1px solid var(--ui-border); backdrop-filter: blur(4px); }
 .cc-tb-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.cc-title { font-size: 15px; font-weight: 700; color: #2b261f; white-space: nowrap; }
-.cc-sub { font-size: 11px; color: #7a7161; white-space: nowrap; }
-.cc-modes { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgba(90, 80, 60, 0.10); }
-.cc-modes button { border: none; background: transparent; padding: 5px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; color: #554d40; }
-.cc-modes button.active { background: #fffdf7; color: #1f1a12; font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,0.12); }
+.cc-title { font-size: 15px; font-weight: 700; color: var(--ui-foreground); white-space: nowrap; }
+.cc-sub { font-size: 12px; color: var(--ui-muted-foreground); white-space: nowrap; }
+.cc-modes { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-md); background: var(--ui-muted); }
+.cc-modes button { border: none; background: transparent; padding: 5px 14px; border-radius: var(--radius-sm); cursor: pointer; font-size: 13px; color: var(--ui-muted-foreground); }
+.cc-modes button.active { background: var(--ui-card); color: var(--ui-foreground); font-weight: 700; box-shadow: var(--shadow-sm); }
 .cc-modes button:disabled { opacity: 0.45; cursor: not-allowed; }
 .cc-tb-right { display: flex; align-items: center; gap: 8px; }
 .cc-search-wrap { position: relative; }
-.cc-search { width: 200px; padding: 5px 9px; border-radius: 6px; border: 1px solid rgba(90, 80, 60, 0.25); background: #fffdf8; color: #2c2a25; font-size: 12px; }
-.cc-search-drop { position: absolute; top: 32px; right: 0; width: 300px; max-height: 320px; overflow-y: auto; background: #fffdf8; border: 1px solid rgba(90, 80, 60, 0.25); border-radius: 8px; box-shadow: 0 8px 24px rgba(30, 24, 14, 0.18); z-index: 30; padding: 4px; }
-.cc-search-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: none; background: transparent; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 12px; }
-.cc-search-item:hover { background: rgba(90, 80, 60, 0.10); }
-.cc-si-kind { flex: none; font-size: 10px; padding: 1px 5px; border-radius: 4px; background: rgba(90, 80, 60, 0.12); color: #6a5f4d; }
-.cc-si-name { flex: 1; font-weight: 600; color: #2b261f; }
-.cc-si-extra { font-size: 10px; color: #8a8171; }
-.cc-save-hint { font-size: 11px; color: #7a7161; }
-.cc-btn { border: 1px solid rgba(90, 80, 60, 0.28); background: #fffdf8; color: #3b352b; padding: 5px 10px; border-radius: 6px; cursor: pointer; font-size: 12px; white-space: nowrap; }
-.cc-btn:hover { background: #f5efe1; }
-.cc-btn.primary { background: #8a5a2b; color: #fffaf0; border-color: #6f4520; font-weight: 600; }
-.cc-btn.primary:hover { background: #7a4d22; }
-.cc-btn.danger { color: #a8362a; border-color: rgba(168, 54, 42, 0.45); }
-.cc-btn.tiny { padding: 3px 8px; font-size: 11px; }
+.cc-search { width: 200px; min-height: 28px; box-sizing: border-box; padding: 5px 9px; border-radius: var(--radius-sm); border: 1px solid var(--ui-input); background: var(--ui-field); color: var(--ui-foreground); font-size: 12px; }
+.cc-search-drop { position: absolute; top: 32px; right: 0; width: 300px; max-height: 320px; overflow-y: auto; background: var(--ui-card); border: 1px solid var(--ui-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); z-index: 30; padding: 4px; }
+.cc-search-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: none; background: transparent; padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer; font-size: 12px; }
+.cc-search-item:hover { background: var(--ui-accent); }
+.cc-si-kind { flex: none; font-size: 12px; padding: 1px 5px; border-radius: var(--radius-sm); background: var(--ui-muted); color: var(--ui-muted-foreground); }
+.cc-si-name { flex: 1; font-weight: 600; color: var(--ui-foreground); }
+.cc-si-extra { font-size: 12px; color: var(--ui-muted-foreground); }
+.cc-save-hint { font-size: 12px; color: var(--ui-muted-foreground); }
+.cc-btn { border: 1px solid var(--ui-border); background: var(--ui-field); color: var(--ui-foreground); padding: 5px 10px; border-radius: var(--radius-sm); cursor: pointer; font-size: 12px; white-space: nowrap; min-height: 28px; }
+.cc-btn:hover { background: var(--ui-accent); }
+.cc-btn.primary { background: var(--ui-primary); color: var(--ui-primary-foreground); border-color: var(--ui-primary); font-weight: 600; }
+.cc-btn.primary:hover { background: color-mix(in srgb, var(--ui-primary) 86%, var(--ui-foreground)); }
+.cc-btn.danger { color: var(--ui-destructive); border-color: var(--ui-destructive); }
+.cc-btn.tiny { padding: 3px 8px; font-size: 12px; }
 .cc-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .cc-stage { position: relative; flex: 1; min-height: 0; }
 .cc-canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
-.cc-panel { position: absolute; z-index: 15; background: rgba(252, 250, 244, 0.96); border: 1px solid rgba(90, 80, 60, 0.22); border-radius: 10px; box-shadow: 0 10px 30px rgba(40, 32, 20, 0.18); padding: 12px 14px; }
+.cc-panel { position: absolute; z-index: 15; background: color-mix(in srgb, var(--ui-card) 96%, transparent); border: 1px solid var(--ui-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); padding: 12px 14px; }
 .cc-panel-head { display: flex; align-items: center; gap: 10px; justify-content: space-between; margin-bottom: 8px; }
-.cc-x { border: none; background: transparent; cursor: pointer; font-size: 18px; line-height: 1; color: #6f6657; padding: 0 4px; }
+.cc-x { border: none; background: transparent; cursor: pointer; font-size: 20px; line-height: 1; color: var(--ui-muted-foreground); padding: 0 4px; min-width: 28px; min-height: 28px; }
 .cc-info-card { left: 16px; top: 54px; width: 260px; }
 .cc-card-head { display: flex; justify-content: space-between; align-items: center; }
-.cc-badge { display: inline-block; font-size: 10px; padding: 2px 6px; border-radius: 4px; background: rgba(138, 90, 43, 0.14); color: #6f4520; font-weight: 600; }
-.cc-card-name { font-size: 17px; font-weight: 700; margin: 6px 0 2px; color: #2b261f; }
-.cc-card-meta { font-size: 11px; color: #8a8171; margin-bottom: 4px; }
-.cc-card-desc { font-size: 12px; color: #4a4336; line-height: 1.5; margin: 6px 0 8px; white-space: pre-wrap; }
+.cc-badge { display: inline-block; font-size: 12px; padding: 2px 6px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--ui-primary) 14%, transparent); color: var(--ui-primary); font-weight: 600; }
+.cc-card-name { font-size: 15px; font-weight: 700; margin: 6px 0 2px; color: var(--ui-foreground); }
+.cc-card-meta { font-size: 12px; color: var(--ui-muted-foreground); margin-bottom: 4px; }
+.cc-card-desc { font-size: 12px; color: var(--ui-foreground); line-height: 1.5; margin: 6px 0 8px; white-space: pre-wrap; }
 .cc-card-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .cc-gen-panel { left: 14px; top: 52px; width: 372px; max-height: calc(100% - 96px); overflow-y: auto; }
 .cc-row { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }
 .cc-row.col { flex-direction: column; align-items: stretch; gap: 4px; }
-.cc-row > label { flex: none; width: 86px; font-size: 12px; color: #6a5f4d; }
+.cc-row > label { flex: none; width: 86px; font-size: 12px; color: var(--ui-muted-foreground); }
 .cc-row input[type="range"] { flex: 1; }
-.cc-val { font-size: 11px; color: #7a7161; min-width: 112px; text-align: right; }
-.cc-input { flex: 1; min-width: 0; padding: 4px 8px; border-radius: 5px; border: 1px solid rgba(90, 80, 60, 0.28); background: #fff; color: #2c2a25; font-size: 12px; }
-.cc-row select { flex: 1; padding: 4px 6px; border-radius: 5px; border: 1px solid rgba(90, 80, 60, 0.28); background: #fff; color: #2c2a25; font-size: 12px; }
-.cc-textarea { min-height: 62px; padding: 5px 8px; border-radius: 5px; border: 1px solid rgba(90, 80, 60, 0.28); font-size: 12px; font-family: inherit; resize: vertical; }
+.cc-val { font-size: 12px; color: var(--ui-muted-foreground); min-width: 112px; text-align: right; }
+.cc-input { flex: 1; min-width: 0; min-height: 28px; box-sizing: border-box; padding: 4px 8px; border-radius: var(--radius-sm); border: 1px solid var(--ui-input); background: var(--ui-field); color: var(--ui-foreground); font-size: 12px; }
+.cc-row select { flex: 1; min-height: 28px; padding: 4px 6px; border-radius: var(--radius-sm); border: 1px solid var(--ui-input); background: var(--ui-field); color: var(--ui-foreground); font-size: 12px; }
+.cc-textarea { min-height: 62px; padding: 5px 8px; border-radius: var(--radius-sm); border: 1px solid var(--ui-input); background: var(--ui-field); color: var(--ui-foreground); font-size: 12px; font-family: inherit; resize: vertical; }
 .cc-row.dim { opacity: 0.55; }
-.cc-warn { font-size: 12px; color: #8a4b12; background: rgba(224, 160, 60, 0.14); border: 1px solid rgba(224, 160, 60, 0.35); border-radius: 6px; padding: 6px 8px; margin: 6px 0; }
-.cc-note { font-size: 11px; color: #7a7161; line-height: 1.5; margin: 4px 0; }
+.cc-warn { font-size: 12px; color: var(--ui-warning); background: color-mix(in srgb, var(--ui-warning) 14%, transparent); border: 1px solid var(--ui-warning); border-radius: var(--radius-sm); padding: 6px 8px; margin: 6px 0; }
+.cc-note { font-size: 12px; color: var(--ui-muted-foreground); line-height: 1.5; margin: 4px 0; }
 .cc-note.inline { display: inline; margin-left: 6px; }
-.cc-report { font-size: 12px; color: #2f5d3a; background: rgba(90, 160, 100, 0.12); border: 1px solid rgba(90, 160, 100, 0.32); border-radius: 6px; padding: 6px 8px; margin: 6px 0; }
+.cc-report { font-size: 12px; color: var(--ui-success); background: color-mix(in srgb, var(--ui-success) 12%, transparent); border: 1px solid var(--ui-success); border-radius: var(--radius-sm); padding: 6px 8px; margin: 6px 0; }
 .cc-gen-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 6px; }
-.cc-edit-tools { position: absolute; z-index: 15; left: 14px; top: 52px; width: 146px; background: rgba(252, 250, 244, 0.96); border: 1px solid rgba(90, 80, 60, 0.22); border-radius: 10px; box-shadow: 0 10px 26px rgba(40, 32, 20, 0.16); padding: 8px; display: flex; flex-direction: column; gap: 4px; max-height: calc(100% - 120px); overflow-y: auto; }
-.cc-tools-title { font-size: 11px; color: #8a8171; padding: 2px 4px; }
-.cc-tool { display: flex; align-items: center; gap: 7px; border: 1px solid transparent; background: transparent; padding: 5px 6px; border-radius: 6px; cursor: pointer; font-size: 12px; color: #3b352b; text-align: left; }
-.cc-tool:hover { background: rgba(90, 80, 60, 0.08); }
-.cc-tool.active { background: #8a5a2b; color: #fffaf0; }
+.cc-edit-tools { position: absolute; z-index: 15; left: 14px; top: 52px; width: 146px; background: color-mix(in srgb, var(--ui-card) 96%, transparent); border: 1px solid var(--ui-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); padding: 8px; display: flex; flex-direction: column; gap: 4px; max-height: calc(100% - 120px); overflow-y: auto; }
+.cc-tools-title { font-size: 12px; color: var(--ui-muted-foreground); padding: 2px 4px; }
+.cc-tool { display: flex; align-items: center; gap: 7px; border: 1px solid transparent; background: transparent; padding: 5px 6px; border-radius: var(--radius-sm); cursor: pointer; font-size: 12px; color: var(--ui-foreground); text-align: left; }
+.cc-tool:hover { background: var(--ui-accent); }
+.cc-tool.active { background: var(--ui-primary); color: var(--ui-primary-foreground); }
 .cc-tool-ico { width: 16px; text-align: center; font-size: 13px; }
-.cc-tool-extra { display: flex; flex-direction: column; gap: 4px; padding: 4px 2px; border-top: 1px dashed rgba(90, 80, 60, 0.2); margin-top: 2px; }
-.cc-tool-extra select, .cc-tool-extra input { width: 100%; box-sizing: border-box; padding: 3px 5px; font-size: 11px; border-radius: 4px; border: 1px solid rgba(90, 80, 60, 0.28); background: #fff; }
-.cc-mini { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #6a5f4d; }
-.cc-tools-hint { font-size: 10px; color: #8a8171; line-height: 1.45; padding: 4px 3px 0; border-top: 1px dashed rgba(90, 80, 60, 0.2); }
+.cc-tool-extra { display: flex; flex-direction: column; gap: 4px; padding: 4px 2px; border-top: 1px dashed var(--ui-border); margin-top: 2px; }
+.cc-tool-extra select, .cc-tool-extra input { width: 100%; box-sizing: border-box; min-height: 28px; padding: 3px 5px; font-size: 12px; border-radius: var(--radius-sm); border: 1px solid var(--ui-input); background: var(--ui-field); color: var(--ui-foreground); }
+.cc-mini { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-muted-foreground); }
+.cc-tools-hint { font-size: 12px; color: var(--ui-muted-foreground); line-height: 1.45; padding: 4px 3px 0; border-top: 1px dashed var(--ui-border); }
 .cc-drawer { right: 14px; top: 52px; width: 264px; max-height: calc(100% - 120px); overflow-y: auto; }
 .cc-hist { display: flex; gap: 4px; }
-.cc-sec { font-size: 11px; font-weight: 700; color: #8a7a60; margin: 10px 0 4px; letter-spacing: 0.03em; }
+.cc-sec { font-size: 12px; font-weight: 700; color: var(--ui-muted-foreground); margin: 10px 0 4px; letter-spacing: 0.03em; }
 .cc-layer-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 2px 0; }
-.cc-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #3b352b; cursor: pointer; flex: 1; }
-.cc-count { font-size: 10px; color: #9a917f; }
-.cc-lockbtn { border: 1px solid rgba(90, 80, 60, 0.25); background: #fffdf8; color: #7a7161; font-size: 10px; padding: 2px 6px; border-radius: 4px; cursor: pointer; }
-.cc-lockbtn.on { background: #f6c43f; color: #4a3608; border-color: #b98b1e; font-weight: 700; }
+.cc-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-foreground); cursor: pointer; flex: 1; min-height: 28px; }
+.cc-count { font-size: 12px; color: var(--ui-muted-foreground); }
+.cc-lockbtn { border: 1px solid var(--ui-border); background: var(--ui-field); color: var(--ui-muted-foreground); font-size: 12px; padding: 2px 6px; border-radius: var(--radius-sm); cursor: pointer; min-width: 28px; min-height: 28px; }
+.cc-lockbtn.on { background: var(--ui-warning); color: var(--ui-background); border-color: var(--ui-warning); font-weight: 700; }
 .cc-sel-head { display: flex; align-items: center; gap: 8px; margin: 4px 0 6px; }
-.cc-sel-id { font-size: 10px; color: #9a917f; font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; }
-.cc-empty { font-size: 11px; color: #8a8171; padding: 6px 2px; line-height: 1.5; }
-.cc-selbar { position: absolute; z-index: 16; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; background: rgba(252, 250, 244, 0.97); border: 1px solid rgba(90, 80, 60, 0.25); border-radius: 10px; padding: 6px 12px; box-shadow: 0 10px 26px rgba(40, 32, 20, 0.2); }
-.cc-selbar-name { font-weight: 700; color: #2b261f; }
-.cc-selbar-hint { font-size: 11px; color: #8a8171; }
+.cc-sel-id { font-size: 12px; color: var(--ui-muted-foreground); font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; }
+.cc-empty { font-size: 12px; color: var(--ui-muted-foreground); padding: 6px 2px; line-height: 1.5; }
+.cc-selbar { position: absolute; z-index: 16; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; background: color-mix(in srgb, var(--ui-card) 97%, transparent); border: 1px solid var(--ui-border); border-radius: var(--radius-lg); padding: 6px 12px; box-shadow: var(--shadow-md); }
+.cc-selbar-name { font-weight: 700; color: var(--ui-foreground); }
+.cc-selbar-hint { font-size: 12px; color: var(--ui-muted-foreground); }
 .cc-bridge { right: 14px; top: 52px; width: 350px; max-height: calc(100% - 96px); overflow-y: auto; }
 .cc-bridge-q { display: flex; gap: 6px; margin: 8px 0; }
 .cc-bridge-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 .cc-hidden { display: none; }
-.cc-bridge-group { border-top: 1px dashed rgba(90, 80, 60, 0.2); padding-top: 4px; margin-top: 4px; }
-.cc-bridge-item { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; border: 1px solid rgba(90, 80, 60, 0.16); background: #fffdf8; padding: 6px 8px; border-radius: 6px; cursor: pointer; margin-bottom: 4px; }
-.cc-bridge-item:hover { background: #f4eee0; }
-.cc-bi-title { font-size: 12px; font-weight: 700; color: #2b261f; }
-.cc-bi-snippet { font-size: 11px; color: #5d564a; line-height: 1.45; }
-.cc-bridge-detail { border-top: 1px solid rgba(90, 80, 60, 0.2); margin-top: 8px; padding-top: 6px; }
-.cc-bridge-text { font-size: 12px; line-height: 1.6; color: #332e25; white-space: pre-wrap; max-height: 240px; overflow-y: auto; background: #fffdf8; border: 1px solid rgba(90, 80, 60, 0.15); border-radius: 6px; padding: 6px 8px; }
-.cc-bridge-text :deep(mark) { background: #ffe08a; color: #2b261f; padding: 0 1px; border-radius: 2px; }
-.cc-msg { position: absolute; z-index: 25; left: 50%; bottom: 46px; transform: translateX(-50%); background: rgba(44, 42, 37, 0.88); color: #fffaf0; padding: 6px 14px; border-radius: 16px; font-size: 12px; max-width: 62%; text-align: center; pointer-events: none; }
-.cc-msg.err { background: rgba(160, 50, 34, 0.92); }
-.cc-help-hint { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); font-size: 10px; color: rgba(70, 62, 50, 0.55); pointer-events: none; }
+.cc-bridge-group { border-top: 1px dashed var(--ui-border); padding-top: 4px; margin-top: 4px; }
+.cc-bridge-item { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; border: 1px solid var(--ui-border); background: var(--ui-field); color: var(--ui-foreground); padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer; margin-bottom: 4px; }
+.cc-bridge-item:hover { background: var(--ui-accent); }
+.cc-bi-title { font-size: 12px; font-weight: 700; color: var(--ui-foreground); }
+.cc-bi-snippet { font-size: 12px; color: var(--ui-muted-foreground); line-height: 1.45; }
+.cc-bridge-detail { border-top: 1px solid var(--ui-border); margin-top: 8px; padding-top: 6px; }
+.cc-bridge-text { font-size: 12px; line-height: 1.6; color: var(--ui-foreground); white-space: pre-wrap; max-height: 240px; overflow-y: auto; background: var(--ui-field); border: 1px solid var(--ui-border); border-radius: var(--radius-sm); padding: 6px 8px; }
+.cc-bridge-text :deep(mark) { background: color-mix(in srgb, var(--ui-warning) 35%, transparent); color: var(--ui-foreground); padding: 0 1px; border-radius: 2px; }
+.cc-msg { position: absolute; z-index: 25; left: 50%; bottom: 46px; transform: translateX(-50%); background: var(--ui-card); color: var(--ui-foreground); border: 1px solid var(--ui-border); box-shadow: var(--shadow-md); padding: 6px 14px; border-radius: 16px; font-size: 12px; max-width: 62%; text-align: center; pointer-events: none; }
+.cc-msg.err { background: var(--ui-destructive); color: var(--ui-destructive-foreground); border-color: var(--ui-destructive); }
+.cc-help-hint { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); font-size: 12px; color: var(--ui-muted-foreground); pointer-events: none; }
 </style>
+

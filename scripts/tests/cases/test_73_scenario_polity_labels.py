@@ -82,7 +82,20 @@ def _function_body(src, fn):
     m = _re.search(r'\n[ \t]*(?:export\s+)?(?:async\s+)?function\s+' + _re.escape(fn) + r'\s*\(', src)
     if not m:
         return None
-    i = src.find('{', m.end() - 1)
+    # 2026-12-27：参数表里可能带默认值对象（如 `opts = {}`）—— 先按括号配对跳到签名右括号，
+    # 再找函数体的 `{`。此前直接 `src.find('{', m.end()-1)` 会命中默认值的 `{}`，
+    # 函数体被截成空串 → f0 假红（“buildPlanState 没走 collectScenarioLabels”），代码没坏。
+    p = m.end() - 1
+    pdepth = 0
+    while p < len(src):
+        if src[p] == '(':
+            pdepth += 1
+        elif src[p] == ')':
+            pdepth -= 1
+            if pdepth == 0:
+                break
+        p += 1
+    i = src.find('{', p)
     if i < 0:
         return None
     depth, j, instr, incomment = 0, i, None, False
@@ -207,6 +220,17 @@ JS = r"""(async () => {
   const store = PLACEHOLDER_STORE;
   const pm = PLACEHOLDER_PM;
   if (!pm) { fails.push('ScenarioMap 未挂载'); return JSON.stringify({ fails, notes }); }
+  // 2026-12-27：左侧“历史剧本”面板按 showroom 样板房加宽（236→292）→ 硬保留区 [8,8,308,437]
+  // 盖住夹具里「甲午王朝」的落点（中档整条被拦掉）。本用例测的是档位 → 标注内容，不是
+  // 面板避让（12-07 的 uiOccluders 口径不动）→ 期间把左栏临时藏起来，结束还原。
+  const _slp = document.querySelector('.scenario-list-panel');
+  if (_slp) _slp.style.display = 'none';
+  // 2026-12-27：12-19 起「省名原型」默认启用（`protoActive` 只看 view.polityLabelTier，
+  // 测试的 __SITIAN_LABEL_TIER_OVERRIDE__ 钉不住它）→ 省名档走预烘位图 drawImage，
+  // 本用例的 fillText 抓取看不到字。本用例测的是「档位 → 该出哪几层」（旧路径），
+  // 原型另有单测（test_label_proto_bands 等）→ 期间关掉原型，结束还原。
+  const _protoWas = window.__SITIAN_LABEL_PROTO__;
+  window.__SITIAN_LABEL_PROTO__ = false;
 
   const BM = JSON.parse(JSON.stringify(__BASEMAP__));
   const SCID = __SCID__;
@@ -292,9 +316,14 @@ JS = r"""(async () => {
   ck('f1 ★ 单调：看得越远 ↔ 名字越简，绝不反向', mono, null);
 
   // ── f2 真的画出来了（互为反面的两档）────────────────────────────────
+  window.__SITIAN_LABEL_PLAN_DUMP__ = true;
   setTier(0.2, 220, 220);
   let texts = record(() => pm.render());
-  ck('f2 放大档画出了省名“青原省”', has(texts, '青原省'), texts.slice(0, 12));
+  const planProv = pm.getLabelPlan ? pm.getLabelPlan() : [];
+  ck('f2 放大档画出了省名“青原省”', has(texts, '青原省'),
+     [texts.slice(0, 12), 'kinds=' + planProv.map((p) => p.kind).join(','),
+      'fin=' + JSON.stringify(planProv.map((p) => [p.kind, p.text, p.forced])),
+      'block=' + JSON.stringify(window.__SITIAN_LABEL_BLOCKDBG__ || null)]);
   ck('f2 ★ 放大档**不该**画势力名（省名与势力名是同批数据的两种呈现）',
      !has(texts, '甲午王朝') && !has(texts, '乙卯王朝'), null);
   setTier(0.2, 460, 220);
@@ -406,6 +435,8 @@ JS = r"""(async () => {
 
   // ── 清理：删掉本用例造的剧本（避免污染后续用例的剧本列表）────────────
   try { store.removeScenario(SCID); } catch (e) { /* 清理失败不影响判定 */ }
+  if (_slp) _slp.style.display = '';
+  window.__SITIAN_LABEL_PROTO__ = _protoWas;
 
   return JSON.stringify({ fails, notes });
 })()"""

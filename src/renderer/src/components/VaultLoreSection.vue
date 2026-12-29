@@ -7,22 +7,24 @@
     <div class="props-vault-head">
       <span>资料</span>
       <span class="pv-actions">
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="xs"
           class="props-mini"
           :data-testid="testid + '-search'"
           :disabled="!q"
           :title="q ? `重新按“${q}”在库里检索（只读）` : '先给它起个名字'"
           @click="search(true)"
-        >重查</button>
-        <button
-          type="button"
+        >重查</Button>
+        <Button
+          variant="ghost"
+          size="xs"
           class="props-mini"
           :data-testid="testid + '-global'"
           :disabled="!q"
           :title="q ? `在“全库资料搜索”里搜“${q}”（可搜正文；仍只读）` : '先给它起个名字'"
           @click="openGlobalSearch"
-        >全库搜索</button>
+        >全库搜索</Button>
       </span>
     </div>
 
@@ -33,14 +35,15 @@
         <a class="pv-bound-note" :title="bound.path" @click="openNote(bound.path)">{{ bound.title || bound.path }}</a>
         <span v-if="dangling" class="pv-dangling" :data-testid="testid + '-dangling'"
               title="绑定的这篇笔记在库里已经找不到了（可能被改名 / 移动 / 删除）—— 可以在这里重新绑一篇">· 找不到了</span>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="xs"
           class="props-mini"
           :data-testid="testid + '-unbind'"
           :disabled="readOnly"
           :title="readOnly ? readOnlyReason : `解除${bindTargetLabel}与这篇笔记的绑定（可撤销）`"
           @click="unbind"
-        >解绑</button>
+        >解绑</Button>
       </template>
       <span v-else class="pv-bound-none" :data-testid="testid + '-unbound'">
         未绑定笔记（点下方候选右侧“绑定”，把库内笔记挂到{{ bindTargetLabel }}）
@@ -58,31 +61,37 @@
             class="pv-main"
             :title="h.path"
             :data-testid="testid + '-hit'"
+            role="button"
+            tabindex="0"
             @click="openNote(h.path)"
+            @keydown.enter.prevent="openNote(h.path)"
+            @keydown.space.prevent="openNote(h.path)"
           >
             <span class="pv-title">{{ h.title }}</span>
             <span class="pv-path">{{ h.path }}</span>
           </a>
           <!-- 写操作只在“有归属节点”时出现：没有节点就没有可绑的对象，按钮不该占位 -->
           <span v-if="canBind" class="pv-row-actions">
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="xs"
               class="props-mini"
               :class="{ 'pv-on': isBound(h) }"
               :data-testid="testid + '-bind'"
               :disabled="readOnly"
               :title="bindTitle(h)"
               @click.stop="bind(h)"
-            >{{ isBound(h) ? '已绑定' : '绑定' }}</button>
-            <button
+            >{{ isBound(h) ? '已绑定' : '绑定' }}</Button>
+            <Button
               v-if="canImport(h)"
-              type="button"
+              variant="ghost"
+              size="xs"
               class="props-mini"
               :data-testid="testid + '-import'"
               :disabled="readOnly"
               :title="importTitle(h)"
               @click.stop="importCandidate(h)"
-            >导入为节点</button>
+            >导入为节点</Button>
           </span>
         </div>
       </div>
@@ -121,6 +130,7 @@
 //   ⚠️ 归类（"这条命中是不是地图实体"）**不在组件里判**：读主进程索引给的 `kind` / `layerHint`，
 //      唯一实现是 `scripts/lib/vaultClassify.js`。组件只读结论，绝不自己再猜一次。
 import { ref, computed, watch, onUnmounted } from 'vue';
+import { Button } from './ui/button';
 import { openNote, openNoteSearch } from '../utils/noteReader';
 import { useGeodataStore } from '../store/geodata';
 import { sameNoteRef } from '../utils/loreBinding';
@@ -311,31 +321,32 @@ onUnmounted(() => { seq += 1; });                   // 卸载后回来的结果�
 <style scoped>
 /* 归属：本组件自带样式 —— 父面板（ScenarioMap）的 scoped 样式只能命中子组件**根节点**，
    内部节点拿不到。这些规则与父面板里同名规则视觉一致（同一份设计，非两套口径）。 */
+/* 2026-12-27 showroom 迁移：token 化、字号 12/13、基座 Button */
 .props-vault {
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px solid #334155;
+  border-top: 1px solid var(--ui-border-soft);
 }
 .props-vault-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  font-size: 11px;
-  color: #94a3b8;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   margin-bottom: 4px;
 }
 .pv-actions { display: flex; gap: 4px; }
 .props-vault-dim {
-  font-size: 11px;
-  color: #64748b;
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   line-height: 1.5;
 }
 .props-vault-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  max-height: 132px;
+  gap: 4px;
+  max-height: 140px;
   overflow: auto;
 }
 /* 行变成“左边标题/路径（可点开）+ 右边绑定/导入按钮”；标题与路径的排布与旧版一致 */
@@ -343,75 +354,67 @@ onUnmounted(() => { seq += 1; });                   // 卸载后回来的结果�
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 5px;
-  border-radius: 3px;
-  background: rgba(148, 163, 184, 0.06);
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--ui-field);
 }
-.props-vault-row:hover { background: rgba(148, 163, 184, 0.16); }
+.props-vault-row:hover { background: var(--ui-row-hover); }
 .pv-main {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 4px;
   flex: 1;
   min-width: 0;
   cursor: pointer;
 }
-.props-vault-row .pv-title { font-size: 12px; color: #cbd5e1; }
+.pv-main:focus-visible { outline: 2px solid var(--ui-ring); outline-offset: 1px; }
+.props-vault-row .pv-title { font-size: 13px; color: var(--ui-foreground); }
 .props-vault-row .pv-path {
-  font-size: 10px;
-  color: #64748b;
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.pv-row-actions { display: flex; gap: 2px; flex-shrink: 0; }
+.pv-row-actions { display: flex; gap: 4px; flex-shrink: 0; }
 /* 绑定块（只在有 nodeId 时渲染） */
 .pv-bound {
   display: flex;
   align-items: center;
   gap: 4px;
   margin-bottom: 4px;
-  font-size: 11px;
-  color: #94a3b8;
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   min-width: 0;
 }
 .pv-bound-tag {
   flex-shrink: 0;
   padding: 0 4px;
-  border-radius: 3px;
-  color: #6ee7b7;
-  background: rgba(16, 185, 129, 0.12);
+  border-radius: var(--radius-sm);
+  color: var(--ui-success);
+  background: var(--ui-row-explicit);
 }
 .pv-bound-note {
   flex: 1;
   min-width: 0;
-  color: #cbd5e1;
+  color: var(--ui-secondary-foreground);
   cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .pv-bound-note:hover { text-decoration: underline; }
-.pv-bound-none { color: #64748b; line-height: 1.5; }
+.pv-bound-none { color: var(--ui-muted-foreground); line-height: 1.5; }
 /* 绑定漂移：绑着的那篇在库里没了 —— 必须看得见（不许装作还在） */
-.pv-dangling { flex-shrink: 0; color: #fbbf24; }
+.pv-dangling { flex-shrink: 0; color: var(--ui-warning); }
 .pv-msg {
-  margin: 3px 0 0;
-  font-size: 11px;
+  margin: 4px 0 0;
+  font-size: 12px;
   line-height: 1.5;
-  color: #fbbf24;
+  color: var(--ui-warning);
 }
 .props-mini {
-  padding: 2px 8px;
-  font-size: 11px;
-  color: #e2e8f0;
-  background: rgba(148, 163, 184, 0.12);
-  border: 1px solid #475569;
-  border-radius: 4px;
-  cursor: pointer;
   white-space: nowrap;
 }
-.props-mini:not(:disabled):hover { background: rgba(148, 163, 184, 0.24); }
-.props-mini:disabled { opacity: 0.45; cursor: not-allowed; }
-.props-mini.pv-on { border-color: #10b981; color: #6ee7b7; }
+.props-mini.pv-on { box-shadow: inset 0 0 0 1px var(--ui-success); color: var(--ui-success); }
 </style>

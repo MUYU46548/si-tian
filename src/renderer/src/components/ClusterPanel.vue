@@ -1,7 +1,7 @@
 <template>
   <PanelShell class="cluster-panel" title="地点簇" :open="open" @close="$emit('close')">
     <template #actions>
-      <button class="icon-btn" @click="$emit('create-cluster')" title="创建地点簇（框选地点后创建）">新建</button>
+      <Button variant="outline" size="xs" @click="$emit('create-cluster')" title="创建地点簇（框选地点后创建）">新建</Button>
     </template>
     <div class="panel-body">
       <div v-if="clusters.length === 0" class="empty-hint">
@@ -15,9 +15,15 @@
         :class="{ active: activeClusterId === cluster.id }"
       >
         <div class="cluster-head" @click="$emit('focus-cluster', cluster.id)">
-          <button class="fold-btn" @click.stop="$emit('toggle-collapse', cluster.id)">
+          <Button
+            variant="ghost"
+            size="xs"
+            class="fold-btn"
+            :title="cluster.collapsed ? '展开簇' : '折叠簇'"
+            @click.stop="$emit('toggle-collapse', cluster.id)"
+          >
             <Icon :name="cluster.collapsed ? 'chevron-right' : 'chevron-down'" :size="12"/>
-          </button>
+          </Button>
           <span class="cluster-color" :style="{ background: cluster.color || '#FF6B6B' }"></span>
           <span class="cluster-name">{{ cluster.name }}</span>
           <span class="cluster-count">{{ cluster.memberIds.length }}</span>
@@ -37,8 +43,8 @@
           </div>
         </div>
         <div class="cluster-actions">
-          <button class="mini-btn" @click="$emit('edit-cluster', cluster.id)" title="重命名/改色"><Icon name="pencil" :size="12"/> 改名</button>
-          <button class="mini-btn" @click="$emit('disband-cluster', cluster.id)" title="解散簇（成员恢复独立）"><Icon name="x" :size="12"/> 解散</button>
+          <Button variant="outline" size="xs" class="mini-btn" @click="$emit('edit-cluster', cluster.id)" title="重命名/改色"><Icon name="pencil" :size="12"/> 改名</Button>
+          <Button variant="outline" size="xs" class="mini-btn" @click="$emit('disband-cluster', cluster.id)" title="解散簇（成员恢复独立）"><Icon name="x" :size="12"/> 解散</Button>
         </div>
       </div>
     </div>
@@ -49,6 +55,7 @@
 import Icon from './Icon.vue';
 import { computed } from 'vue';
 import PanelShell from './PanelShell.vue';
+import { Button } from './ui/button';
 import { useGeodataStore } from '../store/geodata';
 
 const store = useGeodataStore();
@@ -88,166 +95,127 @@ function getMemberName(memberId) {
   max-height: 320px;
 }
 
-/* header/关闭/折叠由 PanelShell 提供，这里只留 actions 槽里的自定义按钮 */
-.icon-btn {
-  /* 2026-11-05：不再锁死 22×22 —— “新建”要放得下字（UI 坑 #5） */
-  min-width: 22px;
-  padding: 0 6px;
-  white-space: nowrap;
-  background: none;
-  border: 1px solid var(--panel-border);
-  color: var(--accent);
-  cursor: pointer;
-  font-size: 11px;
-  height: 22px;
-  border-radius: var(--radius-sm);
-  line-height: 1;
-}
-
-.icon-btn:hover {
-  background: var(--btn-bg-hover);
-}
-
 .panel-body {
   overflow-y: auto;
-  padding: 6px;
+  padding: 8px;
 }
 
 .empty-hint {
-  padding: 14px 10px;
+  padding: 16px 12px;
   text-align: center;
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   line-height: 1.6;
 }
 
 .empty-hint .sub {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 
 .cluster-row {
-  border: 1px solid var(--panel-border);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
-  margin-bottom: 6px;
-  background: var(--btn-bg);
+  margin-bottom: 8px;
+  background: var(--ui-card);
   position: relative;
 }
 
 .cluster-row.active {
-  border-color: var(--accent);
-  box-shadow: 0 0 6px rgba(88, 166, 255, 0.3);
+  border-color: var(--ui-primary);
+  box-shadow: 0 0 0 1px var(--ui-primary);
 }
 
 .cluster-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
+  gap: 8px;
+  padding: 4px 8px;
   cursor: pointer;
-  font-size: 12px;
-  color: var(--text-primary);
+  font-size: 13px;
+  color: var(--ui-foreground);
   user-select: none;
 }
 
 .cluster-head:hover {
-  background: var(--btn-bg-hover);
+  background: var(--ui-row-hover);
 }
 
 .fold-btn {
-  background: none;
-  border: none;
-  color: var(--text-tertiary);
-  cursor: pointer;
-  font-size: 10px;
-  padding: 0;
-  width: 14px;
+  flex-shrink: 0;
 }
 
 .cluster-color {
-  width: 10px;
-  height: 10px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   flex-shrink: 0;
 }
 
 .cluster-name {
   flex: 1;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .cluster-count {
-  background: var(--btn-bg);
-  color: var(--text-tertiary);
-  font-size: 10px;
-  padding: 1px 6px;
-  border-radius: 8px;
+  background: var(--ui-secondary);
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
+  padding: 0 8px;
+  border-radius: 999px;
 }
 
 .cluster-members {
-  padding: 2px 8px 6px 22px;
+  padding: 4px 8px 8px 24px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
 .member-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  color: var(--text-secondary);
-  padding: 3px 6px;
-  border-radius: 3px;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ui-muted-foreground);
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
 .member-row:hover,
 .member-row.hovered {
-  background: var(--accent-bg);
-  color: var(--text-primary);
+  background: var(--ui-row-explicit);
+  color: var(--ui-foreground);
 }
 
 .member-dot {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   flex-shrink: 0;
 }
 
 .cluster-actions {
-  position: absolute;
-  right: 6px;
-  top: 6px;
   display: flex;
-  gap: 2px;
-  opacity: 0;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 0 8px 8px;
+  opacity: 0.45;
   transition: opacity 0.15s;
 }
 
-.cluster-row:hover .cluster-actions {
+.cluster-row:hover .cluster-actions,
+.cluster-row:focus-within .cluster-actions {
   opacity: 1;
 }
 
 .mini-btn {
-  /* 2026-11-05：不再锁死 20×20 —— “改名 / 解散”要放得下字 */
-  min-width: 20px;
   padding: 0 4px;
-  white-space: nowrap;
-  background: none;
-  border: 1px solid var(--panel-border);
-  color: var(--text-tertiary);
-  cursor: pointer;
-  font-size: 11px;
-  height: 20px;
-  border-radius: 3px;
-  line-height: 1;
-}
-
-.mini-btn:hover {
-  color: var(--text-primary);
-  background: var(--btn-bg-hover);
+  gap: 4px;
+  font-size: 12px;
 }
 </style>

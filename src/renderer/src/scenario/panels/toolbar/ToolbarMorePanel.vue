@@ -14,13 +14,14 @@
   <div class="toolbar-more">
     <div class="tm-head">
       <strong>工具</strong><span class="tm-sub">按用途分组；最常用的四个留在上面那条工具栏上</span>
-      <button class="tm-close" data-testid="more-close" @click="$emit('close')" title="收起工具面板">收起</button>
+      <Button variant="ghost" class="tm-close" data-testid="more-close" @click="$emit('close')" title="收起工具面板">收起</Button>
     </div>
     <slot />
   </div>
 </template>
 
 <script setup>
+import { Button } from '../../../components/ui/button';
 // 外壳只做一件事：把“收起”接住、把 5 张卡片摆出来。工具状态一律不碰。
 defineEmits(['close']);
 </script>

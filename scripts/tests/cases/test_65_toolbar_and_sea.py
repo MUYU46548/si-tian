@@ -81,16 +81,23 @@ def source_gates():
                           ("export const SEA_EDGE = 'rgba(", '海界色常量（单源）')):
         if needle not in pal:
             fails.append(f'源码闸门缺失：{label}（找不到 `{needle}`）')
-    # “海界 = 淡虚线”：2026-10-30 起绘制体在 `scenario/layers/provinces.js`，判据跟着搬家。
-    # 2026-11-16：`aaa04fd`（省色块批处理性能改动）把虚线长度提成局部变量 `pxDash/pxGap`，
-    # 字面量写法消失 → 闸门认两种写法，但**6/4 这两个数必须还在**（否则“引了变量”是空闸门）。
+    # 海界口径（2026-12-19 起，用户 12-19 问“奇怪的穿插虚线又是什么？”）：
+    #   **所有档**都不再画海省边界/虚线（`const skipSea = true`）；政治档（landsea）的
+    #   EU4 式海区线改走 `sharedSeaZoneBorderPath`（只描海-海共边 `seaOnly: true`），
+    #   并受 `showSeaBorders` 开关与省名档（`polityLabelTier === 'province'`）门控（12-25）。
+    #   判据跟着产品口径走：海省边界必须整层跳过 + 海区线仍在（能力不是被删掉）。
+    #   （同一口径的单元测试：scripts/tests/unit/test_sea_border_gate.js）
     prov_layer = _code_only(_read('src/renderer/src/scenario/layers/provinces.js'))
-    dash_literal = 'setLineDash([view.px(6), view.px(4)])' in prov_layer
-    dash_vars = ('setLineDash([pxDash, pxGap])' in prov_layer
-                 and 'pxDash = view.px(6)' in prov_layer
-                 and 'pxGap = view.px(4)' in prov_layer)
-    if not (dash_literal or dash_vars):
-        fails.append('源码闸门缺失：海界 = 淡虚线（scenario/layers/provinces.js 里找不到 6/4 虚线）')
+    if 'const skipSea = true;' not in prov_layer:
+        fails.append('源码闸门缺失：省界层没把海省边界整层跳过（12-19 口径：所有档都不画海省边界）')
+    if 'sharedSeaZoneBorderPath(' not in prov_layer or 'seaOnly: true' not in prov_layer:
+        fails.append('源码闸门缺失：海区线（sharedSeaZoneBorderPath / seaOnly: true）不在 —— 政治档海区边界被删了？')
+    if 'view.showSeaBorders !== false' not in prov_layer:
+        fails.append('源码闸门缺失：海区分界线没受 showSeaBorders 开关门控（12-25）')
+    if "view.polityLabelTier === 'province'" not in prov_layer:
+        fails.append('源码闸门缺失：海区线没按省名档门控（12-25：势力名档/简称档隐去）')
+    if 'setLineDash' in prov_layer:
+        fails.append('源码闸门缺失：provinces.js 里又出现 setLineDash（海省虚线界会复发 —— test_sea_border_gate d 守同一件事）')
     for needle in ("const SEA_FILL = 'rgba(", "const SEA_EDGE = 'rgba("):
         if needle in sc:
             fails.append(f'ScenarioMap 又抄了一份 {needle.strip()}（配色单源被破坏）')
@@ -229,9 +236,12 @@ JS_SEA = r""" (async () => {
     sc.selectedScenario = scen;
     sc.selectedPolity = scen.polities[0];
     const canvasEl = document.querySelector('.scenario-map-container canvas');
-    const rr = canvasEl.getBoundingClientRect();
     sc.cameraScale = 1; sc.cameraX = 0; sc.cameraY = 0;   // world→屏幕 = w*scale + camera
+    // 2026-12-28：先拍 rect 再 await tick 的老写法会错位 —— tick 后时间轴（113）+ 色调板（49）出现，
+    // 画布被顶下去 162px 且 fitToView 改了相机 → 仍拿旧 rr 算的屏幕点落到省外（world y = -5.9）。
+    // 改成每次点击**现取** rect + 现读相机（同一时刻的 canvas 几何）。
     const clickWorld = (wx, wy) => {
+      const rr = canvasEl.getBoundingClientRect();
       const cx = rr.left + (wx * sc.cameraScale + sc.cameraX);
       const cy = rr.top + (wy * sc.cameraScale + sc.cameraY);
       for (const t of ['mousedown', 'mouseup', 'click']) {

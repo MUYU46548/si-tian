@@ -3,7 +3,7 @@
     <div class="map-header">
       <div class="header-left">
         <div class="header-title-row">
-          <button class="back-btn" @click="$emit('back')" title="返回域内恒星系总览">← 返回</button>
+          <Button variant="ghost" size="xs" class="back-btn" @click="$emit('back')" title="返回域内恒星系总览">← 返回</Button>
           <h2>{{ planet?.name }} — 行星地图</h2>
         </div>
         <p class="hint">
@@ -27,15 +27,15 @@
         </p>
       </div>
       <div class="header-actions" v-if="!editMode">
-        <button class="adopt-btn edit-entry-btn" @click="enterEditMode" :disabled="store.isReadOnly"
-                :title="store.isReadOnly ? store.readOnlyReason : '进入编辑模式：绘制地形/区域/标记/路线/文本等'"><Icon name="pencil" :size="14"/> 编辑地图</button>
+        <Button variant="ghost" size="xs" class="adopt-btn edit-entry-btn" @click="enterEditMode" :disabled="store.isReadOnly"
+                :title="store.isReadOnly ? store.readOnlyReason : '进入编辑模式：绘制地形/区域/标记/路线/文本等'"><Icon name="pencil" :size="14"/> 编辑地图</Button>
         <template v-if="autoRegions.length > 0">
-          <button class="adopt-btn" @click="adoptAutoRegions" title="将自动生成的区域边界转为正式区域，可继续编辑">
+          <Button variant="ghost" size="xs" class="adopt-btn" @click="adoptAutoRegions" title="将自动生成的区域边界转为正式区域，可继续编辑">
             <Icon name="sparkles" :size="13"/> 采用自动区域 ({{ autoRegions.length }})
-          </button>
-          <button class="adopt-btn ghost" @click="regenerateAutoRegions" title="重新按地点聚类生成区域边界">
+          </Button>
+          <Button variant="ghost" size="xs" class="adopt-btn ghost" @click="regenerateAutoRegions" title="重新按地点聚类生成区域边界">
             ↻ 重新生成
-          </button>
+          </Button>
         </template>
       </div>
     </div>
@@ -46,11 +46,11 @@
          后者被整片压住、完全不可见也点不到（用户反馈“行星图无法编辑地图”的真因，2026-09-22 实测命中栈确认）。
          不要在流内恢复绝对定位；下面的 .view-actions 样式也不再设 position。 -->
     <div v-if="!editMode" class="view-actions">
-      <button class="adopt-btn" @click="openPlanetPanel('cluster')" title="地点簇大纲"><Icon name="folder-open" :size="13"/> 地点簇</button>
-      <button class="adopt-btn" :class="{ active: objectPanelOpen }" @click="openPlanetPanel('object')" title="对象列表"><Icon name="list" :size="13"/> 对象</button>
-      <button class="adopt-btn" :class="{ active: snapshotPanelOpen }" @click="openPlanetPanel('snapshot')" title="地图版本快照"><Icon name="camera" :size="13"/> 快照</button>
-      <button class="adopt-btn" @click="exportFullMapPNG" title="导出全图高清 PNG"><Icon name="export" :size="13"/> 导出全图</button>
-      <button class="adopt-btn" @click="exportFullMapSVG" title="导出全图 SVG 矢量图" data-testid="export-full-svg-view"><Icon name="layers" :size="13"/> 导出 SVG</button>
+      <Button variant="ghost" size="xs" class="adopt-btn" @click="openPlanetPanel('cluster')" title="地点簇大纲"><Icon name="folder-open" :size="13"/> 地点簇</Button>
+      <Button variant="ghost" size="xs" class="adopt-btn" :class="{ active: objectPanelOpen }" @click="openPlanetPanel('object')" title="对象列表"><Icon name="list" :size="13"/> 对象</Button>
+      <Button variant="ghost" size="xs" class="adopt-btn" :class="{ active: snapshotPanelOpen }" @click="openPlanetPanel('snapshot')" title="地图版本快照"><Icon name="camera" :size="13"/> 快照</Button>
+      <Button variant="ghost" size="xs" class="adopt-btn" @click="exportFullMapPNG" title="导出全图高清 PNG"><Icon name="export" :size="13"/> 导出全图</Button>
+      <Button variant="ghost" size="xs" class="adopt-btn" @click="exportFullMapSVG" title="导出全图 SVG 矢量图" data-testid="export-full-svg-view"><Icon name="layers" :size="13"/> 导出 SVG</Button>
     </div>
 
     <!-- 编辑选项栏 -->
@@ -58,72 +58,72 @@
       <div class="edit-toolbar">
         <template v-if="interactionMode === 'draw'">
           <div class="toolbar-group toolbar-group-sub">
-            <button :class="{ active: drawMode && !floodFillMode }" @click="drawMode = true; floodFillMode = false" title="按住拖动绘制"><Icon name="pencil" :size="13"/> 自由绘制</button>
-            <button :class="{ active: !drawMode && !floodFillMode }" @click="drawMode = false; floodFillMode = false" title="点击放置顶点"><Icon name="crosshair" :size="13"/> 点击描点</button>
-            <button :class="{ active: floodFillMode }" @click="floodFillMode = !floodFillMode" title="点击空白处生成区域">▣ 区域填充</button>
+            <Button variant="ghost" size="xs" :class="{ active: drawMode && !floodFillMode }" @click="drawMode = true; floodFillMode = false" title="按住拖动绘制"><Icon name="pencil" :size="13"/> 自由绘制</Button>
+            <Button variant="ghost" size="xs" :class="{ active: !drawMode && !floodFillMode }" @click="drawMode = false; floodFillMode = false" title="点击放置顶点"><Icon name="crosshair" :size="13"/> 点击描点</Button>
+            <Button variant="ghost" size="xs" :class="{ active: floodFillMode }" @click="floodFillMode = !floodFillMode" title="点击空白处生成区域">▣ 区域填充</Button>
           </div>
         </template>
 
         <template v-if="interactionMode === 'region'">
           <div class="toolbar-group toolbar-group-sub">
-            <button :class="{ active: drawMode && !floodFillMode }" @click="drawMode = true; floodFillMode = false" title="按住拖动绘制区域"><Icon name="pencil" :size="13"/> 自由绘制</button>
-            <button :class="{ active: !drawMode && !floodFillMode }" @click="drawMode = false; floodFillMode = false" title="点击放置顶点"><Icon name="crosshair" :size="13"/> 点击描点</button>
-            <button :class="{ active: floodFillMode }" @click="floodFillMode = !floodFillMode" title="点击空白处自动生成区域">▣ 区域填充</button>
+            <Button variant="ghost" size="xs" :class="{ active: drawMode && !floodFillMode }" @click="drawMode = true; floodFillMode = false" title="按住拖动绘制区域"><Icon name="pencil" :size="13"/> 自由绘制</Button>
+            <Button variant="ghost" size="xs" :class="{ active: !drawMode && !floodFillMode }" @click="drawMode = false; floodFillMode = false" title="点击放置顶点"><Icon name="crosshair" :size="13"/> 点击描点</Button>
+            <Button variant="ghost" size="xs" :class="{ active: floodFillMode }" @click="floodFillMode = !floodFillMode" title="点击空白处自动生成区域">▣ 区域填充</Button>
           </div>
         </template>
 
         <template v-if="interactionMode === 'route'">
           <div class="toolbar-group toolbar-group-sub">
-            <button :class="{ active: !routeDashed }" @click="routeDashed = false" title="实线（道路/边界）"><Icon name="minus" :size="13"/> 实线</button>
-            <button :class="{ active: routeDashed }" @click="routeDashed = true" title="虚线（航线/秘密路线）"><Icon name="activity" :size="13"/> 虚线</button>
+            <Button variant="ghost" size="xs" :class="{ active: !routeDashed }" @click="routeDashed = false" title="实线（道路/边界）"><Icon name="minus" :size="13"/> 实线</Button>
+            <Button variant="ghost" size="xs" :class="{ active: routeDashed }" @click="routeDashed = true" title="虚线（航线/秘密路线）"><Icon name="activity" :size="13"/> 虚线</Button>
             <span class="toolbar-label">颜色</span>
-            <button
+            <Button variant="ghost" size="xs"
               v-for="c in routeEditor.ROUTE_COLORS"
               :key="c"
               :class="{ active: routeColor === c }"
               :style="{ background: c }"
               @click="routeColor = c"
               class="color-btn"
-            ></button>
-            <button :class="{ active: autoRoadEnabled }" @click="autoRoadEnabled = !autoRoadEnabled; roadStart = null; routeEditor.routeDraftPoints.value = []" title="自动寻路：点两个端点，A* 沿等高线生成道路（避开陡崖）"><Icon name="route" :size="13"/> 自动寻路</button>
+            ></Button>
+            <Button variant="ghost" size="xs" :class="{ active: autoRoadEnabled }" @click="autoRoadEnabled = !autoRoadEnabled; roadStart = null; routeEditor.routeDraftPoints.value = []" title="自动寻路：点两个端点，A* 沿等高线生成道路（避开陡崖）"><Icon name="route" :size="13"/> 自动寻路</Button>
             <span class="toolbar-label">↗ {{ autoRoadEnabled ? '点起点 → 点终点' : '点击放置顶点 · 双击完成 · 右键取消' }}</span>
           </div>
           <!-- P1-2 道路样式预设（Shift+J 进入道路模式后生效于新生成的道路） -->
           <div class="toolbar-group" title="道路样式（作用于新生成的道路；选中道路后点样式可改现有道路）">
             <span class="toolbar-label">样式</span>
-            <button
+            <Button variant="ghost" size="xs"
               v-for="k in ROAD_STYLE_KEYS" :key="k"
               :class="{ active: roadStyle === k }"
               :data-testid="'road-style-' + k"
               @click="applyRoadStyle(k)"
               :title="ROAD_STYLES[k].note"
-            >{{ ROAD_STYLES[k].label }}</button>
+            >{{ ROAD_STYLES[k].label }}</Button>
           </div>
         </template>
 
         <template v-if="interactionMode === 'text'">
           <div class="toolbar-group toolbar-group-sub">
             <span class="toolbar-label">字号</span>
-            <button v-for="s in [12, 16, 22, 30]" :key="s" :class="{ active: textFontSize === s }" @click="textFontSize = s">{{ s }}px</button>
-            <button
+            <Button variant="ghost" size="xs" v-for="s in [12, 16, 22, 30]" :key="s" :class="{ active: textFontSize === s }" @click="textFontSize = s">{{ s }}px</Button>
+            <Button variant="ghost" size="xs"
               v-for="c in textEditor.TEXT_COLORS"
               :key="c"
               :class="{ active: textColor === c }"
               :style="{ background: c }"
               @click="textColor = c"
               class="color-btn"
-            ></button>
+            ></Button>
             <span class="toolbar-label">↗ 点击放置文本</span>
           </div>
         </template>
 
         <template v-if="interactionMode === 'height'">
           <div class="toolbar-group toolbar-group-sub">
-            <button :class="{ active: heightTool === 'raise' }" @click="heightTool = 'raise'" title="左键抬高地形"><Icon name="trending-up" :size="13"/> 抬高</button>
-            <button :class="{ active: heightTool === 'lower' }" @click="heightTool = 'lower'" title="左键降低地形"><Icon name="trending-down" :size="13"/> 降低</button>
-            <button :class="{ active: heightTool === 'smooth' }" @click="heightTool = 'smooth'" title="平滑地形"><Icon name="activity" :size="13"/> 平滑</button>
-            <button :class="{ active: heightTool === 'biome' }" @click="heightTool = 'biome'" title="涂抹生物群系"><Icon name="palette" :size="13"/> 群系</button>
-            <button :class="{ active: heightTool === 'lake' }" @click="heightTool = 'lake'" title="湖泊工具：按住挖湖盆（平底 18/19，松手后海陆重标；临海会灌穿成海湾）" data-testid="height-tool-lake"><Icon name="droplet" :size="13"/> 湖泊</button>
+            <Button variant="ghost" size="xs" :class="{ active: heightTool === 'raise' }" @click="heightTool = 'raise'" title="左键抬高地形"><Icon name="trending-up" :size="13"/> 抬高</Button>
+            <Button variant="ghost" size="xs" :class="{ active: heightTool === 'lower' }" @click="heightTool = 'lower'" title="左键降低地形"><Icon name="trending-down" :size="13"/> 降低</Button>
+            <Button variant="ghost" size="xs" :class="{ active: heightTool === 'smooth' }" @click="heightTool = 'smooth'" title="平滑地形"><Icon name="activity" :size="13"/> 平滑</Button>
+            <Button variant="ghost" size="xs" :class="{ active: heightTool === 'biome' }" @click="heightTool = 'biome'" title="涂抹生物群系"><Icon name="palette" :size="13"/> 群系</Button>
+            <Button variant="ghost" size="xs" :class="{ active: heightTool === 'lake' }" @click="heightTool = 'lake'" title="湖泊工具：按住挖湖盆（平底 18/19，松手后海陆重标；临海会灌穿成海湾）" data-testid="height-tool-lake"><Icon name="droplet" :size="13"/> 湖泊</Button>
             <template v-if="heightTool === 'biome'">
               <span class="toolbar-label">群系</span>
               <select v-model="planetHeightBrush.brushBiome.value" class="brush-biome-select">
@@ -150,33 +150,33 @@
             <span v-else class="toolbar-label" title="湖泊是平底（盆底 18 / 浅缘 19），没有强度可调">平底</span>
             <!-- 补高度图的入口（2026-10-17）：自动寻路 / 智能聚落会说“无高度图数据”，
                  而这句话曾经指向一个**行星视图里不存在**的入口。现在入口就在这个面板里。 -->
-            <button
+            <Button variant="ghost" size="xs"
               data-testid="planet-import-map-height"
               @click="triggerPlanetMapImport()"
               :disabled="store.isReadOnly || mapImportBusy"
               :title="store.isReadOnly
                 ? store.readOnlyReason
                 : '选一份 Azgaar（FMG）导出的 .map：把高度图（连同地形块 / 河流 / 道路）装进这张行星地图'"
-            ><Icon name="upload" :size="13"/> 导入 .map</button>
+            ><Icon name="upload" :size="13"/> 导入 .map</Button>
             <!-- A6（2026-10-29）：行星侧自己的“地形起点”——以前只有导入 .map 才有地形，
                  “地形生成参数”那套（种子/山脉/高原/裂谷 + 候选缩略图）只有剧本底图能用。 -->
-            <button
+            <Button variant="ghost" size="xs"
               data-testid="planet-gen-terrain"
               :disabled="store.isReadOnly"
               :title="store.isReadOnly
                 ? store.readOnlyReason
                 : '按这颗行星的地貌轮廓推演一份地形高度图：种子/起伏/山脉/高原/裂谷可调，3 张候选，一条 Ctrl+Z 可撤回'"
               @click="terrainGenOpen = true"
-            ><Icon name="sparkles" :size="13"/> 生成地形</button>
+            ><Icon name="sparkles" :size="13"/> 生成地形</Button>
             <!-- B 阶段 2（2026-10-29）：FMG 模板地形（14 套 Azgaar 模板；与“生成地形”共用落库写口） -->
-            <button
+            <Button variant="ghost" size="xs"
               data-testid="planet-fmg-terrain"
               :disabled="store.isReadOnly"
               :title="store.isReadOnly
                 ? store.readOnlyReason
                 : 'FMG 模板地形：14 套 Azgaar 模板（大陆 / 群岛 / 环礁 / 地中海…）直接出高度图，3 张候选，一条 Ctrl+Z 可撤回'"
               @click="fmgOpen = true"
-            ><Icon name="globe" :size="13"/> FMG 地形</button>
+            ><Icon name="globe" :size="13"/> FMG 地形</Button>
           </div>
           <div class="brush-wheel-hint">滚轮调半径 · Shift+滚轮调强度 · Ctrl+滚轮缩放 · 空格+拖动平移</div>
         </template>
@@ -212,13 +212,13 @@
             >
               <option v-for="o in channelOptions" :key="o.value" :value="o.value">{{ o.name }}</option>
             </select>
-            <button @click="planetChannelBrush.createEntry(interactionMode)" title="新建一条文化 / 宗教（自动轮转取色）" data-testid="channel-add"><Icon name="plus" :size="13"/><span class="td-label">新建</span></button>
-            <button
+            <Button variant="ghost" size="xs" @click="planetChannelBrush.createEntry(interactionMode)" title="新建一条文化 / 宗教（自动轮转取色）" data-testid="channel-add"><Icon name="plus" :size="13"/><span class="td-label">新建</span></Button>
+            <Button variant="ghost" size="xs"
               :class="{ active: planetChannelBrush.pickMode.value === interactionMode }"
               @click="planetChannelBrush.armPick(interactionMode)"
               title="吸管 — 点一下地图上已有的文化 / 宗教，把它的值取回笔刷（取完直接涂）"
               data-testid="channel-picker"
-            ><Icon name="target" :size="13"/> 吸管</button>
+            ><Icon name="target" :size="13"/> 吸管</Button>
             <span class="toolbar-label">着色</span>
             <select
               v-model="heightmapRasterKind"
@@ -237,70 +237,70 @@
         </template>
 
         <div class="toolbar-group" title="绘制辅助">
-          <button v-if="interactionMode === 'draw'" :class="{ active: snapEnabled }" @click="snapEnabled = !snapEnabled" title="边缘吸附到相邻地形块"><Icon name="magnet" :size="13"/> 吸附</button>
-          <button :class="{ active: smartGuidesEnabled }" @click="smartGuidesEnabled = !smartGuidesEnabled" title="E5 智能参考线">⇔ 对齐</button>
-          <button :class="{ active: gridSnapEnabled }" @click="gridSnapEnabled = !gridSnapEnabled" title="对齐网格">⊞ 网格</button>
+          <Button variant="ghost" size="xs" v-if="interactionMode === 'draw'" :class="{ active: snapEnabled }" @click="snapEnabled = !snapEnabled" title="边缘吸附到相邻地形块"><Icon name="magnet" :size="13"/> 吸附</Button>
+          <Button variant="ghost" size="xs" :class="{ active: smartGuidesEnabled }" @click="smartGuidesEnabled = !smartGuidesEnabled" title="E5 智能参考线">⇔ 对齐</Button>
+          <Button variant="ghost" size="xs" :class="{ active: gridSnapEnabled }" @click="gridSnapEnabled = !gridSnapEnabled" title="对齐网格">⊞ 网格</Button>
           <template v-if="gridSnapEnabled">
             <span class="toolbar-label">间距</span>
-            <button v-for="s in [100, 500, 1000]" :key="s" :class="{ active: gridSize === s }" @click="gridSize = s">{{ s >= 1000 ? (s/1000)+'km' : s+'m' }}</button>
+            <Button variant="ghost" size="xs" v-for="s in [100, 500, 1000]" :key="s" :class="{ active: gridSize === s }" @click="gridSize = s">{{ s >= 1000 ? (s/1000)+'km' : s+'m' }}</Button>
           </template>
-          <button :class="{ active: gridLabels }" @click="gridLabels = !gridLabels" title="显示/隐藏网格距离标签"><Icon name="hash" :size="13"/> 标签</button>
-          <button :class="{ active: mirrorMode }" @click="mirrorMode = !mirrorMode" title="对称绘制">⇌ 对称</button>
+          <Button variant="ghost" size="xs" :class="{ active: gridLabels }" @click="gridLabels = !gridLabels" title="显示/隐藏网格距离标签"><Icon name="hash" :size="13"/> 标签</Button>
+          <Button variant="ghost" size="xs" :class="{ active: mirrorMode }" @click="mirrorMode = !mirrorMode" title="对称绘制">⇌ 对称</Button>
           <template v-if="mirrorMode">
-            <button :class="{ active: mirrorAxis === 'y' }" @click="mirrorAxis = 'y'" title="左右镜像">⇋ 左右</button>
-            <button :class="{ active: mirrorAxis === 'x' }" @click="mirrorAxis = 'x'" title="上下镜像">⇵ 上下</button>
+            <Button variant="ghost" size="xs" :class="{ active: mirrorAxis === 'y' }" @click="mirrorAxis = 'y'" title="左右镜像">⇋ 左右</Button>
+            <Button variant="ghost" size="xs" :class="{ active: mirrorAxis === 'x' }" @click="mirrorAxis = 'x'" title="上下镜像">⇵ 上下</Button>
             <span class="toolbar-label">轴</span>
             <input type="number" class="mirror-axis-input" v-model.number="mirrorAxisOffset" step="50" title="对称轴位置" />
           </template>
         </div>
 
         <div class="toolbar-group" title="对象操作">
-          <button v-if="selectedProvince" :class="{ active: splitSelectMode }" @click="startSplitMode" title="拆分地形块"><Icon name="scissors" :size="13"/> 拆分</button>
-          <button v-if="selectedProvince" :class="{ active: mergeSelectMode }" @click="startMergeMode" title="合并地形块"><Icon name="link" :size="13"/> 合并</button>
-          <button @click="deleteSelected" :disabled="!selectedProvince && !selectedRegion && !selectedMarker && !selectedRoute && !selectedTextLabel && selectedPlaceIds.size === 0 && multiSel.length === 0" title="删除选中对象 (Del)"><Icon name="trash" :size="13"/> 删除</button>
-          <button v-if="selectedPlaceIds.size > 1" @click="openArrangeDialog(selectedPlaceIds)" title="批量排列选中节点">⊞ 排列</button>
+          <Button variant="ghost" size="xs" v-if="selectedProvince" :class="{ active: splitSelectMode }" @click="startSplitMode" title="拆分地形块"><Icon name="scissors" :size="13"/> 拆分</Button>
+          <Button variant="ghost" size="xs" v-if="selectedProvince" :class="{ active: mergeSelectMode }" @click="startMergeMode" title="合并地形块"><Icon name="link" :size="13"/> 合并</Button>
+          <Button variant="ghost" size="xs" @click="deleteSelected" :disabled="!selectedProvince && !selectedRegion && !selectedMarker && !selectedRoute && !selectedTextLabel && selectedPlaceIds.size === 0 && multiSel.length === 0" title="删除选中对象 (Del)"><Icon name="trash" :size="13"/> 删除</Button>
+          <Button variant="ghost" size="xs" v-if="selectedPlaceIds.size > 1" @click="openArrangeDialog(selectedPlaceIds)" title="批量排列选中节点">⊞ 排列</Button>
           <template v-if="selectedPlaceIds.size >= 2">
             <div class="toolbar-group" title="对齐与分布 (E3)">
-              <button @click="alignSelected('left', selectedPlaceIds)" title="左对齐">⇤ 左</button>
-              <button @click="alignSelected('hcenter', selectedPlaceIds)" title="水平居中对齐">⇹ 中</button>
-              <button @click="alignSelected('right', selectedPlaceIds)" title="右对齐">⇥ 右</button>
-              <button @click="alignSelected('top', selectedPlaceIds)" title="顶对齐">⇧ 顶</button>
-              <button @click="alignSelected('vcenter', selectedPlaceIds)" title="垂直居中对齐">⇳ 中</button>
-              <button @click="alignSelected('bottom', selectedPlaceIds)" title="底对齐">⇩ 底</button>
-              <button @click="distributeSelected('h', selectedPlaceIds)" title="水平等间距分布">⋯ 横</button>
-              <button @click="distributeSelected('v', selectedPlaceIds)" title="垂直等间距分布">⋮ 纵</button>
+              <Button variant="ghost" size="xs" @click="alignSelected('left', selectedPlaceIds)" title="左对齐">⇤ 左</Button>
+              <Button variant="ghost" size="xs" @click="alignSelected('hcenter', selectedPlaceIds)" title="水平居中对齐">⇹ 中</Button>
+              <Button variant="ghost" size="xs" @click="alignSelected('right', selectedPlaceIds)" title="右对齐">⇥ 右</Button>
+              <Button variant="ghost" size="xs" @click="alignSelected('top', selectedPlaceIds)" title="顶对齐">⇧ 顶</Button>
+              <Button variant="ghost" size="xs" @click="alignSelected('vcenter', selectedPlaceIds)" title="垂直居中对齐">⇳ 中</Button>
+              <Button variant="ghost" size="xs" @click="alignSelected('bottom', selectedPlaceIds)" title="底对齐">⇩ 底</Button>
+              <Button variant="ghost" size="xs" @click="distributeSelected('h', selectedPlaceIds)" title="水平等间距分布">⋯ 横</Button>
+              <Button variant="ghost" size="xs" @click="distributeSelected('v', selectedPlaceIds)" title="垂直等间距分布">⋮ 纵</Button>
             </div>
           </template>
-          <button v-if="selectedPlaceIds.size > 0" @click="openReparentDialog(selectedPlaceIds)" title="批量移入区域"><Icon name="arrow-up" :size="13"/> 移入区域</button>
-          <button v-if="selectedProvince || selectedRegion" @click="smoothPolygonBoundary" title="平滑边界"><Icon name="activity" :size="13"/> 平滑</button>
-          <button @click="undo" :disabled="!store.canUndo" :title="'撤销: ' + undoLabel">↶ 撤销</button>
-          <button @click="redo" :disabled="!store.canRedo">↷ 重做</button>
-          <button :class="{ active: historyPanelOpen }" @click="historyPanelOpen = !historyPanelOpen" title="撤销历史面板（列出全部操作，可跳到任意一步）"><Icon name="history" :size="13"/> 历史</button>
-          <button @click="saveMap" title="保存地图"><Icon name="save" :size="13"/> 保存</button>
-          <button @click="confirmClear" title="清空所有地形块"><Icon name="trash" :size="13"/> 清空</button>
+          <Button variant="ghost" size="xs" v-if="selectedPlaceIds.size > 0" @click="openReparentDialog(selectedPlaceIds)" title="批量移入区域"><Icon name="arrow-up" :size="13"/> 移入区域</Button>
+          <Button variant="ghost" size="xs" v-if="selectedProvince || selectedRegion" @click="smoothPolygonBoundary" title="平滑边界"><Icon name="activity" :size="13"/> 平滑</Button>
+          <Button variant="ghost" size="xs" @click="undo" :disabled="!store.canUndo" :title="'撤销: ' + undoLabel">↶ 撤销</Button>
+          <Button variant="ghost" size="xs" @click="redo" :disabled="!store.canRedo">↷ 重做</Button>
+          <Button variant="ghost" size="xs" :class="{ active: historyPanelOpen }" @click="historyPanelOpen = !historyPanelOpen" title="撤销历史面板（列出全部操作，可跳到任意一步）"><Icon name="history" :size="13"/> 历史</Button>
+          <Button variant="ghost" size="xs" @click="saveMap" title="保存地图"><Icon name="save" :size="13"/> 保存</Button>
+          <Button variant="ghost" size="xs" @click="confirmClear" title="清空所有地形块"><Icon name="trash" :size="13"/> 清空</Button>
         </div>
 
         <div class="toolbar-group" title="视图与输出">
-          <button :class="{ active: showRefImagePanel }" @click="openPlanetPanel('refimage')" title="参考底图"><Icon name="image" :size="13"/> 参考图</button>
+          <Button variant="ghost" size="xs" :class="{ active: showRefImagePanel }" @click="openPlanetPanel('refimage')" title="参考底图"><Icon name="image" :size="13"/> 参考图</Button>
           <select class="boundary-select" v-model="canvasSizePreset" title="行星地图边界">
             <option value="auto">边界：自动</option>
             <option value="500">边界: ±500</option>
             <option value="800">边界: ±800</option>
             <option value="1000">边界: ±1000</option>
           </select>
-          <button :class="{ active: rulerVisible }" @click="rulerVisible = !rulerVisible" title="显示/隐藏画布边缘标尺"><Icon name="ruler" :size="13"/> 标尺</button>
-          <button :class="{ active: compassVisible }" @click="compassVisible = !compassVisible" title="显示/隐藏指北针"><Icon name="compass" :size="13"/> 指北针</button>
-          <button :class="{ active: scaleBarVisible }" @click="scaleBarVisible = !scaleBarVisible" title="显示/隐藏比例尺"><Icon name="ruler" :size="13"/> 比例尺</button>
-          <button @click="exportFullMapPNG" title="导出全图高清 PNG"><Icon name="export" :size="13"/> 导出全图</button>
-          <button @click="exportFullMapSVG" title="导出全图 SVG 矢量图（可进 Illustrator/Inkscape 继续加工）" data-testid="export-full-svg"><Icon name="layers" :size="13"/> 导出 SVG</button>
+          <Button variant="ghost" size="xs" :class="{ active: rulerVisible }" @click="rulerVisible = !rulerVisible" title="显示/隐藏画布边缘标尺"><Icon name="ruler" :size="13"/> 标尺</Button>
+          <Button variant="ghost" size="xs" :class="{ active: compassVisible }" @click="compassVisible = !compassVisible" title="显示/隐藏指北针"><Icon name="compass" :size="13"/> 指北针</Button>
+          <Button variant="ghost" size="xs" :class="{ active: scaleBarVisible }" @click="scaleBarVisible = !scaleBarVisible" title="显示/隐藏比例尺"><Icon name="ruler" :size="13"/> 比例尺</Button>
+          <Button variant="ghost" size="xs" @click="exportFullMapPNG" title="导出全图高清 PNG"><Icon name="export" :size="13"/> 导出全图</Button>
+          <Button variant="ghost" size="xs" @click="exportFullMapSVG" title="导出全图 SVG 矢量图（可进 Illustrator/Inkscape 继续加工）" data-testid="export-full-svg"><Icon name="layers" :size="13"/> 导出 SVG</Button>
         </div>
         
         <div class="toolbar-group" title="图层可见性">
-          <button :class="{ active: layers.isVisible('planet', 'terrain') }" @click="layers.toggleLayer('planet', 'terrain')" title="地形总开关：有高度图时以高度图为主表示，没有高度图时显示地形多边形">▣ 地形</button>
-          <button :class="{ active: layers.isVisible('planet', 'terrainPolygons') }" @click="layers.toggleLayer('planet', 'terrainPolygons')" title="地形多边形（覆盖物）：有高度图时默认隐藏，打开后**半透明**叠在高度图上，便于对照两者" data-testid="layer-terrain-polygons">▦ 多边形</button>
-          <button :class="{ active: layers.isVisible('planet', 'terrainLabels') }" @click="toggleTerrainNameLayer" title="切换地形名称显示（名字来自“地形多边形”的 name；用笔刷涂出来的地形格没有名字）"><Icon name="mountain" :size="13"/> 地名</button>
-          <button :class="{ active: layers.isVisible('planet', 'regions') }" @click="layers.toggleLayer('planet', 'regions')" title="切换区域图层显示">▥ 区域</button>
-          <button @click="showExtraLayers = !showExtraLayers" title="更多图层（海拔/气候/降水）"><Icon name="more-horizontal" :size="13"/> 更多</button>
+          <Button variant="ghost" size="xs" :class="{ active: layers.isVisible('planet', 'terrain') }" @click="layers.toggleLayer('planet', 'terrain')" title="地形总开关：有高度图时以高度图为主表示，没有高度图时显示地形多边形">▣ 地形</Button>
+          <Button variant="ghost" size="xs" :class="{ active: layers.isVisible('planet', 'terrainPolygons') }" @click="layers.toggleLayer('planet', 'terrainPolygons')" title="地形多边形（覆盖物）：有高度图时默认隐藏，打开后**半透明**叠在高度图上，便于对照两者" data-testid="layer-terrain-polygons">▦ 多边形</Button>
+          <Button variant="ghost" size="xs" :class="{ active: layers.isVisible('planet', 'terrainLabels') }" @click="toggleTerrainNameLayer" title="切换地形名称显示（名字来自“地形多边形”的 name；用笔刷涂出来的地形格没有名字）"><Icon name="mountain" :size="13"/> 地名</Button>
+          <Button variant="ghost" size="xs" :class="{ active: layers.isVisible('planet', 'regions') }" @click="layers.toggleLayer('planet', 'regions')" title="切换区域图层显示">▥ 区域</Button>
+          <Button variant="ghost" size="xs" @click="showExtraLayers = !showExtraLayers" title="更多图层（海拔/气候/降水）"><Icon name="more-horizontal" :size="13"/> 更多</Button>
         </div>
       </div>
     </div>
@@ -313,64 +313,64 @@
     <!-- 地形类型选择器 -->
     <div v-if="editMode && interactionMode === 'draw'" class="terrain-picker">
       <span class="picker-label">地形类型：</span>
-      <button 
+      <Button variant="ghost" size="xs" 
         v-for="t in provinceEditor.terrainTypes" 
         :key="t.type"
         :class="{ active: selectedTerrain === t.type }"
         :style="{ background: t.color }"
         @click="selectedTerrain = t.type"
-      >{{ t.label }}</button>
+      >{{ t.label }}</Button>
     </div>
     
     <!-- 更多图层面板 -->
     <div v-if="editMode && showExtraLayers" class="terrain-picker">
       <span class="picker-label">更多图层：</span>
-      <button :class="{ active: layers.isVisible('planet', 'elevation') }" @click="layers.toggleLayer('planet', 'elevation')" title="显示海拔等高线"><Icon name="mountain" :size="13"/> 海拔</button>
-      <button :class="{ active: layers.isVisible('planet', 'climate') }" @click="layers.toggleLayer('planet', 'climate')" title="显示气候带"><Icon name="sun" :size="13"/> 气候</button>
-      <button :class="{ active: layers.isVisible('planet', 'precipitation') }" @click="layers.toggleLayer('planet', 'precipitation')" title="显示降水"><Icon name="cloud" :size="13"/> 降水</button>
+      <Button variant="ghost" size="xs" :class="{ active: layers.isVisible('planet', 'elevation') }" @click="layers.toggleLayer('planet', 'elevation')" title="显示海拔等高线"><Icon name="mountain" :size="13"/> 海拔</Button>
+      <Button variant="ghost" size="xs" :class="{ active: layers.isVisible('planet', 'climate') }" @click="layers.toggleLayer('planet', 'climate')" title="显示气候带"><Icon name="sun" :size="13"/> 气候</Button>
+      <Button variant="ghost" size="xs" :class="{ active: layers.isVisible('planet', 'precipitation') }" @click="layers.toggleLayer('planet', 'precipitation')" title="显示降水"><Icon name="cloud" :size="13"/> 降水</Button>
     </div>
 
     <!-- Azgaar .map 参考图层（C → A → B → D）-->
     <div v-if="hasAzgaarData" class="toolbar-group azgaar-layers" title="Azgaar 参考图层">
-      <button :class="{ active: layers.isVisible('planet', 'politicalBorders') }" @click="layers.toggleLayer('planet', 'politicalBorders')" title="政治实体边界（虚线参考）"><Icon name="flag" :size="13"/> 政治</button>
-      <button :class="{ active: layers.isVisible('planet', 'biomeContours') }" @click="layers.toggleLayer('planet', 'biomeContours')" title="自然区划轮廓（生物群系边界）"><Icon name="grid" :size="13"/> 自然</button>
-      <button :class="{ active: layers.isVisible('planet', 'coastlineRidges') }" @click="layers.toggleLayer('planet', 'coastlineRidges')" title="海岸线与山脊线"><Icon name="waves" :size="13"/> 海岸</button>
-      <button :class="{ active: layers.isVisible('planet', 'cultureReligion') }" @click="layers.toggleLayer('planet', 'cultureReligion')" title="文化/宗教区域（半透明叠加）"><Icon name="users" :size="13"/> 文化</button>
+      <Button variant="ghost" size="xs" :class="{ active: layers.isVisible('planet', 'politicalBorders') }" @click="layers.toggleLayer('planet', 'politicalBorders')" title="政治实体边界（虚线参考）"><Icon name="flag" :size="13"/> 政治</Button>
+      <Button variant="ghost" size="xs" :class="{ active: layers.isVisible('planet', 'biomeContours') }" @click="layers.toggleLayer('planet', 'biomeContours')" title="自然区划轮廓（生物群系边界）"><Icon name="grid" :size="13"/> 自然</Button>
+      <Button variant="ghost" size="xs" :class="{ active: layers.isVisible('planet', 'coastlineRidges') }" @click="layers.toggleLayer('planet', 'coastlineRidges')" title="海岸线与山脊线"><Icon name="waves" :size="13"/> 海岸</Button>
+      <Button variant="ghost" size="xs" :class="{ active: layers.isVisible('planet', 'cultureReligion') }" @click="layers.toggleLayer('planet', 'cultureReligion')" title="文化/宗教区域（半透明叠加）"><Icon name="users" :size="13"/> 文化</Button>
     </div>
 
     <!-- 区域颜色选择器 -->
     <div v-if="editMode && interactionMode === 'region'" class="terrain-picker">
       <span class="picker-label">区域颜色：</span>
-      <button 
+      <Button variant="ghost" size="xs" 
           v-for="c in regionEditor.REGION_COLORS" 
           :key="c"
           :class="{ active: regionColor === c }"
           :style="{ background: c }"
           @click="regionColor = c"
           class="color-btn"
-        ></button>
+        ></Button>
     </div>
     
     <!-- 标记类型选择器 -->
     <div v-if="editMode && interactionMode === 'marker'" class="terrain-picker">
       <span class="picker-label">标记类型：</span>
-      <button 
+      <Button variant="ghost" size="xs" 
         v-for="m in markerTypeList" 
         :key="m.type"
         :class="{ active: selectedMarkerType === m.type }"
         @click="selectedMarkerType = m.type"
-      ><span class="marker-icon"><Icon :name="m.icon" :size="13"/></span> {{ m.label }}</button>
+      ><span class="marker-icon"><Icon :name="m.icon" :size="13"/></span> {{ m.label }}</Button>
     </div>
     
     <!-- P0-1 地貌图标笔刷子面板 -->
     <div v-if="editMode && interactionMode === 'relief'" class="terrain-picker relief-picker" data-testid="relief-panel">
       <span class="picker-label">地貌类型：</span>
-      <button
+      <Button variant="ghost" size="xs"
         v-for="t in RELIEF_TYPES" :key="t.key"
         :class="{ active: reliefBrush.reliefType.value === t.key }"
         :data-testid="'relief-type-' + t.key"
         @click="reliefBrush.reliefType.value = t.key"
-      ><Icon :name="t.icon" :size="13"/> {{ t.label }}</button>
+      ><Icon :name="t.icon" :size="13"/> {{ t.label }}</Button>
       <span class="picker-label">大小</span>
       <input type="range" class="relief-range" min="16" max="48" step="1"
              :value="reliefBrush.reliefSize.value"
@@ -384,14 +384,14 @@
              title="散布间距 (滚轮也可调)" />
       <span class="relief-num">{{ reliefBrush.reliefSpacing.value }}</span>
       <span class="picker-label">密度</span>
-      <button v-for="(d, k) in RELIEF_DENSITY" :key="k"
+      <Button variant="ghost" size="xs" v-for="(d, k) in RELIEF_DENSITY" :key="k"
               :class="{ active: reliefBrush.reliefDensity.value === k }"
-              @click="reliefBrush.reliefDensity.value = k">{{ d.label }}</button>
-      <button :class="{ active: reliefBrush.reliefRandomRotation.value }"
+              @click="reliefBrush.reliefDensity.value = k">{{ d.label }}</Button>
+      <Button variant="ghost" size="xs" :class="{ active: reliefBrush.reliefRandomRotation.value }"
               @click="reliefBrush.reliefRandomRotation.value = !reliefBrush.reliefRandomRotation.value"
-              title="随机旋转角度（0–359°）"><Icon name="rotate" :size="13"/> 随机角度</button>
+              title="随机旋转角度（0–359°）"><Icon name="rotate" :size="13"/> 随机角度</Button>
       <span class="relief-hint">左键散布 · 右键擦除 · 滚轮调间距 · 共 {{ reliefBrush.reliefCount.value }} 个</span>
-      <button v-if="reliefBrush.reliefCount.value > 0" @click="reliefBrush.clearAll()" title="清空本行星全部地貌图标"><Icon name="trash" :size="13"/> 清空</button>
+      <Button variant="ghost" size="xs" v-if="reliefBrush.reliefCount.value > 0" @click="reliefBrush.clearAll()" title="清空本行星全部地貌图标"><Icon name="trash" :size="13"/> 清空</Button>
     </div>
 
     <!-- P1-1 河流编辑器子面板 -->
@@ -406,12 +406,12 @@
              @input="riverWidth = Number($event.target.value)"
              @change="applyRiverWidth(Number($event.target.value))" />
       <span class="relief-num">{{ riverWidth }}</span>
-      <button :class="{ active: riverWidthByFlowEnabled }"
+      <Button variant="ghost" size="xs" :class="{ active: riverWidthByFlowEnabled }"
               @click="riverWidthByFlowEnabled = !riverWidthByFlowEnabled; applyRiverWidth()"
-              title="按流量（节点数：越长=干流越宽）自动分级线宽"><Icon name="activity" :size="13"/> 按流量</button>
-      <button v-if="riverDraftPoints.length >= 2" @click="finishRiverDraft()" data-testid="river-finish"><Icon name="check" :size="13"/> 完成描点</button>
-      <button v-if="riverDraftPoints.length > 0" @click="cancelRiverDraft()">取消</button>
-      <button v-if="selectedRiver" @click="deleteSelectedRiver()" data-testid="river-delete"><Icon name="trash" :size="13"/> 删除河流</button>
+              title="按流量（节点数：越长=干流越宽）自动分级线宽"><Icon name="activity" :size="13"/> 按流量</Button>
+      <Button variant="ghost" size="xs" v-if="riverDraftPoints.length >= 2" @click="finishRiverDraft()" data-testid="river-finish"><Icon name="check" :size="13"/> 完成描点</Button>
+      <Button variant="ghost" size="xs" v-if="riverDraftPoints.length > 0" @click="cancelRiverDraft()">取消</Button>
+      <Button variant="ghost" size="xs" v-if="selectedRiver" @click="deleteSelectedRiver()" data-testid="river-delete"><Icon name="trash" :size="13"/> 删除河流</Button>
       <span v-if="riverFlowHint" class="river-flow-hint" data-testid="river-flow-hint">{{ riverFlowHint }}</span>
     </div>
 
@@ -429,27 +429,27 @@
       <transition name="skeleton-fade"><canvas-skeleton v-if="!skeletonReady" /></transition>
       <!-- U1 工具箱 dock -->
       <div v-if="editMode" class="tool-dock" @mousedown.stop @dblclick.stop @wheel.stop>
-        <button :class="{ active: interactionMode === 'pan' }" @click="setInteractionMode('pan')" title="拖动画布 (空格临时切换)"><Icon name="hand" :size="15"/><span class="td-label">拖动</span></button>
-        <button :class="{ active: interactionMode === 'move' }" @click="setInteractionMode('move')" title="移动对象"><Icon name="move" :size="15"/><span class="td-label">移动</span></button>
-        <button :class="{ active: interactionMode === 'draw' }" @click="setInteractionMode('draw')" title="绘制地形块"><Icon name="pencil" :size="15"/><span class="td-label">地形块</span></button>
-        <button :class="{ active: interactionMode === 'region' }" @click="setInteractionMode('region')" title="圈画区域"><Icon name="map" :size="15"/><span class="td-label">区域</span></button>
-        <button :class="{ active: interactionMode === 'marker' }" @click="setInteractionMode('marker')" title="放置标记"><Icon name="map-pin" :size="15"/><span class="td-label">标记</span></button>
-        <button :class="{ active: interactionMode === 'route' }" @click="setInteractionMode('route')" title="绘制路线（路线工具内可开“自动寻路”）"><Icon name="route" :size="15"/><span class="td-label">道路</span></button>
-        <button :class="{ active: interactionMode === 'settle' }" @click="setInteractionMode('settle')" title="智能聚落 — 点击放置，自动吸附到最优位置（避开海洋/高山，偏好缓坡近水）"><Icon name="home" :size="15"/><span class="td-label">聚落</span></button>
-        <button :class="{ active: interactionMode === 'text' }" @click="setInteractionMode('text')" title="放置浮动文本"><Icon name="type" :size="15"/><span class="td-label">文字</span></button>
-        <button :class="{ active: interactionMode === 'cluster' }" @click="setInteractionMode('cluster'); openPlanetPanel('cluster')" title="框选地点创建簇"><Icon name="folder-open" :size="15"/><span class="td-label">聚簇</span></button>
-        <button :class="{ active: interactionMode === 'height' }" @click="setInteractionMode('height')" title="高度 / 群系笔刷（14.4m 格，改高度自动派生温度降水群系）"><Icon name="trending-up" :size="15"/><span class="td-label">高度</span></button>
-        <button :class="{ active: interactionMode === 'terrain' }" @click="setInteractionMode('terrain')" title="地形涂色笔刷（同 14.4m 格，直接铺地表类型：海洋/草地/森林…）"><Icon name="brush" :size="15"/><span class="td-label">涂色</span></button>
-        <button :class="{ active: interactionMode === 'culture' }" @click="setInteractionMode('culture')" title="文化笔刷 (Shift+C) — 拖动涂抹文化区域；滚轮调半径、Shift+滚轮调硬度；一次拖动 = 一条撤销" data-testid="tool-culture"><Icon name="users" :size="15"/><span class="td-label">文化</span></button>
-        <button :class="{ active: interactionMode === 'religion' }" @click="setInteractionMode('religion')" title="宗教笔刷 (Shift+G) — 拖动涂抹宗教区域；一次拖动 = 一条撤销" data-testid="tool-religion"><Icon name="church" :size="15"/><span class="td-label">宗教</span></button>
-        <button :class="{ active: interactionMode === 'relief' }" @click="setInteractionMode('relief')" title="地貌图标笔刷 (R) — 左键拖动散布山脉/树木/沙漠/岩石，右键拖动擦除，滚轮调间距"><Icon name="mountain" :size="15"/><span class="td-label">地貌</span></button>
-        <button :class="{ active: interactionMode === 'river' }" @click="setInteractionMode('river')" title="河流编辑器 (Shift+R) — 连续点击描点、双击完成（自动按高度从高到低排序），拖节点保持流向"><Icon name="waves" :size="15"/><span class="td-label">河流</span></button>
-        <button v-if="hasAzgaarData" :class="{ active: interactionMode === 'political' }" @click="setInteractionMode('political')" title="编辑政治实体边界"><Icon name="flag" :size="15"/><span class="td-label">边界</span></button>
+        <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'pan' }" @click="setInteractionMode('pan')" title="拖动画布 (空格临时切换)"><Icon name="hand" :size="15"/><span class="td-label">拖动</span></Button>
+        <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'move' }" @click="setInteractionMode('move')" title="移动对象"><Icon name="move" :size="15"/><span class="td-label">移动</span></Button>
+        <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'draw' }" @click="setInteractionMode('draw')" title="绘制地形块"><Icon name="pencil" :size="15"/><span class="td-label">地形块</span></Button>
+        <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'region' }" @click="setInteractionMode('region')" title="圈画区域"><Icon name="map" :size="15"/><span class="td-label">区域</span></Button>
+        <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'marker' }" @click="setInteractionMode('marker')" title="放置标记"><Icon name="map-pin" :size="15"/><span class="td-label">标记</span></Button>
+        <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'route' }" @click="setInteractionMode('route')" title="绘制路线（路线工具内可开“自动寻路”）"><Icon name="route" :size="15"/><span class="td-label">道路</span></Button>
+        <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'settle' }" @click="setInteractionMode('settle')" title="智能聚落 — 点击放置，自动吸附到最优位置（避开海洋/高山，偏好缓坡近水）"><Icon name="home" :size="15"/><span class="td-label">聚落</span></Button>
+        <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'text' }" @click="setInteractionMode('text')" title="放置浮动文本"><Icon name="type" :size="15"/><span class="td-label">文字</span></Button>
+        <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'cluster' }" @click="setInteractionMode('cluster'); openPlanetPanel('cluster')" title="框选地点创建簇"><Icon name="folder-open" :size="15"/><span class="td-label">聚簇</span></Button>
+        <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'height' }" @click="setInteractionMode('height')" title="高度 / 群系笔刷（14.4m 格，改高度自动派生温度降水群系）"><Icon name="trending-up" :size="15"/><span class="td-label">高度</span></Button>
+        <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'terrain' }" @click="setInteractionMode('terrain')" title="地形涂色笔刷（同 14.4m 格，直接铺地表类型：海洋/草地/森林…）"><Icon name="brush" :size="15"/><span class="td-label">涂色</span></Button>
+        <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'culture' }" @click="setInteractionMode('culture')" title="文化笔刷 (Shift+C) — 拖动涂抹文化区域；滚轮调半径、Shift+滚轮调硬度；一次拖动 = 一条撤销" data-testid="tool-culture"><Icon name="users" :size="15"/><span class="td-label">文化</span></Button>
+        <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'religion' }" @click="setInteractionMode('religion')" title="宗教笔刷 (Shift+G) — 拖动涂抹宗教区域；一次拖动 = 一条撤销" data-testid="tool-religion"><Icon name="church" :size="15"/><span class="td-label">宗教</span></Button>
+        <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'relief' }" @click="setInteractionMode('relief')" title="地貌图标笔刷 (R) — 左键拖动散布山脉/树木/沙漠/岩石，右键拖动擦除，滚轮调间距"><Icon name="mountain" :size="15"/><span class="td-label">地貌</span></Button>
+        <Button variant="ghost" size="xs" :class="{ active: interactionMode === 'river' }" @click="setInteractionMode('river')" title="河流编辑器 (Shift+R) — 连续点击描点、双击完成（自动按高度从高到低排序），拖节点保持流向"><Icon name="waves" :size="15"/><span class="td-label">河流</span></Button>
+        <Button variant="ghost" size="xs" v-if="hasAzgaarData" :class="{ active: interactionMode === 'political' }" @click="setInteractionMode('political')" title="编辑政治实体边界"><Icon name="flag" :size="15"/><span class="td-label">边界</span></Button>
         <div class="tool-dock-sep"></div>
-        <button :class="{ active: objectPanelOpen }" @click="openPlanetPanel('object')" title="对象列表"><Icon name="list" :size="15"/><span class="td-label">对象</span></button>
-        <button :class="{ active: snapshotPanelOpen }" @click="openPlanetPanel('snapshot')" title="地图版本快照"><Icon name="camera" :size="15"/><span class="td-label">快照</span></button>
+        <Button variant="ghost" size="xs" :class="{ active: objectPanelOpen }" @click="openPlanetPanel('object')" title="对象列表"><Icon name="list" :size="15"/><span class="td-label">对象</span></Button>
+        <Button variant="ghost" size="xs" :class="{ active: snapshotPanelOpen }" @click="openPlanetPanel('snapshot')" title="地图版本快照"><Icon name="camera" :size="15"/><span class="td-label">快照</span></Button>
         <div class="tool-dock-flex"></div>
-        <button class="tool-dock-exit" @click="exitEditMode" title="退出编辑模式"><Icon name="check" :size="15"/><span class="td-label">完成</span></button>
+        <Button variant="ghost" size="xs" class="tool-dock-exit" @click="exitEditMode" title="退出编辑模式"><Icon name="check" :size="15"/><span class="td-label">完成</span></Button>
       </div>
       <!-- E9 内联文本编辑覆盖层 -->
       <div v-if="inlineEdit" class="inline-text-edit" :style="{ left: inlineEdit.sx + 'px', top: inlineEdit.sy + 'px' }" @mousedown.stop @dblclick.stop @wheel.stop>
@@ -494,7 +494,7 @@
           或者直接从零手绘（先画地形块，再用高度笔刷推演地形）。
         </div>
         <div class="empty-map-actions">
-          <button
+          <Button variant="ghost" size="xs"
             class="adopt-btn empty-primary"
             data-testid="planet-import-map"
             @click="triggerPlanetMapImport()"
@@ -502,14 +502,14 @@
             :title="store.isReadOnly
               ? store.readOnlyReason
               : '选一份 Azgaar（FMG）导出的 .map：把地形块 / 高度图 / 河流 / 道路装进这张行星地图（一整次导入 = 一条 Ctrl+Z 可撤回）'"
-          ><Icon name="upload" :size="14"/> 导入 .map 底图</button>
-          <button
+          ><Icon name="upload" :size="14"/> 导入 .map 底图</Button>
+          <Button variant="ghost" size="xs"
             class="adopt-btn"
             data-testid="planet-empty-draw"
             @click="enterEditMode"
             :disabled="store.isReadOnly"
             :title="store.isReadOnly ? store.readOnlyReason : '进入编辑模式：绘制地形/区域/标记/路线/文本等'"
-          ><Icon name="pencil" :size="14"/> 从零开始画</button>
+          ><Icon name="pencil" :size="14"/> 从零开始画</Button>
         </div>
         <div class="empty-map-note">
           两个容器各存一份：这里导入的是<b>这张行星地图</b>；历史剧本侧的底图要在那边另行导入
@@ -551,11 +551,11 @@
       <history-panel :open="historyPanelOpen" @close="historyPanelOpen = false" />
       <!-- 缩放控件组 -->
       <div class="zoom-controls" @mousedown.stop @wheel.stop>
-        <button @click="zoomBy(-0.2)" title="缩小">−</button>
+        <Button variant="ghost" size="xs" @click="zoomBy(-0.2)" title="缩小">−</Button>
         <input type="range" min="20" max="300" step="5" v-model.number="zoomPercent" @input="onZoomSlider" title="缩放级别" />
-        <button @click="zoomBy(0.2)" title="放大">＋</button>
-        <button @click="applyZoom(100)" title="重置为 100%">重置</button>
-        <button @click="zoomFit" title="适屏显示全部内容">⤢</button>
+        <Button variant="ghost" size="xs" @click="zoomBy(0.2)" title="放大">＋</Button>
+        <Button variant="ghost" size="xs" @click="applyZoom(100)" title="重置为 100%">重置</Button>
+        <Button variant="ghost" size="xs" @click="zoomFit" title="适屏显示全部内容">⤢</Button>
         <input type="number" class="zoom-input" min="20" max="300" v-model.number="zoomPercent" @change="onZoomSlider" title="输入缩放百分比" />
         <span class="zoom-value">%</span>
       </div>
@@ -582,7 +582,7 @@
       <div class="cluster-dialog">
         <div class="editor-header">
           <h3>{{ editingCluster ? '编辑地点簇' : '创建地点簇' }}</h3>
-          <button class="close-btn" @click="clusterEditorOpen = false">×</button>
+          <Button variant="ghost" size="xs" class="close-btn" @click="clusterEditorOpen = false">×</Button>
         </div>
         <div class="editor-field">
           <label>名称</label>
@@ -591,14 +591,14 @@
         <div class="editor-field">
           <label>颜色</label>
           <div class="terrain-selector">
-            <button 
+            <Button variant="ghost" size="xs" 
               v-for="c in clusterEditor.CLUSTER_COLORS" 
               :key="c"
               :class="{ active: editingClusterColor === c }"
               :style="{ background: c }" 
               @click="editingClusterColor = c"
               class="color-btn"
-            ></button>
+            ></Button>
           </div>
         </div>
         <div v-if="editingCluster" class="editor-field">
@@ -610,8 +610,8 @@
           </div>
         </div>
         <div class="dialog-actions">
-          <button class="adopt-btn" @click="saveCluster">{{ editingCluster ? '保存' : '创建' }}</button>
-          <button v-if="editingCluster" class="adopt-btn ghost" @click="disbandCluster(editingCluster.id)">解散簇</button>
+          <Button variant="ghost" size="xs" class="adopt-btn" @click="saveCluster">{{ editingCluster ? '保存' : '创建' }}</Button>
+          <Button variant="ghost" size="xs" v-if="editingCluster" class="adopt-btn ghost" @click="disbandCluster(editingCluster.id)">解散簇</Button>
         </div>
       </div>
     </div>
@@ -620,7 +620,7 @@
     <div v-if="editMode && selectedProvince" class="province-editor">
       <div class="editor-header">
         <h3>编辑地形块</h3>
-        <button class="close-btn" @click="selectedProvince = null">×</button>
+        <Button variant="ghost" size="xs" class="close-btn" @click="selectedProvince = null">×</Button>
       </div>
       <div class="editor-field">
         <label>名称</label>
@@ -629,13 +629,13 @@
       <div class="editor-field">
         <label>地形</label>
         <div class="terrain-selector">
-          <button 
+          <Button variant="ghost" size="xs" 
             v-for="t in provinceEditor.terrainTypes" 
             :key="t.type"
             :class="{ active: selectedProvince?.type === t.type }"
             :style="{ background: t.color }" 
             @click="updateTerrainType(t.type)"
-          >{{ t.label }}</button>
+          >{{ t.label }}</Button>
         </div>
       </div>
       <div class="editor-field">
@@ -678,7 +678,7 @@
     <div v-if="editMode && selectedRegion" class="province-editor region-editor">
       <div class="editor-header">
         <h3>编辑区域</h3>
-        <button class="close-btn" @click="selectedRegion = null">×</button>
+        <Button variant="ghost" size="xs" class="close-btn" @click="selectedRegion = null">×</Button>
       </div>
       <div class="editor-field">
         <label>名称</label>
@@ -687,14 +687,14 @@
       <div class="editor-field">
         <label>颜色</label>
         <div class="terrain-selector">
-          <button 
+          <Button variant="ghost" size="xs" 
             v-for="c in regionEditor.REGION_COLORS" 
             :key="c"
             :class="{ active: selectedRegion?.color === c }"
             :style="{ background: c }" 
             @click="updateRegionColor(c)"
             class="color-btn"
-          ></button>
+          ></Button>
         </div>
       </div>
       <div class="editor-field">
@@ -715,7 +715,7 @@
     <div v-if="editMode && selectedMarker && !batchPanelVisible" class="province-editor marker-editor">
       <div class="editor-header">
         <h3>编辑标记</h3>
-        <button class="close-btn" @click="selectedMarker = null">×</button>
+        <Button variant="ghost" size="xs" class="close-btn" @click="selectedMarker = null">×</Button>
       </div>
       <div class="editor-field">
         <label>名称</label>
@@ -724,38 +724,38 @@
       <div class="editor-field">
         <label>类型</label>
         <div class="terrain-selector">
-          <button 
+          <Button variant="ghost" size="xs" 
             v-for="m in markerTypeList" 
             :key="m.type"
             :class="{ active: selectedMarker?.type === m.type }"
             @click="updateMarkerType(m.type)"
-          ><span class="marker-icon"><Icon :name="m.icon" :size="13"/></span> {{ m.label }}</button>
+          ><span class="marker-icon"><Icon :name="m.icon" :size="13"/></span> {{ m.label }}</Button>
         </div>
       </div>
       <div class="editor-field">
         <label>图标</label>
         <div class="icon-input-row">
           <input v-model="editingMarkerIcon" @input="updateMarkerIcon" placeholder="自定义图标（图标名或 emoji）" maxlength="4" />
-          <button
+          <Button variant="ghost" size="xs"
             v-for="m in markerTypeList"
             :key="'ic_' + m.type"
             class="icon-pick-btn"
             :class="{ active: editingMarkerIcon === m.icon }"
             @click="editingMarkerIcon = m.icon; updateMarkerIcon()"
-          ><Icon :name="m.icon" :size="13"/></button>
+          ><Icon :name="m.icon" :size="13"/></Button>
         </div>
       </div>
       <div class="editor-field">
         <label>颜色</label>
         <div class="terrain-selector">
-          <button 
+          <Button variant="ghost" size="xs" 
             v-for="c in markerEditor.MARKER_COLORS" 
             :key="c"
             :class="{ active: selectedMarker?.color === c }"
             :style="{ background: c }" 
             @click="updateMarkerColor(c)"
             class="color-btn"
-          ></button>
+          ></Button>
         </div>
       </div>
       <div class="editor-field">
@@ -768,7 +768,7 @@
     <div v-if="editMode && selectedRoute" class="province-editor route-editor">
       <div class="editor-header">
         <h3>编辑路线</h3>
-        <button class="close-btn" @click="selectedRoute = null">×</button>
+        <Button variant="ghost" size="xs" class="close-btn" @click="selectedRoute = null">×</Button>
       </div>
       <div class="editor-field">
         <label>名称</label>
@@ -785,28 +785,28 @@
           <input type="number" v-model.number="editingRouteOffsetX" @input="updateRouteOffset" placeholder="0" />
           <span>Y</span>
           <input type="number" v-model.number="editingRouteOffsetY" @input="updateRouteOffset" placeholder="0" />
-          <button class="mini-reset" @click="resetRouteOffset" title="重置偏移">↺ 重置</button>
+          <Button variant="ghost" size="xs" class="mini-reset" @click="resetRouteOffset" title="重置偏移">↺ 重置</Button>
         </div>
         <p class="ref-hint">调整标签相对路线的位置（世界坐标像素）</p>
       </div>
       <div class="editor-field">
         <label>线型</label>
         <div class="line-style-row">
-          <button :class="{ active: !selectedRoute?.dashed }" @click="updateRouteDashed(false)"><Icon name="minus" :size="13"/> 实线</button>
-          <button :class="{ active: selectedRoute?.dashed }" @click="updateRouteDashed(true)"><Icon name="activity" :size="13"/> 虚线</button>
+          <Button variant="ghost" size="xs" :class="{ active: !selectedRoute?.dashed }" @click="updateRouteDashed(false)"><Icon name="minus" :size="13"/> 实线</Button>
+          <Button variant="ghost" size="xs" :class="{ active: selectedRoute?.dashed }" @click="updateRouteDashed(true)"><Icon name="activity" :size="13"/> 虚线</Button>
         </div>
       </div>
       <div class="editor-field">
         <label>颜色</label>
         <div class="terrain-selector">
-          <button 
+          <Button variant="ghost" size="xs" 
             v-for="c in routeEditor.ROUTE_COLORS" 
             :key="c"
             :class="{ active: selectedRoute?.color === c }"
             :style="{ background: c }" 
             @click="updateRouteColor(c)"
             class="color-btn"
-          ></button>
+          ></Button>
         </div>
       </div>
       <div class="editor-field">
@@ -819,7 +819,7 @@
     <div v-if="editMode && selectedTextLabel && !batchPanelVisible" class="province-editor text-editor">
       <div class="editor-header">
         <h3>编辑文本</h3>
-        <button class="close-btn" @click="selectedTextLabel = null">×</button>
+        <Button variant="ghost" size="xs" class="close-btn" @click="selectedTextLabel = null">×</Button>
       </div>
       <div class="editor-field">
         <label>内容</label>
@@ -828,20 +828,20 @@
       <div class="editor-field">
         <label>字号</label>
         <div class="line-style-row">
-          <button v-for="s in [12, 16, 22, 30]" :key="s" :class="{ active: selectedTextLabel?.fontSize === s }" @click="updateTextFontSize(s)">{{ s }}px</button>
+          <Button variant="ghost" size="xs" v-for="s in [12, 16, 22, 30]" :key="s" :class="{ active: selectedTextLabel?.fontSize === s }" @click="updateTextFontSize(s)">{{ s }}px</Button>
         </div>
       </div>
       <div class="editor-field">
         <label>颜色</label>
         <div class="terrain-selector">
-          <button
+          <Button variant="ghost" size="xs"
             v-for="c in textEditor.TEXT_COLORS"
             :key="c"
             :class="{ active: selectedTextLabel?.color === c }"
             :style="{ background: c }"
             @click="updateTextColor(c)"
             class="color-btn"
-          ></button>
+          ></Button>
         </div>
       </div>
     </div>
@@ -850,7 +850,7 @@
     <div v-if="batchPanelVisible" class="province-editor batch-editor">
       <div class="editor-header">
         <h3>批量编辑（{{ multiSelObjs.length }} 个对象）</h3>
-        <button class="close-btn" @click="multiSel = []" title="取消批量选择">×</button>
+        <Button variant="ghost" size="xs" class="close-btn" @click="multiSel = []" title="取消批量选择">×</Button>
       </div>
       <p class="ref-hint">拖动任一组成员可整组移动；此处统一修改共有属性</p>
 
@@ -858,13 +858,13 @@
         <div class="editor-field">
           <label>标记类型（{{ multiMarkers.length }} 个标记）</label>
           <div class="terrain-selector">
-            <button
+            <Button variant="ghost" size="xs"
               v-for="m in markerTypeList"
               :key="m.type"
               :class="{ active: multiMarkers.every(o => o.obj.type === m.type) }"
               @click="batchApply('marker', { type: m.type, color: null })"
               :title="'统一设为' + m.label"
-            ><span class="marker-icon"><Icon :name="m.icon" :size="13"/></span> {{ m.label }}</button>
+            ><span class="marker-icon"><Icon :name="m.icon" :size="13"/></span> {{ m.label }}</Button>
           </div>
         </div>
       </template>
@@ -873,25 +873,25 @@
         <div class="editor-field">
           <label>文本字号（{{ multiLabels.length }} 个文本）</label>
           <div class="line-style-row">
-            <button
+            <Button variant="ghost" size="xs"
               v-for="s in [12, 16, 22, 30]"
               :key="s"
               :class="{ active: multiLabels.every(o => (o.obj.fontSize || 16) === s) }"
               @click="batchApply('textLabel', { fontSize: s })"
-            >{{ s }}px</button>
+            >{{ s }}px</Button>
           </div>
         </div>
         <div class="editor-field">
           <label>文本颜色</label>
           <div class="terrain-selector">
-            <button
+            <Button variant="ghost" size="xs"
               v-for="c in textEditor.TEXT_COLORS"
               :key="c"
               :class="{ active: multiLabels.every(o => (o.obj.color || '#2D3436') === c) }"
               :style="{ background: c }"
               @click="batchApply('textLabel', { color: c })"
               class="color-btn"
-            ></button>
+            ></Button>
           </div>
         </div>
       </template>
@@ -899,26 +899,26 @@
       <div class="editor-field">
         <label>变换（E4 旋转/缩放）</label>
         <div class="line-style-row">
-          <button @click="batchSelection.batchResetTransform" title="旋转归零、缩放恢复 100%">↺ 重置变换</button>
+          <Button variant="ghost" size="xs" @click="batchSelection.batchResetTransform" title="旋转归零、缩放恢复 100%">↺ 重置变换</Button>
         </div>
       </div>
 
       <div class="editor-field">
         <label>对齐与分布（P2）</label>
         <div class="line-style-row">
-          <button @click="alignMultiSel('left')" title="左对齐">⇤ 左</button>
-          <button @click="alignMultiSel('hcenter')" title="水平居中对齐">⇹ 中</button>
-          <button @click="alignMultiSel('right')" title="右对齐">⇥ 右</button>
-          <button @click="alignMultiSel('top')" title="顶对齐">⇧ 顶</button>
-          <button @click="alignMultiSel('vcenter')" title="垂直居中对齐">⇳ 中</button>
-          <button @click="alignMultiSel('bottom')" title="底对齐">⇩ 底</button>
-          <button @click="distributeMultiSel('h')" title="水平等间距分布">⋯ 横</button>
-          <button @click="distributeMultiSel('v')" title="垂直等间距分布">⋮ 纵</button>
+          <Button variant="ghost" size="xs" @click="alignMultiSel('left')" title="左对齐">⇤ 左</Button>
+          <Button variant="ghost" size="xs" @click="alignMultiSel('hcenter')" title="水平居中对齐">⇹ 中</Button>
+          <Button variant="ghost" size="xs" @click="alignMultiSel('right')" title="右对齐">⇥ 右</Button>
+          <Button variant="ghost" size="xs" @click="alignMultiSel('top')" title="顶对齐">⇧ 顶</Button>
+          <Button variant="ghost" size="xs" @click="alignMultiSel('vcenter')" title="垂直居中对齐">⇳ 中</Button>
+          <Button variant="ghost" size="xs" @click="alignMultiSel('bottom')" title="底对齐">⇩ 底</Button>
+          <Button variant="ghost" size="xs" @click="distributeMultiSel('h')" title="水平等间距分布">⋯ 横</Button>
+          <Button variant="ghost" size="xs" @click="distributeMultiSel('v')" title="垂直等间距分布">⋮ 纵</Button>
         </div>
       </div>
 
       <div class="editor-field">
-        <button class="adopt-btn batch-delete-btn" @click="deleteSelected" title="删除全部批量选中对象"><Icon name="trash" :size="13"/> 删除所选（{{ multiSelObjs.length }}）</button>
+        <Button variant="ghost" size="xs" class="adopt-btn batch-delete-btn" @click="deleteSelected" title="删除全部批量选中对象"><Icon name="trash" :size="13"/> 删除所选（{{ multiSelObjs.length }}）</Button>
       </div>
     </div>
     
@@ -926,13 +926,13 @@
     <div v-if="editMode && showRefImagePanel" class="province-editor refimage-editor">
       <div class="editor-header">
         <h3>参考底图</h3>
-        <button class="close-btn" @click="showRefImagePanel = false">×</button>
+        <Button variant="ghost" size="xs" class="close-btn" @click="showRefImagePanel = false">×</Button>
       </div>
       <div class="editor-field">
         <label>导入草图 / 大陆轮廓</label>
-        <button class="adopt-btn" style="width:100%" @click="importReferenceImage" :disabled="refImageLoading">
+        <Button variant="ghost" size="xs" class="adopt-btn" style="width:100%" @click="importReferenceImage" :disabled="refImageLoading">
           {{ refImageLoading ? '加载中...' : (referenceImages.length > 0 ? '添加底图' : '选择图片') }}
-        </button>
+        </Button>
         <p class="ref-hint">点击“编辑地图”后，从“更多”图层旁打开此面板或从工具栏进入</p>
       </div>
       <div class="editor-field" v-if="referenceImages.length > 0">
@@ -947,7 +947,7 @@
             :title="'选中底图 ' + (idx + 1) + '（属性编辑作用于该图）'"
           >
             <span class="ref-item-name">{{ img.name || '底图 ' + (idx + 1) }}</span>
-            <button class="ref-item-del" @click.stop="removeRefListItem(idx)" title="删除该底图">×</button>
+            <Button variant="ghost" size="xs" class="ref-item-del" @click.stop="removeRefListItem(idx)" title="删除该底图">×</Button>
           </div>
         </div>
       </div>
@@ -965,29 +965,29 @@
         <div class="editor-field">
           <label>方向</label>
           <div class="line-style-row">
-            <button class="adopt-btn" @click="rotateRefImage" title="顺时针旋转 90°">↻ 旋转</button>
-            <button class="adopt-btn" @click="flipRefImageH" title="水平镜像（左右翻转）">⇋ 镜像</button>
+            <Button variant="ghost" size="xs" class="adopt-btn" @click="rotateRefImage" title="顺时针旋转 90°">↻ 旋转</Button>
+            <Button variant="ghost" size="xs" class="adopt-btn" @click="flipRefImageH" title="水平镜像（左右翻转）">⇋ 镜像</Button>
           </div>
         </div>
         <div class="editor-field">
           <label>锁定位置</label>
           <div class="line-style-row">
-            <button :class="{ active: activeRefImage.locked }" @click="toggleRefLocked"><Icon name="lock" :size="13"/> 已锁定</button>
-            <button :class="{ active: !activeRefImage.locked }" @click="toggleRefLocked"><Icon name="unlock" :size="13"/> 可拖动</button>
+            <Button variant="ghost" size="xs" :class="{ active: activeRefImage.locked }" @click="toggleRefLocked"><Icon name="lock" :size="13"/> 已锁定</Button>
+            <Button variant="ghost" size="xs" :class="{ active: !activeRefImage.locked }" @click="toggleRefLocked"><Icon name="unlock" :size="13"/> 可拖动</Button>
           </div>
           <p class="ref-hint">锁定后底图不可拖动，避免描摹时误触</p>
         </div>
         <div class="editor-field" v-if="!activeRefImage.locked">
           <label>拖动调整位置</label>
-          <button class="adopt-btn" style="width:100%" @click="refDragMode = !refDragMode" :class="{ 'active-btn': refDragMode }">
+          <Button variant="ghost" size="xs" class="adopt-btn" style="width:100%" @click="refDragMode = !refDragMode" :class="{ 'active-btn': refDragMode }">
             {{ refDragMode ? '拖动模式已开启（拖动画布移动底图）' : '开启拖动模式' }}
-          </button>
+          </Button>
         </div>
         <div class="editor-field">
           <label>校准（对齐到世界坐标）</label>
-          <button class="adopt-btn" style="width:100%" @click="startCalibration" :class="{ 'active-btn': calibrationMode }">
+          <Button variant="ghost" size="xs" class="adopt-btn" style="width:100%" @click="startCalibration" :class="{ 'active-btn': calibrationMode }">
             {{ calibrationMode ? `校准中 (点 ${calibrationPoints.length}/2)` : '两点校准' }}
-          </button>
+          </Button>
           <p class="ref-hint">点击画布上的两个已知距离的点，自动对齐底图比例</p>
           <div v-if="calibrationMode" class="calibration-input">
             <span class="toolbar-label">两点距离</span>
@@ -1001,7 +1001,7 @@
         </div>
         <div class="editor-field">
           <label>移除底图</label>
-          <button class="adopt-btn ghost" style="width:100%" @click="removeReferenceImage"><Icon name="trash" :size="13"/> 移除</button>
+          <Button variant="ghost" size="xs" class="adopt-btn ghost" style="width:100%" @click="removeReferenceImage"><Icon name="trash" :size="13"/> 移除</Button>
         </div>
       </template>
     </div>
@@ -1023,8 +1023,8 @@
       </div>
       <p class="reparent-warning"><Icon name="alert-triangle" :size="13"/> 移动后这些地点将从行星地图消失，仅在区域地图中显示。</p>
       <div class="modal-actions">
-        <button class="adopt-btn" @click="confirmReparent(selectedPlaceIds)" :disabled="!reparentTargetId">确认移入</button>
-        <button class="adopt-btn ghost" @click="reparentDialogOpen = false">取消</button>
+        <Button variant="ghost" size="xs" class="adopt-btn" @click="confirmReparent(selectedPlaceIds)" :disabled="!reparentTargetId">确认移入</Button>
+        <Button variant="ghost" size="xs" class="adopt-btn ghost" @click="reparentDialogOpen = false">取消</Button>
       </div>
     </div>
   </div>
@@ -1051,8 +1051,8 @@
         <input type="number" v-model.number="arrangeSpacing" min="1" max="10000" step="10" />
       </div>
       <div class="modal-actions">
-        <button class="adopt-btn" @click="confirmArrange(selectedPlaceIds)">应用</button>
-        <button class="adopt-btn ghost" @click="arrangeDialogOpen = false">取消</button>
+        <Button variant="ghost" size="xs" class="adopt-btn" @click="confirmArrange(selectedPlaceIds)">应用</Button>
+        <Button variant="ghost" size="xs" class="adopt-btn ghost" @click="arrangeDialogOpen = false">取消</Button>
       </div>
     </div>
   </div>
@@ -1082,6 +1082,7 @@
 <script setup>
 import { targetMatches, targetClosest } from '../utils/eventTarget';
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { ref, computed, watch, reactive, onMounted, onUnmounted, nextTick } from 'vue';
 import { useGeodataStore } from '../store/geodata';
 // 单一写闸门：转正会新建 .md → 属落盘写，只读态必须拦（Phase 2.4 接线）
@@ -3504,7 +3505,7 @@ defineExpose({ canvas, renderer });
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--planet-bg);
+  background: var(--ui-background);
 }
 
 .map-header {
@@ -3513,8 +3514,8 @@ defineExpose({ canvas, renderer });
   align-items: flex-start;
   gap: 12px;
   padding: 12px 20px;
-  background: var(--planet-header-bg);
-  border-bottom: 1px solid var(--planet-header-border);
+  background: color-mix(in srgb, var(--ui-card) 60%, transparent);
+  border-bottom: 1px solid var(--ui-border);
 }
 
 .header-left {
@@ -3532,34 +3533,39 @@ defineExpose({ canvas, renderer });
 .header-title-row h2 { margin: 0; }
 .back-btn {
   padding: 3px 10px;
-  border: 1px solid var(--planet-header-border);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
-  background: var(--planet-header-bg);
-  color: var(--planet-text);
+  background: color-mix(in srgb, var(--ui-card) 60%, transparent);
+  color: var(--ui-foreground);
   cursor: pointer;
   font-size: 12px;
   transition: all 0.2s;
 }
 .back-btn:hover {
-  background: var(--planet-btn-hover, rgba(255,255,255,0.1));
-  border-color: var(--planet-text-link);
-  color: var(--planet-text-link);
+  background: var(--ui-secondary);
+  border-color: var(--ui-primary);
+  color: var(--ui-primary);
 }
 
 .map-header h2 {
-  font-size: 16px;
-  color: var(--planet-text);
+  font-size: 15px;
+  color: var(--ui-foreground);
   margin: 0;
 }
 
 .hint {
   font-size: 12px;
-  color: var(--planet-text-secondary);
+  color: var(--ui-muted-foreground);
   margin: 0;
 }
 
 .hint a {
-  color: var(--planet-text-link);
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  min-width: 28px;
+  justify-content: center;
+  color: var(--ui-primary);
   text-decoration: none;
 }
 
@@ -3576,18 +3582,18 @@ defineExpose({ canvas, renderer });
 
 .adopt-btn {
   padding: 6px 12px;
-  border: 1px solid var(--planet-btn-border);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
-  background: var(--planet-btn-bg);
+  background: var(--ui-field);
   cursor: pointer;
   font-size: 12px;
-  color: var(--planet-text);
+  color: var(--ui-foreground);
   transition: all 0.2s;
 }
 
 .adopt-btn:hover {
-  background: var(--planet-btn-hover);
-  border-color: var(--planet-btn-active-border);
+  background: var(--ui-secondary);
+  border-color: var(--ui-primary);
 }
 
 .adopt-btn.ghost {
@@ -3601,71 +3607,71 @@ defineExpose({ canvas, renderer });
 
 /* 编辑地图主入口（醒目按钮） */
 .edit-entry-btn {
-  background: var(--planet-text-link, #4A90D9);
-  border-color: var(--planet-text-link, #4A90D9);
-  color: #fff;
+  background: var(--ui-primary);
+  border-color: var(--ui-primary);
+  color: var(--ui-primary-foreground);
   font-weight: 600;
 }
 .edit-entry-btn:hover {
-  background: var(--planet-text-link, #4A90D9);
+  background: var(--ui-primary);
   filter: brightness(1.15);
-  border-color: var(--planet-text-link, #4A90D9);
+  border-color: var(--ui-primary);
 }
 
 /* 画布边界预设下拉（P1-2） */
 .boundary-select {
   padding: 5px 8px;
-  border: 1px solid var(--planet-btn-border);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
-  background: var(--planet-btn-bg);
-  color: var(--planet-text);
+  background: var(--ui-field);
+  color: var(--ui-foreground);
   cursor: pointer;
   font-size: 12px;
   outline: none;
 }
 .boundary-select:hover {
-  border-color: var(--planet-btn-active-border);
+  border-color: var(--ui-primary);
 }
 
 /* 对称轴偏移输入（P2-3） */
 .mirror-axis-input {
   width: 56px;
   height: 26px;
-  border: 1px solid var(--planet-btn-border);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
-  background: var(--planet-btn-bg);
-  color: var(--planet-text);
-  font-size: 11px;
+  background: var(--ui-field);
+  color: var(--ui-foreground);
+  font-size: 12px;
   text-align: center;
   outline: none;
 }
 .mirror-axis-input:focus {
-  border-color: var(--planet-text-link, #4A90D9);
+  border-color: var(--ui-primary);
 }
 
 .edit-toolbar-wrap {
   display: flex;
   align-items: center;
   padding: 6px 16px;
-  background: var(--panel-glass);
-  border-bottom: 1px solid var(--planet-header-border);
+  background: color-mix(in srgb, var(--ui-card) 80%, transparent);
+  border-bottom: 1px solid var(--ui-border);
 }
 
 .toolbar-toggle {
   padding: 6px 16px;
-  border: 1px dashed var(--planet-btn-border);
+  border: 1px dashed var(--ui-border);
   border-radius: var(--radius-md);
-  background: var(--planet-btn-bg);
-  color: var(--planet-text);
+  background: var(--ui-field);
+  color: var(--ui-foreground);
   cursor: pointer;
   font-size: 12px;
   transition: all 0.2s;
 }
-.toolbar-toggle:hover { background: var(--planet-btn-hover); }
+.toolbar-toggle:hover { background: var(--ui-secondary); }
 
 .toolbar-close {
-  color: var(--planet-text) !important;
-  border-color: var(--planet-btn-border) !important;
+  color: var(--ui-foreground) !important;
+  border-color: var(--ui-border) !important;
 }
 
 .edit-toolbar {
@@ -3676,27 +3682,27 @@ defineExpose({ canvas, renderer });
 
 .edit-toolbar button {
   padding: 6px 12px;
-  border: 1px solid var(--planet-btn-border);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
-  background: var(--planet-btn-bg);
+  background: var(--ui-field);
   cursor: pointer;
   font-size: 12px;
-  color: var(--planet-text);
+  color: var(--ui-foreground);
 }
 
 .edit-toolbar button:hover {
-  background: var(--planet-btn-hover);
+  background: var(--ui-secondary);
 }
 
 .edit-toolbar button.active {
-  background: var(--planet-btn-active-bg);
+  background: var(--ui-primary);
   color: white;
   animation: pulse-glow 2s ease-in-out infinite;
 }
 
 @keyframes pulse-glow {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(88, 166, 255, 0.4); }
-  50% { box-shadow: 0 0 0 6px rgba(88, 166, 255, 0); }
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ui-primary) 40%, transparent); }
+  50% { box-shadow: 0 0 0 6px transparent; }
 }
 
 .edit-toolbar button:disabled {
@@ -3721,17 +3727,17 @@ defineExpose({ canvas, renderer });
 }
 .azgaar-layers button {
   padding: 6px 12px;
-  border: 1px solid var(--planet-btn-border);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
-  background: var(--planet-btn-bg);
+  background: var(--ui-field);
   cursor: pointer;
   font-size: 12px;
-  color: var(--planet-text);
+  color: var(--ui-foreground);
 }
-.azgaar-layers button:hover { background: var(--planet-btn-hover); }
+.azgaar-layers button:hover { background: var(--ui-secondary); }
 .azgaar-layers button.active {
-  background: var(--planet-btn-active-bg);
-  border-color: var(--planet-btn-active-border);
+  background: var(--ui-primary);
+  border-color: var(--ui-primary);
   color: white;
 }
 
@@ -3742,20 +3748,20 @@ defineExpose({ canvas, renderer });
   gap: 4px;
 }
 .toolbar-group + .toolbar-group {
-  border-left: 1px solid var(--planet-btn-border);
+  border-left: 1px solid var(--ui-border);
   margin-left: 8px;
   padding-left: 8px;
 }
 /* 次级选项（自由绘制/描点/颜色等子模式）弱化底色，与主工具区分 */
 .toolbar-group-sub button {
-  background: var(--planet-btn-hover) !important;
-  font-size: 11px !important;
+  background: var(--ui-secondary) !important;
+  font-size: 12px !important;
   padding: 5px 10px !important;
 }
 /* 次级按钮选中态必须恢复强调背景，否则白字浅底看不见（background 被上方 !important 覆盖） */
 .toolbar-group-sub button.active {
-  background: var(--planet-btn-active-bg) !important;
-  border-color: var(--planet-btn-active-border) !important;
+  background: var(--ui-primary) !important;
+  border-color: var(--ui-primary) !important;
   color: white;
 }
 .toolbar-group-exit {
@@ -3774,10 +3780,10 @@ defineExpose({ canvas, renderer });
   width: 104px;
   max-height: calc(100% - 24px);
   padding: 7px 5px;
-  background: var(--panel-glass);
-  border: 1px solid var(--planet-header-border);
+  background: color-mix(in srgb, var(--ui-card) 80%, transparent);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-md);
   backdrop-filter: blur(10px);
   overflow-y: auto;
   scrollbar-width: none;
@@ -3797,22 +3803,22 @@ defineExpose({ canvas, renderer });
   border-radius: var(--radius-sm);
   background: transparent;
   cursor: pointer;
-  color: var(--planet-text);
+  color: var(--ui-foreground);
   transition: background 0.15s, border-color 0.15s;
 }
 /* 2026-11-05：dock 从“纯图标 46px 竖条”改成 **图标 + 名字**（用户原话：
    “不要再让我看到一大堆乱七八糟的按钮和根本看不懂的文字”）。
    一个按钮只对应一个工具，不做“同一位置藏多个工具还要手动替换”的嵌套。 */
 .tool-dock .td-label {
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
   letter-spacing: 0.02em;
   opacity: 0.94;
 }
-.tool-dock button:hover { background: var(--planet-btn-hover); }
+.tool-dock button:hover { background: var(--ui-secondary); }
 .tool-dock button.active {
-  background: var(--planet-btn-active-bg);
-  border-color: var(--planet-btn-active-border);
+  background: var(--ui-primary);
+  border-color: var(--ui-primary);
   color: white;
   animation: pulse-glow 2s ease-in-out infinite;
 }
@@ -3820,10 +3826,10 @@ defineExpose({ canvas, renderer });
   height: 1px;
   flex-shrink: 0;
   margin: 4px 3px;
-  background: var(--planet-btn-border);
+  background: var(--ui-border);
 }
 .tool-dock-flex { flex: 1; min-height: 6px; }
-.tool-dock-exit { color: var(--planet-text-link, #4A90D9) !important; font-weight: bold; }
+.tool-dock-exit { color: var(--ui-primary) !important; font-weight: bold; }
 
 /* E9 内联文本编辑覆盖层：定位到文本世界坐标的屏幕投影点 */
 .inline-text-edit {
@@ -3837,18 +3843,18 @@ defineExpose({ canvas, renderer });
 }
 .inline-text-edit input {
   padding: 2px 6px;
-  border: 2px solid #4AA3FF;
+  border: 2px solid var(--ui-primary);
   border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.92);
+  background: var(--ui-card);
   text-align: center;
   font-family: "Microsoft YaHei", sans-serif;
   outline: none;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--shadow-sm);
 }
 .inline-text-hint {
-  font-size: 10px;
-  color: rgba(255, 255, 255, 0.85);
-  background: rgba(0, 0, 0, 0.55);
+  font-size: 12px;
+  color: var(--ui-foreground);
+  background: var(--ui-card);
   padding: 2px 8px;
   border-radius: 8px;
   user-select: none;
@@ -3857,32 +3863,32 @@ defineExpose({ canvas, renderer });
 
 /* E7 批量属性编辑面板 */
 .batch-editor .terrain-selector button {
-  background: var(--planet-btn-hover);
-  color: var(--planet-text);
+  background: var(--ui-secondary);
+  color: var(--ui-foreground);
 }
 .batch-editor .terrain-selector button.active {
-  background: var(--planet-btn-active-bg);
-  border-color: var(--planet-btn-active-border);
+  background: var(--ui-primary);
+  border-color: var(--ui-primary);
   color: white;
 }
 .batch-delete-btn {
   width: 100%;
-  color: #FF6B6B;
+  color: var(--ui-destructive);
 }
 
 .terrain-picker {
   display: flex;
   gap: 6px;
   padding: 8px 20px;
-  background: var(--panel-glass-soft);
-  border-bottom: 1px solid var(--planet-header-border);
+  background: color-mix(in srgb, var(--ui-card) 60%, transparent);
+  border-bottom: 1px solid var(--ui-border);
   align-items: center;
   flex-wrap: wrap;
 }
 
 .picker-label {
   font-size: 12px;
-  color: var(--planet-text-secondary);
+  color: var(--ui-muted-foreground);
 }
 
 /* P0-1 地貌图标笔刷子面板 */
@@ -3891,26 +3897,26 @@ defineExpose({ canvas, renderer });
 }
 .relief-range {
   width: 96px;
-  accent-color: var(--planet-text-link, #58a6ff);
+  accent-color: var(--ui-primary);
 }
 .relief-num {
   min-width: 26px;
-  font-size: 11px;
-  color: var(--planet-text-secondary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   font-variant-numeric: tabular-nums;
 }
 .relief-hint {
   margin-left: auto;
-  font-size: 11px;
-  color: var(--planet-text-secondary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 .river-flow-hint {
   margin-left: 8px;
   padding: 2px 8px;
-  font-size: 11px;
-  color: #F97316;
-  border: 1px solid rgba(249, 115, 22, 0.45);
-  border-radius: var(--radius-sm, 4px);
+  font-size: 12px;
+  color: var(--ui-warning);
+  border: 1px solid color-mix(in srgb, var(--ui-warning) 45%, transparent);
+  border-radius: var(--radius-sm);
 }
 
 .terrain-picker button {
@@ -3918,22 +3924,22 @@ defineExpose({ canvas, renderer });
   border: 2px solid transparent;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
   /* 默认深底浅字保证可读（此前无背景绑定的按钮白字透玻璃底不可读，2026-09-08 用户实测） */
-  background: var(--planet-editor-bg, #1f2937);
-  color: var(--planet-text-primary, #e5e7eb);
+  background: color-mix(in srgb, var(--ui-card) 95%, transparent);
+  color: var(--ui-foreground);
   text-shadow: none;
 }
 /* 有自身彩底的按钮(区域颜色/地形类型)仍用白字 */
 .terrain-picker button.color-btn,
 .terrain-picker button[style*="background"] {
-  color: #fff;
-  text-shadow: 0 1px 2px rgba(0,0,0,0.4);
+  color: var(--ui-primary-foreground);
+  text-shadow: 0 1px 2px color-mix(in srgb, var(--ui-background) 60%, transparent);
 }
 
 .terrain-picker button.active {
-  border-color: #FFD700;
-  box-shadow: 0 0 6px rgba(255,215,0,0.5);
+  border-color: var(--ui-primary);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--ui-primary) 50%, transparent);
 }
 
 .color-btn {
@@ -3959,16 +3965,16 @@ defineExpose({ canvas, renderer });
   max-width: 260px;
   padding: 6px 10px;
   border-radius: 6px;
-  background: rgba(10, 14, 24, 0.92);
-  border: 1px solid var(--panel-border, #2a3550);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  background: color-mix(in srgb, var(--ui-card) 92%, transparent);
+  border: 1px solid var(--ui-border);
+  box-shadow: var(--shadow-md);
   will-change: transform;
 }
 
 .hover-tooltip-name {
   font-size: 12px;
   font-weight: 600;
-  color: var(--text-primary, #e6edf6);
+  color: var(--ui-foreground);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3976,8 +3982,8 @@ defineExpose({ canvas, renderer });
 
 .hover-tooltip-meta {
   margin-top: 2px;
-  font-size: 11px;
-  color: var(--text-secondary, #9aa7bd);
+  font-size: 12px;
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
 }
 
 /* 空地图引导卡片（P1-3） */
@@ -3991,27 +3997,27 @@ defineExpose({ canvas, renderer });
   align-items: center;
   gap: 10px;
   padding: 28px 40px;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-xl);
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   text-align: center;
   z-index: 15;
   box-shadow: var(--shadow-lg);
   max-width: 340px;
 }
-.empty-map-icon { font-size: 34px; line-height: 1; }
+.empty-map-icon { font-size: 20px; line-height: 1; }
 .empty-map-title { font-size: 15px; font-weight: 600; }
-.empty-map-desc { font-size: 12px; color: var(--text-tertiary); line-height: 1.6; }
+.empty-map-desc { font-size: 12px; color: var(--ui-muted-foreground); line-height: 1.6; }
 /* 起步入口（2026-10-17）：两个真按钮 + 一行"容器各存一份"的说明 */
 .empty-map-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
 /* 主入口（导入）稍作强调；⚠️ 类名刻意**不含** `edit-entry-btn` —— 测试助手与
    “进入编辑模式”都按那个类找按钮，混用会让"点导入"变成"进编辑" */
 .empty-map-actions .empty-primary {
-  border-color: var(--accent, #4a90d9);
-  color: var(--accent, #4a90d9);
+  border-color: var(--ui-primary);
+  color: var(--ui-primary);
 }
-.empty-map-note { font-size: 11px; color: var(--text-tertiary); line-height: 1.5; opacity: 0.85; }
+.empty-map-note { font-size: 12px; color: var(--ui-muted-foreground); line-height: 1.5; opacity: 0.85; }
 .empty-map-hint .edit-entry-btn { margin-top: 0; }
 
 canvas {
@@ -4029,54 +4035,54 @@ canvas {
   align-items: center;
   gap: 6px;
   padding: 6px 10px;
-  background: var(--planet-editor-bg, rgba(15, 22, 35, 0.88));
-  border: 1px solid var(--planet-header-border, rgba(255, 255, 255, 0.14));
+  background: color-mix(in srgb, var(--ui-card) 95%, transparent);
+  border: 1px solid var(--ui-border);
   border-radius: 8px;
   box-shadow: var(--shadow-md);
   z-index: 25;
   user-select: none;
 }
 .zoom-controls button {
-  min-width: 26px;
-  height: 26px;
+  min-width: 28px;
+  height: 28px;
   padding: 0 6px;
-  border: 1px solid var(--planet-header-border, rgba(255, 255, 255, 0.16));
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--planet-text, #dbe4f0);
+  color: var(--ui-foreground);
   cursor: pointer;
   font-size: 13px;
   line-height: 1;
   transition: all 0.15s;
 }
 .zoom-controls button:hover {
-  background: var(--planet-btn-hover);
-  border-color: var(--planet-text-link, #4A90D9);
-  color: var(--planet-text-link, #4A90D9);
+  background: var(--ui-secondary);
+  border-color: var(--ui-primary);
+  color: var(--ui-primary);
 }
 .zoom-controls input[type="range"] {
   width: 110px;
-  accent-color: var(--planet-text-link);
+  accent-color: var(--ui-primary);
   cursor: pointer;
 }
 .zoom-value {
-  font-size: 11px;
-  color: var(--planet-text-secondary, #8b949e);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 .zoom-input {
   width: 54px;
-  height: 26px;
-  border: 1px solid var(--planet-header-border, rgba(255, 255, 255, 0.16));
+  height: 28px;
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--planet-text, #dbe4f0);
-  font-size: 11px;
+  color: var(--ui-foreground);
+  font-size: 12px;
   text-align: right;
   padding: 0 6px;
   outline: none;
 }
 .zoom-input:focus {
-  border-color: var(--planet-text-link, #4A90D9);
+  border-color: var(--ui-primary);
 }
 
 /* ===== 保存状态横幅 ===== */
@@ -4087,8 +4093,8 @@ canvas {
   transform: translateX(-50%);
   padding: 8px 20px;
   border-radius: var(--radius-md);
-  background: rgba(46, 160, 67, 0.95);
-  color: #fff;
+  background: var(--ui-success);
+  color: var(--ui-primary-foreground);
   font-size: 12px;
   font-weight: 600;
   z-index: 26;
@@ -4102,12 +4108,12 @@ canvas {
   animation: save-banner-in 0.18s ease-out;
 }
 .save-banner.error {
-  background: rgba(248, 81, 73, 0.95);
+  background: var(--ui-destructive);
 }
 /* staged / 提示态（2026-10-17）：**不能是绿的** —— “已交给项目、还在等磁盘”与
    “已保存到磁盘”在界面上必须是两种颜色（保存诚实的基本要求） */
 .save-banner.warn {
-  background: rgba(210, 153, 34, 0.95);
+  background: var(--ui-warning);
 }
 @keyframes save-banner-in {
   from { opacity: 0; transform: translateX(-50%) translateY(6px); }
@@ -4121,10 +4127,10 @@ canvas {
   bottom: 14px;
   padding: 4px 10px;
   border-radius: var(--radius-sm);
-  background: rgba(15, 22, 35, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: var(--planet-text-secondary, #aeb9c8);
-  font-size: 11px;
+  background: color-mix(in srgb, var(--ui-card) 75%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ui-foreground) 10%, transparent);
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   z-index: 25;
   pointer-events: none;
@@ -4144,22 +4150,22 @@ canvas {
   left: 0;
   right: 0;
   height: 20px;
-  background: rgba(15, 22, 35, 0.55);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--ui-card) 55%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--ui-foreground) 8%, transparent);
 }
 .ruler-left {
   top: 0;
   left: 0;
   bottom: 0;
   width: 20px;
-  background: rgba(15, 22, 35, 0.55);
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--ui-card) 55%, transparent);
+  border-right: 1px solid color-mix(in srgb, var(--ui-foreground) 8%, transparent);
 }
 .ruler-tick {
   position: absolute;
   width: 1px;
   height: 6px;
-  background: rgba(255, 255, 255, 0.35);
+  background: color-mix(in srgb, var(--ui-foreground) 35%, transparent);
 }
 .ruler-left .ruler-tick {
   width: 6px;
@@ -4169,8 +4175,8 @@ canvas {
   position: absolute;
   top: 7px;
   left: 2px;
-  font-size: 9px;
-  color: rgba(200, 215, 230, 0.75);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   white-space: nowrap;
   transform: translateX(-50%);
 }
@@ -4196,21 +4202,21 @@ canvas {
   gap: 6px;
   padding: 5px 8px;
   border-radius: var(--radius-sm);
-  background: var(--planet-btn-bg);
+  background: var(--ui-field);
   border: 1px solid transparent;
   cursor: pointer;
 }
 .ref-item:hover {
-  background: var(--planet-btn-hover);
+  background: var(--ui-secondary);
 }
 .ref-item.active {
-  border-color: var(--planet-text-link, #4A90D9);
-  background: rgba(74, 144, 217, 0.12);
+  border-color: var(--ui-primary);
+  background: color-mix(in srgb, var(--ui-primary) 12%, transparent);
 }
 .ref-item-name {
   flex: 1;
   font-size: 12px;
-  color: var(--planet-text);
+  color: var(--ui-foreground);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4220,15 +4226,15 @@ canvas {
   height: 20px;
   border: none;
   background: transparent;
-  color: var(--planet-text-secondary);
+  color: var(--ui-muted-foreground);
   cursor: pointer;
   font-size: 13px;
   line-height: 1;
   border-radius: 3px;
 }
 .ref-item-del:hover {
-  color: #ff7b72;
-  background: rgba(255, 123, 114, 0.12);
+  color: var(--ui-destructive);
+  background: color-mix(in srgb, var(--ui-destructive) 12%, transparent);
 }
 
 /* ===== 版本快照面板（P2）===== */
@@ -4237,9 +4243,9 @@ canvas {
   right: 16px;
   top: 120px;
   width: 280px;
-  background: var(--planet-editor-bg);
+  background: color-mix(in srgb, var(--ui-card) 95%, transparent);
   border-radius: 8px;
-  border: 1px solid var(--planet-editor-border);
+  border: 1px solid var(--ui-border);
   box-shadow: var(--shadow-md);
   z-index: 100;
   cursor: default;
@@ -4253,33 +4259,33 @@ canvas {
   justify-content: space-between;
   align-items: center;
   padding: 10px 14px;
-  border-bottom: 1px solid var(--panel-border);
+  border-bottom: 1px solid var(--ui-border);
 }
 .editor-header h3 {
   margin: 0;
   font-size: 13px;
-  color: var(--planet-text);
+  color: var(--ui-foreground);
   font-weight: 600;
 }
 .close-btn {
   background: none;
   border: none;
-  font-size: 18px;
+  font-size: 20px;
   cursor: pointer;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
   line-height: 1;
   padding: 0 4px;
 }
-.close-btn:hover { color: var(--text-primary); }
+.close-btn:hover { color: var(--ui-foreground); }
 .editor-field {
   padding: 10px 14px;
-  border-bottom: 1px solid var(--panel-border);
+  border-bottom: 1px solid var(--ui-border);
 }
 .editor-field:last-child { border-bottom: none; }
 .editor-field label {
   display: block;
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   margin-bottom: 4px;
   font-weight: 500;
   text-transform: uppercase;
@@ -4289,16 +4295,16 @@ canvas {
 .editor-field textarea {
   width: 100%;
   padding: 6px 8px;
-  border: 1px solid var(--planet-input-border);
+  border: 1px solid var(--ui-input);
   border-radius: var(--radius-sm);
   font-size: 12px;
   font-family: "Microsoft YaHei", sans-serif;
-  background: var(--planet-input-bg);
+  background: var(--ui-field);
   transition: border-color 0.15s;
 }
 .editor-field input:focus,
 .editor-field textarea:focus {
-  border-color: var(--planet-input-focus);
+  border-color: var(--ui-ring);
   outline: none;
 }
 .editor-field textarea { resize: vertical; }
@@ -4311,25 +4317,25 @@ canvas {
   padding: 4px 0;
   border: 2px solid transparent;
   border-radius: 3px;
-  font-size: 10px;
+  font-size: 12px;
   cursor: pointer;
   opacity: 0.85;
   transition: all 0.15s;
   /* 默认深底兜底: 未带 style 彩底绑定的按钮白字不可读 */
-  background: var(--planet-editor-bg, #1f2937);
-  color: var(--planet-text-primary, #e5e7eb);
+  background: color-mix(in srgb, var(--ui-card) 95%, transparent);
+  color: var(--ui-foreground);
 }
 .terrain-selector button[style*="background"] {
-  color: #fff;
+  color: var(--ui-primary-foreground);
 }
 .terrain-selector button:hover { opacity: 1; }
 .terrain-selector button.active {
   opacity: 1;
-  border-color: #FFD700;
-  box-shadow: 0 0 0 2px rgba(255,215,0,0.3);
+  border-color: var(--ui-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ui-primary) 30%, transparent);
 }
 .marker-icon {
-  font-size: 14px;
+  font-size: 15px;
   margin-right: 2px;
 }
 
@@ -4343,25 +4349,25 @@ canvas {
 .member-tag {
   display: inline-block;
   padding: 2px 8px;
-  background: var(--planet-tag-bg);
-  border: 1px solid var(--planet-tag-border);
+  background: var(--ui-muted);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-xl);
-  font-size: 11px;
-  color: var(--planet-text);
+  font-size: 12px;
+  color: var(--ui-foreground);
 }
 
 /* 工具栏小标签 */
 .toolbar-label {
-  font-size: 11px;
-  color: var(--planet-text-secondary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   margin: 0 2px;
   align-self: center;
 }
 
 /* A6：滚轮手势提示（笔刷参数区下方） */
 .brush-wheel-hint {
-  font-size: 10px;
-  color: var(--planet-text-secondary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   opacity: 0.75;
   margin: 2px 0 2px 2px;
   letter-spacing: 0.2px;
@@ -4379,13 +4385,13 @@ canvas {
   border: 2px solid transparent;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  font-size: 11px;
-  background: var(--planet-btn-bg);
-  color: var(--planet-text);
+  font-size: 12px;
+  background: var(--ui-field);
+  color: var(--ui-foreground);
 }
 .line-style-row button.active {
-  border-color: #FFD700;
-  box-shadow: 0 0 6px rgba(255,215,0,0.5);
+  border-color: var(--ui-primary);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--ui-primary) 50%, transparent);
 }
 
 /* 标签偏移输入行 */
@@ -4395,22 +4401,22 @@ canvas {
   gap: 4px;
 }
 .offset-row span {
-  font-size: 11px;
-  color: var(--planet-text-secondary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
 .offset-row input {
   width: 56px;
   padding: 4px 6px;
-  border: 1px solid var(--planet-input-border);
+  border: 1px solid var(--ui-input);
   border-radius: var(--radius-sm);
-  font-size: 11px;
-  background: var(--planet-input-bg);
-  color: var(--planet-text);
+  font-size: 12px;
+  background: var(--ui-field);
+  color: var(--ui-foreground);
 }
 .mini-reset {
   background: none;
-  border: 1px solid var(--planet-btn-border);
-  color: var(--planet-text-secondary);
+  border: 1px solid var(--ui-border);
+  color: var(--ui-muted-foreground);
   cursor: pointer;
   font-size: 12px;
   /* 2026-11-05：按钮现在有文字（“↺ 重置”）→ 不能再锁 24×24，否则字被裁掉 */
@@ -4422,8 +4428,8 @@ canvas {
   line-height: 1;
 }
 .mini-reset:hover {
-  color: var(--planet-text);
-  background: var(--planet-btn-hover);
+  color: var(--ui-foreground);
+  background: var(--ui-secondary);
 }
 
 /* 标记图标输入 */
@@ -4443,31 +4449,31 @@ canvas {
   border-radius: var(--radius-sm);
   cursor: pointer;
   font-size: 15px;
-  background: var(--planet-btn-bg);
+  background: var(--ui-field);
 }
 .icon-pick-btn.active {
-  border-color: #FFD700;
+  border-color: var(--ui-primary);
 }
 
 /* 参考图面板 */
 .ref-hint {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   margin: 4px 0 0;
   line-height: 1.4;
 }
 .ref-value {
-  font-size: 11px;
-  color: var(--planet-text-secondary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   margin-left: 6px;
 }
 .refimage-editor input[type="range"] {
   width: 100%;
 }
 .active-btn {
-  border-color: #FFD700 !important;
-  box-shadow: 0 0 6px rgba(255,215,0,0.5);
-  background: var(--planet-btn-active-bg) !important;
+  border-color: var(--ui-primary) !important;
+  box-shadow: 0 0 6px color-mix(in srgb, var(--ui-primary) 50%, transparent);
+  background: var(--ui-primary) !important;
   color: white !important;
 }
 
@@ -4484,7 +4490,7 @@ canvas {
   padding: 0 16px 8px;
 }
 .view-actions .adopt-btn {
-  background: var(--planet-btn-bg);
+  background: var(--ui-field);
 }
 
 /* 导出状态提示 */
@@ -4494,9 +4500,9 @@ canvas {
   left: 50%;
   transform: translateX(-50%);
   z-index: 90;
-  background: var(--panel-bg);
-  color: var(--text-primary);
-  border: 1px solid var(--panel-border);
+  background: var(--ui-card);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
   padding: 8px 16px;
   font-size: 12px;
@@ -4511,7 +4517,7 @@ canvas {
 .cluster-dialog-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--ui-overlay);
   z-index: 40;
   display: flex;
   align-items: center;
@@ -4521,10 +4527,10 @@ canvas {
   width: 320px;
   max-height: 80vh;
   overflow-y: auto;
-  background: var(--planet-editor-bg);
+  background: color-mix(in srgb, var(--ui-card) 95%, transparent);
   border-radius: 8px;
-  border: 1px solid var(--planet-editor-border);
-  box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+  border: 1px solid var(--ui-border);
+  box-shadow: var(--shadow-lg);
 }
 .dialog-actions {
   display: flex;
@@ -4540,7 +4546,7 @@ canvas {
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--ui-overlay);
   z-index: 200;
   display: flex;
   align-items: center;
@@ -4549,21 +4555,21 @@ canvas {
 .modal-dialog {
   width: 380px;
   max-width: 90vw;
-  background: var(--panel-bg);
+  background: var(--ui-card);
   border-radius: 10px;
-  border: 1px solid var(--panel-border);
-  box-shadow: 0 16px 64px rgba(0,0,0,0.5);
+  border: 1px solid var(--ui-border);
+  box-shadow: var(--shadow-lg);
   padding: 20px;
 }
 .modal-dialog h3 {
   margin: 0 0 8px 0;
-  font-size: 16px;
-  color: var(--text-primary);
+  font-size: 15px;
+  color: var(--ui-foreground);
 }
 .modal-desc {
   margin: 0 0 16px 0;
   font-size: 13px;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
 }
 .form-row {
   display: flex;
@@ -4573,16 +4579,16 @@ canvas {
 }
 .form-row label {
   font-size: 12px;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
   font-weight: 500;
 }
 .form-row select,
 .form-row input {
   padding: 8px 10px;
   border-radius: 6px;
-  border: 1px solid var(--input-border);
-  background: var(--input-bg);
-  color: var(--text-primary);
+  border: 1px solid var(--ui-input);
+  background: var(--ui-field);
+  color: var(--ui-foreground);
   font-size: 13px;
 }
 .modal-actions {
@@ -4592,8 +4598,8 @@ canvas {
   margin-top: 16px;
 }
 .reparent-warning {
-  font-size: 11px;
-  color: #f0883e;
+  font-size: 12px;
+  color: var(--ui-warning);
   margin: 8px 0 0 0;
   line-height: 1.4;
 }
@@ -4610,9 +4616,9 @@ canvas {
   max-height: calc(100vh - 110px);
   overflow: auto;
   padding: 10px 12px;
-  border: 1px solid #475569;
+  border: 1px solid var(--ui-border);
   border-radius: 8px;
-  background: #0f172a;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  background: var(--ui-field);
+  box-shadow: var(--shadow-lg);
 }
 </style>

@@ -1,9 +1,10 @@
 <template>
   <div class="dgen" data-testid="derive-panel">
     <div class="dgen-head">
+      <span class="dgen-rule" aria-hidden="true"></span>
       <strong>文化 / 宗教 / 势力派生</strong>
       <span class="dgen-sub">逐格文化区 + 省份摘要 + 按文化分组建势力（可复现）</span>
-      <button class="dgen-x" title="收起面板" @click="$emit('close')">×</button>
+      <Button variant="ghost" size="icon-sm" class="dgen-x" title="收起面板" @click="$emit('close')">×</Button>
     </div>
 
     <div class="dgen-rows">
@@ -14,9 +15,9 @@
                  data-testid="dgen-seed" @input="setNum(f.key, $event)">
           <input class="dgen-num" type="number" :min="f.min" :max="f.max" :step="f.step"
                  :value="params[f.key]" data-testid="dgen-seed-num" @change="setNum(f.key, $event)">
-          <button class="dgen-dice" title="换一个种子（确定性推进）" data-testid="dgen-dice" @click="dice">
+          <Button variant="outline" size="xs" class="dgen-dice" title="换一个种子（确定性推进）" data-testid="dgen-dice" @click="dice">
             <Icon name="refresh-cw" :size="13"/> 换个种子
-          </button>
+          </Button>
         </template>
         <template v-else>
           <input type="range" :min="f.min" :max="f.max" :step="f.step" :value="params[f.key]"
@@ -52,11 +53,11 @@
 
     <div v-if="warn" class="dgen-warn">{{ warn }}</div>
     <div class="dgen-actions">
-      <button class="dgen-btn primary" :disabled="busy || !preview || !preview.ok"
-              data-testid="dgen-apply-culture" @click="applyCulture">生成文化 / 宗教</button>
-      <button class="dgen-btn" :disabled="busy || !scenarioKey"
-              data-testid="dgen-apply-polity" @click="applyPolity">生成势力与归属</button>
-      <button class="dgen-btn" :disabled="busy" @click="$emit('close')">关闭</button>
+      <Button variant="default" size="sm" class="dgen-btn primary" :disabled="busy || !preview || !preview.ok"
+              data-testid="dgen-apply-culture" @click="applyCulture">生成文化 / 宗教</Button>
+      <Button variant="outline" size="sm" class="dgen-btn" :disabled="busy || !scenarioKey"
+              data-testid="dgen-apply-polity" @click="applyPolity">生成势力与归属</Button>
+      <Button variant="ghost" size="sm" class="dgen-btn" :disabled="busy" @click="$emit('close')">关闭</Button>
     </div>
   </div>
 </template>
@@ -64,6 +65,7 @@
 <script setup>
 import { reactive, ref, watch } from 'vue';
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { useGeodataStore } from '../store/geodata';
 import {
   CULTURE_PARAM_FIELDS, DEFAULT_CULTURE_PARAMS,
@@ -149,29 +151,29 @@ defineExpose({ refresh });
 </script>
 
 <style scoped>
-/* 与其它深色面板同口径（.resample-panel 是深底，不跟主题切） */
-.dgen { display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 6px; width: 100%; max-width: 720px; font-size: 12px; color: #cbd5e1; }
-.dgen-head { display: flex; align-items: baseline; gap: 10px; }
-.dgen-head strong { font-size: 13px; color: #e2e8f0; }
-.dgen-sub { color: #94a3b8; font-size: 11px; }
-.dgen-x { margin-left: auto; border: none; background: transparent; color: #94a3b8; cursor: pointer; padding: 0 2px; display: inline-flex; }
+/* 2026-12-27 showroom 迁移：token 化、字号 12/13/20、基座 Button */
+.dgen { display: flex; flex-direction: column; gap: 8px; padding: 0 0 4px; width: 100%; max-width: 720px; font-size: 13px; color: var(--ui-secondary-foreground); font-family: var(--ui-font-sans); }
+.dgen-head { display: flex; align-items: center; gap: 8px; }
+.dgen-rule { flex: none; width: 2px; height: 28px; border-radius: 1px; background: var(--ui-primary); }
+.dgen-head strong { font-size: 20px; font-family: var(--ui-font-serif); font-weight: 600; letter-spacing: 0.04em; line-height: 1.25; color: var(--ui-foreground); }
+.dgen-sub { color: var(--ui-muted-foreground); font-size: 12px; }
+.dgen-x { margin-left: auto; color: var(--ui-muted-foreground); }
 .dgen-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 4px 16px; }
-.dgen-row { display: grid; grid-template-columns: 64px 1fr auto; align-items: center; gap: 6px; }
-.dgen-row label { color: #94a3b8; white-space: nowrap; }
-.dgen-row input[type='range'] { width: 100%; accent-color: #a78bfa; }
-.dgen-num { width: 76px; background: #0f172a; color: #e2e8f0; border: 1px solid #475569; border-radius: 4px; padding: 2px 6px; font-size: 12px; }
-.dgen-val { min-width: 24px; text-align: right; color: #94a3b8; font-variant-numeric: tabular-nums; }
-.dgen-dice { border: 1px solid #475569; background: transparent; color: #cbd5e1; border-radius: 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; white-space: nowrap; padding: 2px 5px; }
-.dgen-preview { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; background: rgba(167, 139, 250, 0.08); border: 1px solid rgba(167, 139, 250, 0.35); border-radius: 5px; }
+.dgen-row { display: grid; grid-template-columns: 64px 1fr auto; align-items: center; gap: 8px; }
+.dgen-row label { color: var(--ui-muted-foreground); white-space: nowrap; }
+.dgen-row input[type='range'] { width: 100%; accent-color: var(--ui-primary); }
+.dgen-num { width: 76px; background: var(--ui-field); color: var(--ui-foreground); border: 1px solid var(--ui-input); border-radius: var(--radius-sm); padding: 4px 8px; font-family: inherit; font-size: 12px; }
+.dgen-num:focus-visible { outline: 2px solid var(--ui-ring); outline-offset: 1px; }
+.dgen-val { min-width: 24px; text-align: right; color: var(--ui-muted-foreground); font-size: 12px; font-variant-numeric: tabular-nums; }
+.dgen-dice { white-space: nowrap; }
+.dgen-preview { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; background: var(--ui-row-explicit); border: 1px solid var(--ui-border); border-radius: var(--radius-sm); }
 .dgen-line { line-height: 1.6; }
-.dgen-dim { color: #94a3b8; font-size: 11px; }
-.dgen-strategy { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; color: #94a3b8; }
-.dgen-strategy label { display: inline-flex; align-items: center; gap: 4px; color: #cbd5e1; }
-.dgen-note { color: #94a3b8; font-size: 11px; line-height: 1.7; }
-.dgen-warn { color: #fca5a5; font-size: 11px; line-height: 1.6; }
+.dgen-dim { color: var(--ui-muted-foreground); font-size: 12px; }
+.dgen-strategy { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; color: var(--ui-muted-foreground); font-size: 12px; }
+.dgen-strategy label { display: inline-flex; align-items: center; gap: 4px; color: var(--ui-secondary-foreground); }
+.dgen-strategy input[type='radio'] { accent-color: var(--ui-primary); }
+.dgen-note { color: var(--ui-muted-foreground); font-size: 12px; line-height: 1.7; }
+.dgen-warn { color: var(--ui-warning); font-size: 12px; line-height: 1.6; }
 .dgen-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.dgen-btn { border: 1px solid #475569; background: rgba(148, 163, 184, 0.12); color: #e2e8f0; border-radius: 4px; padding: 3px 12px; font-size: 12px; cursor: pointer; }
-.dgen-btn.primary { color: #140b2e; background: #a78bfa; border-color: #a78bfa; font-weight: 600; }
-.dgen-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.dgen-btn:not(:disabled):hover { filter: brightness(1.1); }
+.dgen-actions .dgen-btn { white-space: nowrap; }
 </style>

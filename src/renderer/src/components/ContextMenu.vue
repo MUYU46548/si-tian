@@ -62,31 +62,32 @@ window.addEventListener('keydown', onGlobalKeydown, true);
   z-index: 5000;
   min-width: 168px;
   padding: 4px;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-md, 8px);
-  box-shadow: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, 0.4));
+  background: var(--ui-popover);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
   user-select: none;
 }
 .sitian-context-menu .menu-item {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
-  font-size: 12.5px;
-  color: var(--text-primary);
-  border-radius: var(--radius-sm, 4px);
+  min-height: 28px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--ui-popover-foreground);
+  border-radius: var(--radius-sm);
   cursor: pointer;
   white-space: nowrap;
 }
 .sitian-context-menu .menu-item:hover {
-  background: var(--accent-bg, rgba(100, 150, 200, 0.15));
+  background: var(--ui-row-hover);
 }
 .sitian-context-menu .menu-item.danger {
-  color: #ff7b72;
+  color: var(--ui-destructive);
 }
 .sitian-context-menu .menu-item.danger:hover {
-  background: rgba(255, 123, 114, 0.12);
+  background: var(--ui-row-explicit);
 }
 .sitian-context-menu .menu-item.disabled {
   opacity: 0.45;
@@ -96,8 +97,8 @@ window.addEventListener('keydown', onGlobalKeydown, true);
   background: transparent;
 }
 .sitian-context-menu .menu-header {
-  color: var(--text-tertiary);
-  font-size: 11.5px;
+  color: var(--ui-muted-foreground);
+  font-size: 12px;
   cursor: default;
   font-weight: 600;
 }
@@ -110,7 +111,7 @@ window.addEventListener('keydown', onGlobalKeydown, true);
 }
 .sitian-context-menu .menu-separator {
   height: 1px;
-  margin: 4px 6px;
-  background: var(--panel-border);
+  margin: 4px 8px;
+  background: var(--ui-border);
 }
 </style>

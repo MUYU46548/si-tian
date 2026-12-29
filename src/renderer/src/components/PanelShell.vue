@@ -10,13 +10,15 @@
       <h3><slot name="title">{{ title }}</slot></h3>
       <div class="header-actions">
         <slot name="actions" />
-        <button
+        <Button
           v-if="collapsible"
+          variant="ghost"
+          size="icon-sm"
           class="fold-btn"
           :title="collapsed ? '展开面板' : '折叠面板'"
           @click="collapsed = !collapsed"
-        >{{ collapsed ? '▸' : '▾' }}</button>
-        <button class="close-btn" title="关闭面板" @click="$emit('close')">×</button>
+        >{{ collapsed ? '▸' : '▾' }}</Button>
+        <Button variant="ghost" size="icon-sm" class="close-btn" title="关闭面板" aria-label="关闭面板" @click="$emit('close')">×</Button>
       </div>
     </div>
     <div v-if="!collapsed" class="panel-shell-body">
@@ -28,6 +30,7 @@
 <script setup>
 import { targetMatches } from '../utils/eventTarget';
 import { ref } from 'vue';
+import { Button } from './ui/button';
 
 /**
  * 统一浮窗面板外壳（批次0-3 PanelShell）
@@ -94,8 +97,8 @@ function onHeaderMouseDown(e) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
 }
@@ -105,19 +108,21 @@ function onHeaderMouseDown(e) {
   justify-content: space-between;
   align-items: center;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--panel-border);
-  background: var(--panel-header-bg);
+  border-bottom: 1px solid var(--ui-border-soft);
+  background: var(--ui-card);
   cursor: move;
   user-select: none;
 }
 
 .panel-shell .panel-header h3 {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--text-primary);
+  color: var(--ui-foreground);
   margin: 0;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  padding-left: 8px;
+  border-left: 2px solid var(--ui-primary);
+  font-family: var(--ui-font-serif);
+  line-height: 1.25;
 }
 
 .panel-shell .header-actions {
@@ -128,33 +133,41 @@ function onHeaderMouseDown(e) {
 
 .panel-shell .fold-btn {
   background: none;
-  border: 1px solid var(--panel-border);
-  color: var(--text-tertiary);
+  border: 1px solid var(--ui-border);
+  color: var(--ui-muted-foreground);
   cursor: pointer;
-  font-size: 10px;
-  width: 22px;
-  height: 22px;
+  font-size: 12px;
+  width: 28px;
+  height: 28px;
   border-radius: var(--radius-sm);
   line-height: 1;
 }
 
 .panel-shell .fold-btn:hover {
-  color: var(--text-primary);
-  background: var(--btn-bg);
+  color: var(--ui-foreground);
+  background: var(--ui-accent);
+}
+
+.panel-shell .fold-btn:focus-visible,
+.panel-shell .close-btn:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
 }
 
 .panel-shell .close-btn {
   background: none;
   border: none;
-  color: var(--text-tertiary);
+  color: var(--ui-muted-foreground);
   cursor: pointer;
-  font-size: 16px;
-  padding: 0 4px;
+  font-size: 15px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 8px;
   line-height: 1;
 }
 
 .panel-shell .close-btn:hover {
-  color: var(--text-primary);
+  color: var(--ui-foreground);
 }
 
 .panel-shell-body {

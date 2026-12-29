@@ -3,7 +3,7 @@
     <div class="map-header">
       <div class="header-left">
         <div class="header-title-row">
-          <button class="back-btn" @click="$emit('back')" title="返回星域地图">← 返回</button>
+          <Button variant="ghost" size="xs" class="back-btn" @click="$emit('back')" title="返回星域地图">← 返回</Button>
           <h2>{{ system?.displayName || system?.name || '未知恒星系' }} — 恒星系</h2>
         </div>
         <p class="hint">
@@ -11,23 +11,29 @@
         </p>
       </div>
       <div class="header-actions">
-        <button
+        <Button
+          variant="ghost"
+          size="xs"
           :class="{ active: neighborPanelOpen }"
           data-testid="system-neighbor-toggle"
           title="邻近恒星系列表（含未显示航道）"
           @click="neighborPanelOpen = !neighborPanelOpen"
-        ><Icon name="compass" :size="14"/> 邻系 ({{ allNeighbors.length }})</button>
-        <button
+        ><Icon name="compass" :size="14"/> 邻系 ({{ allNeighbors.length }})</Button>
+        <Button
+          variant="ghost"
+          size="xs"
           :class="{ active: fleetPanelOpen }"
           data-testid="system-fleet-toggle"
           title="系内部队卡片 / 太空标记"
           @click="fleetPanelOpen = !fleetPanelOpen"
-        ><Icon name="flag" :size="14"/> 部队/标记 ({{ systemFleetCards.length + systemSpaceMarkers.length }})</button>
-        <button
+        ><Icon name="flag" :size="14"/> 部队/标记 ({{ systemFleetCards.length + systemSpaceMarkers.length }})</Button>
+        <Button
+          variant="ghost"
+          size="xs"
           data-testid="system-add-body"
           title="在下一轨道槽添加天体（行星/卫星/空间站）"
           @click="createBody"
-        >＋ 天体</button>
+        >＋ 天体</Button>
       </div>
     </div>
 
@@ -103,6 +109,7 @@
  * 数据计算（systemBodies / planetLayouts / spec3d）从 SystemDetailView 原样搬来（同一套口径）。
  */
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { ref, computed, defineAsyncComponent } from 'vue';
 import { useGeodataStore } from '../store/geodata';
 import {
@@ -350,8 +357,8 @@ defineExpose({ spec3d, systemBodies, allNeighbors, systemFleetCards, systemSpace
 .system-detail-3d-container { display: flex; flex-direction: column; height: 100%; position: relative; }
 .map-header {
   padding: 12px 16px;
-  border-bottom: 1px solid var(--map-header-border);
-  background: var(--map-header-bg);
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-card);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -361,33 +368,33 @@ defineExpose({ spec3d, systemBodies, allNeighbors, systemFleetCards, systemSpace
 .header-title-row h2 { margin-bottom: 0; }
 .back-btn {
   padding: 3px 10px;
-  border: 1px solid var(--map-btn-border);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
-  background: var(--map-btn-bg);
-  color: var(--map-btn-text);
+  background: var(--ui-secondary);
+  color: var(--ui-foreground);
   cursor: pointer;
   font-size: 12px;
   transition: all 0.2s;
 }
-.back-btn:hover { background: var(--map-btn-hover); }
-.map-header h2 { font-size: 14px; color: var(--map-text-heading); margin-bottom: 4px; }
-.hint { font-size: 11px; color: var(--map-text-hint); }
+.back-btn:hover { background: var(--ui-accent); }
+.map-header h2 { font-size: 15px; color: var(--ui-foreground); margin-bottom: 4px; }
+.hint { font-size: 12px; color: var(--ui-muted-foreground); }
 .header-actions { display: flex; gap: 8px; }
 .header-actions button {
   padding: 6px 14px;
-  border: 1px solid var(--map-btn-border);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
-  background: var(--map-btn-bg);
-  color: var(--map-btn-text);
+  background: var(--ui-secondary);
+  color: var(--ui-foreground);
   cursor: pointer;
   font-size: 12px;
   transition: all 0.2s;
 }
-.header-actions button:hover { background: var(--map-btn-hover); }
+.header-actions button:hover { background: var(--ui-accent); }
 .header-actions button.active {
-  background: var(--map-accent-green-bg);
-  border-color: var(--map-accent-green-border);
-  color: var(--map-accent-green);
+  background: color-mix(in srgb, var(--ui-success) 14%, transparent);
+  border-color: var(--ui-success);
+  color: var(--ui-success);
 }
 .canvas-wrapper { flex: 1; position: relative; overflow: hidden; }
 
@@ -408,7 +415,7 @@ defineExpose({ spec3d, systemBodies, allNeighbors, systemFleetCards, systemSpace
   max-height: 300px;
 }
 .neighbor-list { padding: 6px; }
-.neighbor-empty { padding: 14px 10px; text-align: center; font-size: 11px; color: var(--text-tertiary); }
+.neighbor-empty { padding: 14px 10px; text-align: center; font-size: 12px; color: var(--ui-muted-foreground); }
 .neighbor-row {
   display: flex;
   align-items: center;
@@ -416,34 +423,34 @@ defineExpose({ spec3d, systemBodies, allNeighbors, systemFleetCards, systemSpace
   padding: 5px 8px;
   border-radius: var(--radius-sm);
   font-size: 12px;
-  color: var(--text-secondary);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
   cursor: pointer;
 }
-.neighbor-row:hover { background: var(--accent-bg); color: var(--text-primary); }
+.neighbor-row:hover { background: var(--ui-row-explicit); color: var(--ui-foreground); }
 .neighbor-badge {
-  font-size: 10px;
+  font-size: 12px;
   padding: 1px 6px;
   border-radius: 8px;
-  border: 1px solid var(--panel-border);
-  color: var(--accent);
-  background: var(--accent-bg);
+  border: 1px solid var(--ui-border);
+  color: var(--ui-primary);
+  background: var(--ui-row-explicit);
   flex-shrink: 0;
 }
-.neighbor-badge.cross { color: #d2a8ff; background: rgba(210, 168, 255, 0.1); }
+.neighbor-badge.cross { color: var(--ui-warning); background: color-mix(in srgb, var(--ui-warning) 12%, transparent); }
 .neighbor-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.neighbor-dist { font-size: 10px; color: var(--text-tertiary); }
+.neighbor-dist { font-size: 12px; color: var(--ui-muted-foreground); }
 
 .fleet-list { padding: 6px; }
-.fleet-empty { padding: 14px 10px; text-align: center; font-size: 11px; color: var(--text-tertiary); }
+.fleet-empty { padding: 14px 10px; text-align: center; font-size: 12px; color: var(--ui-muted-foreground); }
 .fleet-row {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 4px 8px;
   font-size: 12px;
-  color: var(--text-secondary);
+  color: color-mix(in srgb, var(--ui-foreground) 76%, var(--ui-background));
 }
-.fleet-kind { font-size: 10px; flex-shrink: 0; }
+.fleet-kind { font-size: 12px; flex-shrink: 0; }
 .fleet-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fleet-sub { font-size: 10px; color: var(--text-tertiary); }
+.fleet-sub { font-size: 12px; color: var(--ui-muted-foreground); }
 </style>

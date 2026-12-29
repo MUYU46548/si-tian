@@ -20,18 +20,19 @@
             <span v-if="isForeign(bm)" class="level-badge" data-testid="bm-foreign-badge">异层</span>
           </span>
         </div>
-        <button class="remove-btn" @click.stop="$emit('remove', bm.id)">×</button>
+        <Button variant="ghost" size="xs" class="remove-btn" title="删除书签" @click.stop="$emit('remove', bm.id)">×</Button>
       </div>
     </div>
     <div class="bookmarks-footer">
-      <button @click="$emit('add')" title="添加当前视图为书签">+ 添加书签</button>
-      <button @click="$emit('clear')" :disabled="bookmarks.length === 0">清空全部</button>
+      <Button variant="outline" size="xs" class="bm-foot-btn" @click="$emit('add')" title="添加当前视图为书签">+ 添加书签</Button>
+      <Button variant="outline" size="xs" class="bm-foot-btn" @click="$emit('clear')" :disabled="bookmarks.length === 0">清空全部</Button>
     </div>
   </PanelShell>
 </template>
 
 <script setup>
 import PanelShell from './PanelShell.vue';
+import { Button } from './ui/button';
 
 const props = defineProps({
   bookmarks: { type: Array, default: () => [] },
@@ -64,110 +65,91 @@ function formatDate(iso) {
 .bookmarks-content {
   max-height: 300px;
   overflow-y: auto;
-  padding: 8px 0;
+  padding: 8px 8px;
 }
 
 .empty-hint {
   padding: 16px;
-  font-size: 12px;
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ui-muted-foreground);
   text-align: center;
 }
 
 .bookmark-item {
   display: flex;
   align-items: center;
-  padding: 8px 16px;
+  gap: 8px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   transition: background 0.15s;
 }
 
 .bookmark-item:hover {
-  background: var(--btn-bg-hover);
+  background: var(--ui-row-hover);
 }
 
 .bookmark-item.current {
-  background: var(--accent-bg);
+  background: var(--ui-row-explicit);
 }
 
 .bookmark-info {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
 .bookmark-name {
-  font-size: 12px;
-  color: var(--text-primary);
+  font-size: 13px;
+  color: var(--ui-foreground);
 }
 
 .bookmark-meta {
-  font-size: 10px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 /* R5：异层书签 —— 用左侧竖线 + 徽标区分，不靠颜色单独表意 */
 .bookmark-item.foreign {
-  border-left: 2px solid var(--color-border-warning, #BA7517);
+  border-left: 2px solid var(--ui-warning);
 }
 
 .level-badge {
   padding: 0 4px;
   border: 1px solid currentColor;
-  border-radius: 3px;
-  color: var(--text-warning, #854F0B);
-  font-size: 10px;
+  border-radius: var(--radius-sm);
+  color: var(--ui-warning);
+  font-size: 12px;
   line-height: 1.4;
 }
 
 .remove-btn {
-  background: none;
-  border: none;
-  color: var(--text-tertiary);
-  font-size: 16px;
-  cursor: pointer;
-  padding: 2px 6px;
-  opacity: 0;
-  transition: all 0.15s;
+  padding: 0 4px;
+  opacity: 0.45;
+  transition: opacity 0.15s;
 }
 
-.bookmark-item:hover .remove-btn {
+.bookmark-item:hover .remove-btn,
+.bookmark-item:focus-within .remove-btn {
   opacity: 1;
 }
 
 .remove-btn:hover {
-  color: #ff7b72;
+  color: var(--ui-destructive);
 }
 
 .bookmarks-footer {
   display: flex;
   gap: 8px;
   padding: 12px 16px;
-  border-top: 1px solid var(--panel-border);
+  border-top: 1px solid var(--ui-border-soft);
 }
 
-.bookmarks-footer button {
+.bm-foot-btn {
   flex: 1;
-  padding: 6px 12px;
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-sm);
-  background: var(--btn-bg);
-  color: var(--text-secondary);
-  font-size: 11px;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.bookmarks-footer button:hover:not(:disabled) {
-  background: var(--btn-bg-hover);
-}
-
-.bookmarks-footer button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
 }
 </style>

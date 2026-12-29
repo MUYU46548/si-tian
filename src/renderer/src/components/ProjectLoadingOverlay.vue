@@ -43,7 +43,7 @@ const subText = computed(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(10, 14, 20, 0.62);
+  background: var(--ui-overlay);
   /* ⚠️ 刻意**不用** `backdrop-filter: blur()`：加载那几秒是主线程最忙的时候，
      再让合成器为模糊去采样整张画布是白给的负担。实测带不带模糊都是 22s 上下
      （6000 省 / 35 万格，两次连测），所以它不是“卡”的原因 —— 但也别加回去。 */
@@ -52,10 +52,11 @@ const subText = computed(() => {
   min-width: 280px;
   max-width: min(520px, calc(100vw - 48px));
   padding: 22px 26px 18px;
-  border-radius: 12px;
-  background: #1b2230;
-  color: #e8eef7;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+  border-radius: var(--radius-lg);
+  background: var(--ui-card);
+  color: var(--ui-card-foreground);
+  border: 1px solid var(--ui-border);
+  box-shadow: var(--shadow-lg);
   text-align: center;
 }
 .plo-spinner {
@@ -63,8 +64,8 @@ const subText = computed(() => {
   height: 26px;
   margin: 0 auto 14px;
   border-radius: 50%;
-  border: 3px solid rgba(255, 255, 255, 0.18);
-  border-top-color: #7db3ff;
+  border: 3px solid var(--ui-border);
+  border-top-color: var(--ui-primary);
   animation: plo-spin 900ms linear infinite;
 }
 @keyframes plo-spin {
@@ -78,7 +79,7 @@ const subText = computed(() => {
 .plo-sub {
   margin-top: 6px;
   font-size: 12px;
-  opacity: 0.72;
+  color: var(--ui-muted-foreground);
 }
 .plo-fade-enter-active,
 .plo-fade-leave-active { transition: opacity 120ms ease; }

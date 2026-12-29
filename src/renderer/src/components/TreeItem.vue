@@ -10,9 +10,18 @@
       @click="$emit('select', node)"
       @dblclick="$emit('jump', node)"
     >
-      <span v-if="node.children && node.children.length" class="expand-toggle" @click.stop="toggle">
-        <Icon :name="isExpanded ? 'chevron-down' : 'chevron-right'" :size="11"/>
-      </span>
+      <Button
+        v-if="node.children && node.children.length"
+        variant="ghost"
+        size="xs"
+        class="expand-toggle"
+        :title="isExpanded ? '收起' : '展开'"
+        :aria-label="isExpanded ? '收起' : '展开'"
+        :aria-expanded="isExpanded"
+        @click.stop="toggle"
+      >
+        <Icon :name="isExpanded ? 'chevron-down' : 'chevron-right'" :size="12"/>
+      </Button>
       <span v-else class="expand-placeholder"></span>
       <span class="node-icon" :class="node.layer"></span>
       <span class="node-name">{{ node.displayName || node.name }}</span>
@@ -33,6 +42,7 @@
 
 <script setup>
 import Icon from './Icon.vue';
+import { Button } from './ui/button';
 import { ref, computed } from 'vue';
 
 const props = defineProps({
@@ -66,15 +76,17 @@ function toggle() {
 .tree-node {
   display: flex;
   align-items: center;
-  padding: 3px 8px;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 8px;
   cursor: pointer;
   font-size: 12px;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   user-select: none;
 }
 
 .tree-node:hover {
-  background: var(--btn-bg-hover);
+  background: var(--ui-row-hover);
 }
 
 .tree-node.draggable-node {
@@ -85,36 +97,42 @@ function toggle() {
 }
 
 .tree-node.selected {
-  background: var(--accent-bg);
+  background: var(--ui-row-explicit);
+  box-shadow: inset 2px 0 0 var(--ui-primary);
 }
 
 .expand-toggle {
-  width: 12px;
-  font-size: 9px;
-  color: var(--text-tertiary);
-  cursor: pointer;
+  flex: none;
+  margin-left: -8px;
+  margin-right: -4px;
+  color: var(--ui-muted-foreground);
+}
+
+.expand-toggle:hover {
+  color: var(--ui-foreground);
 }
 
 .expand-placeholder {
-  width: 12px;
+  flex: none;
+  width: 16px;
 }
 
 .node-icon {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  margin-right: 6px;
   flex-shrink: 0;
 }
 
-.node-icon.world { background: #ffd700; }
-.node-icon.star_domain { background: #6b5b95; }
-.node-icon.galaxy { background: #4a90d9; }
-.node-icon.planet { background: #5cb85c; }
-.node-icon.city { background: #f0ad4e; }
-.node-icon.town { background: #d9853b; }
-.node-icon.location { background: #888; }
-.node-icon.unknown { background: #555; }
+/* 层色只用 --ui-* token 或 color-mix；浅色主题下 primary 与 warning 接近，city / town 用混色区分。 */
+.node-icon.world { background: var(--ui-primary); }
+.node-icon.star_domain { background: color-mix(in srgb, var(--ui-destructive) 60%, var(--ui-info)); }
+.node-icon.galaxy { background: var(--ui-info); }
+.node-icon.planet { background: var(--ui-success); }
+.node-icon.city { background: color-mix(in srgb, var(--ui-warning) 65%, var(--ui-info)); }
+.node-icon.town { background: color-mix(in srgb, var(--ui-warning) 60%, var(--ui-destructive)); }
+.node-icon.location { background: var(--ui-muted-foreground); }
+.node-icon.unknown { background: color-mix(in srgb, var(--ui-muted-foreground) 70%, var(--ui-border)); }
 
 .node-name {
   white-space: nowrap;

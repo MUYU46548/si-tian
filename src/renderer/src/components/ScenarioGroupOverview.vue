@@ -2,7 +2,10 @@
   <!-- 跨剧本集“只读总览”（A3，2026-11-05）
        为什么需要：剧本集 = 一条独立时间线，左栏/时间轴/切片只取当前组 —— 于是**看不见别的时间线**。
        这里把全部剧本按组列出来：能看（年代 + 规模），别组**点不改**（只读），
-       要编辑就点组名那一行的“切到这一组”（明确动作，不会悄悄换掉当前编辑目标）。 -->
+       要编辑就点组名那一行的“切到这一组”（明确动作，不会悄悄换掉当前编辑目标）。
+
+       2026-12-27 按 showroom 样板房迁移（S-02 / S-12）：基座 Button + token 色板 +
+       字号 12/13，只换外观与控件，不改 emits / data-testid / 只读边界。 -->
   <div class="sgo" data-testid="scenario-overview">
     <div class="sgo-tip">全部剧本集（只读）：别的时间线只能看，要改先切过去</div>
     <div v-for="row in rows" :key="row.id" class="sgo-group" :class="{ active: row.isActive }">
@@ -10,12 +13,18 @@
         <span class="sgo-name" :title="row.name">{{ row.name }}</span>
         <span class="sgo-count">{{ row.scenarios.length }} 本</span>
         <span v-if="row.isActive" class="sgo-cur">当前</span>
-        <button v-else type="button" class="sgo-go"
+        <Button v-else
+                variant="outline"
+                size="xs"
+                class="sgo-go"
                 :data-testid="'scenario-overview-switch-' + row.id"
                 :title="`切到“${row.name}”这条时间线（切过去之后就能编辑）`"
-                @click="emit('switch-group', row.id)">切到这一组</button>
+                @click="emit('switch-group', row.id)">切到这一组</Button>
       </div>
-      <button v-for="(s, si) in row.scenarios" :key="s.id" type="button" class="sgo-item"
+      <Button v-for="(s, si) in row.scenarios" :key="s.id"
+              variant="ghost"
+              size="xs"
+              class="sgo-item"
               :class="{ sel: s.id === selectedId, ro: s.readonly }"
               :data-testid="'scenario-overview-item-' + row.id + '-' + si"
               :title="s.readonly ? `只读：这是“${row.name}”里的剧本，切到那一组才能改` : `切到“${s.name}”`"
@@ -24,7 +33,7 @@
         <span class="sgo-title">{{ s.name }}</span>
         <span class="sgo-yrs">{{ s.era?.startYear || '?' }}–{{ s.era?.endYear || '?' }}</span>
         <span v-if="s.readonly" class="sgo-ro">只读</span>
-      </button>
+      </Button>
     </div>
     <div v-if="!rows.length" class="sgo-empty">这张底图下还没有剧本。</div>
   </div>
@@ -32,6 +41,7 @@
 
 <script setup>
 import { computed } from 'vue';
+import { Button } from './ui/button';
 import { scenarioOverviewRows } from '../utils/scenarioGroups';
 
 const props = defineProps({
@@ -60,82 +70,149 @@ function onClick(row, s) {
 
 <style scoped>
 .sgo {
-  padding: 6px 8px 4px;
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  gap: 6px;
-  max-height: 46vh;
+  gap: 8px;
+  min-height: 0;
   overflow-y: auto;
 }
+
+.sgo::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.sgo::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sgo::-webkit-scrollbar-thumb {
+  background: var(--ui-border);
+  border: 3px solid var(--ui-card);
+  border-radius: 999px;
+}
+
 .sgo-tip {
-  font-size: 11px;
-  color: #8b97a5;
+  flex: none;
+  font-size: 12px;
   line-height: 1.4;
-  padding: 0 2px 2px;
+  color: var(--ui-muted-foreground);
 }
+
 .sgo-group {
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 6px;
-  padding: 4px 5px 5px;
-  background: rgba(255, 255, 255, 0.02);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--radius-md);
+  background: var(--ui-background);
 }
-.sgo-group.active { border-color: rgba(93, 151, 187, 0.45); }
+
+.sgo-group.active {
+  border-color: var(--ui-primary);
+}
+
 .sgo-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 1px 2px 4px;
+  gap: 8px;
+  min-width: 0;
 }
+
 .sgo-name {
-  font-size: 12px;
-  font-weight: 600;
-  color: #cfd8e3;
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  flex: 1 1 auto;
-  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ui-foreground);
 }
-.sgo-count { font-size: 11px; color: #8b97a5; flex: 0 0 auto; }
-.sgo-cur { font-size: 11px; color: #7fc4a0; flex: 0 0 auto; }
+
+.sgo-count {
+  flex: none;
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
+}
+
+.sgo-cur {
+  flex: none;
+  font-size: 12px;
+  color: var(--ui-success);
+}
+
 .sgo-go {
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  border: 1px solid rgba(93, 151, 187, 0.55);
-  background: rgba(93, 151, 187, 0.14);
-  color: #b9d7ea;
-  cursor: pointer;
-  flex: 0 0 auto;
+  flex: none;
 }
-.sgo-go:hover { background: rgba(93, 151, 187, 0.26); }
+
 .sgo-item {
   display: flex;
   align-items: center;
-  gap: 5px;
+  justify-content: flex-start;
+  gap: 4px;
   width: 100%;
-  padding: 3px 5px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: #cfd8e3;
-  cursor: pointer;
+  height: auto;
+  min-height: 28px;
+  padding: 4px 8px;
   text-align: left;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ui-foreground);
+  white-space: nowrap;
+}
+
+.sgo-item:hover {
+  background: var(--ui-row-hover);
+}
+
+.sgo-item.sel {
+  background: var(--ui-row-explicit);
+}
+
+.sgo-item.ro {
+  color: var(--ui-muted-foreground);
+}
+
+.sgo-era {
+  flex: none;
+  min-width: 16px;
   font-size: 12px;
+  color: var(--ui-muted-foreground);
 }
-.sgo-item:hover { background: rgba(255, 255, 255, 0.06); }
-.sgo-item.sel { background: rgba(93, 151, 187, 0.22); }
-.sgo-item.ro { cursor: default; color: #a9b4c0; }
-.sgo-era { flex: 0 0 auto; color: #8b97a5; font-size: 11px; min-width: 14px; }
-.sgo-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sgo-yrs { flex: 0 0 auto; color: #8b97a5; font-size: 11px; }
+
+.sgo-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sgo-yrs {
+  flex: none;
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
 .sgo-ro {
-  flex: 0 0 auto;
-  font-size: 10px;
-  color: #d8b46a;
-  border: 1px solid rgba(216, 180, 106, 0.4);
-  border-radius: 3px;
-  padding: 0 3px;
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--ui-warning);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-warning);
 }
-.sgo-empty { font-size: 12px; color: #8b97a5; padding: 4px; }
+
+.sgo-empty {
+  flex: none;
+  padding: 8px 0;
+  font-size: 13px;
+  color: var(--ui-muted-foreground);
+}
 </style>

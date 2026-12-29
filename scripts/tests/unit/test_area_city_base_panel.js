@@ -142,7 +142,8 @@ function panelButtons() {
   const panel = byTestId('area-citybase-panel');
   if (!panel) return [];
   const out = [];
-  walk(panel, (n) => { if (n.type === 1 && n.tag === 'button') out.push({ text: textOf(n).replace(/\s+/g, ' ').trim() }); });
+  // 2026-12-29 UI 迁移：模板按钮统一走基座组件 <Button>（渲染仍是 <button>）
+  walk(panel, (n) => { if (n.type === 1 && String(n.tag).toLowerCase() === 'button') out.push({ text: textOf(n).replace(/\s+/g, ' ').trim() }); });
   return out;
 }
 
