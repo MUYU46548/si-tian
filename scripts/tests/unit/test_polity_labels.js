@@ -220,11 +220,9 @@ async function main() {
       eq(labelFitsOnScreen(area * 100, bad, area), false, `缩放 ${String(bad)} 应判否`);
       eq(labelFitsOnScreen(bad, 1, area), false, `面积 ${String(bad)} 应判否`);
     }
-    // 2026-12-30（问卷 1230-国名排布-EU4口径 S1=A）：EU4 口径 —— 势力名**不再设面积门槛**
-    // （一省小国也要出名字），所以 LABEL_MIN_AREA_PX 只剩省门槛；polity 键已退场。
-    eq(LABEL_MIN_AREA_PX.province, 900, '省门槛仍是 900px²');
-    eq(LABEL_MIN_AREA_PX.polity, undefined, '势力名面积门槛已取消（EU4 口径）');
-    return `省门槛 ${LABEL_MIN_AREA_PX.province}px² / 势力名无门槛`;
+    assert(LABEL_MIN_AREA_PX.province < LABEL_MIN_AREA_PX.polity,
+      '势力门槛应高于省门槛：势力名要占更大地盘才值当画');
+    return `省门槛 ${LABEL_MIN_AREA_PX.province}px² < 势力门槛 ${LABEL_MIN_AREA_PX.polity}px²`;
   });
 
   // ---------- 6. 占位省名（导出过滤器） ----------
@@ -287,7 +285,7 @@ async function main() {
     return `${a1.elongation.toFixed(1)}× / ${a2.elongation.toFixed(1)}×`;
   });
 
-  check('t13 C2 折行与旋转：放得下不折、超宽折两行、细长才转且夹在 ±45°', () => {
+  check('t13 C2 折行与旋转：放得下不折、超宽折两行、细长才转且夹在 ±30°', () => {
     // 放得下 → 一行、不转（圆形国）
     const short = LO.planPolityShape({ text: '甲午王朝', fontSize: 30, maxWidthPx: 500, axis: 0, elongation: 1 });
     eq(short.lines.length, 1, '放得下不该折行');
@@ -300,13 +298,11 @@ async function main() {
     // 词间空格优先断（英文名不被切在词中间）
     const en = LO.planPolityShape({ text: 'Grand Duchy of the North', fontSize: 20, maxWidthPx: 150, axis: 0, elongation: 1 });
     assert(en.lines.every((l) => !l.startsWith(' ')), '英文折行不该留前导空格');
-    // 细长 → 转，且夹在 ±45°（2026-12-30 问卷 S1=A：EU4 一省国名贴形斜放，放宽到 ±45°）
+    // 细长 → 转，且夹在 ±30°（转太多就倒着读）
     const rot = LO.planPolityShape({ text: '长条国', fontSize: 20, maxWidthPx: 500, axis: 0.9, elongation: 3 });
-    assert(Math.abs(rot.rotate - Math.PI / 4) < 1e-9, `旋转应夹在 45°：${rot.rotate}`);
+    assert(Math.abs(rot.rotate - Math.PI / 6) < 1e-9, `旋转应夹在 30°：${rot.rotate}`);
     const noRot = LO.planPolityShape({ text: '长条国', fontSize: 20, maxWidthPx: 500, axis: 0.5, elongation: 1.2 });
-    eq(noRot.rotate, 0, '不够细长就不转（细长比 < 1.5）');
-    const edgeRot = LO.planPolityShape({ text: '长条国', fontSize: 20, maxWidthPx: 500, axis: 0.2, elongation: 1.5 });
-    assert(edgeRot.rotate !== 0, '细长比 1.5 起就该随形转');
+    eq(noRot.rotate, 0, '不够细长就不转');
     // 2026-11-29（参考图 20261129-03）：高瘦国土的国名竖排（法兰西那种），不横着转 90°
     const tall = LO.planPolityShape({ text: '法兰西', fontSize: 30, maxWidthPx: 500, axis: Math.PI / 2, elongation: 3 });
     eq(tall.vertical, true, '高瘦国土应竖排');
@@ -404,7 +400,7 @@ async function main() {
     return `OBB ${obb.length}×${obb.thickness} / 脊线 ${spine.length} 点（直度 ${straight.toFixed(2)}）`;
   });
 
-  check('t17 势力名面积门槛已取消（EU4 口径 2026-12-30）：所有有领土的势力都进候选，不再“保底 24 个”', () => {
+  check('t17 势力名保底：面积门槛把国名全滤掉时取最大的 24 个（世界图不许只剩色块）', () => {
     const { collectScenarioLabels } = SL;
     const mkProv = (id, owner, size, ox) => ({
       id,
@@ -415,36 +411,43 @@ async function main() {
     const polityOfEra = (era, owner) => ({ id: owner, name: '势力' + owner.slice(1) });
     const base = { tier: 'polity', ownerRefOf, polityOfEra };
 
-    // ① 6 个“在整幅档会被旧面积门槛滤掉”的小势力（scale 0.01）→ 现在全部进候选（EU4：一省小国也出）
+    // ① 6 个势力在整幅档全被面积门槛滤掉 → 保底 6 个（<24）
     const tiny = [];
     for (let i = 0; i < 6; i++) tiny.push(mkProv('p' + i, 'P' + i, 10, i * 20));
     const far = collectScenarioLabels({ ...base, scale: 0.01, provinces: tiny, polityNameFloor: true });
-    eq(far.length, 6, '取消面积门槛后 6 个小势力都出候选');
-    // ①b 旧的 polityNameFloor 开关已退场：传不传都不改变结果
+    eq(far.length, 6, '全被滤掉时应保底出 6 个');
+    // ①b 缩到地图只占一小块（labels.js 会传 polityNameFloor:false）→ 不保底，仍为空
     const farOff = collectScenarioLabels({ ...base, scale: 0.01, provinces: tiny, polityNameFloor: false });
-    eq(farOff.length, 6, '旧的 polityNameFloor 开关已退场：不再改变结果');
+    eq(farOff.length, 0, '不在整幅档时不许把国名挤在小地图上');
 
-    // ② 正常档：6 个势力（4 大 + 2 小）→ 全部出候选（旧口径只出 4 个）
+    // ② 正常档：4 个过门槛 + 2 个太小 → 只出 4 个（不触发保底，一个字节不变）
     const mixed = [
       ...tiny.slice(0, 2),
       ...[0, 1, 2, 3].map((i) => mkProv('b' + i, 'B' + i, 100, 100 + i * 120)),
     ];
     const normal = collectScenarioLabels({ ...base, scale: 1, provinces: mixed });
-    eq(normal.length, 6, '大小势力一律进候选（放不放得下交给标签层）');
+    eq(normal.length, 4, '≥4 个过门槛时不该多塞小势力');
 
-    // ③ 30 个全太小 → 30 个都出（不再砍到 24）
+    // ③ 30 个全太小 → 保底 24 个，且必须含面积最大的那个
     const many = [];
     for (let i = 0; i < 30; i++) many.push(mkProv('m' + i, 'M' + i, 10 + i, i * 20));
-    const floor = collectScenarioLabels({ ...base, scale: 0.01, provinces: many });
-    eq(floor.length, 30, '不再有 24 个上限');
+    const floor = collectScenarioLabels({ ...base, scale: 0.01, provinces: many, polityNameFloor: true });
+    eq(floor.length, 24, '保底上限 24');
+    assert(floor.some((l) => l.owner === 'Pm29'), '最大的那个必须在（m29）');
     assert(floor.every((l) => l.kind === 'polity'), '只影响势力名层');
-    return `小→6 / 正常→6 / 30 个→30`;
+    return `全滤→6 / 正常→4 / 30 个→24`;
   });
 
-  check('t18 旧国名保底门已退场（2026-12-30 EU4 口径）：模块不再导出 polityNameFloorFor / POLITY_NAME_FLOOR_MAX_RATIO', () => {
-    eq(mod.polityNameFloorFor, undefined, 'polityNameFloorFor 已删除');
-    eq(mod.POLITY_NAME_FLOOR_MAX_RATIO, undefined, 'POLITY_NAME_FLOOR_MAX_RATIO 已删除');
-    return '保底门与“<4 个才补”逻辑随面积门槛一起退场';
+  check('t18 国名保底的启用门：只在整幅档（ratio ≤ 1.6），缩太远不补', () => {
+    const F = mod.polityNameFloorFor;
+    eq(F(1.0), true, '整幅档（1.0）应启用');
+    eq(F(1.6), true, '边界 1.6 应启用');
+    eq(F(1.61), false, '刚过边界不启用');
+    eq(F(4.0), false, '缩到 13% 那种不启用');
+    eq(F(0), false, '非法 0');
+    eq(F(NaN), false, 'NaN');
+    eq(F(undefined), false, 'undefined');
+    return '1.0/1.6→true；1.61/4/0/NaN→false';
   });
 
   // ---------- 8. 国名可用宽度（2026-12-07） ----------

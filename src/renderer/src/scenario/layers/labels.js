@@ -19,7 +19,7 @@
 
 import {
   PROVINCE_LABEL_STYLE, POLITY_LABEL_STYLE, PROVINCE_NAME_MIN_SCREEN_WIDTH,
-  ringAreaCentroid, labelFitsOnScreen, LABEL_MIN_AREA_PX,
+  ringAreaCentroid, labelFitsOnScreen, LABEL_MIN_AREA_PX, polityNameFloorFor,
 } from '../../utils/polityLabels';
 import { drawStyledLabel, fontString, drawTextAlongPath } from '../../utils/labelStyles';
 import { layoutTextAlongPath, slicePathAroundPoint, pathLength } from '../../utils/textOnPath';
@@ -565,165 +565,6 @@ function drawnLabelBox(view, p, scale, measure) {
 }
 
 /**
- * 2026-12-30（用户口径：形状上放得下的都出，窄条不算）
- *
- * 势力名“形状上放得下”的兜底搜索：按 EU4 口径允许的排法枚举（单行 / 两行 / 随形旋转 ±45° /
- * 竖排逐字成行），字号从 fs0 往下缩到 fsMin（势力名 ≥8px），在自己可见领土内找落点。
- *
- * 口径与产品其它地方完全一致：`labelBoxInsideTerritory`（字面盒 9 点全在领土并集内）、
- * `drawnLabelBox`（去重用的屏幕落笔盒，零重叠）；找不到就返回 null（不越界、不重叠）。
- *
- * 只在“既有落点/形心/粗网格都放不下”时才会被调用，所以这里按 1px 屏幕网格细扫；
- * 先用一张领土位图（1 点 = 9 点包含的粗筛，保守膨胀一格）过滤，再对命中位用产品同一套
- * 精确 9 点判定验收，避免每个候选都去扫省环顶点。
- */
-function findPolityPlacement(p, rings, scale, measure, view, fsMin, taken, skipBase) {
-  const s = Number(scale) > 0 ? Number(scale) : 1;
-  const text = String(p.text || '');
-  const fs0 = Number(p.style && p.style.fontSize) || 12;
-  const camX = Number(view && view.cameraX) || 0;
-  const camY = Number(view && view.cameraY) || 0;
-  const sr = [];
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const r of rings || []) {
-    const out = [];
-    for (const q of r || []) {
-      const x = camX + Number(q[0]) * s, y = camY + Number(q[1]) * s;
-      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-      out.push([x, y]);
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-    }
-    if (out.length >= 3) sr.push(out);
-  }
-  if (!sr.length) return null;
-  const flats = ringMetaFor(sr);
-  if (!flats.length) return null;
-  const bw = Math.max(1, maxX - minX), bh = Math.max(1, maxY - minY);
-  const areaPx = bw * bh;
-  // 网格步长：小/中形状 1px（能放下的边界往往只有几像素宽），很大的领土才放粗
-  let step = areaPx <= 5000 ? 1 : (areaPx <= 20000 ? 2 : 3);
-  while ((Math.ceil(bw / step) + 1) * (Math.ceil(bh / step) + 1) > 14000) step *= 2;
-  const gx0 = minX, gy0 = minY;
-  const NX = Math.min(140, Math.max(2, Math.ceil(bw / step) + 1));
-  const NY = Math.min(140, Math.max(2, Math.ceil(bh / step) + 1));
-  // 领土位图：节点 = 网格点；保守膨胀一格（最终仍用精确判定验收）
-  const mask = new Uint8Array(NX * NY);
-  for (let j = 0; j < NY; j++) {
-    const y = gy0 + j * step;
-    for (let i = 0; i < NX; i++) {
-      const x = gx0 + i * step;
-      let inside = false;
-      for (const f of flats) {
-        if (x < f.minX || x > f.maxX || y < f.minY || y > f.maxY) continue;
-        if (pointInRingFlat(x, y, ringMetaFlat(f))) { inside = true; break; }
-      }
-      if (inside) mask[j * NX + i] = 1;
-    }
-  }
-  const dil = new Uint8Array(NX * NY);
-  for (let j = 0; j < NY; j++) {
-    for (let i = 0; i < NX; i++) {
-      if (!mask[j * NX + i]) continue;
-      for (let dj = -1; dj <= 1; dj++) {
-        for (let di = -1; di <= 1; di++) {
-          const ii = i + di, jj = j + dj;
-          if (ii >= 0 && ii < NX && jj >= 0 && jj < NY) dil[jj * NX + ii] = 1;
-        }
-      }
-    }
-  }
-  // 扫描顺序：从可见领土重心向外（尽量把名字放在自己的地中间）
-  let cenX = (minX + maxX) / 2, cenY = (minY + maxY) / 2;
-  {
-    let bestA = -1;
-    for (const r of sr) {
-      const c = ringCentroid2(r);
-      if (c.area > bestA) { bestA = c.area; cenX = c.cx; cenY = c.cy; }
-    }
-  }
-  const nodes = [];
-  for (let j = 0; j < NY; j++) {
-    for (let i = 0; i < NX; i++) {
-      if (!dil[j * NX + i]) continue;
-      const x = gx0 + i * step, y = gy0 + j * step;
-      nodes.push({ x, y, d2: (x - cenX) * (x - cenX) + (y - cenY) * (y - cenY) });
-    }
-  }
-  nodes.sort((a, b) => a.d2 - b.d2);
-  const maskAt = (px, py) => {
-    const i = Math.round((px - gx0) / step), j = Math.round((py - gy0) / step);
-    if (i < 0 || i >= NX || j < 0 || j >= NY) return false;
-    return !!dil[j * NX + i];
-  };
-  // 字号阶梯：从 fs0 往下降到 fsMin（含 fsMin）
-  const sizes = [];
-  for (let fs = fs0; fs >= fsMin; fs = Math.floor(fs * 0.9)) sizes.push(fs);
-  if (!sizes.includes(fsMin)) sizes.push(fsMin);
-  // EU4 允许的朝向：±45° 内（5° 一档；先 0 再左右交替），竖排只 0°
-  const angles = [0];
-  for (let d = 5; d <= 45; d += 5) { angles.push(d, -d); }
-  const variants = [];
-  if (!skipBase) {
-    variants.push({
-      lines: Array.isArray(p.lines) && p.lines.length ? p.lines : null,
-      rotate: Number(p.rotate) || 0,
-    });
-  }
-  const two = splitLabelLines(text, Math.max(8, estimateTextWidth(text, fs0) / 2), fs0, { maxLines: 2 });
-  if (Array.isArray(two) && two.length > 1) {
-    for (const d of angles) variants.push({ lines: two, rotate: d * Math.PI / 180 });
-  }
-  for (const d of angles) variants.push({ lines: null, rotate: d * Math.PI / 180 });
-  const chars = Array.from(text);
-  if (chars.length > 1 && chars.length <= 5) variants.push({ lines: chars, rotate: 0 });
-  const uniq = [];
-  const seen = new Set();
-  for (const v of variants) {
-    const key = JSON.stringify(v.lines || null) + '|' + (Number(v.rotate) || 0).toFixed(4);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    uniq.push(v);
-  }
-  for (const fs of sizes) {
-    const style = { ...p.style, fontSize: fs };
-    for (const v of uniq) {
-      const cand = { ...p, lines: v.lines, rotate: v.rotate, style };
-      const m = measure(text, cand) || {};
-      const mw = Number(m.w) || 0, mh = Number(m.h) || 0;
-      if (!(mw > 0) || !(mh > 0)) continue;
-      // 与 labelBoxInsideTerritory 同一个字面盒口径（扣掉水平留缝 6px、行距留白）
-      const iw = mw - 6, ih = mh - 2 - fs * 0.24;
-      if (!(iw > 0) || !(ih > 0)) continue;
-      const co = Math.cos(v.rotate), si = Math.sin(v.rotate);
-      const offs = [];
-      for (const [ux, uy] of BOX_UNIT_PTS) {
-        const dx = ux * iw / 2, dy = uy * ih / 2;
-        offs.push([dx * co - dy * si, dx * si + dy * co]);
-      }
-      for (const node of nodes) {
-        let ok = true;
-        for (let o = 0; o < offs.length; o++) {
-          if (!maskAt(node.x + offs[o][0], node.y + offs[o][1])) { ok = false; break; }
-        }
-        if (!ok) continue;
-        const q = { ...cand, wx: (node.x - camX) / s, wy: (node.y - camY) / s };
-        if (!labelBoxInsideTerritory(q, measure, rings, s)) continue;
-        const box = drawnLabelBox(view, q, s, measure);
-        if (!box) continue;
-        if (taken && taken.length && taken.some((t) => rectsOverlap(box, t, 0))) continue;
-        return {
-          wx: q.wx, wy: q.wy, fs, lines: v.lines, rotate: v.rotate, box,
-        };
-      }
-    }
-  }
-  return null;
-}
-
-/**
  * 鍒涘缓杩欎竴灞傜殑鍥涗釜鍏ュ彛銆?*缂撳瓨鎸夊疄渚?*锛堣鏂囦欢澶?鈿狅笍锛夈€?
  */
 export function createLabelLayers() {
@@ -1141,12 +982,17 @@ export function createLabelLayers() {
       // 2026-12-06锛氬浗鍚嶄繚搴曞彧鍦ㄢ€滃湴鍥鹃摵婊¤鍙ｂ€濈殑妗ｄ綅鍚敤銆?
       // ratio = 瑙嗗彛涓栫晫瀹?/ 鍦板浘涓栫晫瀹斤紱1.0 鈮?鏁村箙銆傜缉鍒?13% 閭ｇ ratio鈮? 鐨勬。浣嶄笉淇濆簳锛?
       // 鍚﹀垯鍗佸嚑涓浗鍚嶄細鎸ゅ湪鎸囩敳鐩栧ぇ鐨勫湴鍥句笂锛堟鏄€滀慨濂界殑鎸ゅ瓧鍙堝洖鏉モ€濓級銆?
+      let mapFillRatio = 1;
+      if (typeof view.mapWorldSize === 'function') {
+        const mw = Number(view.mapWorldSize().w) || 0;
+        if (mw > 0 && scale > 0) mapFillRatio = (W / scale) / mw;
+      }
       let labels = collectScenarioLabels({
         provinces,
         tier,
         scale,
         minAreaPx: (tier === 'province' && scale >= 1)
-          ? { province: PROVINCE_TIER_MIN_AREA_PX }
+          ? { province: PROVINCE_TIER_MIN_AREA_PX, polity: LABEL_MIN_AREA_PX.polity }
           : undefined,
         ownerRefOf,
         polityOfEra,
@@ -1154,6 +1000,7 @@ export function createLabelLayers() {
         rect: worldRect,
         // C3锛氬彧鏄剧ず宸插懡鍚嶇渷锛堝崰浣嶅悕鏁村眰涓嶇敾锛涘垽鎹笌瀵煎嚭閾惧悓涓€浠斤級
         skipPlaceholderProvinces: view.showNamedProvincesOnly,
+        polityNameFloor: polityNameFloorFor(mapFillRatio),
         // 2026-12-17：省名几何逐省在 planWork 分帧算，collect 不再同步卡 0.1~1s。
         lazyProvinceGeometry: true,
       });
@@ -1485,7 +1332,6 @@ export function createLabelLayers() {
           tier: view.polityLabelTier, provinces: provSeen, curved: provCurved,
           dropped: provDropped, fitForced,
           candidates: cands.filter((c) => c.kind === 'province').length,
-          polityCandidates: cands.filter((c) => c.kind === 'polity').length,
         };
       }
     }
@@ -1783,27 +1629,6 @@ export function createLabelLayers() {
       rings: p.rings || null,
     }));
     plan.push(...forced);
-    // 2026-12-30（EU4 口径 S1=A）：layout 阶段没放下的**势力名候选**（例如被大国名的大盒子挡住
-    //   的梁州）不再直接消失 —— 送进最后收口：`fitArea` 缩字 / 在自己领土内网格找落点，仍须
-    //   9 点在领土内、且与已放标签不重叠（S2=A）。`remaining` 只收省名，这里单独补势力名一层。
-    {
-      const placedId = new Set(placedFinal.map((p) => p.id).filter(Boolean));
-      const placedKey = new Set(placedFinal.map((p) => p.key).filter(Boolean));
-      for (const c of cands) {
-        if (c.kind !== 'polity') continue;
-        if (c.id && placedId.has(c.id)) continue;
-        if (c.key && placedKey.has(c.key)) continue;
-        plan.push({
-          kind: 'polity', key: c.key || null, overrideKeys: c.overrideKeys || null,
-          text: c.text, style: c.style, highlight: !!c.highlight,
-          wx: (c.x - view.cameraX) / scale, wy: (c.y - view.cameraY) / scale,
-          lines: c.lines || null, rotate: c.rotate || 0, spine: c.spine || null,
-          bboxX: c.bboxX, bboxY: c.bboxY, bboxW: c.bboxW, bboxH: c.bboxH,
-          rings: c.rings || null, ringPoints: c.ringPoints || null,
-          ignoreSoftObstacles: true, ignoreTerrainReserve: true,
-        });
-      }
-    }
     if (!quiet && typeof window !== 'undefined') {
       // 2026-12-15（排障）：候选里有、但最终 plan 里没有的（按 kind|text 比对）——
       // 非省候选（capital/town/river/polity）被 layout 丢掉时没有任何记录，只能靠这个查。
@@ -1881,7 +1706,7 @@ export function createLabelLayers() {
         // 势力名保留原本的 10px 下限（小国在整幅档可以小，但要能放下）。
         const fsMin = p.kind === 'province'
           ? Math.max(PROVINCE_FALLBACK_FS, Math.ceil(fs0 * 0.25))
-          : Math.max(8, Math.ceil(fs0 * 0.25));   // 2026-12-30 EU4 口径 S2=A：势力名下界 8px（原 10）
+          : Math.max(10, Math.ceil(fs0 * 0.25));
         // 可见视口的世界矩形
         const vx0 = (0 - view.cameraX) / scale, vx1 = (W - view.cameraX) / scale;
         const vy0 = (0 - view.cameraY) / scale, vy1 = (H - view.cameraY) / scale;
@@ -1991,7 +1816,7 @@ export function createLabelLayers() {
             if (mxy > gy1) gy1 = mxy;
           }
           if (meta.length && gx1 > gx0 && gy1 > gy0) {
-            const N = 11;   // 2026-12-30 EU4 口径 S1=A：势力名（含一省国）落点搜得更细
+            const N = 9;
             const inside = new Uint8Array(N * N);
             const pts = [];
             for (let i = 0; i < N; i++) {
@@ -2021,21 +1846,7 @@ export function createLabelLayers() {
               q.d2 = (q.x - ox) * (q.x - ox) + (q.y - oy) * (q.y - oy);
             }
             pts.sort((a, b) => (b.score - a.score) || (a.d2 - b.d2));
-            // 2026-12-30（EU4 口径 S1=A）：势力名（含一省小国）原来只试前 3 个点 → 放不下就丢。
-            //   这里多试几个落点（最多 24），只要有一点能把自己的名字塞进领土就出。
-            //   ⚠️ 先用“领土屏幕 bbox 放不放得下 fsMin 的字盒”粗筛：装不进就别再花 24 次 fitAt
-            //      （整幅档 1–2 省小国 bbox ~14×14px，5 字 8px 盒 ~40×10 → 直接放过）。
-            let tryLimit = p.kind === 'polity' ? 40 : 3;
-            if (p.kind === 'polity' && meta.length) {
-              const mMin = measure(String(p.text || ''), { ...p, style: { ...p.style, fontSize: fsMin } }) || {};
-              const rot0 = Number(p.rotate) || 0;
-              const co0 = Math.abs(Math.cos(rot0)), si0 = Math.abs(Math.sin(rot0));
-              const bwMin = (Number(mMin.w) || 0) * co0 + (Number(mMin.h) || 0) * si0;
-              const bhMin = (Number(mMin.w) || 0) * si0 + (Number(mMin.h) || 0) * co0;
-              if (bwMin > (gx1 - gx0) * scale || bhMin > (gy1 - gy0) * scale) tryLimit = 0;
-              if (hit && hit.fs >= fs0) tryLimit = 0;
-            }
-            for (const q of pts.slice(0, tryLimit)) {
+            for (const q of pts.slice(0, 3)) {
               const got = fitAt(q.x, q.y);
               if (got && (!hit || got.fs > hit.fs)) hit = got;
             }
@@ -2140,48 +1951,6 @@ export function createLabelLayers() {
             }
           }
         }
-        // 2026-12-30（EU4 口径 S1=A 的“随形”）：主排法（竖排/斜排/折行）放不进自己的可见领土时，
-        //   换排法再试 —— 横排单行 / 横排两行 / ±30° / ±45°；都仍走同一套 fitArea 判据
-        //   （字盒 9 点全在领土内、字号 ≥ fsMin=8）。找不到就返回 null（不越界）。
-        if (!hit && p.kind === 'polity' && !p._altTried && visRings && visRings.length) {
-          const maxWpx = Math.max(8, (Number(p.bboxW) || 0) * scale * 0.92);
-          const textAlt = String(p.text || '');
-          const fsAlt0 = Number(p.style && p.style.fontSize) || 12;
-          const alts = [{ lines: null, rotate: 0 }];
-          try {
-            const two = splitLabelLines(textAlt, maxWpx, fsAlt0, { maxLines: 2 });
-            if (Array.isArray(two) && two.length > 1) alts.push({ lines: two, rotate: 0 });
-          } catch (_) { /* 忽略 */ }
-          for (const r of [Math.PI / 6, -Math.PI / 6, Math.PI / 4, -Math.PI / 4]) alts.push({ lines: null, rotate: r });
-          for (const alt of alts) {
-            const same = JSON.stringify(alt.lines || null) === JSON.stringify(p.lines || null)
-              && Math.abs((Number(p.rotate) || 0) - alt.rotate) < 1e-6;
-            if (same) continue;
-            const pa = { ...p, lines: alt.lines, rotate: alt.rotate, _altTried: true };
-            const boxAlt = fitArea(pa);
-            if (boxAlt) {
-              p.wx = pa.wx; p.wy = pa.wy; p.fs0 = pa.fs0; p.fitRings = pa.fitRings;
-              p.style = pa.style; p.lines = pa.lines; p.rotate = pa.rotate;
-              return boxAlt;
-            }
-          }
-          // 2026-12-30（用户口径：形状上放得下的都出，窄条不算）：旧几种换排法都放不下时，
-          //   再按 EU4 允许的全部排法（单行 / 两行 / ±45° 随形 / 竖排）细扫落点；
-          //   仍走同一套判据（字盒 9 点全在领土内、字号 ≥ fsMin=8）。找不到就返回 null（不越界）。
-          p._altTried = true;
-          const res = findPolityPlacement(p, visRings, scale, measure, view, fsMin, null, true);
-          if (res) {
-            p.wx = res.wx;
-            p.wy = res.wy;
-            if (res.fs < fs0) p.fs0 = p.fs0 || fs0;
-            p.style = { ...p.style, fontSize: res.fs };
-            p.lines = res.lines;
-            p.rotate = res.rotate;
-            p.fitRings = visRings;
-            p.moved = true;
-            return res.box;
-          }
-        }
         if (!hit) {
           // 2026-12-19（用户：省份档永远有字，几十个省没字）：11px 也放不进环内时，不再整条丢；
           //   回落到最大可见块形心（或原落点）强制放 11px 横排，宁可略越界也要有字。
@@ -2210,9 +1979,9 @@ export function createLabelLayers() {
         if (hit.wx !== (Number(p.wx) || 0) || hit.wy !== (Number(p.wy) || 0)) {
           p.wx = hit.wx;
           p.wy = hit.wy;
-          // 2026-12-30（EU4 口径）：**保留 fitAt 验过的旋转** —— 旧代码在这里把 p.rotate 强制归 0，
-          //   会把“随形斜放/竖排才放得进”的标签打回横排 → 最后收口再验 containment 失败而丢字
-          //   （4× 大图实测：邦 158 斜排 11px 能放下，却在收口被归 0 后丢掉）。
+          // 搬到“可见那块领土”的形心后，整块的走向不一定适用 —— 按用户手绘参考图：
+          // 这种只露一部分的区域，名字**水平**放，不跟着整块领土的轴乱转。
+          p.rotate = 0;
           p.moved = true;
         }
         if (hit.fs < fs0) {
@@ -2246,17 +2015,9 @@ export function createLabelLayers() {
       // 先按优先级排序（同档比字号）；面状标签重叠时**先缩字再考虑不画** ——
       // 参考图里每个区域都有名字，只有缩到下限还互相压住才丢。最终保持原 plan 顺序落笔。
       const order = kept0.map((p, i) => ({ p, i }))
-        .sort((a, b) => {
-          const r = rank(b.p.kind) - rank(a.p.kind);
-          if (r) return r;
-          const fa = Number(a.p.style && a.p.style.fontSize) || 0;
-          const fb = Number(b.p.style && b.p.style.fontSize) || 0;
-          // 2026-12-30（EU4 口径 S1=A / S2=A）：同为势力名时**小的先占位** —— 大势力的地大，
-          //   后面还能缩/换位；旧口径“大的先留”会让大国名的大盒子把邻国小国的整块地占满，
-          //   小国再怎么找落点都撞（4× 大图实测 102 个合格势力里 16 个因此没名）。
-          if (a.p.kind === 'polity' && b.p.kind === 'polity') return (fa - fb) || (a.i - b.i);
-          return (fb - fa) || (a.i - b.i);
-        });
+        .sort((a, b) => (rank(b.p.kind) - rank(a.p.kind))
+          || ((Number(b.p.style && b.p.style.fontSize) || 0) - (Number(a.p.style && a.p.style.fontSize) || 0))
+          || (a.i - b.i));
       const keptSet = new Set();
       const taken = [];
       for (const { p } of order) {
@@ -2270,7 +2031,7 @@ export function createLabelLayers() {
         const fs0 = Number(p.style && p.style.fontSize) || 12;
         const canShrink = isAreaLabel(p) && Array.isArray(p.fitRings);
         const fsMin = canShrink
-          ? (p.kind === 'province' ? Math.max(PROVINCE_FALLBACK_FS, Math.ceil(fs0 * 0.25)) : Math.max(8, Math.ceil(fs0 * 0.25)))
+          ? (p.kind === 'province' ? Math.max(PROVINCE_FALLBACK_FS, Math.ceil(fs0 * 0.25)) : Math.max(10, Math.ceil(fs0 * 0.25)))
           : fs0;
         // 🔴 2026-12-15（回归红 test_159 near 档「河名整层消失」的根因）：
         //   `drawnLabelBox` 对 `kind === 'river'` **恒返回 null**（河名沿河逐字排，没有矩形盒、
@@ -2296,7 +2057,6 @@ export function createLabelLayers() {
             p.fs0 = p.fs0 || fs0;
             p.style = { ...p.style, fontSize: fs };
           }
-          b._label = p;
           taken.push(b);
           keptSet.add(p);
           placed = true;
@@ -2359,133 +2119,6 @@ export function createLabelLayers() {
               if (droppedDiag) droppedDiag.push({ text: String(p.text || '').slice(0, 12), kind: 'province', why: 'forced-overlap', fs: 9 });
             }
           }
-        }
-        // 2026-12-30（用户口径：形状上放得下的都出，窄条不算）：缩到 fsMin 仍与已放标签相撞的
-        //   势力名，先走既有 7×7 网格（保持已有名的排布/字号不动）；仍找不到时，再按 EU4 允许的
-        //   全部排法（单行 / 两行 / ±45° 随形 / 竖排）在自己可见领土里 1px 屏幕网格细扫 ——
-        //   字盒仍须 9 点全在领土内、零重叠、≥8px。找不到就不画（不越界、不重叠）。
-        if (!placed && p.kind !== 'province' && isAreaLabel(p) && Array.isArray(p.fitRings)) {
-          const rings = p.fitRings;
-          let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
-          for (const ring of rings) {
-            for (const q of ring) {
-              if (q[0] < bx0) bx0 = q[0];
-              if (q[0] > bx1) bx1 = q[0];
-              if (q[1] < by0) by0 = q[1];
-              if (q[1] > by1) by1 = q[1];
-            }
-          }
-          const pts = [];
-          if (Number.isFinite(bx0)) {
-            const N = 7;   // 势力名：7×7 找落点（只在本块运行，省名那块的 N=5 不动）
-            for (let i = 0; i < N; i++) {
-              for (let j = 0; j < N; j++) {
-                pts.push({ x: bx0 + (bx1 - bx0) * (i + 0.5) / N, y: by0 + (by1 - by0) * (j + 0.5) / N });
-              }
-            }
-            pts.push({ x: Number(p.wx) || 0, y: Number(p.wy) || 0 });
-            pts.push({ x: (bx0 + bx1) / 2, y: (by0 + by1) / 2 });
-          } else {
-            pts.push({ x: Number(p.wx) || 0, y: Number(p.wy) || 0 });
-          }
-          const tries = [];
-          for (let v = Math.max(8, Math.floor(fs0)); v >= 8; v = Math.floor(v * 0.85)) tries.push(v);
-          if (!tries.includes(8)) tries.push(8);
-          let done = false;
-          for (const fsTry of tries) {
-            for (const c of pts) {
-              const q = { ...p, wx: c.x, wy: c.y, style: { ...p.style, fontSize: fsTry } };
-              const b = drawnLabelBox(view, q, scale, measure);
-              if (!b) continue;
-              if (!labelBoxInsideTerritory(q, measure, rings, scale)) continue;
-              if (taken.some((t) => rectsOverlap(b, t, 0))) continue;
-              p.wx = c.x;
-              p.wy = c.y;
-              p.fs0 = p.fs0 || fs0;
-              p.style = q.style;
-              b._label = p;
-              taken.push(b);
-              keptSet.add(p);
-              done = true;
-              break;
-            }
-            if (done) break;
-          }
-          if (!done) {
-            const res = findPolityPlacement(p, rings, scale, measure, view, fsMin, taken, false);
-            if (res) {
-              p.wx = res.wx;
-              p.wy = res.wy;
-              if (res.fs < fs0) p.fs0 = p.fs0 || fs0;
-              p.style = { ...p.style, fontSize: res.fs };
-              p.lines = res.lines;
-              p.rotate = res.rotate;
-              res.box._label = p;
-              taken.push(res.box);
-              keptSet.add(p);
-            } else if (droppedDiag) {
-              droppedDiag.push({ text: String(p.text || '').slice(0, 12), kind: p.kind, why: 'no-fit-8', fs: 8 });
-            }
-          }
-        }
-      }
-      // 2026-12-30（用户口径：形状上放得下的都出，窄条不算）：形状上放得下的势力名不得因为
-      //   “先占位者”被挤掉 —— 对最后仍未放下的，允许把它挡住的已放势力名挪到自己的备选位，
-      //   再把这条放回（都仍走度身定制的 9 点包含 + 零重叠 + ≥8px）。
-      for (const p of kept0) {
-        if (keptSet.has(p) || p.userPlaced) continue;
-        if (p.kind !== 'polity' || !isAreaLabel(p) || !Array.isArray(p.fitRings)) continue;
-        const fsBase = Number(p.style && p.style.fontSize) || 12;
-        const pMin = Math.max(8, Math.ceil(fsBase * 0.25));
-        const cand = findPolityPlacement(p, p.fitRings, scale, measure, view, pMin, null, false);
-        if (!cand) continue;
-        const blockers = taken.filter((t) => rectsOverlap(cand.box, t, 0));
-        if (!blockers.length) {
-          p.wx = cand.wx;
-          p.wy = cand.wy;
-          if (cand.fs < fsBase) p.fs0 = p.fs0 || fsBase;
-          p.style = { ...p.style, fontSize: cand.fs };
-          p.lines = cand.lines;
-          p.rotate = cand.rotate;
-          cand.box._label = p;
-          taken.push(cand.box);
-          keptSet.add(p);
-          continue;
-        }
-        let moved = false;
-        for (const blk of blockers) {
-          const bp = blk._label;
-          if (!bp || bp.kind !== 'polity' || bp.userPlaced) continue;
-          if (bp === p || !Array.isArray(bp.fitRings)) continue;
-          const bFsBase = Number(bp.style && bp.style.fontSize) || 12;
-          const bMin = Math.max(8, Math.ceil(bFsBase * 0.25));
-          const rest = taken.filter((t) => t !== blk).concat([cand.box]);
-          const alt = findPolityPlacement(bp, bp.fitRings, scale, measure, view, bMin, rest, false);
-          if (!alt) continue;
-          bp.wx = alt.wx;
-          bp.wy = alt.wy;
-          if (alt.fs < bFsBase) bp.fs0 = bp.fs0 || bFsBase;
-          bp.style = { ...bp.style, fontSize: alt.fs };
-          bp.lines = alt.lines;
-          bp.rotate = alt.rotate;
-          alt.box._label = bp;
-          const bi = taken.indexOf(blk);
-          if (bi >= 0) taken[bi] = alt.box;
-          else taken.push(alt.box);
-          p.wx = cand.wx;
-          p.wy = cand.wy;
-          if (cand.fs < fsBase) p.fs0 = p.fs0 || fsBase;
-          p.style = { ...p.style, fontSize: cand.fs };
-          p.lines = cand.lines;
-          p.rotate = cand.rotate;
-          cand.box._label = p;
-          taken.push(cand.box);
-          keptSet.add(p);
-          moved = true;
-          break;
-        }
-        if (!moved && droppedDiag) {
-          droppedDiag.push({ text: String(p.text || '').slice(0, 12), kind: p.kind, why: 'no-fit-8', fs: 8 });
         }
       }
       const kept = kept0.filter((p) => keptSet.has(p));
