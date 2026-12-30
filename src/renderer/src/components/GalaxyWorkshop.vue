@@ -76,13 +76,10 @@
           </label>
           <label class="gw-row">
             <span>形态</span>
-            <select class="gw-input" data-testid="gw-shape" v-model="form.shape">
-              <option value="spiral">旋涡</option>
+            <select class="gw-input" data-testid="gw-shape" :value="shapeChoice" @change="onShapeChoice">
+              <option v-if="!shapeChoice" value="">自定义（{{ form.arms }} 臂）</option>
+              <option v-for="c in SHAPE_CHOICES" :key="c.key" :value="c.key">{{ c.label }}</option>
               <option value="disc">盘状</option>
-              <option value="ring">环带</option>
-              <option value="elliptical">椭圆</option>
-              <option value="barred">棒旋</option>
-              <option value="starburst">星爆</option>
             </select>
           </label>
           <label class="gw-row" v-if="form.shape === 'spiral'">
@@ -99,6 +96,16 @@
           <label class="gw-row">
             <span>度上限</span>
             <input type="number" class="gw-input" min="1" max="32" data-testid="gw-degree-cap" v-model.number="form.edgeDegreeCap" />
+          </label>
+          <label class="gw-row gw-row-density">
+            <span>航道密度</span>
+            <input type="range" class="gw-range" min="0.5" max="2.75" step="0.25" data-testid="gw-edge-density"
+                   :value="densityValue" :disabled="form.edgeDensity === 'full'" @input="onDensityInput" />
+            <b class="gw-density-val" data-testid="gw-edge-density-val">{{ densityLabel }}</b>
+          </label>
+          <label class="gw-check">
+            <input type="checkbox" data-testid="gw-edge-density-full" :checked="form.edgeDensity === 'full'" @change="onDensityFull" />
+            <span>满载 Full（不按倍率限密度）</span>
           </label>
         </section>
 
@@ -204,7 +211,7 @@ import { ref, reactive, shallowRef, computed, watch, onMounted, onUnmounted, nex
 import Icon from './Icon.vue';
 import { Button } from './ui/button';
 import { useGeodataStore } from '../store/geodata';
-import { generateGalaxy, presetParams, toSiTianEntities, GEN_VERSION } from '../galaxy/generator';
+import { generateGalaxy, presetParams, toSiTianEntities, GEN_VERSION, GEN_SHAPE_CHOICES, shapeChoiceKey } from '../galaxy/generator';
 import {
   layoutDomains, layoutGalaxies, factionBorders, galaxyFrame,
   sparsifyHyperlanes, hyperlaneColor, hyperlaneStroke,
@@ -228,7 +235,27 @@ const PRESETS = [
   { key: 'A', name: '群星', hint: '120 星 · 4 域' },
   { key: 'B', name: '小型', hint: '30 星 · 1 域' },
   { key: 'C', name: '稠密', hint: '300 星 · 8 域' },
+  { key: 'D', name: '千星', hint: '1000 星 · 12 域' },
 ];
+
+// 群星口径 10 种形态（椭圆 / 2·3·4·6 臂旋涡 / 环带 / 棒旋 / 星爆 / 车轮 / 轮辐）+ 司天自带盘状
+const SHAPE_CHOICES = GEN_SHAPE_CHOICES;
+const shapeChoice = computed(() => shapeChoiceKey(form.shape, form.arms));
+function onShapeChoice(e) {
+  const key = String((e && e.target && e.target.value) || '');
+  if (!key) return;
+  if (key === 'disc') { form.shape = 'disc'; return; }
+  const c = SHAPE_CHOICES.find((x) => x.key === key);
+  if (!c) return;
+  form.shape = c.shape;
+  if (c.arms) form.arms = c.arms;
+}
+
+// 航道密度（G4 · 群星 0.5×–2.75×–Full）：滑杆 0.5~2.75 + “满载 Full” 勾选
+const densityValue = computed(() => (form.edgeDensity === 'full' ? 2.75 : (Number(form.edgeDensity) || 1)));
+const densityLabel = computed(() => (form.edgeDensity === 'full' ? 'Full' : (Number(form.edgeDensity) || 1) + '×'));
+function onDensityInput(e) { form.edgeDensity = Number(e && e.target && e.target.value); }
+function onDensityFull(e) { form.edgeDensity = e && e.target && e.target.checked ? 'full' : 1; }
 
 // 表单初始：世界节点上有 genParams（上次生成落库的）就回显它，没有才用预设 A。
 // 命名两项（namingStyle / namePrefix）也是 genParams 的一部分。
@@ -251,7 +278,8 @@ const activePreset = computed(() => {
     const q = presetParams(p.key);
     if (q.nodeCount === form.nodeCount && q.clusterCount === form.clusterCount
       && q.shape === form.shape && q.edgeRule === form.edgeRule
-      && q.edgeDegreeCap === form.edgeDegreeCap) return p.key;
+      && q.edgeDegreeCap === form.edgeDegreeCap
+      && (q.edgeDensity ?? 1) === (form.edgeDensity ?? 1)) return p.key;
   }
   return '';
 });
@@ -295,6 +323,7 @@ function buildParams() {
     arms: form.arms,
     edgeRule: form.edgeRule,
     edgeDegreeCap: form.edgeDegreeCap,
+    edgeDensity: form.edgeDensity,
     clusterSpread: form.clusterSpread,
     minDistance: form.minDistance,
     margin: form.margin,
@@ -428,7 +457,7 @@ function applyCandidate() {
   applyBusy.value = true;
   try {
     const gp = props.world && props.world.genParams;
-    const prevPreset = gp && ['A', 'B', 'C'].includes(gp.preset) ? gp.preset : 'A';
+    const prevPreset = gp && ['A', 'B', 'C', 'D'].includes(gp.preset) ? gp.preset : 'A';
     const r = store.generateWorldGalaxy({
       worldId: props.world && props.world.id,
       preset: activePreset.value || prevPreset,
@@ -809,6 +838,10 @@ onUnmounted(() => {
 select.gw-input { padding: 0 4px; }
 .gw-input:hover { border-color: var(--ui-primary); }
 .gw-input:focus { border-color: var(--ui-primary); }
+.gw-range { flex: 1; min-width: 0; accent-color: var(--ui-primary); }
+.gw-density-val { flex: 0 0 auto; min-width: 40px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ui-foreground); }
+.gw-check { display: flex; align-items: center; gap: 6px; min-height: 22px; font-size: 12px; color: var(--ui-muted-foreground); cursor: pointer; }
+.gw-check input { accent-color: var(--ui-primary); }
 .gw-hint {
   margin: 2px 0 0;
   font-size: 12px;

@@ -1704,7 +1704,7 @@ export const useGeodataStore = defineStore('geodata', () => {
   }
   // 随世界节点落库的生成参数（工坊重开回显 / 重生成默认同参）：只收这些纯量字段。
   const GEN_PARAM_KEYS = ['seed', 'nodeCount', 'clusterCount', 'shape', 'arms', 'clusterSpread',
-    'minDistance', 'margin', 'edgeRule', 'edgeDegreeCap', 'namingStyle', 'namePrefix', 'genVersion'];
+    'minDistance', 'margin', 'edgeRule', 'edgeDegreeCap', 'edgeDensity', 'namingStyle', 'namePrefix', 'genVersion'];
 
   /**
    * 生成世界星图（正式写口 · 2026-12-27）：星图工坊的参数 → 一片星域 / 恒星系 / 主恒星 / 行星 / 航道。
@@ -1736,8 +1736,8 @@ export const useGeodataStore = defineStore('geodata', () => {
     }
     const worldNode = nodes.value.find(n => n.id === worldId) || null;
     const prevGen = worldNode && worldNode.genParams && typeof worldNode.genParams === 'object' ? worldNode.genParams : null;
-    const prevPreset = prevGen && ['A', 'B', 'C'].includes(prevGen.preset) ? prevGen.preset : null;
-    const preset = ['A', 'B', 'C'].includes(opts.preset) ? opts.preset : (prevPreset || 'A');
+    const prevPreset = prevGen && ['A', 'B', 'C', 'D'].includes(prevGen.preset) ? prevGen.preset : null;
+    const preset = ['A', 'B', 'C', 'D'].includes(opts.preset) ? opts.preset : (prevPreset || 'A');
     const params = { ...genPresetParams(preset), ...(opts.params || {}) };
     delete params.preset;
     let gen;

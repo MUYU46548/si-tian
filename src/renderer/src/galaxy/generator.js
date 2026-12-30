@@ -30,12 +30,42 @@ import { TRANSLIT_NAMES } from './translitLexicon.js';
  * 生成器版本（2026-12-29 · G1）：写进 genParams.genVersion，防日后升级导致“同 seed 同参”重生成出不同图。
  *   1 = 2026-12-27 首版（3 形态 disc/spiral/ring · 自建音译音节池）
  *   2 = 2026-12-29 G1（形态 6 种 + OFMP 音译词库，见 translitLexicon.js；`genVersion` 进 genParams）
+ *   3 = 2026-12-30 G4（形态 8 基础 / 群星 10 种口径 + 航道密度 edgeDensity；旧参数同 seed 仍同图）
  * 改了几何 / 命名算法就 +1；旧世界回显 genParams 时能看出当年是哪个版本。
  */
-export const GEN_VERSION = 2;
+export const GEN_VERSION = 3;
 
-/** 银河形态（2026-12-29 起 6 种；`arms` 只对 spiral / starburst 有意义） */
-export const GEN_SHAPES = ['disc', 'spiral', 'ring', 'elliptical', 'barred', 'starburst'];
+/** 银河形态（2026-12-29 G1 起 6 种；2026-12-30 G4 加 wheel / spokes → 8 种基础形态；`arms` 只对 spiral 有意义） */
+export const GEN_SHAPES = ['disc', 'spiral', 'ring', 'elliptical', 'barred', 'starburst', 'wheel', 'spokes'];
+
+/**
+ * 群星口径的 10 种银河形态（G4）：椭圆 / 2·3·4·6 臂旋涡 / 环 / 棒旋 / 星爆 / 车轮 / 轮辐。
+ * 旋涡按臂数算 4 种（`shape: 'spiral'` + `arms: 2/3/4/6`）——工坊下拉直接列这 10 项；
+ * `disc`（盘状）是司天自带形态，不进这 10 项（下拉里另列一项）。
+ */
+export const GEN_SHAPE_CHOICES = [
+  { key: 'elliptical', shape: 'elliptical', arms: 0, label: '椭圆' },
+  { key: 'spiral2', shape: 'spiral', arms: 2, label: '2 臂旋涡' },
+  { key: 'spiral3', shape: 'spiral', arms: 3, label: '3 臂旋涡' },
+  { key: 'spiral4', shape: 'spiral', arms: 4, label: '4 臂旋涡' },
+  { key: 'spiral6', shape: 'spiral', arms: 6, label: '6 臂旋涡' },
+  { key: 'ring', shape: 'ring', arms: 0, label: '环带' },
+  { key: 'barred', shape: 'barred', arms: 0, label: '棒旋' },
+  { key: 'starburst', shape: 'starburst', arms: 0, label: '星爆' },
+  { key: 'wheel', shape: 'wheel', arms: 0, label: '车轮' },
+  { key: 'spokes', shape: 'spokes', arms: 0, label: '轮辐' },
+];
+
+/** (shape, arms) → 上面 10 项里的 key；不在 10 项里（disc / 1·5 臂旋涡）返回 ''（工坊显示“自定义”） */
+export function shapeChoiceKey(shape, arms) {
+  const s = shape || 'disc';
+  if (s === 'spiral') {
+    const hit = GEN_SHAPE_CHOICES.find((c) => c.shape === 'spiral' && c.arms === Number(arms));
+    return hit ? hit.key : '';
+  }
+  const hit = GEN_SHAPE_CHOICES.find((c) => c.key === s);
+  return hit ? hit.key : '';
+}
 
 /** mulberry32：32 位种子 → [0,1) 均匀分布 */
 export function mulberry32(seed) {
@@ -84,12 +114,31 @@ export const INTERIOR_RHO = 0.7;
 /** 形态模板的根候选上限（根铺在腹地内圈，保证势力质心不越判据线） */
 export const ROOT_RHO_MAX = 0.45;
 
-/** 三组预设（与原型同参数；A=群星观感默认档） */
+/**
+ * 四组预设（与原型同参数；A=群星观感默认档；D=千星档，参数同 `probe_galaxy_scale.mjs` 的 1000 星档）。
+ * `edgeDensity`（G4 航道密度）：1 = 按 edgeDegreeCap 原样；0.5×–2.75× 按倍率缩放度上限；'full' = 满载。
+ */
 export function presetParams(group = 'A') {
-  const base = { clusterSpread: 150, minDistance: 30, margin: 80, shape: 'spiral', arms: 3 };
+  const base = { clusterSpread: 150, minDistance: 30, margin: 80, shape: 'spiral', arms: 3, edgeDensity: 1 };
   if (group === 'B') return { ...base, seed: 20261024, nodeCount: 30, clusterCount: 1, edgeRule: 'knn', edgeDegreeCap: 3 };
   if (group === 'C') return { ...base, seed: 20261024, nodeCount: 300, clusterCount: 8, edgeRule: 'degree', edgeDegreeCap: 8 };
+  if (group === 'D') return { ...base, seed: 20261024, nodeCount: 1000, clusterCount: 12, edgeRule: 'knn', edgeDegreeCap: 6, minDistance: 10, clusterSpread: 80 };
   return { ...base, seed: 20261024, nodeCount: 120, clusterCount: 4, edgeRule: 'knn', edgeDegreeCap: 5 };
+}
+
+/**
+ * 航道密度的**唯一**换算口（G4 · 群星 0.5×–2.75×–Full）：把度上限按倍率缩放。
+ *   · 缺省 / 1×：原样（同 seed 同参数与旧版逐字节一致）；
+ *   · 0.5–2.75：round(edgeDegreeCap × 倍率)，夹在 1~32；
+ *   · 'full'：上限拉到 32（所有候选里按长度贪心，满载）。
+ */
+export function effectiveDegreeCap(p) {
+  const base = Math.max(1, Math.floor(p.edgeDegreeCap));
+  const d = p.edgeDensity;
+  if (d === 'full' || d === 'Full' || d === 'FULL') return 32;
+  const x = Number(d);
+  if (!Number.isFinite(x) || x <= 0) return base;
+  return Math.min(32, Math.max(1, Math.round(base * x)));
 }
 
 /** 参数校验（原型 validateParams 的同口径，只改报错前缀） */
@@ -103,6 +152,8 @@ export function validateParams(p) {
     [p.minDistance > 0, 'minDistance 必须 > 0'],
     [p.edgeRule === 'knn' || p.edgeRule === 'degree', 'edgeRule 必须是 knn 或 degree'],
     [Number.isInteger(p.edgeDegreeCap) && p.edgeDegreeCap >= 1 && p.edgeDegreeCap <= 32, 'edgeDegreeCap 必须是 1~32 的整数'],
+    [p.edgeDensity == null || p.edgeDensity === 'full' || (typeof p.edgeDensity === 'number' && Number.isFinite(p.edgeDensity) && p.edgeDensity >= 0.5 && p.edgeDensity <= 2.75),
+      'edgeDensity 必须是 0.5~2.75 的倍率或 full'],
     [p.margin >= 0 && p.margin * 2 < GEN_WORLD.width && p.margin * 2 < GEN_WORLD.height, 'margin 过大，生成区域为空'],
     [GEN_SHAPES.includes(shape), `shape 必须是 ${GEN_SHAPES.join(' / ')}`],
     [p.namingStyle == null || NAMING_STYLES.includes(p.namingStyle), 'namingStyle 必须是 cn / translit / prefix'],
@@ -270,7 +321,8 @@ export function articulationNodeIds(ids, pairs) {
 /** 建航道：knn/Gabriel 候选 → 按长度贪心（守度上限）→ 2 跳补环（禁交叉）→ 分量桥接 */
 export function buildLanes(input, params, rng) {
   const nodes = input.map((n) => ({ ...n, deg: 0 }));
-  const cap = Math.max(1, Math.floor(params.edgeDegreeCap));
+  const capBase = Math.max(1, Math.floor(params.edgeDegreeCap));
+  const cap = Math.max(1, Math.floor(effectiveDegreeCap(params)));
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const accepted = new Set();
   const pairs = [];
@@ -289,11 +341,25 @@ export function buildLanes(input, params, rng) {
   };
 
   let candidates;
+  const dens = params.edgeDensity;
+  const isFull = dens === 'full' || dens === 'Full' || dens === 'FULL';
+  const mult = isFull ? 32 / capBase : (Number(dens) > 0 ? Number(dens) : 1);
+  const kBase = Math.min(capBase, Math.max(2, Math.round(capBase / 2) - 1));
   if (params.edgeRule === 'knn') {
-    const k = Math.min(cap, Math.max(2, Math.round(cap / 2) - 1));
+    // 航道密度（G4）：k 与度上限一起按倍率缩放；缺省/1× 时与旧版逐字节同一条公式（同 seed 同图）
+    const k = isFull ? Math.min(cap, 32) : Math.max(1, Math.min(cap, Math.round(kBase * mult)));
     candidates = candidatesKnn(nodes, k);
   } else {
     candidates = candidatesGabriel(nodes);
+    if (mult > 1) {
+      // 密度 > 1：Gabriel 平面图封顶（平均度 ~4.5），补 kNN 候选 → 度上限（cap）才真正起作用
+      const k2 = isFull ? Math.min(cap, 32) : Math.min(cap, Math.max(2, Math.round(kBase * mult)));
+      const seen = new Set(candidates.map(([a, b]) => pairKey(a, b)));
+      for (const c of candidatesKnn(nodes, k2)) {
+        const key = pairKey(c[0], c[1]);
+        if (!seen.has(key)) { seen.add(key); candidates.push(c); }
+      }
+    }
   }
   candidates.sort((p, q) => p[2] - q[2]);
   for (const [a, b] of candidates) addPair(a, b);
@@ -674,7 +740,7 @@ function attemptGenerate(p) {
     }
   }
   const rawNodes = pts.map((pt) => ({ id: pt.id, x: Math.round(pt.x * 100) / 100, y: Math.round(pt.y * 100) / 100 }));
-  const lanes = buildLanes(rawNodes, { edgeRule: p.edgeRule, edgeDegreeCap: p.edgeDegreeCap }, rng);
+  const lanes = buildLanes(rawNodes, { edgeRule: p.edgeRule, edgeDegreeCap: p.edgeDegreeCap, edgeDensity: p.edgeDensity }, rng);
 
   const degree = new Map(rawNodes.map((n) => [n.id, 0]));
   for (const [a, b] of lanes.pairs) {
@@ -782,8 +848,9 @@ export function generateGalaxy(pIn) {
       continue;
     }
     const m = computeMetrics({ nodes: content.nodes, edges: content.edges, minDistance: p.minDistance });
-    if (m.nodeCount === p.nodeCount && m.overlapPairs === 0 && m.maxDegree <= p.edgeDegreeCap) {
-      const wantConnected = p.edgeDegreeCap >= 3 && p.nodeCount >= 12;
+    const capEff = effectiveDegreeCap(p);
+    if (m.nodeCount === p.nodeCount && m.overlapPairs === 0 && m.maxDegree <= capEff) {
+      const wantConnected = capEff >= 3 && p.nodeCount >= 12;
       if (!wantConnected || m.components === 1) {
         return { ...content, metrics: m, report: { seedOffset: offset, reasons } };
       }
@@ -791,7 +858,7 @@ export function generateGalaxy(pIn) {
       continue;
     }
     if (m.overlapPairs > 0) reasons.push(`种子偏移 ${offset}: 重叠对 ${m.overlapPairs}`);
-    if (m.maxDegree > p.edgeDegreeCap) reasons.push(`种子偏移 ${offset}: 最大度 ${m.maxDegree} > 上限`);
+    if (m.maxDegree > capEff) reasons.push(`种子偏移 ${offset}: 最大度 ${m.maxDegree} > 上限 ${capEff}`);
   }
   throw new Error(`参数无解：三次种子偏移均未达标。原因：${reasons.join('；') || '未知'}`);
 }

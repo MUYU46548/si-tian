@@ -26,6 +26,12 @@
             title="星图工坊：按参数生成一张星图底稿，看预览与指标（不改项目）"
             @click="openWorkshopPage"
           ><Icon name="sparkles" :size="14" /> 星图工坊</Button>
+          <label class="hdr-theme" title="星图专题：按什么上色（只改显示，不改数据）">
+            <span class="hdr-theme-label">专题</span>
+            <select class="hdr-theme-select" data-testid="galaxy-theme-select" v-model="galaxyTheme">
+              <option v-for="t in GALAXY_THEMES" :key="t.key" :value="t.key">{{ t.label }}</option>
+            </select>
+          </label>
           <div class="hdr-filter">
             <Button
               variant="ghost"
@@ -335,7 +341,7 @@ import {
 import { paintGalaxySky, skySeedFor } from '../galaxy/sky';
 import { paintDomainBorders, domainLabelBox, DOMAIN_LABEL_MAX_LOD } from '../galaxy/domainPaint';
 import { distanceToLoop } from '../galaxy/territory';
-import { paintStar, starTypeBySystemMap } from '../galaxy/starArt';
+import { paintStar, starTypeBySystemMap, starTintForStar } from '../galaxy/starArt';
 import { paintStarIcons } from '../galaxy/starIcons';
 import { rotatePoints, mirrorPoints, relaxPoints } from '../utils/galaxyBatchOps';
 import { FLEET_KINDS } from '../store/geodataModules/spaceEditing';
@@ -550,6 +556,16 @@ let hoveredHyperlane = null;
 let targetNode = null;
 const nextHyperlaneType = ref('local');
 const filterPanelOpen = ref(false);
+// ===== 星图专题模式（G4 · 2026-12-30）=====
+// 按什么上色：默认（势力色）/ 恒星类型（光谱）/ 航道度 / 星域规模。
+// 只覆盖星点的归属色（光晕底衬 + 归属细环），不改数据、不改导出、默认 '' 时与旧图逐像素一致。
+const GALAXY_THEMES = [
+  { key: '', label: '默认（势力色）' },
+  { key: 'spectral', label: '恒星类型' },
+  { key: 'degree', label: '航道度' },
+  { key: 'domain', label: '星域规模' },
+];
+const galaxyTheme = ref('');
 // ===== 星图体检（2026-12-29 · 其他建议卡 ③）=====
 // 把星图工坊 8 格指标的口径用到**已建成的星图**上，再点名 孤立星 / 无主星域 / 重叠。
 // 纯计算在 utils/galaxyCheckup.js（单测 scripts/tests/unit/test_galaxy_checkup.js）。
@@ -1217,6 +1233,31 @@ function drawGalaxyNodes(ctx, lod) {
     return k.color;
   };
 
+  // 星图专题（G4）：按专题算一颗星点的“归属色”（空串 = 默认势力色）
+  const theme = galaxyTheme.value;
+  const domainSize = new Map();
+  if (theme === 'domain') {
+    for (const g of galaxyNodes.value) domainSize.set(g.parentId, (domainSize.get(g.parentId) || 0) + 1);
+  }
+  const sizeVals = theme === 'domain' ? [...domainSize.values()] : [];
+  const sizeMin = sizeVals.length ? Math.min(...sizeVals) : 0;
+  const sizeMax = sizeVals.length ? Math.max(...sizeVals) : 1;
+  const themeColorOf = (galaxy) => {
+    if (theme === 'spectral') {
+      return starTintForStar({ id: galaxy.id, starType: starTypeBySystem.get(galaxy.id) || '' });
+    }
+    if (theme === 'degree') {
+      const d = degreeOf.get(galaxy.id) || 0;
+      const t = Math.max(0, Math.min(1, d / 8));
+      return `hsl(${Math.round(210 - 190 * t)}, 85%, 62%)`;
+    }
+    if (theme === 'domain') {
+      const n = domainSize.get(galaxy.parentId) || 0;
+      const t = sizeMax > sizeMin ? (n - sizeMin) / (sizeMax - sizeMin) : 0;
+      return `hsl(${Math.round(210 - 190 * t)}, 85%, 62%)`;
+    }
+    return '';
+  };
   nodes.forEach(galaxy => {
     const isSource = editMode.value && dragSourceNode && dragSourceNode.id === galaxy.id;
     const isTarget = editMode.value && targetNode && targetNode.id === galaxy.id;
@@ -1232,7 +1273,7 @@ function drawGalaxyNodes(ctx, lod) {
       x: galaxy.x,
       y: galaxy.y,
       name: galaxy.displayName || galaxy.name,
-      factionColor: galaxy.factionColor || getFactionColor(galaxy.faction),
+      factionColor: themeColorOf(galaxy) || galaxy.factionColor || getFactionColor(galaxy.faction),
       degree: degreeOf.get(galaxy.id) || 0,
       matched,
       current: isCurrent,
@@ -2443,6 +2484,9 @@ defineExpose({ canvas, renderer });
   color: var(--ui-success);
 }
 .hdr-filter { position: relative; }
+.hdr-theme { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ui-muted-foreground); }
+.hdr-theme-select { height: 24px; padding: 0 4px; font-size: 12px; font-family: inherit; color: var(--ui-foreground); background: var(--ui-field); border: 1px solid var(--ui-input); border-radius: var(--radius-sm); }
+.hdr-theme-select:focus-visible { outline: 2px solid var(--ui-ring); outline-offset: 1px; }
 .hdr-checkup { position: relative; }
 
 /* ===== 星图体检面板（2026-12-29 · 其他建议卡 ③）===== */

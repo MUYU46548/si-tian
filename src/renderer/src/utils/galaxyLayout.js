@@ -205,6 +205,9 @@ function _rng(seed) {
  *   elliptical = 椭圆星系（压扁 0.58 + 更向中心聚）
  *   barred     = 棒旋（中心横棒 ~3 成 + 两条从棒端甩出的对数螺线臂）
  *   starburst  = 星爆（5 道放射尖刺：臂向半径随 |cos| 收窄）
+ * 2026-12-30（G4 形态 6 → 10 · 群星口径）新增：
+ *   wheel  = 车轮（中心核 + 外环 + 4 条辐条）
+ *   spokes = 轮辐（5 条从中心直出的辐条，没有外环）
  * 默认分支保持原位（disc）—— 老形态的采样序列/随机消耗一个字节都没动（同 seed 同图）。
  */
 export function sampleDomainShape(shape, rx, ry, rnd, arms = 3) {
@@ -243,6 +246,29 @@ export function sampleDomainShape(shape, rx, ry, rnd, arms = 3) {
     const spike = Math.abs(Math.cos((ang0 * lobes) / 2 + 0.4));
     const rr = Math.pow(u, 1.05) * (0.55 + 0.45 * Math.pow(spike, 0.8));
     return { x: Math.cos(ang0) * rr * rx, y: Math.sin(ang0) * rr * ry };
+  }
+  if (shape === 'wheel') {
+    // 车轮（G4）：中心核（22%）+ 外环带（30%）+ 4 条辐条（48%）
+    if (u < 0.22) {
+      const rr = Math.pow(u / 0.22, 0.9) * 0.28;
+      return { x: Math.cos(ang0) * rr * rx, y: Math.sin(ang0) * rr * ry };
+    }
+    if (u < 0.52) {
+      const rr = 0.70 + 0.30 * ((u - 0.22) / 0.30);
+      return { x: Math.cos(ang0) * rr * rx, y: Math.sin(ang0) * rr * ry };
+    }
+    const arm = Math.floor(rnd() * 4);
+    const t = (u - 0.52) / 0.48;
+    const rr = 0.28 + 0.46 * t;
+    const ang = (arm * Math.PI) / 2 + (rnd() - 0.5) * 0.08;
+    return { x: Math.cos(ang) * rr * rx, y: Math.sin(ang) * rr * ry };
+  }
+  if (shape === 'spokes') {
+    // 轮辐（G4）：5 条从中心直出的辐条（没有外环；半径随 u 线性铺满）
+    const arm = Math.floor(rnd() * 5);
+    const rr = Math.pow(u, 0.95);
+    const ang = (arm * Math.PI * 2) / 5 + (rnd() - 0.5) * 0.10;
+    return { x: Math.cos(ang) * rr * rx, y: Math.sin(ang) * rr * ry };
   }
   const rr = Math.pow(u, 1.4);
   return { x: Math.cos(ang0) * rr * rx, y: Math.sin(ang0) * rr * ry };

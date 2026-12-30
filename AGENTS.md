@@ -62,7 +62,7 @@
 “全量全绿几万回都没用，该烂还是烂……浪费的大量时间和钱甚至能占总消耗的 30% 以上”）。
 
 - 全量跑法：`python scripts/tests/run_tests.py [test_47 …]`，必须用系统 Python（Hermes 自带 venv 缺
-  `websocket-client`）；它会先跑 `scripts/tests/unit/*.js`（**262 个**），失败计 1 个失败用例
+  `websocket-client`）；它会先跑 `scripts/tests/unit/*.js`（**263 个**），失败计 1 个失败用例
   - 数据源默认是仓库内合成 fixture（用户改自己的世界观数据不会让用例变红）；对真实库跑加 `--real-data`
   - **退出码 3 = 环境没起来**（`store.nodes` 恒 0 / 页面被关掉 / 基线项目打不开），整轮中止并印横幅，
     不是产品结论；`--retry-env 1` 让它自己重建浏览器重来一次
@@ -178,7 +178,7 @@
 | 锚点 | 期望值 | 核对方式 |
 |---|---|---|
 | 测试用例数 | 189 | `ls scripts/tests/cases/test_*.py \| wc -l` |
-| Node 单测文件数 | 262 | `ls scripts/tests/unit/*.js \| wc -l` |
+| Node 单测文件数 | 263 | `ls scripts/tests/unit/*.js \| wc -l` |
 | store 模块数 | 9 | `ls src/renderer/src/store/geodataModules/` |
 | App.vue 异步面板 | 27 | `grep -c defineAsyncComponent src/renderer/src/App.vue` |
 | IPC handle 数 | 51 | `grep -c "ipcMain.handle" src/main/index.js` |

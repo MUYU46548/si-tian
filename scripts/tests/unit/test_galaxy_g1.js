@@ -38,8 +38,8 @@ async function main() {
   const { TRANSLIT_NAMES } = lex;
 
   check('g1 六种形态都能生成（120 星 · 硬指标不掉）+ 分布真的不同', () => {
-    assert(Array.isArray(GEN_SHAPES) && GEN_SHAPES.length === 6, 'GEN_SHAPES 应 6 种，实测 ' + (GEN_SHAPES && GEN_SHAPES.length));
-    for (const need of ['disc', 'spiral', 'ring', 'elliptical', 'barred', 'starburst']) {
+    assert(Array.isArray(GEN_SHAPES) && GEN_SHAPES.length === 8, 'GEN_SHAPES 应 8 种（G4 起），实测 ' + (GEN_SHAPES && GEN_SHAPES.length));
+    for (const need of ['disc', 'spiral', 'ring', 'elliptical', 'barred', 'starburst', 'wheel', 'spokes']) {
       assert(GEN_SHAPES.includes(need), '缺形态 ' + need);
     }
     const spread = (g) => {
@@ -62,7 +62,7 @@ async function main() {
       assert(JSON.stringify(g.params.shape || shape) === JSON.stringify(shape), shape + ' 没回显到 params');
       geos[shape] = JSON.stringify(g.nodes.map((n) => [Math.round(n.x * 10), Math.round(n.y * 10)]));
     }
-    assert(new Set(Object.values(geos)).size === 6, '六种形态有两两相同的坐标分布（没真换形态）');
+    assert(new Set(Object.values(geos)).size === 8, '八种形态有两两相同的坐标分布（没真换形态）');
     const el = generateGalaxy({ ...presetParams('A'), shape: 'elliptical' });
     const di = generateGalaxy({ ...presetParams('A'), shape: 'disc' });
     assert(spread(el).ys < spread(di).ys * 0.78, '椭圆形态 y 方向应明显比盘状扁');
@@ -133,9 +133,10 @@ async function main() {
     for (const sel of ['gw-diff-summary', 'gw-zoom-in', 'gw-zoom-out', 'gw-zoom-reset', 'gw-zoom-pct']) {
       assert(w.includes(sel), '工坊缺 ' + sel);
     }
-    for (const shape of ['elliptical', 'barred', 'starburst']) {
-      assert(w.includes(`value="${shape}"`), '工坊形态下拉缺 ' + shape);
+    for (const key of ['elliptical', 'barred', 'starburst', 'wheel', 'spokes', 'spiral2', 'spiral6']) {
+      assert(w.includes(key) || w.includes('GEN_SHAPE_CHOICES'), '工坊形态下拉缺 ' + key);
     }
+    assert(w.includes('GEN_SHAPE_CHOICES'), '工坊形态下拉应来自 GEN_SHAPE_CHOICES（G4 群星口径 10 种）');
     return 'ok';
   });
 
