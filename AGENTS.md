@@ -69,6 +69,10 @@
   - 🔴 用例判定必须走 `lib/cdp.py` 的 `eval_json()`：`cdp.eval` 在 JS 抛异常时返回 `{'__err__':…}`，
     写成"没有 `fails` 字段就算通过"会**静默假绿**（真踩过，掩盖过生产缺陷）
 - 单个 Node 单测：`node scripts/tests/unit/<name>.js`
+- **验收夹具闸**：`node scripts/tests/tools/check_accept_fixture.mjs`（默认查 `build/accept-scene/scene-cells.sitian`：
+  A1 每个环 `preSmoothed` 全量 / A2 省环数对 baseline / A3 内容指纹 / A4 `genDefaults` 没漂 / A5 `scene-alpha20` 禁止）。
+  夹具重生成：`node scripts/tests/tools/make_cells_accept_scene.mjs`（省形参数取 `genDefaults.js` 单源；
+  **验收截图只许用过了闸的夹具**，旧夹具 `scene-alpha20` 禁止再当验收证据）。
 
 ### 真机演练（**都会开真实窗口 / 独占端口，别和 `run_tests.py` 并行**）
 
@@ -79,6 +83,7 @@
 |---|---|
 | `python scripts/tests/drill_scenario_pixels.py --tag <t> [--compare a b]` | 像素基线对拍。**只在验收/发版点重立**（见下「基线政策」）。**最近一次 = `v20261228a`**（`hash db5bb5c1` / `hashNoLabels 5947255d` / `riverHash cd38b1d4`；2026-12-28 发版点重立：UI 迁移落地后同机位重拍，主帧 1080×421 / 河层 1080×461，riverCount 1290）。作废：`v20261227a`（12-28，并行 UI 改布局失配）/ `v20261219a` / `v20261216a` / `v20261210a` / `v20261207d` / `v20261207c` / `v20261207a` / `v20261206f` 及更早。 |
 | `python scripts/tests/tools/shot_real_project.py --zoom N --focus center` | 真实项目截图（只读）。**日常观感验收的主力**：同机位拍改前/改后两串，自己 `read_image` 看 |
+| `python scripts/tests/tools/visual_regression_gate.py --check rd5758855` | **视觉回归闸**（2026-12-30 首立）：同项目（`测试地图-20261222.sitian` 只读副本）、同机位（fit + 2.5×），只比画布区域；对照 5758855（0.5.35 地图基线）基线，`changedPct > 0.05%` 或 `gt32Pct > 0.01%` → exit 1。立基线 `--save-baseline rd5758855`；改观感并读图确认后换新 tag，别原地覆盖。地图观感文件改动推送时凭据要带 `--visual rd5758855`（分支真身闸 P8 守） |
 | `python scripts/tests/tools/probe_scale_frames.py --project <f> --key <k>` | 规模帧时间（开图 / 暖帧 / 平移 / 放大），性能账唯一入口 |
 | `python scripts/tests/tools/probe_scale_frames.py --project <f> --key <k> --assert build/perf-baseline/v20261229a-<sample\|p3000>.json` | **性能闸**（2026-12-29 首立）：超基线 25%+2ms 或页面错误即退出码 1；改了渲染热路径 / 验收点必跑。基线 tag **v20261229a**（sample 360 省 / p3000 3000 省）；`--tolerance 0.25` 可调；重立只在验收/发版点。热路径改动推送时凭据要带 `--perf v20261229a`（分支真身闸 P7 守） |
 | `python scripts/tests/tools/probe_toolbar_row_styles.py [--compare]` | 动工具栏 CSS 前留底、改完对拍（84 个按钮 computedStyle） |
@@ -131,6 +136,8 @@
 - **不接入任何云端 AI**（硬承诺 2026-11-07）：`utils/disclaimer.js` 的 `LOCAL_ONLY_SUMMARY` 是唯一口径；条款变更须升 `DISCLAIMER_VERSION`（`test_disclaimer_copy.js` 守）。
 - **结构不许变成填表门槛**：字段全可选、留空能用；推断不出进「待人工」，不许弹窗逼填。
 - **按钮必须有名字、文案说人话**：纯图标按钮 = 0；可见文字里没有工程术语（`test_toolbar_ux*.js` 守）。
+- **验收截图只许用当前生成器产出的夹具**：`check_accept_fixture.mjs` 过闸才当证据；`scene-alpha20` 禁止（A1/A5 守）。
+- **改地图观感前先过视觉回归闸**：`visual_regression_gate.py --check rd5758855`（超阈值 exit 1）；推送凭据带 `--visual`（P8 守）。
 - **`ScenarioMap.vue` ≤5,762 行**（2026-12-08 瘦身后棘轮下调：6,120 → 5,762）；新东西进 `scenario/panels/` 或 `scenario/{layers,interaction}`；行组件样式必须 `:deep()`（`test_scenario_map_split.js` m1/m8、`test_scenario_map_slim.js` s1/s2 守）。
 - **改观感就得让人看得见**：收工回复里嵌「改前/改后」对照图 + 一句该看什么；只报 hash / 只列路径 = 没给证据。
 - **栅格只当缓存，不当内容**：决定“你看见什么颜色”的别用栅格（浮雕底 / 海深云状 / 湖面 / 立体阴影都要先问是否必要）；只许加速的（视口块 / 省色块位图 / 底图烘焙）保留。政治档已有 c13/c14 守门，其余档未立（见归档 §〇）。

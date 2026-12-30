@@ -220,6 +220,20 @@ async function main() {
     return '红得正确 / 有 perfTag 放行';
   });
 
+  check('t14 发布模式：改了地图观感文件但凭据没有 visualTag → 红 P8；有 visualTag → 绿', () => {
+    const s = clean();
+    s.publish = true;
+    s.branches = [{ name: 'main', sha: s.head.sha, isHead: true, isAncestorOfHead: true }];
+    s.visualChanged = ['src/renderer/src/scenario/interaction/strokeBaseOps.js'];
+    s.verified = { sha: s.head.sha, suite: '184/185', pixelTag: 'v20261207a', privacy: 0 };
+    const r = assessBranchTruth(s);
+    assert(!r.ok && r.fails.some((x) => x.code === 'P8'), `缺 P8：${JSON.stringify(r.fails)}`);
+    s.verified.visualTag = 'rd5758855';
+    const r2 = assessBranchTruth(s);
+    assert(r2.ok, `有 visualTag 应绿：${JSON.stringify(r2.fails)}`);
+    return '红得正确 / 有 visualTag 放行';
+  });
+
   // ---------- 汇总 ----------
   const failed = results.filter((r) => !r.ok);
   for (const r of results) console.log(`${r.ok ? '  ✓' : '  ✗'} ${r.name}${r.detail ? ' — ' + r.detail : ''}`);

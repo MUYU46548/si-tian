@@ -305,6 +305,22 @@ def main():
             log('放大：%s' % did)
             time.sleep(1.5)
 
+        def wait_draw_done(timeout=90.0, label=''):
+            """等分帧绘制结束再截图（2026-12-30）。
+
+            为什么：新验收夹具 `scene-cells.sitian`（6261 省 / 2.5M 格）首帧分帧绘制要 10s+；
+            不等就拍会拍到空白画布 + “正在绘制地图…”，把一张没画完的图当验收证据。
+            判据是产品真实的加载态节点 `[data-testid=scenario-firstframe-loading]` 消失。
+            """
+            t0 = time.time()
+            while time.time() - t0 < timeout:
+                busy, _ = ask(cdp, "!!document.querySelector('[data-testid=scenario-firstframe-loading]')")
+                if not busy:
+                    time.sleep(0.4)
+                    return
+                time.sleep(0.3)
+            log('⚠ 绘制等待超时（%ds）%s' % (int(timeout), (' · ' + label) if label else ''))
+
         # `--gen`：在页内对这张底图跑一次“生成地形”（**只在内存里**，mock 不落盘），
         # 用来验证“生成即出注记/河”这条链路在真实 415 省项目上真的成立，并看图。
         if gen:
@@ -595,6 +611,7 @@ def main():
             log('pre-eval 结果：%s' % pe)
             time.sleep(0.3)
 
+        wait_draw_done(90.0, 'fit')
         time.sleep(1.2)
         p1 = os.path.join(out, tag + '.png')
         log('整页截图 %d 字节 → %s' % (shot(cdp, p1), p1))
@@ -621,6 +638,7 @@ def main():
         # 放大到 --focus 指向的中心
         if zoom and zoom > 0:
             apply_zoom()
+            wait_draw_done(90.0, 'zoom')
             p2 = os.path.join(out, tag + '-zoom.png')
             log('放大截图 %d 字节 → %s' % (shot(cdp, p2), p2))
 

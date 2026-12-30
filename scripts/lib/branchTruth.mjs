@@ -29,6 +29,7 @@ export const BRANCH_WHITELIST = Object.freeze({
  * @param {boolean} s.dirty 有 tracked 改动
  * @param {boolean} [s.publish] 发布模式（要出门，判据更严）
  * @param {string[]} [s.hotChanged] 本次相对 origin/main 改过的“性能热路径”文件（只用于发布模式提醒）
+ * @param {string[]} [s.visualChanged] 本次相对 origin/main 改过的“地图观感”文件（2026-12-30：发布模式要求视觉回归基线 tag）
  * @param {{sha:string, suite:string, pixelTag:string, privacy:number, perfTag?:string, at:string}|null} [s.verified]
  * @param {Object} [s.whitelist]
  * @returns {{ok:boolean, fails:Array<{code:string,msg:string}>, warnings:string[],
@@ -44,6 +45,7 @@ export function assessBranchTruth(s, opts = {}) {
   const head = state.head || { sha: '', branch: null };
   const branches = Array.isArray(state.branches) ? state.branches : [];
   const originMain = state.originMain || { sha: '', exists: false };
+  const visualChanged = Array.isArray(state.visualChanged) ? state.visualChanged : [];
 
   // F1：HEAD 是不是 origin/main 的后代 —— 不是就说明本地另起了一条线（分叉）
   if (originMain.exists && !state.headDescendsFromOriginMain) {
@@ -120,6 +122,14 @@ export function assessBranchTruth(s, opts = {}) {
         fail('P7', `本次改了性能热路径（${shown}${state.hotChanged.length > 3 ? ' 等 ' + state.hotChanged.length + ' 个' : ''}）`
           + '但发布凭据里没有性能基线 tag —— 先跑性能闸（probe_scale_frames.py --assert build/perf-baseline/<tag>-*.json），'
           + '再 --record-verified --perf <基线 tag>');
+      }
+      // P8：改了地图观感就必须跑视觉回归闸（visual_regression_gate.py --check rd5758855）并留基线 tag。
+      //   2026-12-30 事故：没有“怎么算不比基线差”的可机检判据 → 一天三刀全回滚。
+      if (visualChanged.length && !String(v.visualTag || '').trim()) {
+        const shown = visualChanged.slice(0, 3).join(' / ');
+        fail('P8', `本次改了地图观感文件（${shown}${visualChanged.length > 3 ? ' 等 ' + visualChanged.length + ' 个' : ''}）`
+          + '但发布凭据里没有视觉回归基线 tag —— 先跑 visual_regression_gate.py --check rd5758855'
+          + '（改观感并读图确认后另立新 tag），再 --record-verified --visual <基线 tag>');
       }
     }
   }

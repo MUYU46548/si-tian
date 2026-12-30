@@ -10,7 +10,13 @@
  * 口径：
  *   · **大图**：48000×30000 世界，spacing=24 → 2000×1250=250 万格；5228 省，每省约 478 格
  *     （旧场景 900×560 只有约 44 格/省，这是“轮廓钝”的根；spacing 40 时仍有 4px 台阶）。
- *   · 平滑：省界/海岸 Chaikin 5 次 + RDP（1.5 世界单位）简化，10% 档海岸不再有直角台阶，文件 147MB。
+ *   · 平滑与**产品生成器同一口径**（2026-12-30）：默认取 `genDefaults.js` 的 `borderSmooth`（2）。
+ *     旧脚本自己写死 smooth=5 —— 验证过的几何根本不是产品画出来的那一份。
+ *     ⚠ 噪声 `borderNoise` 仍默认 0（产品默认 0.16）：这张图 2.5M 格，加噪声后环点
+ *     8.0M（陆 7.8M）→ JSON.stringify 直接 `Invalid string length`（>512MB 字符串上限），
+ *     传不进产品也不能加载。要加噪声用 `--noise 0.16` 并自己控图幅尺寸/省数。
+ *     RDP 仍默认 1.5：这是**只为控体积**的链级简化（产品不简化；2.5M 格图不简化会 >512MB 写不出）。
+ *   · 落库的每个环必须带 `preSmoothed: true`（验收夹具校验器 A1 守）。
  *   · **大小分化**：8 个大国吃掉约 40% 陆地，其余 292 个小势力；大小比约 20× 以上。
  *   · 颜色：对势力邻接图做 DSATUR，28 色，保证同色不相邻。
  *   · 不写产品源码；只落 `build/accept-scene/scene-cells.sitian` 与 baseline。
@@ -24,6 +30,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { canonicalSceneSha256, sceneRingStats } from '../../lib/acceptFixture.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const SRC = path.join(ROOT, 'src', 'renderer', 'src', 'utils');
@@ -38,14 +45,14 @@ const SPACING = Number(arg('spacing', 24)) || 24;
 const PROVINCES = Number(arg('provinces', 5228)) || 5228;
 const POLITIES = Number(arg('polities', 300)) || 300;
 const SEED = Number(arg('seed', 7)) || 7;
-const SMOOTH = Number(arg('smooth', 5)) || 5;   // 省界/海岸 Chaikin 次数
-// 平滑后按世界单位简化（控体积，10% 档 0.15px）；`--rdp 0` = 不简化（与产品生成一致，画质验收用）
-const RDP_EPS = (() => {
-  const v = arg('rdp', '');
-  if (v === '') return 1.5;
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.max(0, n) : 1.5;
-})();
+// 2026-12-30：三个省形参数都从产品单源 genDefaults 取（main 里 imp 之后才赋值）。
+// 显式命令行 `--smooth` / `--noise` / `--rdp` 仍可覆盖（对照实验用），默认不再自己写死。
+const SMOOTH_ARG = arg('smooth', '');
+const NOISE_ARG = arg('noise', '');   // 乘数（× spacing），对应 genDefaults.borderNoise
+const RDP_ARG = arg('rdp', '');
+let SMOOTH = 0;      // 省界/海岸 Chaikin 次数（genDefaults.borderSmooth）
+let NOISE_AMP = 0;   // 省界噪声振幅 = spacing × genDefaults.borderNoise
+let RDP_EPS = 1.5;   // 链级 RDP：控件体积（产品不 RDP；0 = 不简化，画质对照用）
 const LAND = Number(arg('land', 0.46)) || 0.46;
 const UNOWNED_SHARE = Math.max(0, Number(arg('unowned-share', 0.08)) || 0); // 0 = 不要无主区
 // 2026-12-19 返工（S1=B）：EU4 式海区 = 完整大多边形（近海/内海/远海只是属性）。
@@ -140,6 +147,11 @@ async function main() {
   const { provinceAdjacency, growPolities, polityAdjacency } = await imp('provinceGen/polities.js');
   const { buildScenarioPayload } = await imp('provinceGen/scenario.js');
   const { generateNames } = await imp('provinceGen/names.js');
+  const { CELLS_GEN_DEFAULTS } = await imp('provinceGen/genDefaults.js');
+  SMOOTH = Number(SMOOTH_ARG !== '' ? SMOOTH_ARG : CELLS_GEN_DEFAULTS.borderSmooth);
+  NOISE_AMP = Number(NOISE_ARG !== '' ? NOISE_ARG : 0) * SPACING;
+  RDP_EPS = Number(RDP_ARG !== '' ? RDP_ARG : 1.5);
+  console.log(`[0/6] 省形参数（产品单源 genDefaults）：smooth=${SMOOTH} noiseAmp=${NOISE_AMP.toFixed(2)} rdp=${RDP_EPS}`);
 
   const t0 = Date.now();
   console.log(`[1/6] cells ${W}×${H} spacing=${SPACING}（${Math.round(W / SPACING)}×${Math.round(H / SPACING)} 格）`);
@@ -164,9 +176,9 @@ async function main() {
   // 2026-12-19：RDP 改到**链级**（borders.js#simplifyChain，一条共边链只简化一次）——
   // 旧写法逐环 simplifyRing 会把相邻两省共边简化成两串不同的点，buildEdgeIndex 认不出共边
   // → 海区线/省界断掉（1600×1000 场景实测 205 处悬空端）。链级简化两侧拿同一份点。
-  const borders = buildProvinceBorders(cells, provinces.labels, { smoothIters: SMOOTH, rdpEps: RDP_EPS });
+  const borders = buildProvinceBorders(cells, provinces.labels, { smoothIters: SMOOTH, noiseAmp: NOISE_AMP, rdpEps: RDP_EPS });
   const rings = buildProvinceRings(cells, provinces.labels, borders);
-  const coastRings = buildCoastRings(cells, provinces.labels, { smoothIters: SMOOTH, rdpEps: RDP_EPS });
+  const coastRings = buildCoastRings(cells, provinces.labels, { smoothIters: SMOOTH, noiseAmp: NOISE_AMP, rdpEps: RDP_EPS });
   const sea = growSeaZones(cells, terrain, {
     zoneArea: SEA_AREA,
     provinceCount: provinces.count,
@@ -174,6 +186,7 @@ async function main() {
   });
   const seaGeo = buildSeaZoneGeometry(cells, sea, {
     smoothIters: SMOOTH,
+    noiseAmp: NOISE_AMP,
     rdpEps: RDP_EPS,
     innerRdpEps: SPACING * SEA_STRAIGHT,
   });
@@ -365,7 +378,17 @@ async function main() {
     sc.markers = [];
   }
   fs.mkdirSync(OUT_DIR, { recursive: true });
+  let totalPts = 0, landPts = 0, seaPts = 0, landRings = 0, seaRings = 0;
+  for (const p of payload.terrain) {
+    for (const r of [p, ...(p.extraRings || [])]) {
+      const n = ((r && r.points) || []).length;
+      totalPts += n;
+      if (p.kind === 'sea') { seaPts += n; seaRings++; } else { landPts += n; landRings++; }
+    }
+  }
+  console.log(`[6/6] 落库前点账：${payload.terrain.length} 省 / 环点 ${totalPts}（陆 ${landPts} @ ${landRings} 环 / 海 ${seaPts} @ ${seaRings} 环；smooth=${SMOOTH} noiseAmp=${NOISE_AMP.toFixed(2)} rdp=${RDP_EPS}）`);
   fs.writeFileSync(OUT, JSON.stringify(sample));
+  const baseName = path.basename(OUT).replace(/\.sitian$/i, '');
   const baseline = {
     scene: 'accept_cells',
     seed: SEED,
@@ -377,6 +400,9 @@ async function main() {
       requested: PROVINCES,
       grew: provinces.count,
       cellsPerProvince: +(cells.count / Math.max(1, provinces.count)).toFixed(1),
+      // 2026-12-30：环总数与 preSmoothed 覆盖（验收夹具校验器 A1/A2 读这里）
+      rings: sceneRingStats(sample).rings,
+      preSmoothed: sceneRingStats(sample).preSmoothed,
     },
     seaZones: {
       total: payload.terrain.filter((p) => p.kind === 'sea').length,
@@ -384,6 +410,18 @@ async function main() {
       inland: sea.stats.inlandZones,
       open: sea.stats.openZones,
       zoneArea: SEA_AREA,
+    },
+    // 2026-12-30：省形口径（与产品 genDefaults 比对，A4 守）+ 内容指纹（A3 守）
+    genParams: {
+      borderSmooth: SMOOTH,
+      borderNoise: SPACING > 0 ? +(NOISE_AMP / SPACING).toFixed(4) : 0,
+      rdpEps: RDP_EPS,
+      spacing: SPACING,
+      seaBorderStraight: SEA_STRAIGHT,
+      seaZoneArea: SEA_AREA,
+      // 有意偏离产品默认：2.5M 格 + 噪声 → 环点 8.0M → JSON 超 V8 字符串上限（>512MB）
+      genDefaultsBorderNoise: CELLS_GEN_DEFAULTS.borderNoise,
+      borderNoiseOverridden: NOISE_AMP === 0 && NOISE_ARG === '',
     },
     mapScope: {
       mode: MAP_SCOPE ? 'global' : 'local',
@@ -394,10 +432,11 @@ async function main() {
     polities: { total: payload.polities.length, requested: POLITIES, big: bigSeeds.length, bigSizes, smallMedian: smallSizes[Math.floor(smallSizes.length / 2)] || 0 },
     colors: { used: col.colors, sameColorAdjacent: sameColorAdj },
     unowned: { target: targetUnowned, actual: unownedInTerrain, polities: unownedOwners.size, centroid: unownedCentroid },
+    contentSha256: canonicalSceneSha256(sample),   // A3 守：同 seed 同生成器必须一致
     bytes: fs.statSync(OUT).size,
     ms: Date.now() - t0,
   };
-  fs.writeFileSync(path.join(OUT_DIR, 'scene-cells-baseline.json'), JSON.stringify(baseline, null, 2));
+  fs.writeFileSync(path.join(OUT_DIR, baseName + '-baseline.json'), JSON.stringify(baseline, null, 2));
   console.log(`[6/6] 写出 ${OUT}（${(baseline.bytes / 1e6).toFixed(1)} MB / ${baseline.ms}ms）`);
   console.log(JSON.stringify(baseline));
   fs.rmSync(TMP, { recursive: true, force: true });

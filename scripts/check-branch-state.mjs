@@ -9,6 +9,8 @@
  *                                                          # 记发布凭据（sha = 当前 HEAD）
  *   node scripts/check-branch-state.mjs --record-verified --suite "..." --pixel v20261207c --perf v20261229a
  *                                                          # 改了性能热路径时必须带 --perf（性能基线 tag）
+ *   node scripts/check-branch-state.mjs --record-verified --suite "..." --pixel v20261207c --visual rd5758855
+ *                                                          # 改了地图观感时必须带 --visual（视觉回归基线 tag）
  *
  * 退出码：0 = 通过；1 = 有阻塞项（会打印每一条的编号与原文）。
  *
@@ -26,6 +28,8 @@ const VERIFIED = path.join(ROOT, 'build', 'release', 'verified.json');
 
 // 性能热路径（改了就得跑性能闸：probe_scale_frames.py --assert ...）。依据 1217/1218/1222 的性能定位。
 const HOT_PATH_RE = /^src\/renderer\/src\/(?:components\/(?:ScenarioMap|ScenarioTimeline|ScenarioPicker)\.vue|scenario\/|store\/geodataModules\/(?:scenarioEditing|mapDataEditing)\.js|store\/projectStore\.js|utils\/scenarioThumb\.js|composables\/useCanvasRenderer\.js)/;
+// 地图观感文件（改了就得跑视觉回归闸：visual_regression_gate.py --check rd5758855）。2026-12-30 事故后续。
+const MAP_LOOK_RE = /^src\/renderer\/src\/(?:scenario\/|components\/(?:ScenarioMap|PlanetMap|AreaMap)\.vue|utils\/(?:polityLabels|scenarioLabels|labelOrient|provinceShape|vertexSharing|borderChainToCoast|canvasIcon|heightmapRaster|landmassRelief)\.js|utils\/provinceGen\/|composables\/useScenarioExport\.js)/;
 
 const argv = process.argv.slice(2);
 const has = (f) => argv.includes('--' + f);
@@ -77,6 +81,7 @@ function collect() {
   const dirty = git(['status', '--porcelain', '--untracked-files=no']) !== '';
   const changed = git(['diff', '--name-only', 'origin/main..HEAD']).split('\n').map((s) => s.trim()).filter(Boolean);
   const hotChanged = changed.filter((f) => HOT_PATH_RE.test(f));
+  const visualChanged = changed.filter((f) => MAP_LOOK_RE.test(f));
   return {
     head: { sha: headSha, branch: branchName === 'HEAD' ? null : branchName },
     branches,
@@ -84,6 +89,7 @@ function collect() {
     headDescendsFromOriginMain: descends,
     dirty,
     hotChanged,
+    visualChanged,
     publish: has('publish'),
     verified: readVerified(),
   };
@@ -97,6 +103,7 @@ if (has('record-verified')) {
     pixelTag: val('pixel', '(未填)'),
     privacy: Number(val('privacy', '0')),
     perfTag: val('perf', ''),
+    visualTag: val('visual', ''),
     at: new Date().toISOString(),
   };
   fs.mkdirSync(path.dirname(VERIFIED), { recursive: true });

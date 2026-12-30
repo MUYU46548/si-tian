@@ -237,8 +237,8 @@ async function main() {
       'seaZones.buildSeaZoneGeometry 没把 rdpEps 传给 buildProvinceBorders');
     const tool = rd('scripts/tests/tools/make_cells_accept_scene.mjs');
     assert(!/simplifyRing\(/.test(tool) && !/function rdp\(/.test(tool), '验收夹具还在用逐环 simplifyRing/rdp（共边会被拆断）');
-    assert(/buildProvinceBorders\(cells, provinces\.labels, \{ smoothIters: SMOOTH, rdpEps: RDP_EPS \}\)/.test(tool), '夹具没把 rdpEps 传给 buildProvinceBorders');
-    assert(/buildCoastRings\(cells, provinces\.labels, \{ smoothIters: SMOOTH, rdpEps: RDP_EPS \}\)/.test(tool), '夹具没把 rdpEps 传给 buildCoastRings');
+    assert(/buildProvinceBorders\(cells, provinces\.labels, \{[^}]*rdpEps: RDP_EPS[^}]*\}\)/.test(tool), '夹具没把 rdpEps 传给 buildProvinceBorders');
+    assert(/buildCoastRings\(cells, provinces\.labels, \{[^}]*rdpEps: RDP_EPS[^}]*\}\)/.test(tool), '夹具没把 rdpEps 传给 buildCoastRings');
     assert(/buildSeaZoneGeometry\(cells, sea, \{/.test(tool) && /innerRdpEps: SPACING \* SEA_STRAIGHT/.test(tool),
       '夹具没把 rdpEps/innerRdpEps 传给 buildSeaZoneGeometry');
     return 'borders×4 / seaZones / 夹具×3（无逐环 RDP）';
