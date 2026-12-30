@@ -45,7 +45,7 @@
 - `use ∈ { market 商市, res 居住, civic 官署/寺观/园地, craft 仓储作坊, garden 园圃菜地 }` —— 决定街区内用地占比与建筑形态。
 
 ### blocks[]（路网围合面 = 街区）
-`{ id, poly, center, area, tone(0..3), dens(0.18~1), cover, use, style?, districtId, estate?, estatePlan?, palace?, vacant?, grow? }`
+`{ id, poly, center, area, tone(0..3), dens(0.18~1), cover, use, style?, districtId, estate?, estatePlan?, palace?, vacant?, grow?, yardPoly?, trees?, well? }`
 - `poly`：路网围合的不规则多边形（边 = 道路中心线），街区之间不重叠。
 - `cover ∈ { built, park, orchard, green }`；`palace:true` 时 `cover` 仍为 `built`（渲染器先判 `palace`）。
 - `estate:true` + `estatePlan { yardFill, yard, roofs[], trees[[x,y,r]] }`：整块大院（官署/寺观/大宅/仓场），无 parcels。
@@ -60,6 +60,12 @@
   `city_parity` 门禁 roadOnRoof / waterOnRoof / waterOnRoadUnbridged 仍为 0/0/0。
 - `vacant:true`：人口生长下还没到入住人口（整块空园地，无 parcels / 无 estatePlan）。
 - `grow:'partial'`：部分建成（沿街连片推进的前沿）。
+- **2026-12-30 院落绿化（观感）**：`style:'court'` 的围院街区多 `yardPoly`（内院矩形，文档米；渲染时裁在街区里铺浅绿院地 `#dfe8d0`）；
+  `trees:[[x,y,r],...]`（文档米，r 为树冠半径）——围院院内 1~3 棵（约 1/4 的院只留草地不种树），排屋缺口 hole 约一半补 ≤2 棵；
+  `well:[x,y,r]`（约一半的围院一口井台）。这些点生成时都用已落屋顶盒（多留 0.35px）、路廊、水面、墙线、街区边界逐个避让，
+  不压屋顶/不压路/不落水；都是 block 级字段，拖街区时随 `translateObjectInPlace` 一起平移。
+  地标院落（衙署/文庙）与宫城 `plan` 在 ops 末尾补了院树（`tree` op）与衙署前庭甬道（`rect` op），plan 词汇不变；
+  院落树 `lmTree` 改走 `drawTreeDisc`（与街区树同一套冠形/阴影）。
 
 ### parcels[]（宗地 = 屋基矩形）
 `{ id, blockId, poly, tone(0..2), court?, courtGreen?, birth }`

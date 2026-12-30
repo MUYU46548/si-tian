@@ -1497,7 +1497,11 @@ function landmarkPlan(kind, w, d) {
     roof(0, 16.8, 23, 8, 'mid');
     roof(-17, 22.6, 14, 5.4, 'light');
     roof(17, 22.6, 14, 5.4, 'light');
-    for (const [u, v, r] of [[-23, -9.5, 2.2], [23, -9.5, 2.2], [-21, 15.5, 2.0], [21, 15.5, 2.0], [-35, 20, 1.9], [35, 20, 1.9]]) tree(u, v, r);
+    // 2026-12-30 观感：前庭铺十字甬道 + 两侧院树（衙署院落不再只有几棵角树、一大片空地）
+    rect(0, -17, 26, 1.5, '#e6dcc4', null);
+    for (const [u, v, r] of [[-23, -9.5, 2.2], [23, -9.5, 2.2], [-21, 15.5, 2.0], [21, 15.5, 2.0], [-35, 20, 1.9], [35, 20, 1.9],
+      [-14, -20.5, 1.9], [14, -20.5, 1.9], [-13, -10.5, 1.8], [13, -10.5, 1.8], [-19, -15, 1.7], [19, -15, 1.7],
+      [-27.5, 22.5, 1.7], [27.5, 22.5, 1.7]]) tree(u, v, r);
     return ops;
   }
   if (kind === 'temple') {
@@ -1514,7 +1518,10 @@ function landmarkPlan(kind, w, d) {
     roof(0, 9, 30, 14.5, 'main');
     roof(0, 9, 17, 8, 'dark');
     roof(0, 22.6, 19, 7, 'mid');
-    for (const [u, v, r] of [[-20, -11.5, 2.1], [20, -11.5, 2.1], [-21, 20.5, 2.0], [21, 20.5, 2.0], [-12, 20, 1.8], [12, 20, 1.8]]) tree(u, v, r);
+    // 2026-12-30 观感：泮池两侧与后院补树（文庙院落层次）
+    for (const [u, v, r] of [[-20, -11.5, 2.1], [20, -11.5, 2.1], [-21, 20.5, 2.0], [21, 20.5, 2.0], [-12, 20, 1.8], [12, 20, 1.8],
+      [-11, -24, 1.7], [11, -24, 1.7], [-25, -19, 1.7], [25, -19, 1.7], [-23.5, 14, 1.7], [23.5, 14, 1.7],
+      [-22, 22.5, 1.7], [22, 22.5, 1.7]]) tree(u, v, r);
     return ops;
   }
   if (kind === 'market') {
@@ -2286,6 +2293,9 @@ function buildPalaceAxisPx(cells, landmarks, wall) {
     if (i === 0) ell(0, vc, 3.2, 3.2, '#e9dfc4', '#b8a889', 0.7);
     else if (i === main) { tree(-14, vc, 2.1); tree(14, vc, 2.1); }
     else if (i === N - 1) ell(0, vc, 10, 6, '#cfe3ea', '#9ec4d6', 0.9);
+    // 2026-12-30 观感：宫城每进宫院两侧各补一棵院树；后苑水池两侧与池前补树（院落不再空荡）
+    if (hw + 9.2 < w / 2) { tree(-(hw + 7), vc + depth * 0.10, 2.0); tree(hw + 7, vc + depth * 0.10, 2.0); }
+    if (i === N - 1) { tree(-14.5, vc - 4.4, 1.7); tree(14.5, vc - 4.4, 1.7); tree(-14, vc + 1.6, 1.8); tree(14, vc + 1.6, 1.8); }
   }
   if (w >= 64) {
     for (const sd of [-1, 1]) {
@@ -3406,6 +3416,9 @@ export function generateProtoCity(input = {}) {
     const holeS = smallBlk ? 0 : P.hole * (bStyle === 'dense' ? 0.55 : bStyle === 'sparse' ? 1.25 : 1);
     const Puv = (u, v) => [u * o.ux + v * o.nx, u * o.uy + v * o.ny];
     const polyUV = face.poly.map((p) => [p[0] * o.ux + p[1] * o.uy, p[0] * o.nx + p[1] * o.ny]);
+    // 2026-12-30 观感：围院内院存一条院地多边形（渲染铺浅绿院地 + 树干/井台落在里面；外圈仍是屋）
+    if (yard) blk.yardPoly = [Puv(yard.u0, yard.v0), Puv(yard.u1, yard.v0), Puv(yard.u1, yard.v1), Puv(yard.u0, yard.v1)].map(TP);
+    const holes = [];
     let seq = 0, rowIdx = 0;
     const pStart = parcels.length, rStart = roofAudit.length;
     // 街区边界就是道路中心线：行/列都按“这段边界实际路廊半宽 + 1px 外扩余量”让开（巷 1.83 / 主街 3.8 / 主干 5.35），
@@ -3452,7 +3465,7 @@ export function generateProtoCity(input = {}) {
           u += lotW + gapS;
           if (yard && cu > yard.u0 && cu < yard.u1 && v > yard.v0 && v < yard.v1) continue;   // 围院内芯留院
           const hg = ihash(Math.round(cu * 3) + fi * 11, Math.round(v * 3) + 5, 1187);
-          if (hg < holeS * 1.5) { u += lwB * (0.6 + hg * 3.2); continue; }   // 院内空地/菜畦/巷口缺口
+          if (hg < holeS * 1.5) { holes.push([cu, v]); u += lwB * (0.6 + hg * 3.2); continue; }   // 院内空地/菜畦/巷口缺口（记位置，稍后可能补一棵树）
           const h1 = ihash(Math.round(cu * 2) + fi * 13, Math.round(v * 2), 1181);
           if (h1 > fillS) continue;
           const h2 = ihash(Math.round(cu * 2) + fi * 17, Math.round(v * 3), 1183);
@@ -3508,6 +3521,65 @@ export function generateProtoCity(input = {}) {
       const builtN = parcels.length - pStart;
       if (builtN === 0) blk.vacant = true;           // 一户都还没入住 → 空园地
       else if (builtN < lotsN) blk.grow = 'partial';  // 部分建成（沿街连片推进的前沿）
+    }
+    // 2026-12-30 观感：“院里有树、有空地”——围院内院铺草地后放 1~3 棵树（约一半的院再加一口井），
+    // 排屋留空（hole/gap）处偶发补 1~2 棵树；都要求不压屋顶盒 / 不压路廊 / 不落水 / 在街区内。
+    {
+      const trees = [];
+      const freeSpot = (x, y, r) => {
+        if (!pointInPoly(face.poly, x, y)) return false;
+        if (faceGeo.wet && isWetPx(x, y)) return false;
+        if (faceGeo.wall && !clearOfWall([[x - 0.01, y - 0.01], [x + 0.01, y - 0.01], [x + 0.01, y + 0.01], [x - 0.01, y + 0.01]])) return false;
+        // 多留 0.35px：屋顶盒按 gap=1.0 内缩、实际屋顶 gap 0.7~0.9，别让树冠擦到屋角
+        const x0 = x - r - 0.35, x1 = x + r + 0.35, y0 = y - r - 0.35, y1 = y + r + 0.35;
+        for (let i = 0; i < roofBoxesPx.length; i++) {
+          const bx = roofBoxesPx[i];
+          if (x1 >= bx[0] && x0 <= bx[2] && y1 >= bx[1] && y0 <= bx[3]) return false;
+        }
+        if (corridorOverlap([[x - 0.8, y - 0.8], [x + 0.8, y - 0.8], [x + 0.8, y + 0.8], [x - 0.8, y + 0.8]], corridorPx) > 0.02) return false;
+        return true;
+      };
+      const addTree = (x, y, r) => {
+        if (!freeSpot(x, y, r)) return false;
+        if (trees.some((t) => Math.hypot(t[0] - x, t[1] - y) < 3.4)) return false;
+        trees.push([x, y, r]);
+        return true;
+      };
+      let well = null;
+      if (yard) {
+        const yw = yard.u1 - yard.u0, yh = yard.v1 - yard.v0;
+        const yArea = yw * yh;
+        const cu = (yard.u0 + yard.u1) / 2, cv = (yard.v0 + yard.v1) / 2;
+        if (yArea > 24 && ihash(Math.round(cx * 3) + 1, Math.round(cy * 3) + 4, 1177) < 0.50) {
+          const jx = (ihash(Math.round(cx * 3) + 5, Math.round(cy * 3) + 2, 1175) - 0.5) * Math.max(0, yw * 0.34);
+          const jy = (ihash(Math.round(cx * 3) + 2, Math.round(cy * 3) + 9, 1176) - 0.5) * Math.max(0, yh * 0.34);
+          const wp = Puv(cu + jx, cv + jy);
+          if (freeSpot(wp[0], wp[1], 1.4)) well = [wp[0], wp[1], 1.25];
+        }
+        // 每院 1~3 棵（不再每个院都排满 4 棵）；约 1/4 的院只留草地不种树 → 不呈“一院必一树”的阵列感
+        const vacantYard = ihash(Math.round(cx * 3) + 6, Math.round(cy * 3) + 8, 1178) < 0.24;
+        const n = vacantYard ? 0 : Math.max(1, Math.min(3, Math.round(yArea / 110)));
+        for (let k = 0; k < n * 3 && trees.length < n; k++) {
+          const fx = ihash(Math.round(cx * 3) + k * 31 + 1, Math.round(cy * 3) + k * 17 + 3, 1196);
+          const fy = ihash(Math.round(cx * 3) + k * 13 + 2, Math.round(cy * 3) + k * 29 + 7, 1197);
+          const uu = cu + (fx - 0.5) * Math.max(0, yw - 3.2);
+          const vv = cv + (fy - 0.5) * Math.max(0, yh - 3.2);
+          const p = Puv(uu, vv);
+          const rr = 1.25 + 0.55 * ihash(Math.round(cx * 3) + k * 7, Math.round(cy * 3) + k * 3, 1198);
+          if (well && Math.hypot(p[0] - well[0], p[1] - well[1]) < 2.8) continue;
+          addTree(p[0], p[1], rr);
+        }
+      }
+      let hAdded = 0;
+      for (let k = 0; k < holes.length && hAdded < 2; k++) {
+        const hroll = ihash(Math.round(holes[k][0] * 5) + 3, Math.round(holes[k][1] * 7) + 1, 1200);
+        if (hroll > 0.55) continue;   // 缺口约一半补树，其余留空地
+        const p = Puv(holes[k][0], holes[k][1]);
+        const rr = 1.25 + 0.5 * ihash(Math.round(holes[k][0] * 3), Math.round(holes[k][1] * 3), 1199);
+        if (addTree(p[0], p[1], rr)) hAdded++;
+      }
+      if (trees.length) blk.trees = trees.map(([x, y, r]) => { const q = T([x, y]); return [q[0], q[1], r * S]; });
+      if (well) { const q = T([well[0], well[1]]); blk.well = [q[0], q[1], well[2] * S]; }
     }
   });
 

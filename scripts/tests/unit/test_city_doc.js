@@ -100,6 +100,43 @@ async function main() {
     return `roads=${st.roads} blocks=${st.blocks} parcels=${st.parcels} fields=${st.fields} gates=${doc.layers.walls[0].gates.length} towers=${doc.layers.walls[0].towers.length}`;
   });
 
+  check('院落绿化：围院有院地/院树/井台，树点都在街区内且不压任何宗地', () => {
+    const doc = D.generateCityDoc(baseInput);
+    const L = doc.layers;
+    const courts = L.blocks.filter((b) => b.style === 'court' && Array.isArray(b.yardPoly));
+    assert(courts.length >= 5, 'court 街区应带 yardPoly，实际 ' + courts.length);
+    const withTrees = L.blocks.filter((b) => Array.isArray(b.trees) && b.trees.length);
+    assert(withTrees.length >= 10, '应有街区带院树，实际 ' + withTrees.length);
+    const pip = (poly, x, y) => {
+      let c = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+        if (((yi > y) !== (yj > y)) && (x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)) c = !c;
+      }
+      return c;
+    };
+    const parcelsBy = new Map();
+    for (const p of L.parcels) {
+      if (!parcelsBy.has(p.blockId)) parcelsBy.set(p.blockId, []);
+      parcelsBy.get(p.blockId).push(p);
+    }
+    let nTrees = 0, nWells = 0;
+    for (const b of L.blocks) {
+      for (const t of b.trees || []) {
+        nTrees++;
+        assert(pip(b.poly, t[0], t[1]), `树 ${t} 应在街区 ${b.id} 内`);
+        for (const p of parcelsBy.get(b.id) || []) assert(!pip(p.poly, t[0], t[1]), `树 ${t} 落进了宗地 ${p.id}`);
+      }
+      if (b.well) {
+        nWells++;
+        assert(pip(b.poly, b.well[0], b.well[1]), '井台应在街区内');
+      }
+    }
+    assert(nTrees >= 20, '树应成规模，实际 ' + nTrees);
+    assert(nWells >= 1, '应有井台');
+    return `courts=${courts.length} 树=${nTrees} 井=${nWells}`;
+  });
+
   check('生成文档：同输入逐字节一致、不同种子不同', () => {
     const a = json(D.generateCityDoc(baseInput));
     const b = json(D.generateCityDoc(baseInput));

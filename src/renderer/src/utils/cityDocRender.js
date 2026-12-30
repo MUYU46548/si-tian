@@ -206,12 +206,9 @@ function lmRoof(ctx, u, v, w, h, tone, ridge, S, palSet) {
     ctx.stroke();
   }
 }
-function lmTree(ctx, u, v, r) {
-  ctx.beginPath(); ctx.arc(u + 0.7, v + 0.8, r, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(80,70,40,0.18)'; ctx.fill();
-  ctx.beginPath(); ctx.arc(u, v, r, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(142,174,110,0.94)'; ctx.fill();
-  ctx.strokeStyle = 'rgba(104,136,82,0.8)'; ctx.lineWidth = Math.max(1e-5, r * 0.22); ctx.stroke();
+/** 地标/宫城院落里的树：与街区树共用 drawTreeDisc（2026-12-30，冠形/阴影统一） */
+function lmTree(ctx, u, v, r, S) {
+  drawTreeDisc(ctx, u, v, r, S || 1, true);
 }
 
 /**
@@ -244,7 +241,7 @@ function runLandmarkPlan(ctx, plan, S, roofPal) {
   for (const op of plan) {
     if (op.t === 'rect') lmRect(ctx, op.u, op.v, op.w, op.h, op.fill || null, op.stroke || null, op.lw);
     else if (op.t === 'roof') lmRoof(ctx, op.u, op.v, op.w, op.h, op.tone, op.ridge !== false, S, roofPal);
-    else if (op.t === 'tree') lmTree(ctx, op.u, op.v, op.r);
+    else if (op.t === 'tree') lmTree(ctx, op.u, op.v, op.r, S);
     else if (op.t === 'plaza') {
       const hw = op.w / 2, hd = op.h / 2, ch = Math.min(op.ch || 0, hw * 0.5, hd * 0.5);
       const poly = [[-hw + ch, -hd], [hw - ch, -hd], [hw, -hd + ch], [hw, hd - ch], [hw - ch, hd], [-hw + ch, hd], [-hw, hd - ch], [-hw, -hd + ch]];
@@ -873,6 +870,15 @@ function drawBlocksAndRoofs(ctx, doc, S, seed, origin, opts = {}) {
     }
     const tone = Number.isFinite(b.tone) ? b.tone : 0;
     fillPoly(ctx, b.poly, P.block[tone % 4]);
+    // 2026-12-30 观感：围院内院铺浅绿院地（裁在街区内）——屋顶之间不再是纯灰底
+    if (Array.isArray(b.yardPoly) && b.yardPoly.length >= 3) {
+      ctx.save();
+      pathPoly(ctx, b.poly, true);
+      if (typeof ctx.clip === 'function') ctx.clip();
+      fillPoly(ctx, b.yardPoly, '#dfe8d0');
+      strokePoly(ctx, b.yardPoly, 'rgba(176,192,158,0.5)', 0.55 * S, true);
+      ctx.restore();
+    }
     // 大院街区（原型 drawEstate：院墙内大屋 + 院地 + 树）
     if (b.estate && b.estatePlan) {
       const ep = b.estatePlan;
@@ -895,24 +901,33 @@ function drawBlocksAndRoofs(ctx, doc, S, seed, origin, opts = {}) {
       ctx.restore();
       continue;
     }
-    if (vis.parcels === false) continue;
-    const dens = Number.isFinite(b.dens) ? b.dens : 0.6;
-    const gap = (dens > 0.62 ? 0.7 : dens > 0.32 ? 0.8 : 0.9) * S;
-    for (const p of byBlock.get(b.id) || []) {
-      if (p.flat || (modern && p.floors)) { drawModernBuilding(ctx, p, S); continue; }
-      const roof0 = lotRoofRect(p.poly, gap);
-      if (!roof0) continue;
-      const roof = clipRoofOfRoads(roof0, corridor, 8 * S * S);
-      if (!roof || roof.length < 3) continue;
-      let cx = 0, cy = 0;
-      for (const q of p.poly) { cx += q[0] / p.poly.length; cy += q[1] / p.poly.length; }
-      const toneP = Number.isFinite(p.tone) ? p.tone : (Math.round(cx * 2 + cy * 3) & 1);
-      const isCourt = p.court && (p.courtGreen !== undefined ? p.courtGreen : false);
-      // 2026-12-29 观感：屋顶加极淡投影 + 四坡屋脊线 —— 全景时屋顶从“浅灰小方块”读成成排房屋
-      if (!isCourt) fillPoly(ctx, roof.map((q) => [q[0] + 0.5 * S, q[1] - 0.65 * S]), 'rgba(96,86,68,0.13)');
-      fillPoly(ctx, roof, isCourt ? P.roofCourt : P.roof[((toneP % 3) + 3) % 3]);
-      strokePoly(ctx, roof, P.roofEdge, 0.6 * S, true);
-      if (roof.length === 4) drawRoofRidges(ctx, roof, S);
+    if (vis.parcels !== false) {
+      const dens = Number.isFinite(b.dens) ? b.dens : 0.6;
+      const gap = (dens > 0.62 ? 0.7 : dens > 0.32 ? 0.8 : 0.9) * S;
+      for (const p of byBlock.get(b.id) || []) {
+        if (p.flat || (modern && p.floors)) { drawModernBuilding(ctx, p, S); continue; }
+        const roof0 = lotRoofRect(p.poly, gap);
+        if (!roof0) continue;
+        const roof = clipRoofOfRoads(roof0, corridor, 8 * S * S);
+        if (!roof || roof.length < 3) continue;
+        let cx = 0, cy = 0;
+        for (const q of p.poly) { cx += q[0] / p.poly.length; cy += q[1] / p.poly.length; }
+        const toneP = Number.isFinite(p.tone) ? p.tone : (Math.round(cx * 2 + cy * 3) & 1);
+        const isCourt = p.court && (p.courtGreen !== undefined ? p.courtGreen : false);
+        // 2026-12-29 观感：屋顶加极淡投影 + 四坡屋脊线 —— 全景时屋顶从“浅灰小方块”读成成排房屋
+        if (!isCourt) fillPoly(ctx, roof.map((q) => [q[0] + 0.5 * S, q[1] - 0.65 * S]), 'rgba(96,86,68,0.13)');
+        fillPoly(ctx, roof, isCourt ? P.roofCourt : P.roof[((toneP % 3) + 3) % 3]);
+        strokePoly(ctx, roof, P.roofEdge, 0.6 * S, true);
+        if (roof.length === 4) drawRoofRidges(ctx, roof, S);
+      }
+    }
+    // 2026-12-30 观感：院里的树 / 井台（生成时已避开屋顶盒、路廊与水面）
+    if (Array.isArray(b.trees)) for (const t of b.trees) if (Array.isArray(t) && t.length >= 3) drawTreeDisc(ctx, t[0], t[1], t[2], S, false);
+    if (Array.isArray(b.well) && b.well.length >= 3) {
+      const [wx, wy, wr] = b.well;
+      ctx.beginPath(); ctx.arc(wx, wy, wr * 1.55, 0, Math.PI * 2); ctx.fillStyle = '#d8d0ba'; ctx.fill();
+      ctx.strokeStyle = 'rgba(150,140,116,0.72)'; ctx.lineWidth = Math.max(1e-5, 0.45 * S); ctx.stroke();
+      ctx.beginPath(); ctx.arc(wx, wy, wr * 0.86, 0, Math.PI * 2); ctx.fillStyle = '#a6c5d0'; ctx.fill();
     }
   }
   // 墙根绿带（贴墙碎单元：裁在墙内 + 树点；原型 drawBlocks belt 段）

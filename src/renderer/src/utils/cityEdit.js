@@ -428,6 +428,9 @@ export function translateObjectInPlace(doc, kind, id, dx, dy) {
       for (const r of obj.estatePlan.roofs || []) translatePts(r, dx, dy);
       for (const t of obj.estatePlan.trees || []) { t[0] += dx; t[1] += dy; }
     }
+    if (Array.isArray(obj.yardPoly)) translatePts(obj.yardPoly, dx, dy);
+    if (Array.isArray(obj.trees)) translatePts(obj.trees, dx, dy);
+    if (Array.isArray(obj.well)) translatePts(obj.well, dx, dy);
     // 随街区一起挪宗地
     for (const p of L.parcels || []) if (p && p.blockId === obj.id) translatePts(p.poly, dx, dy);
     return true;
