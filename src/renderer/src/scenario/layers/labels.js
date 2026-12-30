@@ -583,6 +583,9 @@ function findPolityPlacement(p, rings, scale, measure, view, fsMin, taken, skipB
   const fs0 = Number(p.style && p.style.fontSize) || 12;
   const camX = Number(view && view.cameraX) || 0;
   const camY = Number(view && view.cameraY) || 0;
+  const viewW = Number(view && view.w) || 0;
+  const viewH = Number(view && view.h) || 0;
+  const uis = Array.isArray(view && view.uiOccluders) ? view.uiOccluders : [];
   const sr = [];
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const r of rings || []) {
@@ -604,8 +607,8 @@ function findPolityPlacement(p, rings, scale, measure, view, fsMin, taken, skipB
   const bw = Math.max(1, maxX - minX), bh = Math.max(1, maxY - minY);
   const areaPx = bw * bh;
   // 网格步长：小/中形状 1px（能放下的边界往往只有几像素宽），很大的领土才放粗
-  let step = areaPx <= 5000 ? 1 : (areaPx <= 20000 ? 2 : 3);
-  while ((Math.ceil(bw / step) + 1) * (Math.ceil(bh / step) + 1) > 14000) step *= 2;
+  let step = areaPx <= 4000 ? 1 : (areaPx <= 16000 ? 2 : 3);
+  while ((Math.ceil(bw / step) + 1) * (Math.ceil(bh / step) + 1) > 12000) step *= 2;
   const gx0 = minX, gy0 = minY;
   const NX = Math.min(140, Math.max(2, Math.ceil(bw / step) + 1));
   const NY = Math.min(140, Math.max(2, Math.ceil(bh / step) + 1));
@@ -644,11 +647,21 @@ function findPolityPlacement(p, rings, scale, measure, view, fsMin, taken, skipB
       if (c.area > bestA) { bestA = c.area; cenX = c.cx; cenY = c.cy; }
     }
   }
+  const inOccluder = (x, y) => {
+    for (let k = 0; k < uis.length; k++) {
+      const u = uis[k];
+      if (x >= u.x0 && x <= u.x1 && y >= u.y0 && y <= u.y1) return true;
+    }
+    return false;
+  };
   const nodes = [];
   for (let j = 0; j < NY; j++) {
     for (let i = 0; i < NX; i++) {
       if (!dil[j * NX + i]) continue;
       const x = gx0 + i * step, y = gy0 + j * step;
+      // 2026-12-30：整块落在 UI 面板底下的节点先跳过（真被遮住的领土在可见口径下不算“放得下”）
+      if (viewW > 0 && (x < 0 || y < 0 || x > viewW || y > viewH)) continue;
+      if (uis.length && inOccluder(x, y)) continue;
       nodes.push({ x, y, d2: (x - cenX) * (x - cenX) + (y - cenY) * (y - cenY) });
     }
   }
@@ -662,9 +675,9 @@ function findPolityPlacement(p, rings, scale, measure, view, fsMin, taken, skipB
   const sizes = [];
   for (let fs = fs0; fs >= fsMin; fs = Math.floor(fs * 0.9)) sizes.push(fs);
   if (!sizes.includes(fsMin)) sizes.push(fsMin);
-  // EU4 允许的朝向：±45° 内（5° 一档；先 0 再左右交替），竖排只 0°
-  const angles = [0];
-  for (let d = 5; d <= 45; d += 5) { angles.push(d, -d); }
+  // EU4 允许的朝向：±45° 内（5° 一档；先 0 与 15°/30°/45°，再补 5°/10°/20°…），竖排只 0°
+  const angles = [0, 30, -30, 15, -15, 45, -45];
+  for (const d of [5, 10, 20, 25, 35, 40]) { angles.push(d, -d); }
   const variants = [];
   if (!skipBase) {
     variants.push({
@@ -687,9 +700,11 @@ function findPolityPlacement(p, rings, scale, measure, view, fsMin, taken, skipB
     seen.add(key);
     uniq.push(v);
   }
-  for (const fs of sizes) {
-    const style = { ...p.style, fontSize: fs };
-    for (const v of uniq) {
+  // 2026-12-30：排法在外层、字号在内层（先保主排法/两行；找到即返回），避免“每种字号都把
+  //   全部 39 种排法扫一遍”的 5s 级耗时（面板遮挡后 30 个候选都会走到这里）。
+  for (const v of uniq) {
+    for (const fs of sizes) {
+      const style = { ...p.style, fontSize: fs };
       const cand = { ...p, lines: v.lines, rotate: v.rotate, style };
       const m = measure(text, cand) || {};
       const mw = Number(m.w) || 0, mh = Number(m.h) || 0;
@@ -713,6 +728,10 @@ function findPolityPlacement(p, rings, scale, measure, view, fsMin, taken, skipB
         if (!labelBoxInsideTerritory(q, measure, rings, s)) continue;
         const box = drawnLabelBox(view, q, s, measure);
         if (!box) continue;
+        // 2026-12-30（用户：不能排到面板底下去 / 也不能被画布边切掉）：整块落点盒在画布内、
+        //   且不与常驻 UI 面板（历史剧本左栏）相交。
+        if (viewW > 0 && (box.x0 < 0 || box.y0 < 0 || box.x1 > viewW || box.y1 > viewH)) continue;
+        if (uis.length && uis.some((u) => rectsOverlap(box, u, 0))) continue;
         if (taken && taken.length && taken.some((t) => rectsOverlap(box, t, 0))) continue;
         return {
           wx: q.wx, wy: q.wy, fs, lines: v.lines, rotate: v.rotate, box,
@@ -1567,6 +1586,12 @@ export function createLabelLayers() {
     // 娉細杩欐槸**杞伩璁?*鈥斺€旈潰鏉垮悗闈㈡湰鏉ュ氨娌℃湁鍙鐨勫湴鏂癸紝鎺掑埌閭ｅ効绛変簬鐧芥帓銆?
     const uiBoxes = Array.isArray(view.uiOccluders) ? view.uiOccluders : [];
     if (uiBoxes.length) reserve.push(...uiBoxes);
+    // 2026-12-30（用户：字不能排到面板底下去 / 也不能被画布边切掉）：落点盒必须整块在画布内，
+    //   且不压住常驻 UI 面板（历史剧本左栏 = view.uiOccluders）。layout 阶段用 reserve 绕开，
+    //   后面的 fitArea / 收口挪位也必须守同一条，否则字会跑回面板下或贴着画布边被裁。
+    const boxVisibleOnCanvas = (b) => !!b
+      && b.x0 >= 0 && b.y0 >= 0 && b.x1 <= W && b.y1 <= H
+      && !uiBoxes.some((u) => rectsOverlap(b, u, 0));
     // 2026-12-05锛堢敤鎴凤細鐪佸悕鍘嬫渤锛夛細鎶婂彲瑙佹渤韬噰鏍锋垚钖勭洅瀛愶紝鎸傚埌**鐪佸悕鍊欓€?*鐨?obstacles 涓?鈥斺€?
     // 鍙鐪佸悕缁曞紑娌筹紝娌冲悕/鍩庨晣鍚?鍥藉悕涓嶅彈褰卞搷锛堟渤鍚嶆湰鏉ュ氨璇ヨ创鐫€娌筹級銆?
     const riverBoxes = riverReserveBoxes(view, toScreen);
@@ -1920,7 +1945,7 @@ export function createLabelLayers() {
         const fitAt = (wx, wy) => {
           const base = { ...p, wx, wy };
           let b = drawnLabelBox(view, base, scale, measure);
-          if (b && labelBoxInsideTerritory(base, measure, visRings, scale)) {
+          if (b && boxVisibleOnCanvas(b) && labelBoxInsideTerritory(base, measure, visRings, scale)) {
             if (dbg) dbg.tries.push({ x: Math.round(wx), y: Math.round(wy), fs: fs0 });
             return { wx, wy, fs: fs0, box: b };
           }
@@ -1928,7 +1953,7 @@ export function createLabelLayers() {
           while (fs >= fsMin) {
             const q = { ...base, style: { ...p.style, fontSize: fs } };
             b = drawnLabelBox(view, q, scale, measure);
-            if (b && labelBoxInsideTerritory(q, measure, visRings, scale)) {
+            if (b && boxVisibleOnCanvas(b) && labelBoxInsideTerritory(q, measure, visRings, scale)) {
               if (dbg) dbg.tries.push({ x: Math.round(wx), y: Math.round(wy), fs });
               return { wx, wy, fs, box: b };
             }
@@ -1944,6 +1969,7 @@ export function createLabelLayers() {
             : { ...p, wx, wy, style: { ...p.style, fontSize: fs } };
           const b = drawnLabelBox(view, q, scale, measure);
           if (!b) return null;
+          if (!boxVisibleOnCanvas(b)) return null;
           return labelBoxInsideTerritory(q, measure, rings, scale) ? b : null;
         };
         // ① 先试原地（领土里算出来的落点）
@@ -2133,7 +2159,7 @@ export function createLabelLayers() {
             if (best && best.fs > curFs0) {
               const q = best.fs === fs0 ? { ...p, wx: best.x, wy: best.y } : { ...p, wx: best.x, wy: best.y, style: { ...p.style, fontSize: best.fs } };
               const b = drawnLabelBox(view, q, scale, measure);
-              if (b && labelBoxInsideTerritory(q, measure, visRings, scale)) {
+              if (b && boxVisibleOnCanvas(b) && labelBoxInsideTerritory(q, measure, visRings, scale)) {
                 hit = { wx: best.x, wy: best.y, fs: best.fs, box: b };
                 if (dbg) dbg.tries.push({ x: Math.round(best.x), y: Math.round(best.y), fs: best.fs, grid: true });
               }
@@ -2169,7 +2195,7 @@ export function createLabelLayers() {
           //   再按 EU4 允许的全部排法（单行 / 两行 / ±45° 随形 / 竖排）细扫落点；
           //   仍走同一套判据（字盒 9 点全在领土内、字号 ≥ fsMin=8）。找不到就返回 null（不越界）。
           p._altTried = true;
-          const res = findPolityPlacement(p, visRings, scale, measure, view, fsMin, null, true);
+          const res = findPolityPlacement(p, visRings, scale, measure, view, fsMin, null, false);
           if (res) {
             p.wx = res.wx;
             p.wy = res.wy;
@@ -2397,6 +2423,7 @@ export function createLabelLayers() {
               const q = { ...p, wx: c.x, wy: c.y, style: { ...p.style, fontSize: fsTry } };
               const b = drawnLabelBox(view, q, scale, measure);
               if (!b) continue;
+              if (!boxVisibleOnCanvas(b)) continue;
               if (!labelBoxInsideTerritory(q, measure, rings, scale)) continue;
               if (taken.some((t) => rectsOverlap(b, t, 0))) continue;
               p.wx = c.x;
