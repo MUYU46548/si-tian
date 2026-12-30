@@ -3932,7 +3932,7 @@ const strokeBaseOps = createStrokeBaseOps({
   getCanvas: () => canvas.value, getCtx: () => ctx.value, setCtx: (v) => { ctx.value = v; },
   renderFrame: () => renderBaseTarget(),
   getCam: () => ({ x: cameraX.value, y: cameraY.value, s: cameraScale.value }),
-  getDpr: () => canvasDpr, render: () => render(),
+  getDpr: () => canvasDpr, render: () => render(), getBaseArgs: () => baseFrameArgs(), ensureFrame: (p) => ensureStrokeBaseFrame(p), setQuiet: (v) => { basePaintQuiet = v; }, clearProf: () => { currentProf = null; },
   isArmed: () => strokeBaseArmed, isMotion: () => cameraSettle.motion,
   isLargeBase: () => (baseMap.value?.terrain?.length || 0) >= 2000,
   getBase: () => strokeBase, setBase: (v) => { strokeBase = v; },
@@ -4463,9 +4463,8 @@ function* renderFrameSteps(progressive, job) {
 
   // 基帧缺失（首帧/换图/数据变更）→ 只补不贴；相机在动时不补。2026-12-18：相机变化不再丢基帧
   //   （见 blitStrokeBase：留着给运动期贴图）；只有数据键变或基帧装不下画布才回到这里补建。
-  if (!strokeBaseBuilding && !cameraSettle.motion && !blitted && !strokeBase) {
-    ensureStrokeBaseFrame({ ...baseFrameArgs(), buildOnly: true });
-  }
+  if (!strokeBaseBuilding && !cameraSettle.motion && !blitted && !strokeBase) ensureStrokeBaseFrame({ ...baseFrameArgs(), buildOnly: true });
+  if (crispOverlay && !basePaintQuiet) strokeBaseOps.scheduleRebuild();
 }
 
 function renderFrame() {
@@ -4787,7 +4786,7 @@ onUnmounted(() => {
   window.removeEventListener('sitian:history-jump', onHistoryJump);
   if (snapMarkerTimer) { clearTimeout(snapMarkerTimer); snapMarkerTimer = null; }
   if (snapFeedbackTimer) { clearTimeout(snapFeedbackTimer); snapFeedbackTimer = null; }
-  endStrokeBase(); staticBase.dispose();   // 卸载后残留的"手势期基帧"没有任何用处，留着只是占内存
+  strokeBaseOps.clearRebuild(); endStrokeBase(); staticBase.dispose();   // 卸载后残留的"手势期基帧"没有任何用处，留着只是占内存
   // 手势闸门同理：卸载时手还按着（切视图/关项目）就不能把闸门留在"进行中"，
   // 否则自动保存会被顺延到 5s 上限才强制写一次（见 interactionGate.js 的口径 ②）
   if (canvasGateArmed) { endInteraction('scenario-canvas'); canvasGateArmed = false; }
