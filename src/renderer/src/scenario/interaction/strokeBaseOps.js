@@ -14,6 +14,7 @@ import { paintShiftedStrokeBase } from '../p0Drag';
  *   getBase/setBase/getBuilding/setBuilding/getPool/setPool/stats/seaColor/end
  */
 export function createStrokeBaseOps(o) {
+  let rebuildTimer = null;
   function layer() {
     const cvs = o.getCanvas();
     const w = (cvs && cvs.width) | 0;
@@ -83,5 +84,38 @@ export function createStrokeBaseOps(o) {
     return true;
   }
 
-  return { layer, build, blit };
+  /**
+   * 2026-12-30（用户看图纠偏：大图缩放停稳后地图糊成一片 + 旧省界被放大成粗黑带）：
+   *   运动期保留按比例拉伸的旧基帧（保帧率，见 p0Drag 的临时低清），但**停稳后**必须按新倍率
+   *   重建基帧。否则 ≥2000 省的大图会一直贴拉伸旧基帧：省色块糊、旧省界/海岸变粗黑带，
+   *   且 crispOverlay 又重描一遍省界 → 新旧两套描边叠成双线。重建放到下一拍（setTimeout 0），
+   *   不占本帧耗时。
+   */
+  function scheduleRebuild() {
+    if (rebuildTimer) return;
+    rebuildTimer = setTimeout(() => {
+      rebuildTimer = null;
+      if (o.getBuilding() || o.isMotion() || !o.getCanvas()) return;
+      const b = o.getBase();
+      const cam = o.getCam();
+      if (!b || Math.abs(cam.s - b.camScale) <= 1e-9) return;
+      o.end();
+      o.setQuiet(true);
+      try {
+        o.ensureFrame({ ...o.getBaseArgs(), buildOnly: true });
+      } catch (err) {
+        console.error('[ScenarioMap] 缩放停稳后重建基帧失败：', err);
+      } finally {
+        o.setQuiet(false);
+        o.clearProf();
+      }
+      o.render();
+    }, 0);
+  }
+
+  function clearRebuild() {
+    if (rebuildTimer) { clearTimeout(rebuildTimer); rebuildTimer = null; }
+  }
+
+  return { layer, build, blit, scheduleRebuild, clearRebuild };
 }
