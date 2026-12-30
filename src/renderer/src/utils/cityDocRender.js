@@ -101,7 +101,9 @@ const LM_ROOF_ERAS = {
 };
 const eraOfDoc = (doc) => {
   const e = (doc && doc.params && doc.params.era) || (doc && doc.meta && doc.meta.era) || 'stone';
-  return LM_ROOF_ERAS[e] ? e : 'stone';
+  // modern 不在 LM_ROOF_ERAS 里（屋顶色板只列了四档古/近古城），但时代判定必须认它：
+  // 否则 paintCity 的 modern=false → 现代城宽路/车道线/斑马线/公交站全不画（走了古城窄路）。
+  return e === 'modern' || LM_ROOF_ERAS[e] ? e : 'stone';
 };
 const lmRoofPalOf = (doc) => LM_ROOF_ERAS[eraOfDoc(doc)] || CITY_DOC_PALETTE.lmRoof;
 
@@ -855,16 +857,25 @@ const MODERN_BUILDING_PAL = {
   'mixed-residential': ['#d3c3b3', '#c4b3a2', '#dfd0c1'],
   auto: ['#cfd3d2', '#bfc5c5', '#dadcda'],
 };
+/** 办公玻璃楼里的浅灰石材变体（约三成，打破一片蓝玻璃） */
+const MODERN_GLASS_STONE = ['#b9c0c6', '#a9b1b8', '#c8ced3'];
 const MODERN_ROAD_RENDER = {
-  arterial: { w: 16, case: 19.5, fill: '#f6e4a6', edge: '#c9a64a', median: true },
+  // 2026-12-30：主干黄再淡一档（原 #f6e4a6 与灰楼反差生硬）+ 高速从橙改浅暖黄
+  arterial: { w: 16, case: 19.5, fill: '#f4e6b8', edge: '#c9a64a', median: true },
   main: { w: 10, case: 12.4, fill: '#fbfaf6', edge: '#c6c1b3', median: false },
   lane: { w: 5.5, case: 6.6, fill: '#fdfcf8', edge: '#d8d3c6', median: false },
   river: { w: 4.5, case: 5.6, fill: '#f8f6ef', edge: '#cdc7b8', median: false },
   outer: { w: 6, case: 7.2, fill: '#fbf8ef', edge: '#d0c8b4', median: false },
-  highway: { w: 20, case: 23.4, fill: '#f4b55a', edge: '#c58a2f', median: true },
+  highway: { w: 20, case: 23.4, fill: '#f1d29a', edge: '#c58a2f', median: true },
 };
 
-/** 现代平顶楼：按楼层高低画阴影 + 屋顶（玻璃办公/住宅/工业分色；高楼加天线/设备层） */
+/** 确定性 0..1（按文档坐标取哈希：楼顶细节/色系变体用；不用 Math.random） */
+function modernHash(x, y, t = 0) {
+  const v = Math.sin(x * 12.9898 + y * 78.233 + t * 37.719) * 43758.5453;
+  return v - Math.floor(v);
+}
+
+/** 现代平顶楼：按楼层高低画阴影 + 屋顶（玻璃办公/住宅/工业分色；高低错落：退台冠顶/天线/停机坪/屋顶设备/工业采光带） */
 function drawModernBuilding(ctx, p, S) {
   const poly = p.poly;
   if (!Array.isArray(poly) || poly.length < 3) return;
@@ -872,18 +883,25 @@ function drawModernBuilding(ctx, p, S) {
   const style = p.style || 'auto';
   const pal = MODERN_BUILDING_PAL[style] || MODERN_BUILDING_PAL.auto;
   const tone = Math.abs(Number(p.tone) || 0) % pal.length;
-  const fill = pal[tone];
+  const glass = style === 'office' || style === 'commercial';
   const cx = poly.reduce((s, q) => s + q[0], 0) / poly.length;
   const cy = poly.reduce((s, q) => s + q[1], 0) / poly.length;
+  const hs = modernHash(cx, cy, 1);
+  // 商务玻璃楼里约三成用浅灰石材色系（不再一整片蓝玻璃）
+  const fill = (style === 'office' && hs < 0.30) ? MODERN_GLASS_STONE[tone % MODERN_GLASS_STONE.length] : pal[tone];
   // 楼越高阴影越远（渲染方向：世界 x+ / y-，在 y 向上坐标系里就是右下）
   const sh = Math.min(14, 0.8 + floors * 0.28);
   if (sh > 0.5 && typeof ctx.fill === 'function') {
     fillPoly(ctx, poly.map((q) => [q[0] + sh * 0.55, q[1] - sh * 0.75]), 'rgba(60,66,74,0.22)');
   }
-  const glass = style === 'office' || style === 'commercial';
   fillPoly(ctx, poly, fill);
   strokePoly(ctx, poly, glass ? '#6f8599' : '#8d887c', 0.5 * Math.max(0.5, S) + 0.25, true);
-  // 高楼：加暗侧（右下 12% 深色）+ 屋顶设备框/天线
+  const box = (bx, by, bw, bh, col) => {
+    if (typeof ctx.fillRect !== 'function') return;
+    ctx.fillStyle = col; ctx.fillRect(bx - bw / 2, by - bh / 2, bw, bh);
+    ctx.strokeStyle = 'rgba(70,80,90,0.45)'; ctx.lineWidth = 0.35; ctx.strokeRect(bx - bw / 2, by - bh / 2, bw, bh);
+  };
+  // 高楼：加暗侧（右下 12% 深色）+ 屋顶内圈 + 冠顶细节
   if (floors >= 8) {
     const dark = glass ? 'rgba(74,100,124,0.35)' : 'rgba(90,84,72,0.25)';
     const n = poly.length;
@@ -899,15 +917,50 @@ function drawModernBuilding(ctx, p, S) {
     const inner = poly.map((q) => [cx + (q[0] - cx) * 0.46, cy + (q[1] - cy) * 0.46]);
     fillPoly(ctx, inner, glass ? '#c3d4e1' : '#ddd6c8');
     strokePoly(ctx, inner, 'rgba(70,80,90,0.4)', 0.45, true);
-    if (floors >= 18) {
+    if (floors >= 24 && hs < 0.62) {
+      // 超高层：退台冠顶（中层退台 + 顶帽），比清一色天线更有楼群层次
+      const cap = poly.map((q) => [cx + (q[0] - cx) * 0.29, cy + (q[1] - cy) * 0.29]);
+      fillPoly(ctx, cap, glass ? '#d7e4ee' : '#e9e2d3');
+      strokePoly(ctx, cap, 'rgba(70,80,90,0.35)', 0.4, true);
+      const top = poly.map((q) => [cx + (q[0] - cx) * 0.14, cy + (q[1] - cy) * 0.14]);
+      fillPoly(ctx, top, glass ? '#e3edf4' : '#f2ecde');
+    } else if (floors >= 18) {
       strokeOne(ctx, [[cx, cy], [cx, cy + Math.min(9, 3 + floors * 0.12)]], '#7d8996', 0.5);
       ctx.beginPath(); ctx.arc(cx, cy + Math.min(9, 3 + floors * 0.12), 0.55, 0, Math.PI * 2);
       ctx.fillStyle = '#d9534f'; ctx.fill();
     }
+    if (floors >= 30 && hs > 0.72 && typeof ctx.arc === 'function') {
+      // 超高层屋顶直升机坪（白圈 + H）
+      ctx.beginPath(); ctx.arc(cx, cy, 2.0, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 0.45; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx - 0.75, cy - 0.75); ctx.lineTo(cx - 0.75, cy + 0.75);
+      ctx.moveTo(cx + 0.75, cy - 0.75); ctx.lineTo(cx + 0.75, cy + 0.75);
+      ctx.moveTo(cx - 0.75, cy); ctx.lineTo(cx + 0.75, cy);
+      ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 0.32; ctx.stroke();
+    } else if (floors < 18 && hs < 0.40) {
+      // 中高层屋顶设备间（小方盒；只给约四成，别每栋顶上都长一颗）
+      box(cx + (hs - 0.5) * 2.6, cy + ((hs * 7) % 1 - 0.5) * 2.2, 1.2, 1.0, glass ? '#b9ccd9' : '#d2c9b6');
+    }
   } else if (floors >= 3) {
-    // 多层：屋顶内圈（女儿墙）
+    // 多层：屋顶内圈（女儿墙）；约三成加个小屋顶盒（楼梯间/水箱）
     const inner = poly.map((q) => [cx + (q[0] - cx) * 0.8, cy + (q[1] - cy) * 0.8]);
     strokePoly(ctx, inner, 'rgba(120,112,96,0.42)', 0.45, true);
+    if (hs < 0.30) box(cx + (hs - 0.15) * 3.0, cy, 1.15, 0.95, glass ? '#c0d0dc' : '#d8cfbb');
+  } else if (style === 'industrial' && typeof ctx.clip === 'function') {
+    // 低层厂房：屋面采光带（斜向浅色条，顺多边形裁剪）
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const q of poly) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
+    ctx.save();
+    pathPoly(ctx, poly, true);
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(240,242,238,0.72)';
+    ctx.lineWidth = Math.max(1e-5, 0.9);
+    const nStripe = 3;
+    for (let i = 1; i <= nStripe; i++) {
+      const yy = y0 + ((y1 - y0) * i) / (nStripe + 1);
+      ctx.beginPath(); ctx.moveTo(x0, yy); ctx.lineTo(x1, yy); ctx.stroke();
+    }
+    ctx.restore();
   }
 }
 
@@ -1135,27 +1188,121 @@ function drawRoads(ctx, doc, S) {
   ctx.restore();
 }
 
+/** 现代地标（2026-12-30）：按种类各画各的——市政厅/图书馆圆顶或中庭、车站雨棚、医院十字楼、体育场椭圆、电视塔天线、商场天窗、酒店泳池、公园环园路、码头栈桥；不再一律 18×11 小方盒 */
+function drawModernLandmark(ctx, m, S) {
+  if (typeof ctx.fillRect !== 'function') return;
+  const kind = m.kind || 'civic';
+  const ang = (m.ang || 0) + 0.12 * ((m.x * 0.01) % 1);
+  const hs = modernHash(m.x, m.y, 2);
+  let w = 18, h = 12;
+  if (kind === 'station') { w = 26; h = 13; }
+  else if (kind === 'mall') { w = 21; h = 15; }
+  else if (kind === 'hospital') { w = 16; h = 16; }
+  else if (kind === 'hotel') { w = 13; h = 11; }
+  else if (kind === 'tower') { w = 9; h = 9; }
+  else if (kind === 'stadium') { w = 22; h = 16; }
+  else if (kind === 'park') { w = 15; h = 12; }
+  const noShadow = kind === 'park' || kind === 'stadium';
+  if (!noShadow) {
+    const shOff = kind === 'tower' || kind === 'hotel' ? 2.0 : 1.1;
+    ctx.save(); ctx.translate(m.x + shOff, m.y - shOff * 1.2); ctx.rotate(ang);
+    ctx.fillStyle = 'rgba(60,66,74,0.20)'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.restore();
+  }
+  ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(ang);
+  const stroke = '#857c69';
+  if (kind === 'stadium') {
+    // 体育场：椭圆看台 + 绿茵场 + 中圈
+    ctx.beginPath();
+    if (typeof ctx.ellipse === 'function') ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2); else ctx.arc(0, 0, h / 2, 0, Math.PI * 2);
+    ctx.fillStyle = '#dcd5c2'; ctx.fill(); ctx.strokeStyle = stroke; ctx.lineWidth = 0.7; ctx.stroke();
+    ctx.beginPath();
+    if (typeof ctx.ellipse === 'function') ctx.ellipse(0, 0, w * 0.39, h * 0.32, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#cfe3b8'; ctx.fill(); ctx.strokeStyle = 'rgba(110,140,90,0.55)'; ctx.lineWidth = 0.4; ctx.stroke();
+    ctx.beginPath();
+    if (typeof ctx.ellipse === 'function') ctx.ellipse(0, 0, w * 0.13, h * 0.11, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 0.35; ctx.stroke();
+  } else if (kind === 'park') {
+    // 城市公园：环园路 + 中央小水池 + 树点（不画楼）
+    ctx.beginPath(); ctx.arc(0, 0, Math.min(w, h) * 0.46, 0, Math.PI * 2);
+    ctx.fillStyle = '#d9e7c5'; ctx.fill(); ctx.strokeStyle = '#b6c99f'; ctx.lineWidth = 0.6; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, Math.min(w, h) * 0.34, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(243,238,224,0.85)'; ctx.lineWidth = 0.5; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, Math.min(w, h) * 0.15, 0, Math.PI * 2);
+    ctx.fillStyle = '#b8dce9'; ctx.fill(); ctx.strokeStyle = '#83b4c9'; ctx.lineWidth = 0.35; ctx.stroke();
+    for (const [tx, ty] of [[-3.4, 2.6], [3.1, -2.4], [-2.8, -2.9], [3.4, 2.8]]) {
+      ctx.beginPath(); ctx.arc(tx, ty, 1.35, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(104,132,76,0.88)'; ctx.fill();
+    }
+  } else if (kind === 'tower') {
+    // 电视塔/金融塔：塔座 + 塔身 + 观光环 + 天线红灯
+    ctx.fillStyle = '#d5cfc0'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.strokeStyle = stroke; ctx.lineWidth = 0.7; ctx.strokeRect(-w / 2, -h / 2, w, h);
+    ctx.fillStyle = '#b7c6d1'; ctx.fillRect(-w * 0.31, -h * 0.31, w * 0.62, h * 0.62);
+    ctx.strokeStyle = 'rgba(70,80,90,0.5)'; ctx.lineWidth = 0.4; ctx.strokeRect(-w * 0.31, -h * 0.31, w * 0.62, h * 0.62);
+    ctx.beginPath(); ctx.arc(0, 0, w * 0.17, 0, Math.PI * 2); ctx.fillStyle = '#eef3f6'; ctx.fill(); ctx.stroke();
+    const tip = 6.4 + (hs - 0.5) * 2;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, tip); ctx.strokeStyle = '#7d8996'; ctx.lineWidth = 0.5; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, tip, 0.55, 0, Math.PI * 2); ctx.fillStyle = '#d9534f'; ctx.fill();
+  } else if (kind === 'hospital') {
+    // 医院：十字主楼 + 红十字
+    ctx.fillStyle = '#e6e2d7'; ctx.strokeStyle = stroke; ctx.lineWidth = 0.7;
+    ctx.fillRect(-w * 0.22, -h / 2, w * 0.44, h); ctx.strokeRect(-w * 0.22, -h / 2, w * 0.44, h);
+    ctx.fillRect(-w / 2, -h * 0.22, w, h * 0.44); ctx.strokeRect(-w / 2, -h * 0.22, w, h * 0.44);
+    ctx.strokeStyle = '#c94b45'; ctx.lineWidth = 1.3;
+    ctx.beginPath(); ctx.moveTo(-2.2, 0); ctx.lineTo(2.2, 0); ctx.moveTo(0, -2.2); ctx.lineTo(0, 2.2); ctx.stroke();
+  } else if (kind === 'station') {
+    // 车站：长条候车厅 + 站台雨棚（白色栅条）
+    ctx.fillStyle = '#ddd7c8'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.strokeStyle = stroke; ctx.lineWidth = 0.7; ctx.strokeRect(-w / 2, -h / 2, w, h);
+    ctx.fillStyle = '#c9cfd6'; ctx.fillRect(-w / 2 + 1.6, -h * 0.30, w - 3.2, h * 0.60);
+    ctx.strokeStyle = 'rgba(90,100,112,0.5)'; ctx.lineWidth = 0.4; ctx.strokeRect(-w / 2 + 1.6, -h * 0.30, w - 3.2, h * 0.60);
+    if (typeof ctx.clip === 'function') {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(-w / 2 + 1.6, -h * 0.30); ctx.lineTo(w / 2 - 1.6, -h * 0.30);
+      ctx.lineTo(w / 2 - 1.6, h * 0.30); ctx.lineTo(-w / 2 + 1.6, h * 0.30); ctx.closePath();
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 0.35;
+      for (let x = -w / 2 + 3.4; x < w / 2 - 1.8; x += 2.4) { ctx.beginPath(); ctx.moveTo(x, -h * 0.30); ctx.lineTo(x, h * 0.30); ctx.stroke(); }
+      ctx.restore();
+    }
+  } else if (kind === 'mall') {
+    // 商场：大块平顶 + 两条天窗带 + 入口雨棚
+    ctx.fillStyle = '#dcd4c6'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.strokeStyle = stroke; ctx.lineWidth = 0.7; ctx.strokeRect(-w / 2, -h / 2, w, h);
+    ctx.fillStyle = '#c1ccd6'; ctx.fillRect(-w * 0.34, -h * 0.24, w * 0.68, h * 0.14); ctx.fillRect(-w * 0.34, h * 0.10, w * 0.68, h * 0.14);
+    ctx.strokeStyle = 'rgba(90,100,112,0.45)'; ctx.lineWidth = 0.35;
+    ctx.strokeRect(-w * 0.34, -h * 0.24, w * 0.68, h * 0.14); ctx.strokeRect(-w * 0.34, h * 0.10, w * 0.68, h * 0.14);
+    ctx.fillStyle = '#b9c5cf'; ctx.fillRect(-w * 0.16, h * 0.32, w * 0.32, h * 0.10);
+  } else if (kind === 'hotel') {
+    // 酒店：中块 + 内圈 + 屋顶泳池
+    ctx.fillStyle = '#d8d0bf'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.strokeStyle = stroke; ctx.lineWidth = 0.7; ctx.strokeRect(-w / 2, -h / 2, w, h);
+    ctx.fillStyle = '#c4b79d'; ctx.fillRect(-w * 0.32, -h * 0.32, w * 0.64, h * 0.64); ctx.strokeStyle = 'rgba(90,80,64,0.5)'; ctx.lineWidth = 0.4; ctx.strokeRect(-w * 0.32, -h * 0.32, w * 0.64, h * 0.64);
+    ctx.fillStyle = '#a9cfdd'; ctx.fillRect(-w * 0.18, -h * 0.14, w * 0.36, h * 0.28);
+  } else if (kind === 'dock') {
+    // 码头：栈桥板 + 系泊桩
+    ctx.fillStyle = '#d6cdb8'; ctx.fillRect(-w / 2, -h / 3, w, h * 0.66); ctx.strokeStyle = stroke; ctx.lineWidth = 0.6; ctx.strokeRect(-w / 2, -h / 3, w, h * 0.66);
+    ctx.fillStyle = '#8f8672';
+    for (let x = -w / 2 + 2; x < w / 2; x += 4) ctx.fillRect(x - 0.35, -h / 3 - 0.9, 0.7, 0.9);
+  } else {
+    // 市政厅/图书馆/博物馆/大学…：主楼 + 内院/门廊（浅石色 + 玻璃中庭，或圆顶）
+    ctx.fillStyle = '#d9d2c1'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.strokeStyle = stroke; ctx.lineWidth = 0.7; ctx.strokeRect(-w / 2, -h / 2, w, h);
+    ctx.fillStyle = '#c5bca4'; ctx.fillRect(-w / 2 + 2.0, -h / 2 + 2.0, w - 4.0, h - 4.0);
+    ctx.strokeStyle = 'rgba(90,80,64,0.45)'; ctx.lineWidth = 0.45; ctx.strokeRect(-w / 2 + 2.0, -h / 2 + 2.0, w - 4.0, h - 4.0);
+    if (hs < 0.5) {
+      ctx.fillStyle = '#b8cbd8'; ctx.fillRect(-w * 0.20, -h * 0.20, w * 0.40, h * 0.40);
+      ctx.strokeStyle = 'rgba(70,90,110,0.5)'; ctx.lineWidth = 0.35; ctx.strokeRect(-w * 0.20, -h * 0.20, w * 0.40, h * 0.40);
+    } else {
+      ctx.beginPath(); ctx.arc(0, 0, Math.min(w, h) * 0.20, 0, Math.PI * 2);
+      ctx.fillStyle = '#cfd6da'; ctx.fill(); ctx.strokeStyle = 'rgba(80,90,100,0.5)'; ctx.lineWidth = 0.4; ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, Math.min(w, h) * 0.06, 0, Math.PI * 2); ctx.fillStyle = '#aab6bf'; ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
 function drawLandmarks(ctx, doc, S) {
   const roofPal = lmRoofPalOf(doc);
   for (const m of doc.layers.landmarks || []) {
     if (m && m.modern && !m.compound) {
-      // 现代地标（市政厅/图书馆/车站…）：一栋独立公共建筑（平顶 + 深色基座）
-      const w = 18, h = 11, ang = (m.ang || 0) + 0.12 * ((m.x * 0.01) % 1);
-      ctx.save();
-      ctx.translate(m.x + 1.2, m.y - 1.6);
-      ctx.rotate(ang);
-      if (typeof ctx.fillRect === 'function') { ctx.fillStyle = 'rgba(60,66,74,0.18)'; ctx.fillRect(-w / 2, -h / 2, w, h); }
-      ctx.restore();
-      ctx.save();
-      ctx.translate(m.x, m.y);
-      ctx.rotate(ang);
-      if (typeof ctx.fillRect === 'function') {
-        ctx.fillStyle = '#d7cbb4'; ctx.fillRect(-w / 2, -h / 2, w, h);
-        ctx.strokeStyle = '#8f826c'; ctx.lineWidth = 0.8; ctx.strokeRect(-w / 2, -h / 2, w, h);
-        ctx.fillStyle = '#c3b291'; ctx.fillRect(-w / 2 + 2.2, -h / 2 + 2.2, w - 4.4, h - 4.4);
-        ctx.strokeStyle = 'rgba(90,80,64,0.55)'; ctx.lineWidth = 0.5; ctx.strokeRect(-w / 2 + 2.2, -h / 2 + 2.2, w - 4.4, h - 4.4);
-      }
-      ctx.restore();
+      drawModernLandmark(ctx, m, S);
       continue;
     }
     if (!m || !m.compound || !Array.isArray(m.plan)) continue;
@@ -1704,12 +1851,12 @@ function drawRoadsModern(ctx, doc) {
     if (!byG.has(g)) byG.set(g, []);
     byG.get(g).push(r);
   }
-  // 人行道 / 路缘带（主干 & 高速）
+  // 人行道 / 路缘带（主干 & 高速；2026-12-30 加宽到 case+4：路两侧有清晰的人行道，不直接铺到楼脚）
   for (const g of ['arterial', 'highway', 'main']) {
     const list = byG.get(g);
     if (!list) continue;
     const spec = MODERN_ROAD_RENDER[g];
-    strokeLineList(ctx, list, '#dcd7ca', spec.case + 1.6);
+    strokeLineList(ctx, list, '#dcd7ca', spec.case + 4.0);
   }
   for (const g of ['outer', 'lane', 'river', 'main', 'highway', 'arterial']) {
     const list = byG.get(g);
@@ -1734,6 +1881,38 @@ function drawRoadsModern(ctx, doc) {
       }
     } else if (g === 'main') {
       strokeLineList(ctx, list, 'rgba(160,156,142,0.55)', 0.3, [3, 3]);
+    }
+  }
+  // 2026-12-30 街道家具：路口斑马线（每处 4 道白横条）+ 公交站（淡蓝顶棚小方块）
+  const ST = doc.layers && doc.layers.street;
+  if (ST) {
+    if (Array.isArray(ST.crosswalks) && ST.crosswalks.length) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = Math.max(1e-5, 0.55);
+      for (const cw of ST.crosswalks) {
+        const dx = Math.cos(cw.ang || 0), dy = Math.sin(cw.ang || 0);
+        const nx = -dy, ny = dx;
+        for (const off of [-1.35, -0.45, 0.45, 1.35]) {
+          const px = cw.x + dx * off, py = cw.y + dy * off;
+          ctx.beginPath();
+          ctx.moveTo(px - nx * cw.half, py - ny * cw.half);
+          ctx.lineTo(px + nx * cw.half, py + ny * cw.half);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+    if (Array.isArray(ST.busStops) && ST.busStops.length && typeof ctx.fillRect === 'function') {
+      for (const bs of ST.busStops) {
+        ctx.save();
+        ctx.translate(bs.x, bs.y);
+        ctx.rotate(bs.ang || 0);
+        ctx.fillStyle = '#cfe0ea'; ctx.fillRect(-1.7, -0.75, 3.4, 1.5);
+        ctx.strokeStyle = '#6b7f8e'; ctx.lineWidth = Math.max(1e-5, 0.4); ctx.strokeRect(-1.7, -0.75, 3.4, 1.5);
+        ctx.fillStyle = '#5d6f7c'; ctx.fillRect(-1.95, -0.25, 0.42, 0.5);   // 站牌
+        ctx.restore();
+      }
     }
   }
 }

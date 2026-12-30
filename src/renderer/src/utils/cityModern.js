@@ -197,6 +197,54 @@ export function generateModernCity(input = {}) {
     }
   }
 
+  // 2026-12-30：斜向大道（16m 宽）会切过网格街区——建筑 / 行道树落位要避开斜向路廊。
+  // （以前现代城实际走了古城窄路渲染，16m 宽的斜向路没显出来；时代判定修好后必须避让，否则路盖房。）
+  const diagHalf = MODERN_ROAD_W.arterial / 2;
+  const ptSegD = (x, y, a, b) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const L2 = dx * dx + dy * dy || 1e-9;
+    const t = clamp(((x - a[0]) * dx + (y - a[1]) * dy) / L2, 0, 1);
+    return Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t));
+  };
+  const nearDiag = (x, y, pad) => {
+    for (const d of diagonals) {
+      const pts = d.pts;
+      for (let i = 0; i + 1 < pts.length; i++) {
+        if (ptSegD(x, y, pts[i], pts[i + 1]) < pad) return true;
+      }
+    }
+    return false;
+  };
+  const segCross = (a, b, c, d) => {
+    const cr = (o, p, q) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]);
+    const d1 = cr(a, b, c), d2 = cr(a, b, d), d3 = cr(c, d, a), d4 = cr(c, d, b);
+    return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+  };
+  const polyDiagDist = (poly) => {
+    let best = 1e9;
+    for (const p of poly) {
+      for (const d of diagonals) {
+        const pts = d.pts;
+        for (let i = 0; i + 1 < pts.length; i++) {
+          const dd = ptSegD(p[0], p[1], pts[i], pts[i + 1]);
+          if (dd < best) best = dd;
+        }
+      }
+    }
+    for (const d of diagonals) {
+      const pts = d.pts;
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const a = pts[i], b = pts[i + 1];
+        if (pointInPoly(poly, a[0], a[1]) || pointInPoly(poly, b[0], b[1])) return 0;
+        for (let k = 0; k < poly.length; k++) {
+          const p = poly[k], q = poly[(k + 1) % poly.length];
+          if (segCross(a, b, p, q)) return 0;
+        }
+      }
+    }
+    return best;
+  };
+
   // 河（局部坐标：沿 u 方向流经城南一侧，轻微弯曲；局部 → 旋转到文档坐标）
   const riverLocal = [];
   const riverWs = [];
@@ -239,15 +287,24 @@ export function generateModernCity(input = {}) {
     roads.push({ id, grade, pts, w: MODERN_ROAD_W[grade] || 8 });
     roadRuns.push({ id, grade, pts });
   };
+  // 2026-12-30：记下“实际画出来的”道路折线段（lineSegs），斑马线/公交站按折线取点——
+  // 路是 12 段折线，解析 toDoc 曲线中段可能偏离折线几米，直接按解析点摆会飘到路外。
+  const lineSegs = [];
   for (const l of linesU) {
     const pts = [];
     for (let j = 0; j <= 12; j++) pts.push(toDoc(l.pos, -frame * 1.25 + (j / 12) * frame * 2.5));
-    for (const seg of clipPolyline(pts, [-frame, -frame, frame, frame])) pushRoad(seg, l.grade);
+    for (const seg of clipPolyline(pts, [-frame, -frame, frame, frame])) {
+      pushRoad(seg, l.grade);
+      lineSegs.push({ axis: 'u', grade: l.grade, pos: l.pos, pts: seg });
+    }
   }
   for (const l of linesV) {
     const pts = [];
     for (let j = 0; j <= 12; j++) pts.push(toDoc(-frame * 1.25 + (j / 12) * frame * 2.5, l.pos));
-    for (const seg of clipPolyline(pts, [-frame, -frame, frame, frame])) pushRoad(seg, l.grade);
+    for (const seg of clipPolyline(pts, [-frame, -frame, frame, frame])) {
+      pushRoad(seg, l.grade);
+      lineSegs.push({ axis: 'v', grade: l.grade, pos: l.pos, pts: seg });
+    }
   }
   for (const d of diagonals) pushRoad(d.pts, d.grade);
 
@@ -465,6 +522,7 @@ export function generateModernCity(input = {}) {
               const ringDoc = ring.map(([u, v]) => toDoc(u, v)).map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
               const barea = polyArea2(ringDoc);
               if (barea < 4) return;
+              if (polyDiagDist(ringDoc) < diagHalf + 0.6) return;   // 斜向大道走廊里不放楼
               let floors = b.levels && b.levels > 0 ? b.levels : 0;
               if (styleKey === 'office' || styleKey === 'commercial') floors = Math.max(floors || 0, defaultFloors(styleKey, ringN, fh));
               else if (!floors) floors = defaultFloors(styleKey, ringN, fh);
@@ -486,6 +544,7 @@ export function generateModernCity(input = {}) {
           const lx0 = sx0 + sW * 0.14, lx1 = sx1 - sW * 0.14, ly0 = sy0 + sH * 0.14, ly1 = sy1 - sH * 0.14;
           if (lx1 - lx0 < 4 || ly1 - ly0 < 4) return false;
           const ring = [[lx0, ly0], [lx1, ly0], [lx1, ly1], [lx0, ly1]].map(([u, v]) => toDoc(u, v));
+          if (polyDiagDist(ring) < diagHalf + 0.6) return false;
           const c0 = bboxOfRings([ring]);
           if (nearRiver(c0.cx, c0.cy, 3) || nearLake(c0.cx, c0.cy, 2)) return false;
           const fh = rnd(salt, 108, 109);
@@ -515,6 +574,178 @@ export function generateModernCity(input = {}) {
             : baseStyle;
           placeSub(sx0, sx1, sy0, sy1, salt, styleKey);
         }
+      }
+    }
+  }
+
+  // 2026-12-30 观感（现代城楼群与街道家具）：
+  // 1) 街区行道树/院间绿化：沿街区内侧 2.2~3.6m 每 ~9.5m 一棵（按已落建筑四向采样避让；住宅排树、商务/工业稀疏）
+  {
+    const byBlock = new Map();
+    for (const p of parcels) {
+      if (!byBlock.has(p.blockId)) byBlock.set(p.blockId, []);
+      byBlock.get(p.blockId).push(p);
+    }
+    const pip = (poly, x, y) => {
+      let c = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+        if (((yi > y) !== (yj > y)) && (x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)) c = !c;
+      }
+      return c;
+    };
+    blocks.forEach((b, bIdx) => {
+      if ((b.cover || 'built') !== 'built' || b.vacant) return;
+      const ps = byBlock.get(b.id) || [];
+      if (!ps.length) return;
+      const dens = b.use === 'res' ? 0.92 : b.use === 'garden' ? 0.70 : b.use === 'civic' ? 0.34 : 0.24;
+      const poly = b.poly;
+      const trees = [];
+      const okAt = (x, y, rr) => {
+        if (!pip(poly, x, y)) return false;
+        // 树冠轮廓按 1.25×r 采 8 个方向（屋角/斜边也躲开，别让树冠压到楼）
+        const cr = rr * 1.25;
+        const ring = [[cr, 0], [cr * 0.707, cr * 0.707], [0, cr], [-cr * 0.707, cr * 0.707],
+          [-cr, 0], [-cr * 0.707, -cr * 0.707], [0, -cr], [cr * 0.707, -cr * 0.707]];
+        for (const p of ps) {
+          if (pip(p.poly, x, y)) return false;
+          for (const q of ring) if (pip(p.poly, x + q[0], y + q[1])) return false;
+        }
+        if (nearRiver(x, y, cr + 1) || nearLake(x, y, cr + 1)) return false;
+        if (nearDiag(x, y, diagHalf + cr + 0.8)) return false;
+        return true;
+      };
+      for (let ei = 0; ei < poly.length; ei++) {
+        const a = poly[ei], c2 = poly[(ei + 1) % poly.length];
+        const ex = c2[0] - a[0], ey = c2[1] - a[1], L = Math.hypot(ex, ey);
+        if (L < 9) continue;
+        let inx = -ey / L, iny = ex / L;
+        if ((b.center[0] - a[0]) * inx + (b.center[1] - a[1]) * iny < 0) { inx = -inx; iny = -iny; }
+        const n = Math.max(1, Math.floor(L / 9.5));
+        for (let k = 0; k < n; k++) {
+          const salt = bIdx * 61 + ei * 17 + k * 7 + 3;
+          if (rnd(salt, 311, 312) > dens) continue;
+          const t = (k + 0.35 + rnd(salt, 313, 314) * 0.3) / n;
+          const off = 2.2 + rnd(salt, 315, 316) * 1.4;
+          const x = a[0] + ex * t + inx * off, y = a[1] + ey * t + iny * off;
+          const rr = 1.6 + rnd(salt, 317, 318) * 0.8;
+          if (!okAt(x, y, rr)) continue;
+          if (trees.some((q) => Math.hypot(q[0] - x, q[1] - y) < 4.2)) continue;
+          trees.push([Math.round(x * 100) / 100, Math.round(y * 100) / 100, Math.round(rr * 100) / 100]);
+        }
+      }
+      if (trees.length) b.trees = trees;
+    });
+  }
+  const cumOf = (pts) => {
+    const c = [0];
+    for (let i = 1; i < pts.length; i++) c.push(c[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    return c;
+  };
+  const nearestOnLine = (pts, x, y) => {
+    let best = null;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const L2 = dx * dx + dy * dy || 1e-9;
+      const t = clamp(((x - a[0]) * dx + (y - a[1]) * dy) / L2, 0, 1);
+      const d = Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t));
+      if (!best || d < best.d) best = { i, t, d };
+    }
+    return best;
+  };
+  const linePointAt = (pts, cum, s) => {
+    const total = cum[cum.length - 1];
+    const ss = Math.max(0, Math.min(total, s));
+    let lo = 0, hi = cum.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid] <= ss) lo = mid; else hi = mid; }
+    const a = pts[lo], b = pts[lo + 1];
+    const segL = cum[lo + 1] - cum[lo] || 1e-9;
+    const t = (ss - cum[lo]) / segL;
+    return { x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, ang: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+  };
+  const roadHalf = (g) => (MODERN_ROAD_W[g] || 10) / 2;
+
+  // 2) 路口斑马线（主干/主街交叉口，每个路口 4 组）——在画出来的道路折线上、从路口沿折线退「对向路半宽 + 2.4m」
+  const crosswalks = [];
+  {
+    for (const lu of linesU) {
+      if (lu.grade !== 'arterial' && lu.grade !== 'main') continue;
+      for (const lv of linesV) {
+        if (lv.grade !== 'arterial' && lv.grade !== 'main') continue;
+        const rr = Math.hypot(lu.pos / (extent * 0.95), lv.pos / (extent * 0.9));
+        if (rr > 1.0) continue;
+        const [jx, jy] = toDoc(lu.pos, lv.pos);
+        if (Math.abs(jx) > frame * 0.92 || Math.abs(jy) > frame * 0.92) continue;
+        let su = null, sv = null;
+        for (const ls of lineSegs) {
+          if (ls.axis === 'u' && ls.grade === lu.grade) {
+            const n = nearestOnLine(ls.pts, jx, jy);
+            if (n && n.d < 30 && (!su || n.d < su.n.d)) su = { ls, n };
+          } else if (ls.axis === 'v' && ls.grade === lv.grade) {
+            const n = nearestOnLine(ls.pts, jx, jy);
+            if (n && n.d < 30 && (!sv || n.d < sv.n.d)) sv = { ls, n };
+          }
+        }
+        if (!su || !sv) continue;
+        const halfU = roadHalf(lu.grade), halfV = roadHalf(lv.grade);
+        const cu = cumOf(su.ls.pts), s0u = cu[su.n.i] + su.n.t * (cu[su.n.i + 1] - cu[su.n.i]);
+        for (const s of [-1, 1]) {
+          const q = linePointAt(su.ls.pts, cu, s0u + s * (halfV + 2.4));
+          if (Math.abs(q.x) > frame || Math.abs(q.y) > frame) continue;
+          crosswalks.push({
+            x: Math.round(q.x * 100) / 100, y: Math.round(q.y * 100) / 100,
+            ang: Math.round(q.ang * 1000) / 1000, half: Math.round(halfU * 0.80 * 100) / 100, cls: lu.grade,
+          });
+        }
+        const cv = cumOf(sv.ls.pts), s0v = cv[sv.n.i] + sv.n.t * (cv[sv.n.i + 1] - cv[sv.n.i]);
+        for (const s of [-1, 1]) {
+          const q = linePointAt(sv.ls.pts, cv, s0v + s * (halfU + 2.4));
+          if (Math.abs(q.x) > frame || Math.abs(q.y) > frame) continue;
+          crosswalks.push({
+            x: Math.round(q.x * 100) / 100, y: Math.round(q.y * 100) / 100,
+            ang: Math.round(q.ang * 1000) / 1000, half: Math.round(halfV * 0.80 * 100) / 100, cls: lv.grade,
+          });
+        }
+      }
+    }
+  }
+  // 3) 公交站（沿主干道折线约每 58m 一座、左右交替；落在路缘外 half + 3.3m，避开河湖）
+  const busStops = [];
+  {
+    for (const ls of lineSegs) {
+      if (ls.grade !== 'arterial') continue;
+      const half = (MODERN_ROAD_W[ls.grade] || 16) / 2;
+      const cum = cumOf(ls.pts);
+      const total = cum[cum.length - 1];
+      if (total < 36) continue;
+      let idx = 0;
+      for (let s = 24; s < total - 18; s += 58, idx++) {
+        const side = idx % 2 === 0 ? 1 : -1;
+        const q = linePointAt(ls.pts, cum, s);
+        const nx = -Math.sin(q.ang), ny = Math.cos(q.ang);
+        const x = q.x + nx * side * (half + 3.3), y = q.y + ny * side * (half + 3.3);
+        if (Math.abs(x) > frame * 0.97 || Math.abs(y) > frame * 0.97) continue;
+        if (nearRiver(x, y, 3) || nearLake(x, y, 2.5)) continue;
+        // 别落在别的路口车道上（离任何一条路的路缘 < 1.2m 就跳过）
+        let onOther = false;
+        for (const r of roads) {
+          const rr = MODERN_ROAD_W[r.grade] || 8;
+          const pts = r.pts;
+          for (let i = 0; i + 1 < pts.length; i++) {
+            const a = pts[i], b = pts[i + 1];
+            const dx = b[0] - a[0], dy = b[1] - a[1];
+            const L2 = dx * dx + dy * dy || 1e-9;
+            const t = clamp(((x - a[0]) * dx + (y - a[1]) * dy) / L2, 0, 1);
+            if (Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t)) < rr / 2 + 1.2) { onOther = true; break; }
+          }
+          if (onOther) break;
+        }
+        if (onOther) continue;
+        busStops.push({
+          x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100,
+          ang: Math.round(q.ang * 1000) / 1000,
+        });
       }
     }
   }
@@ -549,7 +780,7 @@ export function generateModernCity(input = {}) {
     layers: {
       water, roads, blocks, parcels, country: { blocks: [], hamlets: [] },
       walls: [], landmarks: [], bridges, districts,
-      street: { trees: [], crosswalks: [], channel: { flares: [], islands: [] } },
+      street: { trees: [], crosswalks, busStops, channel: { flares: [], islands: [] } },
     },
     meta: { ...meta, stats },
     stats,

@@ -96,7 +96,9 @@
 - `landmarks[]`：`{ id, kind, name, icon, x, y, cx, cy, ang, side, w, d, poly, plan, compound }`
 - `bridges[]`：`kind:'cross'`（道路×水面湿段 → `pts` 沿路中线）或 `kind:'pair'`（`{a,b}` 跨江配对）。
 - `pois[]` / `labels[]`：带 `blockId`（POI）与 `presetKey`（标注档位）。
-- `country { blocks[], hamlets[] }` / `suburb { lanes, lots, blocks, parks, steles }` / `street { trees, crosswalks, channel:{flares,islands} }` / `palace { cx,cy,ang,side,w,d,plan }`。
+- `country { blocks[], hamlets[] }` / `suburb { lanes, lots, blocks, parks, steles }` / `street { trees, crosswalks, busStops?, channel:{flares,islands} }` / `palace { cx,cy,ang,side,w,d,plan }`。
+  `street.busStops`（2026-12-30，现代城）：`[{x,y,ang}]` 公交站，沿主干道折线每 ~58m 左右交替、落在路缘外（half+3.3m）。
+  `street.crosswalks`（现代城 2026-12-30）：`[{x,y,ang,half,cls}]` 路口斑马线（同古城字段）；现代城按“实际道路折线”取点、每路口 4 组。
 - 小树渲染（2026-12-29，`cityDocRender.drawTreeDisc`）：公园/大院树改成软阴影 + 三瓣错位圆的不规则冠形（冠底 `rgba(76,100,58,0.92)`、树冠 `rgba(104,132,76,0.95)`、冠缘 + 左上受光）。
   **行道树（`street.trees`，613 棵，主干两侧每 13px×S 一棵）不再画在底图层**——1.2px/m 全景里只是直径 3~4px 的绿点，用户反馈“绿色圆点很奇怪，是行道树吗？”；数据保留在 cityDoc 里，留给以后按放大层级单独叠加。
 
@@ -115,6 +117,10 @@
 - 未做：贝塞尔手柄（自由控制柄/拖柄调曲率，当前是过点 Catmull-Rom 样条）；房屋旋转/缩放/自由多边形画；城墙新画；河/湖布尔裁剪；桥的类型除 `pair` 外的手画过水桥；街区局部重算围合面；建筑 L/U 围合单体、地块合并/拆分。
 - 时代档：stone / earth / ruin / open 原有；**2026-12-27 新增 `modern` 现代/未来城**（无墙无壕、宽路大街区、平顶楼/高层、机动车道；`style` 选 8 套 OFMP 模板子集（`ofmpStyles.js`，© OpenStreetMap contributors ODbL-1.0，经 OFMP building 整理）：`china 中式住宅 / north-america 北美住宅 / europe 欧式住宅 / japan 日式町屋 / office 高层办公 / industrial 工业 / commercial 商业街区 / mixed-residential 混合住宅`，`auto` 按街区性格配（居住 5 套混合、market 在 office/commercial 间取、civic→office、craft→industrial）；科幻风格包未接）；土/残/开城专属地标形体仍沿用砖石院落 plan。
   **2026-12-29 现代城路网“去棋盘化”**（`cityModern.js`）：网格 (u,v)→文档坐标那一层加了低频平滑位移场 `warp`（±0.055×extent，缓弯），道路按 12 段折线采样后裁剪、街块四角/宗地顶点都走 `toDoc`（同一套网格拓扑不变）；河道/湖保持原位，建筑避水仍用变形后坐标判；变形后四角越出 frame 的街块整块丢弃（保画幅断言）。
+  **2026-12-30 现代城楼群与街道家具**（`cityModern.js` + `cityDocRender.js`）：
+  - 修 `eraOfDoc` 不认 `modern` 的 bug（`LM_ROOF_ERAS` 只有 stone/earth/ruin/open → 回落 'stone' → `paintCity` 的 modern=false，现代城一直走古城窄路）：现在真的走 `drawRoadsModern`（16m 主干淡黄 `#f4e6b8` + 车道虚线 + 人行道带 case+4）。
+  - 生成：`blocks[].trees`（沿街区内侧 2.2~3.6m 每 ~9.5m 一棵；按建筑 8 向 ×1.25r 避让 + 斜向路廊避让；住宅密、商务/工业疏）；`street.crosswalks`（主干/主街交叉口 4 组斑马线，按实际道路折线取点，横条 half=0.80×路半宽）；`street.busStops`（主干道每 ~58m 一座、左右交替、路缘外 half+3.3m，避开河湖与其它路口）。斜向大道（16m）路廊内不再落楼/树（`polyDiagDist` / `nearDiag`）。
+  - 渲染：`drawModernBuilding` 楼顶高低错落（≥24 层约六成退台冠顶、其余天线；≥30 层部分直升机坪；8~17 层四成 / 3~7 层三成屋顶设备盒；低层厂房采光带；办公玻璃楼约三成浅灰石材变体）；`drawModernLandmark` 按 kind 造型（civic 圆顶/中庭、station 雨棚栅条、hospital 十字楼 + 红十字、stadium 椭圆看台 + 绿茵场、tower 观光环 + 天线红灯、mall 天窗带、hotel 泳池、park 环园路 + 小池 + 树、dock 栈桥）；`drawRoadsModern` 画 4 条白横条斑马线与淡蓝顶棚公交站（带站牌）。
 - 装饰层避让（2026-12-27 下午接力新增，`cityDocRender.layoutCityDecor`）：POI 圆标 / 地名 / 路名按“优先级 → 确定性哈希”做**屏幕像素空间**占位（城名/选中/自建 > 地标 > 坊名 > 路名沿线 > POI 圆标 > POI 小字），相撞的后放置者跳过——全景只露出一部分 POI（520m 石城约 190/480），放大后逐步露出（6px/m 约 400/480）；POI 小字只有 ≥2.0px/m 才出，贴在圆标右侧（不再压在圆标上）；路名沿整条折线按弧长逐字排（支持多段弯路，过急弯不硬排）。选中对象强制可见。导出 PNG 走同一布局。
 - 装饰层全景圆标（2026-12-29）：`pxPerM < 1.6` 时 POI 圆标用 6.4px（不画图标、避让半径也按 6.4 算），放大 ≥1.6px/m 恢复 8.2px + 图标；`layoutCityDecor` 返回 `rPx` 供绘制/测试同源。全景露出 POI 192→211（石城）/ 现代城 94，底图屋顶不再被 200 个大圆点盖住。
 - 存档量化（2026-12-29）：落盘前 `compactCityDoc(doc)`（`cityDoc.js`）把数值压到 2~3 位小数（坐标 1cm；角/单位向量/密度 3 位；`meta.proto.scale` 与 `seedInt` 原样保留），结构/id/字符串不变；`cityProject.cityRecordForSave` 与 `projectStore.saveCityDoc` 两处落盘入口都走它。默认 520m 石城整份 JSON 1.87MB → 1.01MB（-46%）。运行期内存文档仍是全精度。
