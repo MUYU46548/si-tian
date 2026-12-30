@@ -126,6 +126,12 @@
   - 地标/殿宇屋顶 `lmRoof` 加淡影（右下 0.55/0.7px×S，rgba(86,78,62,0.16)）；大院 `estatePlan.roofs` 加淡影并按序号分主屋/杂屋三档色（`lmRoofPalOf(doc)` 的 dark/mid/light）；
   - 关厢 `drawSuburb`：后排院落不再画“内缩一圈描边的规整小方框”，改成院地 + 1~2 间带屋脊/淡影小屋（+ 偶尔一棵 drawTreeDisc 树）；沿街铺面（`suburb.lots`）约 87% 改画成小屋顶（屋脊+描边），其余留敞院；关厢公园树改 drawTreeDisc；
   - 桥 `drawBridges`：跨江配对桥加水面落影 + 3 道桥墩横档 + 桥头一对石墩；过水桥栏杆加深（`#948b78` 0.85×S）+ 首尾桥头端柱。
+- 渲染细节三批（2026-12-30，郊野 `drawCountry`；纯渲染，`country` 数据与 cityDoc 生成结果不变）：
+  - 林地 `forest`：树改 `drawTreeDisc`（冠形/淡影/受光），30 颗/块、大小两档（大冠 26%），不再是一样大的平涂圆点；
+  - 果园 `orchard`：保留株行线，行上随机点小树（≤60 个候选、按面内裁剪）；牧场/草甸 `pasture`/`meadow` 各零星 5 棵孤树；
+  - 水田 `paddy`：垄线改灰蓝 `rgba(98,134,140,0.32)` + 整块罩 `rgba(176,208,214,0.20)` 淡蓝水光；菜园 `garden` 垄距 1.25→1.0；非条田地块按 `tone` 取两档底色；
+  - 树篱：约 58% 田块一道、其中约 4 成再一道；沿边画成轻微横向摆动的双色软绿篱带（深底 2.3×S + 浅芯 1.1×S），不再是一颗颗圆点连成的“绿点线”；
+  - 村舍：约一半村落加屋后小池塘（`ellipse`，离村心 21~26px、半径 4.8~6.3px×S）与 2~4 棵村树（避开房屋矩形与池塘，带余量）。
 - 锁定（`cityDoc.locks = { layers:[], objects:[], blocks:[] }`）：锁定对象/图层/街区，重生成走 `cityLock.mergeRegenerated` **硬锁**——锁住的不挪不删不改，新结果与锁定街区/对象冲突处丢弃并在 `meta.regen.conflicts` 留空标记（图上橙色斜线“留空”圈）；重生成前自动备份（`CityCanvas` 内存备份，可“恢复备份”）；锁定字段随 cityDoc 落盘。
 - 存档（`projectSchema.PROJECT_VERSION = '1.1.0'`，迁移器给旧项目补 `cities:{}`）：`project.cities[cityId] = { params, doc?, locks? }`。
   - 没动过的城：**没有条目（0 字节）**；

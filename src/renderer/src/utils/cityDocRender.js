@@ -290,14 +290,27 @@ function drawCountry(ctx, doc, S, seed, origin) {
   const ox = origin[0], oy = origin[1];
   const toPx = (p) => [ox + p[0] / S, oy - p[1] / S];
   const P2 = (x, y) => [(x - ox) * S, -(y - oy) * S];
+  const inPoly = (poly, x, y) => {
+    let c = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+      if (((yi > y) !== (yj > y)) && (x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)) c = !c;
+    }
+    return c;
+  };
   ctx.save();
   if (typeof ctx.globalAlpha === 'number') ctx.globalAlpha = 0.95;
   for (const b of C.blocks) {
     const pal = P.field[b.kind] || P.field.pasture;
-    fillPoly(ctx, b.poly, b.strips && b.strips.length ? pal[1] : pal[0]);
+    const toneMix = Math.floor((Number.isFinite(b.tone) ? b.tone : 0) * pal.length) % pal.length;
+    fillPoly(ctx, b.poly, b.strips && b.strips.length ? pal[1] : pal[toneMix]);
     const cpx = toPx([b.cx, b.cy]);
     const ang = -b.ang;   // 原型 px 角（y 向下）
     if (b.strips && b.strips.length) {
+      // 2026-12-30 观感：水田垄线走灰蓝（+ 罩淡蓝水光）、菜园垄距更密，旱地保持浅褐绿
+      const paddy = b.kind === 'paddy';
+      const lineCol = paddy ? 'rgba(98,134,140,0.32)' : b.kind === 'garden' ? 'rgba(112,126,66,0.30)' : 'rgba(110,114,72,0.24)';
+      const lineGap = b.kind === 'garden' ? 1.0 : 1.25;
       for (const s of b.strips) {
         // 原型：每条向条心内缩 0.94，缝里露出片底色（田埂）
         let scx = 0, scy = 0;
@@ -308,11 +321,11 @@ function drawCountry(ctx, doc, S, seed, origin) {
         ctx.save();
         pathPoly(ctx, s.poly, true);
         if (typeof ctx.clip === 'function') ctx.clip();
-        ctx.strokeStyle = 'rgba(110,114,72,0.24)'; ctx.lineWidth = Math.max(1e-5, 0.62 * S);
+        ctx.strokeStyle = lineCol; ctx.lineWidth = Math.max(1e-5, 0.62 * S);
         let sx = 0, sy = 0;
         for (const q of s.poly) { sx += q[0] / s.poly.length; sy += q[1] / s.poly.length; }
         const ux = Math.cos(b.ang), uy = Math.sin(b.ang), nx = -uy, ny = ux;
-        for (const off of [-1.25, 0, 1.25]) {
+        for (const off of [-lineGap, 0, lineGap]) {
           ctx.beginPath();
           ctx.moveTo(sx + (nx * off - ux * 90) * S, sy + (ny * off - uy * 90) * S);
           ctx.lineTo(sx + (nx * off + ux * 90) * S, sy + (ny * off + uy * 90) * S);
@@ -320,27 +333,37 @@ function drawCountry(ctx, doc, S, seed, origin) {
         }
         ctx.restore();
       }
+      if (paddy) fillPoly(ctx, b.poly, 'rgba(176,208,214,0.20)');
     }
     // 林地树点 / 果园行 / 草地草点（原型 ihash 用 px 坐标 → 这里还原 px）
     ctx.save();
     pathPoly(ctx, b.poly, true);
     if (typeof ctx.clip === 'function') ctx.clip();
     if (b.kind === 'forest') {
-      for (let k = 0; k < 44; k++) {
+      // 2026-12-30 观感：林地改 drawTreeDisc（冠形/淡影/受光，不再是同尺寸平涂圆点），大小两档
+      for (let k = 0; k < 30; k++) {
         const x = cpx[0] + (ihash(seed, k, cpx[0] | 0, 851) - 0.5) * 230;
         const y = cpx[1] + (ihash(seed, k, cpx[1] | 0, 852) - 0.5) * 230;
-        const r = (2.1 + ihash(seed, k, 3, 853) * 1.7) * S;
+        const big = ihash(seed, k, 5, 854) < 0.26;
+        const r = (big ? 2.7 + ihash(seed, k, 3, 853) * 0.7 : 1.8 + ihash(seed, k, 3, 853) * 0.7) * S;
         const q = P2(x, y);
-        ctx.beginPath(); ctx.arc(q[0] + 0.7 * S, q[1] - 0.8 * S, r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(92,116,70,0.34)'; ctx.fill();
-        ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(150,182,124,0.60)'; ctx.fill();
+        drawTreeDisc(ctx, q[0], q[1], r, S, true);
       }
     } else if (b.kind === 'orchard') {
-      ctx.strokeStyle = 'rgba(150,178,122,0.55)'; ctx.lineWidth = Math.max(1e-5, 1.1 * S);
+      // 2026-12-30 观感：果园保留株行线，并在行上点树（不再是只有几根线）
+      ctx.strokeStyle = 'rgba(150,178,122,0.50)'; ctx.lineWidth = Math.max(1e-5, 1.0 * S);
       const nx = -Math.sin(ang), ny = Math.cos(ang);
       for (let t = -120; t <= 120; t += 8) {
         const a = P2(cpx[0] + nx * t - Math.cos(ang) * 130, cpx[1] + ny * t - Math.sin(ang) * 130);
         const bb = P2(cpx[0] + nx * t + Math.cos(ang) * 130, cpx[1] + ny * t + Math.sin(ang) * 130);
         ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(bb[0], bb[1]); ctx.stroke();
+      }
+      for (let k = 0; k < 60; k++) {
+        const row = -120 + Math.round(ihash(seed, k, (cpx[0] | 0) + 7, 1451) * 30) * 8;
+        const pos = (ihash(seed, k, (cpx[1] | 0) + 3, 1452) - 0.5) * 236;
+        const q = P2(cpx[0] + nx * row + Math.cos(ang) * pos, cpx[1] + ny * row + Math.sin(ang) * pos);
+        if (!inPoly(b.poly, q[0], q[1])) continue;
+        drawTreeDisc(ctx, q[0], q[1], (1.2 + ihash(seed, k, 17, 1453) * 0.55) * S, S, false);
       }
     } else if (!b.strips) {
       ctx.strokeStyle = 'rgba(112,128,82,0.10)'; ctx.lineWidth = Math.max(1e-5, 0.7 * S);
@@ -358,34 +381,86 @@ function drawCountry(ctx, doc, S, seed, origin) {
         const q = P2(x, y);
         ctx.beginPath(); ctx.moveTo(q[0] - 1.5 * S, q[1]); ctx.lineTo(q[0] + 1.5 * S, q[1]); ctx.stroke();
       }
+      // 2026-12-30 观感：牧场/草甸上零星孤树（不再只有草点）
+      if (b.kind === 'pasture' || b.kind === 'meadow') {
+        for (let k = 0; k < 5; k++) {
+          const x = cpx[0] + (ihash(seed, k, (cpx[0] | 0) + 21, 1466) - 0.5) * 150;
+          const y = cpx[1] + (ihash(seed, k, (cpx[1] | 0) + 23, 1467) - 0.5) * 150;
+          const q = P2(x, y);
+          if (!inPoly(b.poly, q[0], q[1])) continue;
+          drawTreeDisc(ctx, q[0], q[1], (1.7 + ihash(seed, k, 29, 1468) * 0.9) * S, S, false);
+        }
+      }
     }
     ctx.restore();
   }
-  // 田埂 + 树篱
+  // 田埂 + 树篱（2026-12-30 观感：树篱保留浅绿半透明小灌丛的旧画法——改深色小树冠会连成一条“绿点线”；
+  // 约四成田块有一道树篱，其中四成再加第二道，边界不再每条都是光秃秃的线）
   C.blocks.forEach((b, bi) => {
     strokePoly(ctx, b.poly, 'rgba(116,128,84,0.5)', 0.85 * S, true);
     if (b.kind !== 'forest') {
       const h = ihash(seed, bi, 7, 1461), h2 = ihash(seed, bi, 9, 1462);
-      if (h < 0.44) {
-        const e = Math.floor(h2 * b.poly.length) % b.poly.length;
+      const hedges = h < 0.58 ? (h < 0.24 ? 2 : 1) : 0;
+      for (let hi = 0; hi < hedges; hi++) {
+        const e = Math.floor(((h2 + hi * 0.37) % 1) * b.poly.length) % b.poly.length;
         const a = b.poly[e], c2 = b.poly[(e + 1) % b.poly.length];
         const L = Math.hypot(c2[0] - a[0], c2[1] - a[1]) / S;
         if (L > 24) {
-          for (let s = 4; s < L - 3; s += 5.5) {
+          // 2026-12-30：树篱不再是一颗颗圆点（“绿点连线”）——改成一条轻微横向摆动的双色软绿篱带（深底 + 浅芯）
+          const ex = c2[0] - a[0], ey = c2[1] - a[1], en = Math.hypot(ex, ey) || 1;
+          const nxv = -ey / en, nyv = ex / en;
+          const band = [];
+          for (let s = 4; s <= L - 3; s += 3.2) {
             const t = s / L;
-            const x = a[0] + (c2[0] - a[0]) * t, y = a[1] + (c2[1] - a[1]) * t;
-            ctx.beginPath();
-            ctx.arc(x, y, (1.35 + ihash(seed, bi * 13 + (s | 0), 11, 1463) * 0.8) * S, 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(126,158,96,0.72)'; ctx.fill();
+            const wob = (ihash(seed, bi * 13 + hi * 101 + ((s * 10) | 0), 11, 1463) - 0.5) * 2.4 * S;
+            band.push([a[0] + ex * t + nxv * wob, a[1] + ey * t + nyv * wob]);
+          }
+          if (band.length >= 2) {
+            strokeOne(ctx, band, 'rgba(112,142,84,0.50)', 2.3 * S);
+            strokeOne(ctx, band, 'rgba(150,180,118,0.55)', 1.1 * S);
           }
         }
       }
     }
   });
-  // 村舍
+  // 村舍（2026-12-30 观感：村口小池塘 + 村盘四周 2~4 棵树，不再只是几间孤房）
   for (const hm of C.hamlets || []) {
-    for (const h of hm.houses || []) {
+    const houses = hm.houses || [];
+    const ha = houses.length ? (houses[0].ang || 0) : 0;
+    const hnx = -Math.sin(ha), hny = Math.cos(ha);
+    const hp = toPx([hm.x, hm.y]);
+    const hx0 = hp[0] | 0, hy0 = hp[1] | 0;
+    let pond = null;
+    if (ihash(seed, hx0, hy0, 1601) < 0.55) {
+      const sd = ihash(seed, hx0, hy0, 1602) < 0.5 ? 1 : -1;
+      const pd = (21 + ihash(seed, hx0, hy0, 1603) * 5) * S;   // 放到屋后空地（离村心 21~26px，不压房）
+      const px = hm.x + hnx * sd * pd, py = hm.y + hny * sd * pd;
+      const prx = (4.8 + ihash(seed, hx0, hy0, 1604) * 1.5) * S;
+      pond = { px, py, prx, pry: prx * 0.72 };
+      ctx.beginPath(); ctx.ellipse(px, py, prx, pond.pry, 0, 0, Math.PI * 2);
+      ctx.fillStyle = P.water; ctx.fill();
+      ctx.strokeStyle = P.waterEdge; ctx.lineWidth = Math.max(1e-5, 0.6 * S); ctx.stroke();
+    }
+    for (const h of houses) {
       rectAt(ctx, h.x, h.y, h.ang || 0, h.w, h.h, '#efe9da', '#a89f8a', 1.0 * S);
+    }
+    const nt = 2 + Math.floor(ihash(seed, hx0, hy0, 1605) * 3);
+    let placed = 0;
+    for (let k = 0; k < nt * 3 && placed < nt; k++) {
+      const th = ihash(seed, hx0 + k * 7, hy0 + k * 13, 1606) * Math.PI * 2;
+      const td = (12 + ihash(seed, hx0 + k * 3, hy0 + k * 5, 1607) * 9) * S;
+      const rr = (1.7 + ihash(seed, hx0 + k, hy0 + k, 1608) * 0.8) * S;
+      const tx = hm.x + Math.cos(th) * td, ty = hm.y + Math.sin(th) * td;
+      if (pond && ((tx - pond.px) / (pond.prx + rr)) ** 2 + ((ty - pond.py) / (pond.pry + rr)) ** 2 < 1) continue;
+      let hit = false;   // 别栽到房子上（按房屋局部坐标判矩形 + 余量）
+      for (const h of houses) {
+        const dx = tx - h.x, dy = ty - h.y, ca = Math.cos(h.ang || 0), sa = Math.sin(h.ang || 0);
+        const lu = dx * ca + dy * sa, lv = -dx * sa + dy * ca;
+        if (Math.abs(lu) < h.w / 2 + rr + 1.5 * S && Math.abs(lv) < h.h / 2 + rr + 1.5 * S) { hit = true; break; }
+      }
+      if (hit) continue;
+      drawTreeDisc(ctx, tx, ty, rr, S, false);
+      placed++;
     }
   }
   ctx.restore();
