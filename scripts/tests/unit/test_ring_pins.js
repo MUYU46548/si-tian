@@ -59,7 +59,7 @@ async function main() {
   ];
   const prov = (id, pts, fromGrid = true) => ({ id, kind: 'land', points: pts, fromGrid });
 
-  check('三省交点：三个环的平滑结果都保留交点原坐标（钉死）', () => {
+  check('三省交点：渲染顶点 = 存储点原样（交点原坐标保留）', () => {
     const A = prov('A', sq(-100, -100, 0, 0));
     const B = prov('B', sq(0, -100, 100, 0));
     const C = prov('C', sq(-100, 0, 0, 100));
@@ -69,18 +69,18 @@ async function main() {
     for (const p of terrain) {
       const ring = provinceRings(p)[0];
       const pts = ringPointsForRender(ring);
-      assert(hasPoint(pts, 0, 0), `${p.id} 的平滑环丢了交点 (0,0)`);
+      assert(hasPoint(pts, 0, 0), `${p.id} 的渲染环丢了交点 (0,0)`);
     }
     return `pins=${pins.size}`;
   });
 
-  check('负向探针：没有交点表时，闭合 Chaikin 会把 (0,0) 切掉（洞的根因）', () => {
+  check('负向探针（2026-12-30）：没有 preSmoothed 也不在渲染端二次平滑（原样同一数组引用）', () => {
     const A = prov('A', sq(-100, -100, 0, 0));
-    // 新 terrain 引用 → 不注册交点表；ringPointsForRender 走旧口径
     const ring = provinceRings(A)[0];
     const pts = ringPointsForRender(ring);
-    assert(!hasPoint(pts, 0, 0), '旧口径竟然保留了角点 —— 负向探针失效');
-    return `pts=${pts.length}`;
+    assert(pts === ring.points, '未标记的环应原样返回存储点（渲染端不再平滑）');
+    assert(hasPoint(pts, 0, 0), '存储点被改写了 —— 负向探针失效');
+    return `pts=${pts.length}（原样）`;
   });
 
   check('回归（2026-12-17 三角湖）：首尾重复写出的钉死交点不被拔针删掉', () => {
@@ -102,7 +102,7 @@ async function main() {
     return `pins=${pins.size}`;
   });
 
-  check('共享链中段：两侧邻居互补的格角**不钉**，仍做平滑', () => {
+  check('共享链中段：渲染端不再切角（原样返回生成器链点）', () => {
     // A / B 共用一条阶梯链：A 从 (0,0)→(50,50)→(100,0)，B 反向
     const A = { id: 'A', kind: 'land', fromGrid: true, points: [
       { x: 0, y: 0 }, { x: 50, y: 50 }, { x: 100, y: 0 }, { x: 100, y: -100 }, { x: 0, y: -100 },
@@ -113,7 +113,7 @@ async function main() {
     const pins = buildRingPins([A, B]);
     assert(!pins.has(key(50, 50)), '共享链中段的阶梯角被误钉死');
     const pts = ringPointsForRender(provinceRings(A)[0]);
-    assert(!hasPoint(pts, 50, 50), '中段角点应该被平滑掉');
+    assert(hasPoint(pts, 50, 50), '中段角点被渲染端改掉了（应原样）');
     return `pins=${pins.size}`;
   });
 
@@ -158,13 +158,13 @@ async function main() {
     return `pts=${pts.length}`;
   });
 
-  check('负向探针：同一 ≥64 点环没有 preSmoothed 时会被再平滑（判据有判别力）', () => {
+  check('负向探针（2026-12-30）：同一 ≥64 点环没有 preSmoothed 也不再被渲染端再平滑（原样）', () => {
     const pts = circle(80);
     const out = ringPointsForRender({ points: pts, kind: 'land', fromGrid: false });
-    assert(out !== pts, '未标记的环应被平滑（数组引用不同）');
+    assert(out === pts, '未标记的环应原样返回同一数组（渲染端不再平滑）');
     const minR = Math.min(...out.map((p) => Math.hypot(p.x, p.y)));
-    assert(minR < 99, `未标记的环应被切角（最小半径 ${minR}，输入 100）`);
-    return `${pts.length}→${out.length}，minR=${minR.toFixed(1)}`;
+    assert(minR >= 99.999, `未标记的环被切角了（最小半径 ${minR}，输入 100）`);
+    return `${pts.length} 点原样，minR=${minR.toFixed(1)}`;
   });
 
   check('接线：省份级 preSmoothed 传到主环与 extraRings', () => {

@@ -138,6 +138,7 @@
 - **按钮必须有名字、文案说人话**：纯图标按钮 = 0；可见文字里没有工程术语（`test_toolbar_ux*.js` 守）。
 - **验收截图只许用当前生成器产出的夹具**：`check_accept_fixture.mjs` 过闸才当证据；`scene-alpha20` 禁止（A1/A5 守）。
 - **改地图观感前先过视觉回归闸**：`visual_regression_gate.py --check rd5758855`（超阈值 exit 1）；推送凭据带 `--visual`（P8 守）。
+- **省界平滑单源**（2026-12-30）：环的平滑只在生成器共边链做一次（`provinceGen/borders.js#smoothChain`，落库写 `preSmoothed`）；渲染端 `ringPointsForRender` 原样返回存储点，不再按点数（n≥64）/`fromGrid` 猜要不要再平滑（`test_ring_pins.js` 守）。
 - **`ScenarioMap.vue` ≤5,762 行**（2026-12-08 瘦身后棘轮下调：6,120 → 5,762）；新东西进 `scenario/panels/` 或 `scenario/{layers,interaction}`；行组件样式必须 `:deep()`（`test_scenario_map_split.js` m1/m8、`test_scenario_map_slim.js` s1/s2 守）。
 - **改观感就得让人看得见**：收工回复里嵌「改前/改后」对照图 + 一句该看什么；只报 hash / 只列路径 = 没给证据。
 - **栅格只当缓存，不当内容**：决定“你看见什么颜色”的别用栅格（浮雕底 / 海深云状 / 湖面 / 立体阴影都要先问是否必要）；只许加速的（视口块 / 省色块位图 / 底图烘焙）保留。政治档已有 c13/c14 守门，其余档未立（见归档 §〇）。

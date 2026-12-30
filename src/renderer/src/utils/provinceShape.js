@@ -688,44 +688,15 @@ function looksGridDerived(points) {
 
 export function ringPointsForRender(ring, pins) {
   if (!ring || !Array.isArray(ring.points)) return null;
-  // 2026-12-10：生成期已平滑、且两侧共用同一串点的环（preSmoothed）原样返回。
-  // 生成器按“另一侧标签”切链、链只平滑一次，相邻省拿的是同一份点；渲染端再逐环
-  // 平滑会把这份共用拆掉（实测渲染环共用率 99.9% → 36%，填色之间又出缝）。
-  if (ring.preSmoothed) return ring.points;
-  // 2026-12-03：旧项目里格点环没有 `fromGrid` 标记（见 `looksGridDerived` 注释）——
-  // 认识它，才不会把格边原样画成锯齿。
-  if (!ring.fromGrid && !looksGridDerived(ring.points)) return ring.points;
-  // 2026-12-02：交点表由 `buildRingPins(terrain)` 注册到顶点数组上；显式传参优先（导出/用例）。
-  const pinSet = pins === undefined ? ringPinsOf(ring.points) : (pins || null);
-  // 2026-11-29（提速）：先查缓存，再扫 40 点控制柄 —— 之前每次 plan 都给 5000 省扫一遍
-  // 控制点（200k 次）才命中缓存，collect 的 8ms 有一半在这里。
-  // 2026-12-13：对照开关（只读，默认关）—— 打开时跳过「拔针 + 拉普拉斯」，
-  // 用同一台相机拍两张 1:1 对照图（`build/probe_ab_rings.py`）。不参与产品语义。
-  const noSmooth = (typeof window !== 'undefined' && !!window.__RING_NO_SMOOTH__);
-  const key = ring.points;
-  const hit = renderRingCache.get(key);
-  if (hit && hit.pins === pinSet && hit.noSmooth === noSmooth) return hit.out;
-  for (const q of ring.points) if (q && (q.controlOut || q.controlIn)) {
-    renderRingCache.set(key, { pins: pinSet, noSmooth, out: ring.points });
-    return ring.points;
-  }
-  // 2026-12-03（用户「省份边界像针扎」）：2 轮不够 —— 格点环在 4 点跨度上的**中位转角 37°**
-  //   （实测 40 个省的抽样），2 轮 Chaikin 只削掉一半，屏幕上还剩 1~2px 的锯齿。
-  //   3 轮：转角降到 ~1/8，且**只切角不外扩**（交点表照旧钉死共享链两端，不会开洞）。
-  // 2026-12-13：先拔针、再做对称拉普拉斯平滑，最后 Chaikin 磨角。
-  //   拔针：Chaikin 会把零宽度尖刺磨成半圆鼓包（放大就是"乱刺"）；
-  //   拉普拉斯：把 37°/132° 的高频抖动压到 10°/35°（邻居对称 → 共享边逐位相同，不开缝）；
-  //   两者都不删共享链端点（pinSet）。
-  // 2026-12-14（proto4 复现）：拉普拉斯之后**不再塌共线**，Chaikin 只留 1 轮。
-  //   实测同一环：Laplacian 40 后转角中位 177.2°、点距 0.38；塌共线再 Chaikin 3 会变成
-  //   298 点 / 转角 140.6°（39° 偏折）—— 这就是“高倍省界还是折线”的根。proto4 用的是
-  //   1006 点环 → Laplacian 40 → Chaikin 3（8048 点）；产品用 1 轮把点数压在 ~2×（2012），
-  //   转角 179° 已与 3 轮无可见差异，同时不让 renderEdgeIndexFor 的边数翻 8 倍。
-  const out = noSmooth
-    ? smoothRing(ring.points, 3, pinSet)
-    : smoothRing(laplacianSmooth(needleCleaned(ring.points, pinSet), pinSet), 1, pinSet, { collapse: false });
-  renderRingCache.set(key, { pins: pinSet, noSmooth, out });
-  return out;
+  // 2026-12-30（单一平滑来源）：省界/海岸/海区环的平滑只在**生成器共边链**做一次
+  // （provinceGen/borders.js#smoothChain → buildScenarioPayload 落库写 `preSmoothed`）。
+  // 渲染端不再按点数（`looksGridDerived` 的 n>=64）或 `fromGrid` 标记猜“要不要再平滑”：
+  // 逐环再平滑会把两侧省共用的一串点拆成两条（填色之间出缝），新旧数据两套口径。
+  // 老项目没有 preSmoothed 的环，存的就是当年生成器链平滑后的点 → 原样画 = 生成器口径。
+  // 改前备份：build/backup-ring-smooth-20261230/provinceShape.js。
+  // 注：`pins` / `needleCleaned` / `laplacianSmooth` / `looksGridDerived` / `renderRingCache`
+  // 现为历史遗留（渲染路径不再调用）；不要在这里再引入第二套平滑。
+  return ring.points;
 }
 
 // ══════════════════════════════════════════════════════════════════════════
