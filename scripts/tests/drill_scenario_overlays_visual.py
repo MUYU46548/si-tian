@@ -51,18 +51,21 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 # 六个浮层：入口按钮 / 包装 testid / 开状态名 / 人话名 / 入口在哪
+# `panel` = 面板组件根的 testid（用户眼睛看到的那一块；选盒口径，2026-12-30）。
+#   ⚠️ 不要靠“包装里面积最小的不透明块”去猜：UI 迁移后造陆的面板里有了 194×161 的候选卡片按钮，
+#      外交表滚动区外还有 996×72 的 `div.dp-empty` —— 猜出来的是它们，不是面板（2026-12-29 实测假红）。
 PANELS = [
-    dict(btn='basemap-terrain-params', wrap='terrain-gen-wrap', state='terrainGenOpen',
+    dict(btn='basemap-terrain-params', wrap='terrain-gen-wrap', panel='terrain-gen-panel', state='terrainGenOpen',
          label='地形生成参数', where='daily'),
-    dict(btn='basemap-fmg-terrain', wrap='fmg-wrap', state='fmgOpen',
+    dict(btn='basemap-fmg-terrain', wrap='fmg-wrap', panel='fmg-panel', state='fmgOpen',
          label='FMG 模板地形', where='daily'),
-    dict(btn='basemap-generate-landmass', wrap='landmass-wrap', state='landmassOpen',
+    dict(btn='basemap-generate-landmass', wrap='landmass-wrap', panel='landmass-panel', state='landmassOpen',
          label='造陆', where='daily'),
-    dict(btn='basemap-derive-culture', wrap='derive-wrap', state='deriveOpen',
+    dict(btn='basemap-derive-culture', wrap='derive-wrap', panel='derive-panel', state='deriveOpen',
          label='文化/宗教/势力派生', where='daily'),
-    dict(btn='diplomacy-open', wrap='diplomacy-wrap', state='diplomacyOpen',
+    dict(btn='diplomacy-open', wrap='diplomacy-wrap', panel='diplomacy-panel', state='diplomacyOpen',
          label='外交表', where='daily'),
-    dict(btn='basemap-terrain-labels', wrap='terrain-labels-wrap', state='terrainLabelsOpen',
+    dict(btn='basemap-terrain-labels', wrap='terrain-labels-wrap', panel='terrain-labels-panel', state='terrainLabelsOpen',
          label='地形注记', where='basemap'),
 ]
 
@@ -117,9 +120,11 @@ SCENE_JS = """(() => {
 # 一次把“面板几何 + 层级 + 配色”全取回来（全在 DOM/计算样式上，不读组件状态）
 # ⚠️ 关键口径：**不能拿包装节点当面板**。外交表的包装是 `fixed inset-0`（整屏、pointer-events-none），
 #    拿它算面积/遮挡会得到“占画布 100%”这种假红（2026-11-03 首跑实测）。这里取
-#    **最内层那个真正上了不透明背景、且面积 ≥20,000 px² 的元素** = 用户眼睛看到的那块面板。
+#    **面板组件根的 testid**（`P`，`--ui-card` 实底）= 用户眼睛看到的那块面板；
+#    缺 testid / 不可见时才退回“面积最小的不透明块 ≥20,000 px²”的旧启发式（2026-12-30 加 testid 口径）。
 MEASURE_JS = """(() => {
   const W = %s;
+  const P = %s;
   const els = document.querySelectorAll('[data-testid="' + W + '"]');
   const out = { wrap: W, count: els.length };
   if (!els.length) return JSON.stringify(out);
@@ -133,16 +138,27 @@ MEASURE_JS = """(() => {
   const box = (b) => ({ x: Math.round(b.x), y: Math.round(b.y),
                         w: Math.round(b.width), h: Math.round(b.height),
                         right: Math.round(b.right), bottom: Math.round(b.bottom) });
-  // 选“看得见的那块面板”：自己或后代里，有不透明背景、面积够大、取**面积最小**的那个
-  let target = el, tArea = Infinity;
-  for (const n of [el, ...el.querySelectorAll('*')]) {
-    const r = n.getBoundingClientRect();
-    if (r.width < 80 || r.height < 40) continue;
-    const c = parse(getComputedStyle(n).backgroundColor);
-    if (!c || c.a < 0.9) continue;
-    const a = r.width * r.height;
-    if (a < 20000) continue;
-    if (a < tArea) { tArea = a; target = n; }
+  // 选“看得见的那块面板”：优先面板组件根（testid）；缺了才退回旧启发式（不透明、面积 ≥20,000、取最小）
+  let target = null;
+  if (P) {
+    const root = el.querySelector('[data-testid="' + P + '"]');
+    if (root) {
+      const rr = root.getBoundingClientRect();
+      if (rr.width >= 80 && rr.height >= 40) target = root;
+    }
+  }
+  if (!target) {
+    let tArea = Infinity;
+    for (const n of [el, ...el.querySelectorAll('*')]) {
+      const r = n.getBoundingClientRect();
+      if (r.width < 80 || r.height < 40) continue;
+      const c = parse(getComputedStyle(n).backgroundColor);
+      if (!c || c.a < 0.9) continue;
+      const a = r.width * r.height;
+      if (a < 20000) continue;
+      if (a < tArea) { tArea = a; target = n; }
+    }
+    if (!target) target = el;
   }
   const r = el.getBoundingClientRect();
   const tr = target.getBoundingClientRect();
@@ -193,7 +209,7 @@ MEASURE_JS = """(() => {
   out.bg = bg;
   out.fg = fg;
   out.contrast = Math.round(contrast * 100) / 100;
-  out.hitInside = !!(hit && (hit === el || el.contains(hit)));
+  out.hitInside = !!(hit && (hit === target || target.contains(hit)));
   out.hitTag = hit ? (hit.tagName.toLowerCase() + (typeof hit.className === 'string' && hit.className
     ? '.' + hit.className.trim().split(/\\s+/).slice(0, 2).join('.') : '')) : '';
   out.hitCenter = { x: cx, y: cy };
@@ -217,8 +233,10 @@ CLICK_BTN_JS = """(() => {
 OPEN_MORE_JS = """(() => {
   const b = document.querySelector('[data-testid="scenario-more"]');
   if (!b) return JSON.stringify({ ok: false });
-  if (!document.querySelector('[data-testid="basemap-terrain-params"]')) b.click();
-  return JSON.stringify({ ok: true, expanded: !!document.querySelector('[data-testid="basemap-terrain-params"]') });
+  // 判“更多”开没开要看它自己的“收起”按钮（入口按钮在 DOM 里不代表菜单开着）
+  const open = !!document.querySelector('[data-testid="more-close"]');
+  if (!open) b.click();
+  return JSON.stringify({ ok: true, expanded: open });
 })()"""
 
 # 关掉面板：优先点面板自己的「取消 / 关闭」按钮（走产品路径）；找不到才回落到置状态
@@ -247,7 +265,11 @@ CANVAS_HIT_JS = """(() => {
   if (!cv) return JSON.stringify({ canvas: false });
   const r = cv.getBoundingClientRect();
   const hit = document.elementFromPoint(Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2));
-  return JSON.stringify({ canvas: true, onCanvas: !!(hit && cv.contains(hit)), tag: hit ? hit.tagName.toLowerCase() : '' });
+  return JSON.stringify({ canvas: true, onCanvas: !!(hit && cv.contains(hit)),
+    tag: hit ? hit.tagName.toLowerCase() : '',
+    cls: hit && typeof hit.className === 'string' && hit.className
+      ? hit.className.trim().split(/\\s+/).slice(0, 2).join('.') : '',
+    testid: hit && hit.getAttribute ? (hit.getAttribute('data-testid') || '') : '' });
 })()"""
 
 
@@ -323,6 +345,10 @@ def main():
         time.sleep(0.8)
 
         sc_ok, sc = eval_json(cdp, SCENE_JS, required=('ok',), desc='铺浮层视觉场景')
+        if not isinstance(sc, dict):
+            # eval_json 失败时第 2 个返回值是错误文本（不是 dict）—— 打出来，别让下一个 .get 抛掉原因
+            print(f'  ⚠️ 场景铺设没拿到对象：{str(sc)[:600]}', flush=True)
+            sc = {}
         bad += 0 if ck('场景已铺设', bool(sc_ok) and bool(sc.get('ok')),
                        f"省 {sc.get('provinces')} / 剧本 {sc.get('scenarios')} / 高度图格 {sc.get('hmPts')}") else 1
         time.sleep(0.8)
@@ -330,6 +356,9 @@ def main():
 
         # 基准：开局画布中心可命中、六个面板都不在 DOM 里
         c0 = eval_json(cdp, CANVAS_HIT_JS, required=('canvas',), desc='开局画布命中')[1]
+        if not isinstance(c0, dict):
+            print(f'  ⚠️ 开局命中没拿到对象：{str(c0)[:400]}', flush=True)
+            c0 = {}
         bad += 0 if ck('开局：画布中心命中的是画布', bool(c0.get('onCanvas')), json.dumps(c0, ensure_ascii=False)) else 1
         open_count = eval_json(cdp, """(() => JSON.stringify({
           n: %s,
@@ -358,7 +387,8 @@ def main():
             time.sleep(0.45)
             bad += 0 if ck('入口点得开·' + p['label'], bool(ok_b) and rb.get('ok'),
                            json.dumps(rb, ensure_ascii=False)[:70]) else 1
-            m = eval_json(cdp, MEASURE_JS % json.dumps(p['wrap']), required=('count',), desc='量·' + p['label'])[1]
+            m = eval_json(cdp, MEASURE_JS % (json.dumps(p['wrap']), json.dumps(p['panel'])),
+                          required=('count',), desc='量·' + p['label'])[1]
             records.append({'panel': p['label'], 'wrap': p['wrap'], 'measure': m})
             bad += panel_checks(p, m)
             png = shot(cdp, p['wrap'])
@@ -379,7 +409,8 @@ def main():
         time.sleep(0.45)
         bad += 0 if ck('入口点得开·' + p['label'], bool(ok_b) and rb.get('ok'),
                        json.dumps(rb, ensure_ascii=False)[:70]) else 1
-        m = eval_json(cdp, MEASURE_JS % json.dumps(p['wrap']), required=('count',), desc='量·' + p['label'])[1]
+        m = eval_json(cdp, MEASURE_JS % (json.dumps(p['wrap']), json.dumps(p['panel'])),
+                      required=('count',), desc='量·' + p['label'])[1]
         records.append({'panel': p['label'], 'wrap': p['wrap'], 'measure': m})
         bad += panel_checks(p, m)
         png = shot(cdp, p['wrap'])
@@ -415,6 +446,9 @@ def panel_checks(p, m):
     """单块面板的 7 条视觉判据。返回失败数。"""
     bad = 0
     label = p['label']
+    if not isinstance(m, dict):
+        print(f"  ⚠️ 量测没拿到对象·{label}：{str(m)[:400]}", flush=True)
+        m = {}
     box = m.get('panelBox') or {}
     wrap = m.get('wrapBox') or {}
     vp = m.get('viewport') or {}
@@ -449,9 +483,26 @@ def after_close(cdp, p, rc):
       n: document.querySelectorAll('[data-testid="%s"]').length,
     }))()""" % p['wrap'], required=('n',), desc='关后计数·' + label)[1].get('n')
     bad += 0 if ck(f'v8 关掉后零节点·{label}', n == 0, f'count={n}（关闭方式：{rc.get("via", "?")}）') else 1
+    # 收起**演练自己**为点入口而展开的“更多”菜单：入口（地形生成参数 / 现成模板 / 造陆 / 派生）在“更多”里，
+    # 点入口不会收起它（有意：切工具不该顺带折面板），它开在画布中心上方 → 不收起就命中的是“更多”里的复选框，
+    # 不是浮层残留（2026-12-29 实测：入口不在“更多”里的地形注记 v9 就是绿的）。
+    # 这一步只清“演练自己开的菜单”，与产品行为无关（用户点遮罩或“收起”同效）。
+    close_more = eval_json(cdp, """(() => {
+      const b = document.querySelector('[data-testid="more-close"]');
+      if (!b) return JSON.stringify({ ok: true, closed: false });
+      b.click();
+      return JSON.stringify({ ok: true, closed: true });
+    })()""", required=('ok',), desc='收起“更多”·' + label)
+    more_closed = bool(close_more and isinstance(close_more[1], dict) and close_more[1].get('closed'))
+    if more_closed:
+        time.sleep(0.25)
     c = eval_json(cdp, CANVAS_HIT_JS, required=('canvas',), desc='关后画布命中·' + label)[1]
+    if not isinstance(c, dict):
+        print(f"  ⚠️ 关后命中没拿到对象·{label}：{str(c)[:400]}", flush=True)
+        c = {}
     bad += 0 if ck(f'v9 关掉后画布中心可再命中·{label}', bool(c.get('onCanvas')),
-                   f"命中的是 {c.get('tag')}") else 1
+                   f"命中的是 {c.get('tag')}.{c.get('cls')}{('[' + c['testid'] + ']') if c.get('testid') else ''}"
+                   + ('（已收起“更多”）' if more_closed else '')) else 1
     return bad
 
 
