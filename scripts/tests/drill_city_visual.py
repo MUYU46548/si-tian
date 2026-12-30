@@ -7,8 +7,7 @@
      浏览态拍「整城全景」+「放大看 POI 圆标/路名/屋顶密度」两张，存 build/city-canvas-visual/。
   2) 同机位（整幅城市、无 UI 遮挡）与参考并排：
      - 石城：build/city-parity/citycanvas1227-ref.png（原型/OSM 俯视制图参考）↔ stone-full.png
-     - 现代：prototype/bing-final.png（必应街图风格参考）↔ modern-full.png
-     生成并排图 compare-stone.png / compare-modern.png（用户看“像”才算过）。
+     - 现代城 2026-12-30 已签收（观感过关、接入 MapLibre Bright 底图）：不再与旧必应线稿参考图并排，只留 modern-full.png / modern-zoom.png 截图。
   3) 顺带记录城市画布浏览/放大关键指标（POI 数 / 路名数 / 房屋数）供追溯。
 """
 import base64
@@ -128,9 +127,6 @@ def montage():
     compose(os.path.join(ROOT, 'build', 'city-parity', 'citycanvas1227-ref.png'),
             os.path.join(OUT, 'stone-full.png'), 'compare-stone.png',
             '参考 · Watabou/OSM 俯视制图（同尺度成品地图）', '司天城市画布 · 砖石城（aurelia · 520m）')
-    compose(os.path.join(ROOT, 'prototype', 'bing-final.png'),
-            os.path.join(OUT, 'modern-full.png'), 'compare-modern.png',
-            '参考 · 必应/OSM 街图风格城市', '司天城市画布 · 现代城（高层办公 · 600m）')
     compose(os.path.join(ROOT, 'build', 'city-parity', 'citycanvas1227-ref.png'),
             os.path.join(OUT, 'stone-zoom.png'), 'compare-stone-zoom.png',
             '参考 · OSM 俯视制图（街区/屋顶密度）', '司天城市画布 · 放大看 POI 圆标 / 路名 / 屋顶')

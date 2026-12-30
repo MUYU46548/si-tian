@@ -133,7 +133,7 @@
           <Button variant="ghost" size="xs" class="cc-btn" data-testid="city-gen-cancel" @click="setMode('browse')">收起</Button>
         </div>
         <div class="cc-note">
-          现代/未来城用 8 套 OFMP 建筑模板（© OpenStreetMap contributors，ODbL-1.0，经 OFMP building 整理）。
+          现代城底图用 MapLibre GL 渲染（Bright 改写样式，纯虚构生成器出数据：路网 / 街坊裁切 / 建筑肌理 / 河道绿带 / POI 与片区标注，不含真实 OSM 数据）。
           生成的底稿自动含路名、地标、POI 与地名标注（全景按屏幕空间避让，放大后逐步露出）。
         </div>
       </aside>
