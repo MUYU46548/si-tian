@@ -23,7 +23,8 @@ const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const TAU = Math.PI * 2;
 
 export const MODERN_ERA = { key: 'modern', name: '现代城' };
-export const MODERN_ROAD_W = { arterial: 16, main: 10, lane: 5.5, river: 4.5, outer: 6, highway: 20 };
+// 2026-12-30 质量修补：16m 主干在 300m 全景里像黄色胶带劈开画面、盖住街区与文字 → 收到 11 / 7.5 / 4.6（仍有层级）
+export const MODERN_ROAD_W = { arterial: 11, main: 7.5, lane: 5, river: 4, outer: 5, highway: 14 };
 
 const STYLE_KEYS = Object.keys(OFMP_STYLE_TEMPLATES);
 
@@ -448,10 +449,11 @@ export function generateModernCity(input = {}) {
     for (let vi = 0; vi + 1 < linesV.length; vi++) {
       const v0 = linesV[vi].pos, v1 = linesV[vi + 1].pos;
       if (v1 - v0 < pitch * 0.35) continue;
-      // 只保留中心椭圆内的街区（边界避让：四角都在 1.04 半径内）
+      // 2026-12-30：原来只留 0.95e×0.9e 椭圆内的街区 → 画幅四边/四角大片空白；放宽到 1.04e×1.0e，
+      // 再由后面的“四角须落在 frame 内”裁边 → 城市铺满画幅（只裁四角小三角）。
       const corners = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
-      const maxR = Math.max(...corners.map(([u, v]) => Math.hypot(u / (extent * 0.95), v / (extent * 0.9))));
-      if (maxR > 1.02) continue;
+      const maxR = Math.max(...corners.map(([u, v]) => Math.hypot(u / (extent * 1.04), v / (extent * 1.0))));
+      if (maxR > 1.0) continue;
       const padU0 = localHalfAt(linesU, u0) + 2.2, padU1 = localHalfAt(linesU, u1) + 2.2;
       const padV0 = localHalfAt(linesV, v0) + 2.2, padV1 = localHalfAt(linesV, v1) + 2.2;
       const iu0 = u0 + padU0, iu1 = u1 - padU1, iv0 = v0 + padV0, iv1 = v1 - padV1;

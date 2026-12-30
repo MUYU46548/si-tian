@@ -860,13 +860,14 @@ const MODERN_BUILDING_PAL = {
 /** 办公玻璃楼里的浅灰石材变体（约三成，打破一片蓝玻璃） */
 const MODERN_GLASS_STONE = ['#b9c0c6', '#a9b1b8', '#c8ced3'];
 const MODERN_ROAD_RENDER = {
-  // 2026-12-30：主干黄再淡一档（原 #f6e4a6 与灰楼反差生硬）+ 高速从橙改浅暖黄
-  arterial: { w: 16, case: 19.5, fill: '#f4e6b8', edge: '#c9a64a', median: true },
-  main: { w: 10, case: 12.4, fill: '#fbfaf6', edge: '#c6c1b3', median: false },
-  lane: { w: 5.5, case: 6.6, fill: '#fdfcf8', edge: '#d8d3c6', median: false },
-  river: { w: 4.5, case: 5.6, fill: '#f8f6ef', edge: '#cdc7b8', median: false },
-  outer: { w: 6, case: 7.2, fill: '#fbf8ef', edge: '#d0c8b4', median: false },
-  highway: { w: 20, case: 23.4, fill: '#f1d29a', edge: '#c58a2f', median: true },
+  // 2026-12-30 质量修补：宽度跟 MODERN_ROAD_W 同步收窄（16m 在 300m 全景里像黄色胶带劈开画面）；
+  // 主干黄再淡一档（#f1e8cf 暖米黄），不和灰楼抢眼。
+  arterial: { w: 11, case: 13.6, fill: '#f1e8cf', edge: '#c9b489', median: true },
+  main: { w: 7.5, case: 9.4, fill: '#faf7ef', edge: '#c6c1b3', median: false },
+  lane: { w: 5, case: 6.1, fill: '#fdfcf8', edge: '#d8d3c6', median: false },
+  river: { w: 4, case: 5.0, fill: '#f8f6ef', edge: '#cdc7b8', median: false },
+  outer: { w: 5, case: 6.2, fill: '#fbf8ef', edge: '#d0c8b4', median: false },
+  highway: { w: 14, case: 17.0, fill: '#f2dfb4', edge: '#c9a45e', median: true },
 };
 
 /** 确定性 0..1（按文档坐标取哈希：楼顶细节/色系变体用；不用 Math.random） */
@@ -1851,12 +1852,12 @@ function drawRoadsModern(ctx, doc) {
     if (!byG.has(g)) byG.set(g, []);
     byG.get(g).push(r);
   }
-  // 人行道 / 路缘带（主干 & 高速；2026-12-30 加宽到 case+4：路两侧有清晰的人行道，不直接铺到楼脚）
+  // 人行道 / 路缘带（主干 & 高速；2026-12-30 加宽到 case+2.6：路两侧有人行道，不直接铺到楼脚）
   for (const g of ['arterial', 'highway', 'main']) {
     const list = byG.get(g);
     if (!list) continue;
     const spec = MODERN_ROAD_RENDER[g];
-    strokeLineList(ctx, list, '#dcd7ca', spec.case + 4.0);
+    strokeLineList(ctx, list, '#dcd7ca', spec.case + 2.6);
   }
   for (const g of ['outer', 'lane', 'river', 'main', 'highway', 'arterial']) {
     const list = byG.get(g);

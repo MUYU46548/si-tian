@@ -268,18 +268,73 @@ export function generateCityPlaces(doc) {
   const templates = tplSrc.slice()
     .sort((a, b) => order[a.zone] - order[b.zone])
     .slice(0, 48);
+  // 2026-12-30：现代地标（车站/商场/体育场…）画成几十米的大平面，落位必须离开宽马路（含斜向大道）与街区边界——
+  // 此前随机落点会把“中央车站”直接盖在主干道正中。按形状外接半径给每个 kind 一个余量，采样找空位。
+  const MODERN_LM_CLEAR = { civic: 10.5, station: 14, mall: 11.5, hospital: 9.5, hotel: 8, tower: 6, stadium: 12, park: 9, dock: 10.5 };
+  const segClear = (x, y, a, b) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const L2 = dx * dx + dy * dy || 1e-9;
+    const t = clamp(((x - a[0]) * dx + (y - a[1]) * dy) / L2, 0, 1);
+    return Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t));
+  };
+  const modernLmSpot = (b, margin, salt) => {
+    let best = null;
+    for (let k = 0; k < 28; k++) {
+      const [x, y] = pointInBlock(b, rnd(salt * 13 + k, 31 + k, 15), rnd(salt * 17 + k, 37 + k, 16));
+      let edgeD = 1e9;
+      for (let e = 0; e < b.poly.length; e++) {
+        const d = segClear(x, y, b.poly[e], b.poly[(e + 1) % b.poly.length]);
+        if (d < edgeD) edgeD = d;
+      }
+      let roadD = 1e9;
+      for (const r of roads) {
+        if (!r || !Array.isArray(r.pts)) continue;
+        const half = Number(r.w) > 0 ? r.w / 2 : 4;
+        const pts = r.pts;
+        for (let s = 0; s + 1 < pts.length; s++) {
+          const d = segClear(x, y, pts[s], pts[s + 1]) - half;
+          if (d < roadD) roadD = d;
+        }
+      }
+      const score = Math.min(edgeD - margin, roadD - margin);
+      if (!best || score > best.score) best = { x, y, score };
+      if (score >= 0) return [x, y, score];
+    }
+    return best ? [best.x, best.y, best.score] : [b.center[0], b.center[1], -1];
+  };
   const landmarks = [];
   const cursor = { core: 0, mid: 0, edge: 0 };
   templates.forEach((t, i) => {
     const list = byZone[t.zone].length ? byZone[t.zone] : ranked;
     if (!list.length) return;
-    const slot = list[cursor[t.zone]++ % list.length];
-    const [x, y] = pointInBlock(slot.b, rnd(i, 11, 1), rnd(i, 11, 2));
+    let slot = null, x = 0, y = 0;
+    if (isModern) {
+      const margin = MODERN_LM_CLEAR[t.kind] || 12;
+      let bestPick = null;
+      for (let a = 0; a < list.length; a++) {
+        const cand = list[(cursor[t.zone] + a) % list.length];
+        const s = modernLmSpot(cand.b, margin, i * 7 + a * 97);
+        const score = s[2];
+        if (!bestPick || score > bestPick.score) bestPick = { b: cand.b, x: s[0], y: s[1], score, a };
+        if (score >= 0) break;   // edgeD ≥ margin 且 roadD ≥ margin：这块放得下
+      }
+      if (bestPick && bestPick.score >= 0) {
+        slot = bestPick.b; x = bestPick.x; y = bestPick.y;
+        cursor[t.zone] = (cursor[t.zone] + bestPick.a + 1) % list.length;
+      } else {
+        return;   // 放不下就宁可少一个地标，也不把大房子盖到马路上
+      }
+    }
+    if (!slot) {
+      const sl = list[cursor[t.zone]++ % list.length];
+      const p = pointInBlock(sl.b, rnd(i, 11, 1), rnd(i, 11, 2));
+      slot = sl.b; x = p[0]; y = p[1];
+    }
     const name = uniqName(t.name, usedNames, i);
     landmarks.push({
       id: sid('lm', x, y, i), kind: t.kind, name, icon: t.icon,
       x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100,
-      blockId: slot.b.id,
+      blockId: slot.id,
       ...(isModern ? { modern: true } : {}),
     });
   });
@@ -295,7 +350,30 @@ export function generateCityPlaces(doc) {
     const idx = Math.floor(rnd(i, 23, 3) * useBlocks.length) % useBlocks.length;
     const b = useBlocks[idx];
     const cat = catList[bag[Math.floor(rnd(i, 29, 4) * bag.length) % bag.length]];
-    const [x, y] = pointInBlock(b, rnd(i, 31, 5), rnd(i, 31, 6));
+    let x, y;
+    {
+      const p0 = pointInBlock(b, rnd(i, 31, 5), rnd(i, 31, 6));
+      x = p0[0]; y = p0[1];
+      if (isModern && roads.length) {
+        // 2026-12-30：现代城斜向大道会穿过街区 → POI 别落在路面上（试 10 个点，挑离路最远/不在路上的）
+        let fallback = null;
+        for (let k = 0; k < 10; k++) {
+          const q = k === 0 ? p0 : pointInBlock(b, rnd(i * 13 + k * 7, 31 + k, 5), rnd(i * 17 + k * 11, 31 + k, 6));
+          let clear = 1e9;
+          for (const r of roads) {
+            if (!r || !Array.isArray(r.pts)) continue;
+            const half = (Number(r.w) > 0 ? r.w : 8) / 2 + 0.8;
+            for (let s = 0; s + 1 < r.pts.length; s++) {
+              const d = segClear(q[0], q[1], r.pts[s], r.pts[s + 1]) - half;
+              if (d < clear) clear = d;
+            }
+          }
+          if (clear >= 0) { x = q[0]; y = q[1]; fallback = null; break; }
+          if (!fallback || clear > fallback.c) fallback = { x: q[0], y: q[1], c: clear };
+        }
+        if (fallback) { x = fallback.x; y = fallback.y; }
+      }
+    }
     let name;
     if (isModern) {
       name = uniqName(MODERN_WORDS[Math.floor(rnd(i, 43, 9) * MODERN_WORDS.length) % MODERN_WORDS.length] + cat.label, usedNames, i);
