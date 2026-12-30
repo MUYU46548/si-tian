@@ -845,30 +845,48 @@ function drawRoofRidges(ctx, rect, S) {
   ctx.restore();
 }
 
-// ── 现代/未来城平顶楼配色（按 OFMP 风格分档，tone 微差）──
-const MODERN_BUILDING_PAL = {
-  china: ['#d9cbb4', '#cfc0a7', '#e2d6c2'],
-  'north-america': ['#d8b9a1', '#caa88e', '#e1c7b1'],
-  europe: ['#d9c2ad', '#cbaf99', '#e3cfbc'],
-  japan: ['#cfc4b2', '#bdb19e', '#dcd2c2'],
-  office: ['#9db4c8', '#8aa4bb', '#b3c7d7'],
-  industrial: ['#b9bbb8', '#a8aaa6', '#c5c6c2'],
-  commercial: ['#c8c3cf', '#b8b4c4', '#d8d3de'],
-  'mixed-residential': ['#d3c3b3', '#c4b3a2', '#dfd0c1'],
-  auto: ['#cfd3d2', '#bfc5c5', '#dadcda'],
+// ═══ 现代城专用画风（2026-12-30 重做：现代矢量街区图 / OSM·高德城市档；古城分支不动）═══
+const MODERN_BG = '#eef1ee';
+const MODERN_PAL = {
+  bg: MODERN_BG,
+  block: {
+    cbd: '#f8f2f0', civic: '#f1f4f6', res: '#faf7f1', industrial: '#f3f1f4', mixed: '#f8f6f1', default: '#f7f7f4',
+  },
+  blockStroke: 'rgba(146,156,152,0.34)',
+  yardGreen: '#dce8d3',
+  yardYard: '#e6e5e2',
+  yardStroke: 'rgba(146,158,148,0.32)',
+  park: { fill: '#cfe4c1', stroke: '#b2cda2', path: '#f6f3e7', pond: '#a9d4ea', pondEdge: '#7fb2cc' },
+  water: { fill: '#a9d4ea', edge: '#7fb2cc', inner: '#c7e3f0' },
+  road: {
+    arterial: { w: 13, case: 16.4, fill: '#f8d477', edge: '#dbb45b' },
+    main: { w: 8, case: 10.6, fill: '#ffffff', edge: '#c8c9c4' },
+    lane: { w: 5.0, case: 6.4, fill: '#fcfcfa', edge: '#dadbd6' },
+    river: { w: 4.4, case: 6.0, fill: '#ffffff', edge: '#cfd0ca' },
+    outer: { w: 5, case: 6.6, fill: '#ffffff', edge: '#d2d2cc' },
+    highway: { w: 15, case: 18.6, fill: '#f7c56a', edge: '#d29b48' },
+  },
+  bld: {
+    china: ['#d7d2c9', '#d0cbc1', '#dfdad1'],
+    'north-america': ['#d8d1c6', '#d1cabe', '#e0d9cf'],
+    europe: ['#d5cfc7', '#cec8bf', '#dfd9d1'],
+    japan: ['#d2cfc8', '#cbc8c0', '#dcd9d2'],
+    'mixed-residential': ['#d4d1ca', '#cdcac2', '#dcd9d2'],
+    office: ['#a9c0d3', '#99b2c7', '#b9ccdb'],
+    commercial: ['#cec7d2', '#c0b9c5', '#dbd5de'],
+    industrial: ['#bfc3c4', '#b2b6b8', '#cdd0d1'],
+    auto: ['#d6d6d2', '#cdcdc8', '#e0e0dc'],
+    stone: ['#c9ced3', '#bcc2c8', '#d5d9dc'],
+    civicWarm: ['#e6e1d6', '#dcd6ca', '#eeeadf'],
+  },
+  edgeGlass: 'rgba(74,102,126,0.55)',
+  edgeSoft: 'rgba(96,98,96,0.42)',
+  shadow: 'rgba(52,64,82,0.16)',
+  shadowStrong: 'rgba(46,58,78,0.20)',
 };
-/** 办公玻璃楼里的浅灰石材变体（约三成，打破一片蓝玻璃） */
-const MODERN_GLASS_STONE = ['#b9c0c6', '#a9b1b8', '#c8ced3'];
-const MODERN_ROAD_RENDER = {
-  // 2026-12-30 质量修补：宽度跟 MODERN_ROAD_W 同步收窄（16m 在 300m 全景里像黄色胶带劈开画面）；
-  // 主干黄再淡一档（#f1e8cf 暖米黄），不和灰楼抢眼。
-  arterial: { w: 11, case: 13.6, fill: '#f1e8cf', edge: '#c9b489', median: true },
-  main: { w: 7.5, case: 9.4, fill: '#faf7ef', edge: '#c6c1b3', median: false },
-  lane: { w: 5, case: 6.1, fill: '#fdfcf8', edge: '#d8d3c6', median: false },
-  river: { w: 4, case: 5.0, fill: '#f8f6ef', edge: '#cdc7b8', median: false },
-  outer: { w: 5, case: 6.2, fill: '#fbf8ef', edge: '#d0c8b4', median: false },
-  highway: { w: 14, case: 17.0, fill: '#f2dfb4', edge: '#c9a45e', median: true },
-};
+const MODERN_GLASS_STYLES = new Set(['office', 'commercial']);
+/** 现代城投影方向：屏幕右下（文档坐标 x+ / y-） */
+const MODERN_SHADOW_DIR = [0.62, -0.72];
 
 /** 确定性 0..1（按文档坐标取哈希：楼顶细节/色系变体用；不用 Math.random） */
 function modernHash(x, y, t = 0) {
@@ -876,92 +894,230 @@ function modernHash(x, y, t = 0) {
   return v - Math.floor(v);
 }
 
-/** 现代平顶楼：按楼层高低画阴影 + 屋顶（玻璃办公/住宅/工业分色；高低错落：退台冠顶/天线/停机坪/屋顶设备/工业采光带） */
-function drawModernBuilding(ctx, p, S) {
-  const poly = p.poly;
+/** 凸包（Andrew 单调链）：高楼投影 = 楼体与其偏移多边形的凸包，避免平移副本断成两块 */
+function convexHull(points) {
+  const pts = points.slice().sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]));
+  if (pts.length < 3) return pts;
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [];
+  for (const p of pts) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+  const up = [];
+  for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+  lo.pop(); up.pop();
+  return lo.concat(up);
+}
+
+/** 高度投影长度（m）：按楼层×层高估，封顶 68m；低于 3 层不画（避免小房一圈灰边） */
+function modernShadowLen(floors) {
+  if (!(floors >= 3)) return 0;
+  return Math.min(68, (floors - 1) * 3.2 * 0.60);
+}
+function drawModernShadow(ctx, p) {
+  const poly = p && p.poly;
   if (!Array.isArray(poly) || poly.length < 3) return;
   const floors = Math.max(1, Number(p.floors) || 1);
+  if (floors < 3) return;
+  const len = modernShadowLen(floors);
+  if (len < 2.2) return;
+  const dx = MODERN_SHADOW_DIR[0] * len, dy = MODERN_SHADOW_DIR[1] * len;
+  const pts = [];
+  for (const q of poly) { pts.push(q); pts.push([q[0] + dx, q[1] + dy]); }
+  const hull = convexHull(pts);
+  if (hull.length >= 3) fillPoly(ctx, hull, floors >= 14 ? MODERN_PAL.shadowStrong : MODERN_PAL.shadow);
+}
+
+/** 现代楼本体：统一灰白/按用途浅色 + 细边；高楼加裙房/退台冠顶；厂房加采光带；窗格/叉线一律不画 */
+function drawModernParcel(ctx, p, pxPerM) {
+  const poly = p && p.poly;
+  if (!Array.isArray(poly) || poly.length < 3) return;
   const style = p.style || 'auto';
-  const pal = MODERN_BUILDING_PAL[style] || MODERN_BUILDING_PAL.auto;
+  const floors = Math.max(1, Number(p.floors) || 1);
+  const pal = MODERN_PAL.bld[style] || MODERN_PAL.bld.auto;
   const tone = Math.abs(Number(p.tone) || 0) % pal.length;
-  const glass = style === 'office' || style === 'commercial';
-  const cx = poly.reduce((s, q) => s + q[0], 0) / poly.length;
-  const cy = poly.reduce((s, q) => s + q[1], 0) / poly.length;
-  const hs = modernHash(cx, cy, 1);
-  // 商务玻璃楼里约三成用浅灰石材色系（不再一整片蓝玻璃）
-  const fill = (style === 'office' && hs < 0.30) ? MODERN_GLASS_STONE[tone % MODERN_GLASS_STONE.length] : pal[tone];
-  // 楼越高阴影越远（渲染方向：世界 x+ / y-，在 y 向上坐标系里就是右下）
-  const sh = Math.min(14, 0.8 + floors * 0.28);
-  if (sh > 0.5 && typeof ctx.fill === 'function') {
-    fillPoly(ctx, poly.map((q) => [q[0] + sh * 0.55, q[1] - sh * 0.75]), 'rgba(60,66,74,0.22)');
+  const glass = floors >= 10 && MODERN_GLASS_STYLES.has(style);
+  const hs = modernHash(poly[0][0] + poly[0][1] * 0.7, poly[0][0] * 0.3 + poly[0][1], 5);
+  let fill, edge;
+  if (glass) {
+    if (style === 'office' && hs < 0.28) fill = MODERN_PAL.bld.stone[tone % MODERN_PAL.bld.stone.length];
+    else fill = pal[tone];
+    edge = MODERN_PAL.edgeGlass;
+  } else if (p.kind === 'civic') {
+    const cp = MODERN_PAL.bld.civicWarm;
+    fill = cp[tone % cp.length];
+    edge = MODERN_PAL.edgeSoft;
+  } else {
+    fill = pal[tone];
+    edge = (style === 'office' || style === 'commercial') ? MODERN_PAL.edgeGlass : MODERN_PAL.edgeSoft;
+  }
+  let cx = 0, cy = 0;
+  for (const q of poly) { cx += q[0] / poly.length; cy += q[1] / poly.length; }
+  // 塔楼 / 高层：先画一圈浅色裙房底座（退台），再压塔楼本体
+  if (p.kind === 'tower' || floors >= 12) {
+    const pod = poly.map((q) => [cx + (q[0] - cx) * 1.2, cy + (q[1] - cy) * 1.2]);
+    fillPoly(ctx, pod, glass ? '#e0e8ee' : '#e9e5dc');
+    strokePoly(ctx, pod, 'rgba(98,108,118,0.32)', 0.25, true);
   }
   fillPoly(ctx, poly, fill);
-  strokePoly(ctx, poly, glass ? '#6f8599' : '#8d887c', 0.5 * Math.max(0.5, S) + 0.25, true);
-  const box = (bx, by, bw, bh, col) => {
-    if (typeof ctx.fillRect !== 'function') return;
-    ctx.fillStyle = col; ctx.fillRect(bx - bw / 2, by - bh / 2, bw, bh);
-    ctx.strokeStyle = 'rgba(70,80,90,0.45)'; ctx.lineWidth = 0.35; ctx.strokeRect(bx - bw / 2, by - bh / 2, bw, bh);
-  };
-  // 高楼：加暗侧（右下 12% 深色）+ 屋顶内圈 + 冠顶细节
-  if (floors >= 8) {
-    const dark = glass ? 'rgba(74,100,124,0.35)' : 'rgba(90,84,72,0.25)';
-    const n = poly.length;
-    for (let i = 0; i < n; i++) {
-      const a = poly[i], b = poly[(i + 1) % n];
-      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
-      if (mx > cx && my < cy) {
-        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.closePath();
-        ctx.fillStyle = dark; ctx.fill();
-        break;
+  strokePoly(ctx, poly, edge, 0.30, true);
+  // 屋顶细节只在“屏幕上真的看得见”时画（避免亚像素噪点）
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const q of poly) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
+  const pxSize = Math.min(x1 - x0, y1 - y0) * (pxPerM > 0 ? pxPerM : 2);
+  if (pxSize >= 9) {
+    if (floors >= 12) {
+      const ring = poly.map((q) => [cx + (q[0] - cx) * 0.56, cy + (q[1] - cy) * 0.56]);
+      fillPoly(ctx, ring, glass ? '#c7d7e2' : '#d9d3c7');
+      strokePoly(ctx, ring, 'rgba(70,86,100,0.32)', 0.22, true);
+      if (floors >= 24 && pxSize >= 15) {
+        const cap = poly.map((q) => [cx + (q[0] - cx) * 0.30, cy + (q[1] - cy) * 0.30]);
+        fillPoly(ctx, cap, glass ? '#dbe6ee' : '#e9e3d7');
+        strokePoly(ctx, cap, 'rgba(70,86,100,0.26)', 0.2, true);
       }
+    } else if (style === 'industrial' && floors <= 2 && pxSize >= 8 && typeof ctx.clip === 'function') {
+      ctx.save();
+      pathPoly(ctx, poly, true);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+      ctx.lineWidth = 0.55;
+      const step = Math.max(3.2, (y1 - y0) / 4);
+      for (let yy = y0 + step; yy < y1 - 0.5; yy += step) {
+        ctx.beginPath(); ctx.moveTo(x0 - 1, yy); ctx.lineTo(x1 + 1, yy); ctx.stroke();
+      }
+      ctx.restore();
     }
-    const inner = poly.map((q) => [cx + (q[0] - cx) * 0.46, cy + (q[1] - cy) * 0.46]);
-    fillPoly(ctx, inner, glass ? '#c3d4e1' : '#ddd6c8');
-    strokePoly(ctx, inner, 'rgba(70,80,90,0.4)', 0.45, true);
-    if (floors >= 24 && hs < 0.62) {
-      // 超高层：退台冠顶（中层退台 + 顶帽），比清一色天线更有楼群层次
-      const cap = poly.map((q) => [cx + (q[0] - cx) * 0.29, cy + (q[1] - cy) * 0.29]);
-      fillPoly(ctx, cap, glass ? '#d7e4ee' : '#e9e2d3');
-      strokePoly(ctx, cap, 'rgba(70,80,90,0.35)', 0.4, true);
-      const top = poly.map((q) => [cx + (q[0] - cx) * 0.14, cy + (q[1] - cy) * 0.14]);
-      fillPoly(ctx, top, glass ? '#e3edf4' : '#f2ecde');
-    } else if (floors >= 18) {
-      strokeOne(ctx, [[cx, cy], [cx, cy + Math.min(9, 3 + floors * 0.12)]], '#7d8996', 0.5);
-      ctx.beginPath(); ctx.arc(cx, cy + Math.min(9, 3 + floors * 0.12), 0.55, 0, Math.PI * 2);
-      ctx.fillStyle = '#d9534f'; ctx.fill();
-    }
-    if (floors >= 30 && hs > 0.72 && typeof ctx.arc === 'function') {
-      // 超高层屋顶直升机坪（白圈 + H）
-      ctx.beginPath(); ctx.arc(cx, cy, 2.0, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 0.45; ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(cx - 0.75, cy - 0.75); ctx.lineTo(cx - 0.75, cy + 0.75);
-      ctx.moveTo(cx + 0.75, cy - 0.75); ctx.lineTo(cx + 0.75, cy + 0.75);
-      ctx.moveTo(cx - 0.75, cy); ctx.lineTo(cx + 0.75, cy);
-      ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 0.32; ctx.stroke();
-    } else if (floors < 18 && hs < 0.40) {
-      // 中高层屋顶设备间（小方盒；只给约四成，别每栋顶上都长一颗）
-      box(cx + (hs - 0.5) * 2.6, cy + ((hs * 7) % 1 - 0.5) * 2.2, 1.2, 1.0, glass ? '#b9ccd9' : '#d2c9b6');
-    }
-  } else if (floors >= 3) {
-    // 多层：屋顶内圈（女儿墙）；约三成加个小屋顶盒（楼梯间/水箱）
-    const inner = poly.map((q) => [cx + (q[0] - cx) * 0.8, cy + (q[1] - cy) * 0.8]);
-    strokePoly(ctx, inner, 'rgba(120,112,96,0.42)', 0.45, true);
-    if (hs < 0.30) box(cx + (hs - 0.15) * 3.0, cy, 1.15, 0.95, glass ? '#c0d0dc' : '#d8cfbb');
-  } else if (style === 'industrial' && typeof ctx.clip === 'function') {
-    // 低层厂房：屋面采光带（斜向浅色条，顺多边形裁剪）
+  }
+}
+// 旧调用点兜底（现代城现在走 paintModernCity；drawBlocksAndRoofs 的 modern 分支不再被 paintCity 触发）
+function drawModernBuilding(ctx, p, S) { drawModernParcel(ctx, p, 2); }
+
+/** 非地标的小公园/绿带：草坪 + 一条园路 + 几棵树（地标公园由 drawModernLandmark 细画） */
+function drawModernParkDecor(ctx, b, S, seed) {
+  const poly = b && b.poly;
+  if (!Array.isArray(poly) || poly.length < 3) return;
+  const bb = (() => {
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-    for (const q of poly) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
-    ctx.save();
-    pathPoly(ctx, poly, true);
-    ctx.clip();
-    ctx.strokeStyle = 'rgba(240,242,238,0.72)';
-    ctx.lineWidth = Math.max(1e-5, 0.9);
-    const nStripe = 3;
-    for (let i = 1; i <= nStripe; i++) {
-      const yy = y0 + ((y1 - y0) * i) / (nStripe + 1);
-      ctx.beginPath(); ctx.moveTo(x0, yy); ctx.lineTo(x1, yy); ctx.stroke();
+    for (const q of poly) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
+    return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+  })();
+  const ci = strHash(b.id || '') % 9973;
+  ctx.save();
+  pathPoly(ctx, poly, true);
+  if (typeof ctx.clip === 'function') ctx.clip();
+  // 园路（一条缓弯的浅色带）
+  if (typeof ctx.quadraticCurveTo === 'function') {
+    ctx.strokeStyle = MODERN_PAL.park.path;
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(bb.x0 + bb.w * 0.08, bb.y0 + bb.h * 0.45);
+    ctx.quadraticCurveTo(bb.cx, bb.cy + (ihash(seed, ci, 1, 1300) - 0.5) * bb.h * 0.30, bb.x0 + bb.w * 0.92, bb.y0 + bb.h * 0.55);
+    ctx.stroke();
+  }
+  const n = Math.max(3, Math.min(12, Math.round((b.area || 1500) / 300)));
+  for (let k = 0; k < n; k++) {
+    const x = bb.x0 + ihash(seed, ci, k + 11, 1301) * bb.w;
+    const y = bb.y0 + ihash(seed, ci, k + 31, 1302) * bb.h;
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[i], c = poly[j];
+      if (((a[1] > y) !== (c[1] > y)) && (x < ((c[0] - a[0]) * (y - a[1])) / (c[1] - a[1]) + a[0])) inside = !inside;
     }
-    ctx.restore();
+    if (!inside) continue;
+    drawTreeDisc(ctx, x, y, 1.6 + ihash(seed, ci, k + 51, 1303) * 1.0, S, false);
+  }
+  ctx.restore();
+}
+
+/** 现代城街区底色 + 内院（不用古城 #e9e9e4 纸面） */
+function drawModernBlocks(ctx, doc, S, seed) {
+  const L = doc.layers || {};
+  for (const b of L.blocks || []) {
+    if (!b || !Array.isArray(b.poly)) continue;
+    const cover = b.cover || 'built';
+    if (cover === 'built') {
+      if (b.vacant) {
+        fillPoly(ctx, b.poly, '#e9ebe8');
+        strokePoly(ctx, b.poly, MODERN_PAL.blockStroke, 0.32, true);
+        continue;
+      }
+      fillPoly(ctx, b.poly, MODERN_PAL.block[b.landuse] || MODERN_PAL.block.default);
+      strokePoly(ctx, b.poly, MODERN_PAL.blockStroke, 0.32, true);
+      if (Array.isArray(b.yardPoly) && b.yardPoly.length >= 3) {
+        fillPoly(ctx, b.yardPoly, b.yardKind === 'yard' ? MODERN_PAL.yardYard : MODERN_PAL.yardGreen);
+        strokePoly(ctx, b.yardPoly, MODERN_PAL.yardStroke, 0.26, true);
+      }
+    } else {
+      fillPoly(ctx, b.poly, MODERN_PAL.park.fill);
+      strokePoly(ctx, b.poly, MODERN_PAL.park.stroke, 0.32, true);
+      if (!(b.site && b.site.kind === 'park')) drawModernParkDecor(ctx, b, S, seed);
+    }
+  }
+}
+
+/** 现代城：先全部投影，再全部楼体 + 院内树（避免邻楼把影子切碎/盖住） */
+function drawModernBuildings(ctx, doc, S, pxPerM) {
+  const L = doc.layers || {};
+  const parcels = Array.isArray(L.parcels) ? L.parcels : [];
+  for (const p of parcels) drawModernShadow(ctx, p);
+  for (const p of parcels) drawModernParcel(ctx, p, pxPerM);
+  for (const b of L.blocks || []) {
+    if (!b || !Array.isArray(b.trees)) continue;
+    for (const t of b.trees) if (Array.isArray(t) && t.length >= 3) drawTreeDisc(ctx, t[0], t[1], t[2], S, false);
+  }
+}
+
+/** 现代城水面：浅蓝河带 + 岸线（不画古城护城河/等距线） */
+function drawModernWater(ctx, doc, S) {
+  const W = doc.layers && doc.layers.water;
+  if (!W) return;
+  const fill = MODERN_PAL.water.fill, edge = MODERN_PAL.water.edge;
+  for (const rv of W.rivers || []) {
+    const pts = rv && rv.pts;
+    if (!Array.isArray(pts) || pts.length < 2) continue;
+    const ws = Array.isArray(rv.ws) && rv.ws.length === pts.length ? rv.ws : pts.map(() => rv.w || 28);
+    const left = [], right = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const L = Math.hypot(dx, dy) || 1e-6;
+      const nx = -dy / L, ny = dx / L;
+      const half = Math.max(2, (Number(ws[i]) || 28) / 2);
+      left.push([pts[i][0] + nx * half, pts[i][1] + ny * half]);
+      right.push([pts[i][0] - nx * half, pts[i][1] - ny * half]);
+    }
+    const poly = left.concat(right.slice().reverse());
+    fillPoly(ctx, poly, fill);
+    strokeOne(ctx, left, edge, 0.6);
+    strokeOne(ctx, right, edge, 0.6);
+    // 水面一条淡亮带（顺主河，别抢）
+    strokeOne(ctx, pts, 'rgba(205,232,243,0.55)', 0.8);
+  }
+  for (const lk of W.lakes || []) {
+    if (!lk || !Array.isArray(lk.poly)) continue;
+    fillPoly(ctx, lk.poly, fill);
+    strokePoly(ctx, lk.poly, edge, 0.6, true);
+  }
+}
+
+/** 现代城桥：白色桥面 + 灰边（跨河处由 drawRoadsModern 之外单独补，保证在水面之上） */
+function drawModernBridges(ctx, doc) {
+  const L = doc.layers || {};
+  for (const b of L.bridges || []) {
+    if (!b || b.kind !== 'cross' || !Array.isArray(b.pts) || b.pts.length < 2) continue;
+    const spec = MODERN_PAL.road[b.grade] || MODERN_PAL.road.main;
+    const pts = b.pts.slice();
+    if (pts.length >= 2) {
+      // 桥两端各多铺 5m 搭到岸边路面上，避免桥面与引道断开
+      const ext = (a, c) => {
+        const dx = a[0] - c[0], dy = a[1] - c[1];
+        const L = Math.hypot(dx, dy) || 1;
+        return [a[0] + (dx / L) * 5, a[1] + (dy / L) * 5];
+      };
+      pts.unshift(ext(pts[0], pts[1]));
+      pts.push(ext(pts[pts.length - 1], pts[pts.length - 2]));
+    }
+    strokeOne(ctx, pts, spec.edge, spec.case);
+    strokeOne(ctx, pts, spec.fill, spec.w);
   }
 }
 
@@ -1189,113 +1345,223 @@ function drawRoads(ctx, doc, S) {
   ctx.restore();
 }
 
-/** 现代地标（2026-12-30）：按种类各画各的——市政厅/图书馆圆顶或中庭、车站雨棚、医院十字楼、体育场椭圆、电视塔天线、商场天窗、酒店泳池、公园环园路、码头栈桥；不再一律 18×11 小方盒 */
+/** 现代地标（2026-12-30 重做）：落在整块街坊场地（m.plot）里，按真实米数画校园/场馆/公园；不再用 18×12m 小图标叠在楼上 */
 function drawModernLandmark(ctx, m, S) {
-  if (typeof ctx.fillRect !== 'function') return;
+  if (!m) return;
+  const plot = Array.isArray(m.plot) && m.plot.length >= 3 ? m.plot : null;
+  if (!plot) return;
+  const ang = Number.isFinite(m.ang) ? Number(m.ang) : 0;
+  const ca = Math.cos(ang), sa = Math.sin(ang);
   const kind = m.kind || 'civic';
-  const ang = (m.ang || 0) + 0.12 * ((m.x * 0.01) % 1);
-  const hs = modernHash(m.x, m.y, 2);
-  let w = 18, h = 12;
-  if (kind === 'station') { w = 26; h = 13; }
-  else if (kind === 'mall') { w = 21; h = 15; }
-  else if (kind === 'hospital') { w = 16; h = 16; }
-  else if (kind === 'hotel') { w = 13; h = 11; }
-  else if (kind === 'tower') { w = 9; h = 9; }
-  else if (kind === 'stadium') { w = 22; h = 16; }
-  else if (kind === 'park') { w = 15; h = 12; }
-  const noShadow = kind === 'park' || kind === 'stadium';
-  if (!noShadow) {
-    const shOff = kind === 'tower' || kind === 'hotel' ? 2.0 : 1.1;
-    ctx.save(); ctx.translate(m.x + shOff, m.y - shOff * 1.2); ctx.rotate(ang);
-    ctx.fillStyle = 'rgba(60,66,74,0.20)'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.restore();
+  const shade = 'rgba(52,64,82,0.14)';
+  const edge = 'rgba(92,102,110,0.48)';
+  ctx.save();
+  ctx.translate(m.x, m.y);
+  ctx.rotate(ang);
+  const lpts = plot.map((q) => {
+    const dx = q[0] - m.x, dy = q[1] - m.y;
+    return [dx * ca + dy * sa, -dx * sa + dy * ca];
+  });
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const q of lpts) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
+  const cxL = (x0 + x1) / 2, cyL = (y0 + y1) / 2;
+  const w = Math.max(18, x1 - x0), h = Math.max(18, y1 - y0);
+  ctx.translate(cxL, cyL);
+  ctx.beginPath();
+  for (let i = 0; i < lpts.length; i++) {
+    const px = lpts[i][0] - cxL, py = lpts[i][1] - cyL;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
   }
-  ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(ang);
-  const stroke = '#857c69';
+  ctx.closePath();
+  if (typeof ctx.clip === 'function') ctx.clip();
+  if (kind !== 'park') { ctx.fillStyle = '#f0efea'; ctx.fillRect(-w, -h, 2 * w, 2 * h); }
+
+  const R = (x, y, ww, hh, fill, stroke = edge, lw = 0.4, sh = 0) => {
+    if (sh > 0) { ctx.fillStyle = shade; ctx.fillRect(x - ww / 2 + sh * 0.62, y - hh / 2 - sh * 0.72, ww, hh); }
+    ctx.fillStyle = fill;
+    ctx.fillRect(x - ww / 2, y - hh / 2, ww, hh);
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.strokeRect(x - ww / 2, y - hh / 2, ww, hh); }
+  };
+  const E = (x, y, rx, ry, fill, stroke = edge, lw = 0.4) => {
+    ctx.beginPath();
+    if (typeof ctx.ellipse === 'function') ctx.ellipse(x, y, Math.max(0.2, rx), Math.max(0.2, ry), 0, 0, Math.PI * 2);
+    else ctx.arc(x, y, Math.max(0.2, Math.min(rx, ry)), 0, Math.PI * 2);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+  };
+  const Ln = (pts, color, lw, dash) => {
+    if (!Array.isArray(pts) || pts.length < 2) return;
+    ctx.save();
+    if (dash && typeof ctx.setLineDash === 'function') ctx.setLineDash(dash);
+    ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.stroke(); ctx.restore();
+  };
+  const tree = (x, y, r) => drawTreeDisc(ctx, x, y, r || 2.1, S || 1, false);
+  const lawn = (x, y, ww, hh) => R(x, y, ww, hh, MODERN_PAL.park.fill, MODERN_PAL.park.stroke, 0.35);
+  const pavement = (x, y, ww, hh, col = '#f0eee8') => R(x, y, ww, hh, col, 'rgba(160,160,152,0.30)', 0.3);
+
+  if (kind === 'park') {
+    // 公园：园路环线 + 十字小径 + 池塘 + 树丛 + 小广场（草地底色由街区层铺）
+    const rx = w * 0.33, ry = h * 0.29;
+    ctx.strokeStyle = MODERN_PAL.park.path;
+    ctx.lineWidth = 2.8;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (typeof ctx.ellipse === 'function') ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    Ln([[-w * 0.40, -h * 0.05], [-w * 0.18, h * 0.03], [0, 0], [w * 0.18, -h * 0.03], [w * 0.40, -h * 0.08]], MODERN_PAL.park.path, 2.2);
+    Ln([[0, 0], [w * 0.04, h * 0.30]], MODERN_PAL.park.path, 2.0);
+    Ln([[0, 0], [-w * 0.02, -h * 0.30]], MODERN_PAL.park.path, 2.0);
+    const pondCx = -w * 0.10, pondCy = h * 0.055, prx = w * 0.145, pry = h * 0.115;
+    const pond = [];
+    for (let k = 0; k < 14; k++) {
+      const th = (k / 14) * Math.PI * 2;
+      const kk = 0.84 + 0.24 * modernHash(pondCx + k * 3.1, pondCy - k * 1.7, 61);
+      pond.push([pondCx + Math.cos(th) * prx * kk, pondCy + Math.sin(th) * pry * kk]);
+    }
+    fillPoly(ctx, pond, MODERN_PAL.park.pond);
+    strokePoly(ctx, pond, MODERN_PAL.park.pondEdge, 0.55, true);
+    E(pondCx + prx * 0.2, pondCy + pry * 0.05, prx * 0.36, pry * 0.30, '#c3e0f0', null);
+    pavement(w * 0.26, -h * 0.22, Math.min(13, w * 0.2), Math.min(9, h * 0.14), '#f2efe6');
+    let planted = 0;
+    for (let k = 0; k < 46 && planted < 22; k++) {
+      const tx = (modernHash(k * 1.37 + 3, 11.2, 71) - 0.5) * w * 0.82;
+      const ty = (modernHash(k * 2.11 - 5, 7.9, 73) - 0.5) * h * 0.80;
+      if (Math.hypot((tx - pondCx) / (prx * 1.15), (ty - pondCy) / (pry * 1.15)) < 1) continue;
+      const onLoop = Math.abs(Math.hypot(tx / (rx * 1.06), ty / (ry * 1.06)) - 1) < 0.08;
+      if (onLoop) continue;
+      tree(tx, ty, 1.7 + modernHash(k, 11, 75) * 1.1);
+      planted++;
+    }
+    ctx.restore();
+    return;
+  }
+
   if (kind === 'stadium') {
-    // 体育场：椭圆看台 + 绿茵场 + 中圈
-    ctx.beginPath();
-    if (typeof ctx.ellipse === 'function') ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2); else ctx.arc(0, 0, h / 2, 0, Math.PI * 2);
-    ctx.fillStyle = '#dcd5c2'; ctx.fill(); ctx.strokeStyle = stroke; ctx.lineWidth = 0.7; ctx.stroke();
-    ctx.beginPath();
-    if (typeof ctx.ellipse === 'function') ctx.ellipse(0, 0, w * 0.39, h * 0.32, 0, 0, Math.PI * 2);
-    ctx.fillStyle = '#cfe3b8'; ctx.fill(); ctx.strokeStyle = 'rgba(110,140,90,0.55)'; ctx.lineWidth = 0.4; ctx.stroke();
-    ctx.beginPath();
-    if (typeof ctx.ellipse === 'function') ctx.ellipse(0, 0, w * 0.13, h * 0.11, 0, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 0.35; ctx.stroke();
-  } else if (kind === 'park') {
-    // 城市公园：环园路 + 中央小水池 + 树点（不画楼）
-    ctx.beginPath(); ctx.arc(0, 0, Math.min(w, h) * 0.46, 0, Math.PI * 2);
-    ctx.fillStyle = '#d9e7c5'; ctx.fill(); ctx.strokeStyle = '#b6c99f'; ctx.lineWidth = 0.6; ctx.stroke();
-    ctx.beginPath(); ctx.arc(0, 0, Math.min(w, h) * 0.34, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(243,238,224,0.85)'; ctx.lineWidth = 0.5; ctx.stroke();
-    ctx.beginPath(); ctx.arc(0, 0, Math.min(w, h) * 0.15, 0, Math.PI * 2);
-    ctx.fillStyle = '#b8dce9'; ctx.fill(); ctx.strokeStyle = '#83b4c9'; ctx.lineWidth = 0.35; ctx.stroke();
-    for (const [tx, ty] of [[-3.4, 2.6], [3.1, -2.4], [-2.8, -2.9], [3.4, 2.8]]) {
-      ctx.beginPath(); ctx.arc(tx, ty, 1.35, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(104,132,76,0.88)'; ctx.fill();
+    const rx = w * 0.40, ry = h * 0.37;
+    E(0.9, -1.1, rx, ry, shade, null);
+    E(0, 0, rx, ry, '#e2ddd1', edge, 0.5);
+    E(0, 0, rx * 0.80, ry * 0.76, '#d7c4a7', 'rgba(150,130,100,0.45)', 0.35);
+    for (let k = 0; k < 24; k++) {
+      const th = (k / 24) * Math.PI * 2;
+      Ln([[Math.cos(th) * rx * 0.81, Math.sin(th) * ry * 0.77], [Math.cos(th) * rx * 0.985, Math.sin(th) * ry * 0.985]], 'rgba(255,255,255,0.35)', 0.35);
     }
-  } else if (kind === 'tower') {
-    // 电视塔/金融塔：塔座 + 塔身 + 观光环 + 天线红灯
-    ctx.fillStyle = '#d5cfc0'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.strokeStyle = stroke; ctx.lineWidth = 0.7; ctx.strokeRect(-w / 2, -h / 2, w, h);
-    ctx.fillStyle = '#b7c6d1'; ctx.fillRect(-w * 0.31, -h * 0.31, w * 0.62, h * 0.62);
-    ctx.strokeStyle = 'rgba(70,80,90,0.5)'; ctx.lineWidth = 0.4; ctx.strokeRect(-w * 0.31, -h * 0.31, w * 0.62, h * 0.62);
-    ctx.beginPath(); ctx.arc(0, 0, w * 0.17, 0, Math.PI * 2); ctx.fillStyle = '#eef3f6'; ctx.fill(); ctx.stroke();
-    const tip = 6.4 + (hs - 0.5) * 2;
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, tip); ctx.strokeStyle = '#7d8996'; ctx.lineWidth = 0.5; ctx.stroke();
-    ctx.beginPath(); ctx.arc(0, tip, 0.55, 0, Math.PI * 2); ctx.fillStyle = '#d9534f'; ctx.fill();
-  } else if (kind === 'hospital') {
-    // 医院：十字主楼 + 红十字
-    ctx.fillStyle = '#e6e2d7'; ctx.strokeStyle = stroke; ctx.lineWidth = 0.7;
-    ctx.fillRect(-w * 0.22, -h / 2, w * 0.44, h); ctx.strokeRect(-w * 0.22, -h / 2, w * 0.44, h);
-    ctx.fillRect(-w / 2, -h * 0.22, w, h * 0.44); ctx.strokeRect(-w / 2, -h * 0.22, w, h * 0.44);
-    ctx.strokeStyle = '#c94b45'; ctx.lineWidth = 1.3;
-    ctx.beginPath(); ctx.moveTo(-2.2, 0); ctx.lineTo(2.2, 0); ctx.moveTo(0, -2.2); ctx.lineTo(0, 2.2); ctx.stroke();
-  } else if (kind === 'station') {
-    // 车站：长条候车厅 + 站台雨棚（白色栅条）
-    ctx.fillStyle = '#ddd7c8'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.strokeStyle = stroke; ctx.lineWidth = 0.7; ctx.strokeRect(-w / 2, -h / 2, w, h);
-    ctx.fillStyle = '#c9cfd6'; ctx.fillRect(-w / 2 + 1.6, -h * 0.30, w - 3.2, h * 0.60);
-    ctx.strokeStyle = 'rgba(90,100,112,0.5)'; ctx.lineWidth = 0.4; ctx.strokeRect(-w / 2 + 1.6, -h * 0.30, w - 3.2, h * 0.60);
-    if (typeof ctx.clip === 'function') {
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(-w / 2 + 1.6, -h * 0.30); ctx.lineTo(w / 2 - 1.6, -h * 0.30);
-      ctx.lineTo(w / 2 - 1.6, h * 0.30); ctx.lineTo(-w / 2 + 1.6, h * 0.30); ctx.closePath();
-      ctx.clip();
-      ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 0.35;
-      for (let x = -w / 2 + 3.4; x < w / 2 - 1.8; x += 2.4) { ctx.beginPath(); ctx.moveTo(x, -h * 0.30); ctx.lineTo(x, h * 0.30); ctx.stroke(); }
-      ctx.restore();
-    }
-  } else if (kind === 'mall') {
-    // 商场：大块平顶 + 两条天窗带 + 入口雨棚
-    ctx.fillStyle = '#dcd4c6'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.strokeStyle = stroke; ctx.lineWidth = 0.7; ctx.strokeRect(-w / 2, -h / 2, w, h);
-    ctx.fillStyle = '#c1ccd6'; ctx.fillRect(-w * 0.34, -h * 0.24, w * 0.68, h * 0.14); ctx.fillRect(-w * 0.34, h * 0.10, w * 0.68, h * 0.14);
-    ctx.strokeStyle = 'rgba(90,100,112,0.45)'; ctx.lineWidth = 0.35;
-    ctx.strokeRect(-w * 0.34, -h * 0.24, w * 0.68, h * 0.14); ctx.strokeRect(-w * 0.34, h * 0.10, w * 0.68, h * 0.14);
-    ctx.fillStyle = '#b9c5cf'; ctx.fillRect(-w * 0.16, h * 0.32, w * 0.32, h * 0.10);
-  } else if (kind === 'hotel') {
-    // 酒店：中块 + 内圈 + 屋顶泳池
-    ctx.fillStyle = '#d8d0bf'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.strokeStyle = stroke; ctx.lineWidth = 0.7; ctx.strokeRect(-w / 2, -h / 2, w, h);
-    ctx.fillStyle = '#c4b79d'; ctx.fillRect(-w * 0.32, -h * 0.32, w * 0.64, h * 0.64); ctx.strokeStyle = 'rgba(90,80,64,0.5)'; ctx.lineWidth = 0.4; ctx.strokeRect(-w * 0.32, -h * 0.32, w * 0.64, h * 0.64);
-    ctx.fillStyle = '#a9cfdd'; ctx.fillRect(-w * 0.18, -h * 0.14, w * 0.36, h * 0.28);
-  } else if (kind === 'dock') {
-    // 码头：栈桥板 + 系泊桩
-    ctx.fillStyle = '#d6cdb8'; ctx.fillRect(-w / 2, -h / 3, w, h * 0.66); ctx.strokeStyle = stroke; ctx.lineWidth = 0.6; ctx.strokeRect(-w / 2, -h / 3, w, h * 0.66);
-    ctx.fillStyle = '#8f8672';
-    for (let x = -w / 2 + 2; x < w / 2; x += 4) ctx.fillRect(x - 0.35, -h / 3 - 0.9, 0.7, 0.9);
-  } else {
-    // 市政厅/图书馆/博物馆/大学…：主楼 + 内院/门廊（浅石色 + 玻璃中庭，或圆顶）
-    ctx.fillStyle = '#d9d2c1'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.strokeStyle = stroke; ctx.lineWidth = 0.7; ctx.strokeRect(-w / 2, -h / 2, w, h);
-    ctx.fillStyle = '#c5bca4'; ctx.fillRect(-w / 2 + 2.0, -h / 2 + 2.0, w - 4.0, h - 4.0);
-    ctx.strokeStyle = 'rgba(90,80,64,0.45)'; ctx.lineWidth = 0.45; ctx.strokeRect(-w / 2 + 2.0, -h / 2 + 2.0, w - 4.0, h - 4.0);
-    if (hs < 0.5) {
-      ctx.fillStyle = '#b8cbd8'; ctx.fillRect(-w * 0.20, -h * 0.20, w * 0.40, h * 0.40);
-      ctx.strokeStyle = 'rgba(70,90,110,0.5)'; ctx.lineWidth = 0.35; ctx.strokeRect(-w * 0.20, -h * 0.20, w * 0.40, h * 0.40);
-    } else {
-      ctx.beginPath(); ctx.arc(0, 0, Math.min(w, h) * 0.20, 0, Math.PI * 2);
-      ctx.fillStyle = '#cfd6da'; ctx.fill(); ctx.strokeStyle = 'rgba(80,90,100,0.5)'; ctx.lineWidth = 0.4; ctx.stroke();
-      ctx.beginPath(); ctx.arc(0, 0, Math.min(w, h) * 0.06, 0, Math.PI * 2); ctx.fillStyle = '#aab6bf'; ctx.fill();
-    }
+    E(0, 0, rx * 0.62, ry * 0.55, '#c4dcb2', 'rgba(120,140,100,0.45)', 0.35);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 0.42;
+    ctx.strokeRect(-w * 0.23, -h * 0.16, w * 0.46, h * 0.32);
+    ctx.beginPath(); ctx.moveTo(0, -h * 0.16); ctx.lineTo(0, h * 0.16); ctx.stroke();
+    ctx.beginPath(); if (typeof ctx.ellipse === 'function') ctx.ellipse(0, 0, Math.min(w * 0.07, h * 0.07), Math.min(w * 0.07, h * 0.07), 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+    ctx.restore();
+    return;
   }
+
+  if (kind === 'station') {
+    R(0, 0, w, h, '#edece7', null);
+    pavement(0, -h * 0.24, w * 0.84, h * 0.44, '#f1efe9');
+    ctx.strokeStyle = 'rgba(150,150,140,0.18)'; ctx.lineWidth = 0.28;
+    for (let xx = -w * 0.38; xx < w * 0.42; xx += 5.5) { ctx.beginPath(); ctx.moveTo(xx, -h * 0.44); ctx.lineTo(xx, -h * 0.04); ctx.stroke(); }
+    for (let yy = -h * 0.42; yy < -h * 0.04; yy += 5.5) { ctx.beginPath(); ctx.moveTo(-w * 0.42, yy); ctx.lineTo(w * 0.42, yy); ctx.stroke(); }
+    R(0, h * 0.25, w * 0.94, h * 0.30, '#dcd8cf', 'rgba(150,150,140,0.35)', 0.35);
+    for (let i = 0; i < 5; i++) {
+      const yy = h * 0.115 + i * (h * 0.066);
+      Ln([[-w * 0.45, yy], [w * 0.45, yy]], '#8f9297', 0.45);
+    }
+    R(0, h * 0.148, w * 0.80, 2.7, '#f4f1e8', 'rgba(150,145,135,0.45)', 0.3);
+    R(0, h * 0.280, w * 0.80, 2.7, '#f4f1e8', 'rgba(150,145,135,0.45)', 0.3);
+    R(0, -h * 0.10, w * 0.56, h * 0.16, '#e3ded3', edge, 0.45, 2.4);
+    R(0, -h * 0.172, w * 0.50, h * 0.032, '#b7cddb', 'rgba(80,100,120,0.45)', 0.3);
+    for (let xx = -w * 0.25; xx <= w * 0.25; xx += 4.2) Ln([[xx, -h * 0.03], [xx, -h * 0.17]], 'rgba(120,126,128,0.25)', 0.3);
+    R(0, -h * 0.205, w * 0.22, h * 0.035, '#cbd7e0', 'rgba(80,100,120,0.4)', 0.3);
+    for (let k = 0; k < 5; k++) { tree(-w * 0.35, -h * 0.36 + k * h * 0.075, 1.8); tree(w * 0.35, -h * 0.36 + k * h * 0.075, 1.8); }
+    ctx.restore();
+    return;
+  }
+
+  if (kind === 'hospital') {
+    R(w * 0.20, -h * 0.24, w * 0.38, h * 0.26, '#e6e5e1', 'rgba(160,160,152,0.35)', 0.3);
+    for (let xx = w * 0.04; xx <= w * 0.38; xx += 3.4) Ln([[xx, -h * 0.35], [xx, -h * 0.13]], 'rgba(255,255,255,0.75)', 0.35);
+    Ln([[-w * 0.36, -h * 0.32], [-w * 0.04, -h * 0.24], [w * 0.10, -h * 0.10]], '#f6f4ee', 4.2);
+    R(-w * 0.03, h * 0.12, w * 0.50, h * 0.14, '#e9e4d9', edge, 0.45, 2.6);
+    R(-w * 0.06, h * 0.05, w * 0.15, h * 0.38, '#e9e4d9', edge, 0.45, 2.6);
+    R(-w * 0.03, h * 0.12, w * 0.46, h * 0.035, '#b6cddb', 'rgba(80,100,120,0.4)', 0.25);
+    R(-w * 0.02, h * 0.185, Math.min(6.4, w * 0.10), 1.9, '#c95852', null);
+    R(-w * 0.02, h * 0.185, 1.9, Math.min(6.4, w * 0.10), '#c95852', null);
+    R(-w * 0.06, -h * 0.155, w * 0.22, h * 0.035, '#cfdae2', 'rgba(80,100,120,0.4)', 0.3);
+    for (let k = 0; k < 4; k++) { tree(-w * 0.34 + k * 4.2, h * 0.27, 1.8); tree(w * 0.33 + k * 3.2, -k * 5.2, 1.8); }
+    ctx.restore();
+    return;
+  }
+
+  if (kind === 'university') {
+    R(0, 0, w * 0.90, 3.2, '#f4f1e8', 'rgba(160,160,150,0.25)', 0.25);
+    R(0, 0, 3.2, h * 0.86, '#f4f1e8', 'rgba(160,160,150,0.25)', 0.25);
+    R(-w * 0.25, h * 0.24, w * 0.28, h * 0.12, '#ddd7ca', edge, 0.45, 2.2);
+    R(w * 0.18, h * 0.25, w * 0.26, h * 0.13, '#ddd7ca', edge, 0.45, 2.2);
+    R(-w * 0.30, -h * 0.08, w * 0.14, h * 0.24, '#e2dccf', edge, 0.45, 2.2);
+    R(w * 0.13, -h * 0.24, w * 0.34, h * 0.26, '#d8c5a8', 'rgba(150,130,100,0.45)', 0.35);
+    R(w * 0.13, -h * 0.24, w * 0.25, h * 0.17, MODERN_PAL.park.fill, 'rgba(255,255,255,0.75)', 0.35);
+    Ln([[w * 0.13, -h * 0.325], [w * 0.13, -h * 0.155]], 'rgba(255,255,255,0.8)', 0.35);
+    lawn(-w * 0.04, h * 0.05, w * 0.16, h * 0.14);
+    for (let k = 0; k < 7; k++) { tree(-w * 0.40 + k * 2.6, h * 0.08 + (k % 2) * 4.5, 1.8); tree(w * 0.36, h * 0.16 - k * 6.0, 1.8); }
+    ctx.restore();
+    return;
+  }
+
+  if (kind === 'mall') {
+    R(-w * 0.22, -h * 0.26, w * 0.44, h * 0.28, '#e6e5e1', 'rgba(160,160,152,0.35)', 0.3);
+    for (let yy = -h * 0.37; yy <= -h * 0.15; yy += 3.4) Ln([[-w * 0.43, yy], [-w * 0.01, yy]], 'rgba(255,255,255,0.7)', 0.35);
+    R(w * 0.12, h * 0.08, w * 0.60, h * 0.44, '#e6e1e7', edge, 0.45, 2.8);
+    R(w * 0.12, h * 0.16, w * 0.44, h * 0.055, '#b9cddb', 'rgba(80,100,120,0.35)', 0.25);
+    R(w * 0.12, h * 0.02, w * 0.44, h * 0.055, '#b9cddb', 'rgba(80,100,120,0.35)', 0.25);
+    R(w * 0.12, -h * 0.165, w * 0.22, h * 0.045, '#cbd7e0', 'rgba(80,100,120,0.4)', 0.3);
+    R(w * 0.34, -h * 0.30, w * 0.22, h * 0.16, '#eae8e2', 'rgba(160,160,152,0.25)', 0.25);
+    for (let k = 0; k < 5; k++) tree(-w * 0.42 + k * 3.4, h * 0.08 + (k % 3) * 6.0, 1.8);
+    ctx.restore();
+    return;
+  }
+
+  if (kind === 'library') {
+    pavement(0, -h * 0.22, w * 0.72, h * 0.36, '#f1efe9');
+    Ln([[0, -h * 0.38], [0, -h * 0.10]], 'rgba(160,160,150,0.35)', 2.4);
+    R(0, h * 0.10, w * 0.48, h * 0.30, '#e8e3d8', edge, 0.45, 2.6);
+    E(0, h * 0.10, Math.min(w, h) * 0.105, Math.min(w, h) * 0.105, '#c6d7e2', 'rgba(80,100,120,0.45)', 0.35);
+    E(0, h * 0.10, Math.min(w, h) * 0.052, Math.min(w, h) * 0.052, '#dce9f1', 'rgba(80,100,120,0.35)', 0.25);
+    R(0, -h * 0.055, w * 0.24, h * 0.05, '#b9cddb', 'rgba(80,100,120,0.4)', 0.3);
+    for (let k = 0; k < 6; k++) { tree(-w * 0.30, -h * 0.30 + k * h * 0.075, 1.8); tree(w * 0.30, -h * 0.30 + k * h * 0.075, 1.8); }
+    ctx.restore();
+    return;
+  }
+
+  if (kind === 'tower') {
+    const r = Math.min(w, h) * 0.40;
+    E(0, 0, r, r, '#eeede8', 'rgba(150,155,150,0.45)', 0.4);
+    E(0, 0, r * 0.72, r * 0.72, null, 'rgba(165,168,160,0.45)', 0.35);
+    for (let k = 0; k < 6; k++) { const th = k * 1.05 + 0.4; tree(Math.cos(th) * r * 0.80, Math.sin(th) * r * 0.80, 1.9); }
+    const ts = Math.min(w, h) * 0.19;
+    ctx.fillStyle = shade; ctx.fillRect(-ts * 0.72 + ts * 1.5, -ts * 0.72 - ts * 1.75, ts * 1.44, ts * 1.44);
+    R(0, 0, ts * 1.44, ts * 1.44, '#e4e1d9', edge, 0.4);
+    R(0, 0, ts, ts, '#b9cbd9', MODERN_PAL.edgeGlass, 0.45, 0);
+    R(0, 0, ts * 0.58, ts * 0.58, '#d4e1ea', 'rgba(70,90,110,0.35)', 0.3);
+    E(0, 0, ts * 0.14, ts * 0.14, '#eef4f8', 'rgba(70,90,110,0.4)', 0.25);
+    E(0, 0, 0.8, 0.8, '#c95852', null);
+    ctx.restore();
+    return;
+  }
+
+  // 市政厅 / 未知：中轴主楼 + 两翼 + 玻璃中庭 + 前广场喷泉
+  pavement(0, -h * 0.25, w * 0.76, h * 0.34, '#f1efe9');
+  E(0, -h * 0.18, Math.min(w, h) * 0.055, Math.min(w, h) * 0.055, MODERN_PAL.park.pond, MODERN_PAL.park.pondEdge, 0.4);
+  E(0, -h * 0.18, Math.min(w, h) * 0.022, Math.min(w, h) * 0.022, '#e3f0f7', null);
+  R(0, h * 0.14, w * 0.52, h * 0.13, '#e9e4d8', edge, 0.45, 2.6);
+  R(-w * 0.22, h * 0.02, w * 0.10, h * 0.30, '#e9e4d8', edge, 0.45, 2.6);
+  R(w * 0.22, h * 0.02, w * 0.10, h * 0.30, '#e9e4d8', edge, 0.45, 2.6);
+  R(0, h * 0.11, w * 0.15, h * 0.10, '#b6cddb', 'rgba(80,100,120,0.45)', 0.3);
+  R(0, h * 0.045, w * 0.18, h * 0.04, '#cfdae2', 'rgba(80,100,120,0.4)', 0.3);
+  for (let k = 0; k < 5; k++) { tree(-w * 0.33, -h * 0.34 + k * h * 0.065, 1.8); tree(w * 0.33, -h * 0.34 + k * h * 0.065, 1.8); }
   ctx.restore();
 }
 
@@ -1843,78 +2109,28 @@ function strokeLineList(ctx, list, color, lw, dash) {
   ctx.restore();
 }
 
+/** 现代城道路（2026-12-30 重写）：白街 + 灰路缘、主干/高速黄橙、靠颜色和宽度表达等级；不再满屏画车道线/斑马线/公交站 */
 function drawRoadsModern(ctx, doc) {
   const roads = (doc.layers && Array.isArray(doc.layers.roads)) ? doc.layers.roads : [];
   const byG = new Map();
   for (const r of roads) {
     if (!r || !Array.isArray(r.pts) || r.pts.length < 2) continue;
-    const g = MODERN_ROAD_RENDER[r.grade] ? r.grade : 'lane';
+    const g = MODERN_PAL.road[r.grade] ? r.grade : 'lane';
     if (!byG.has(g)) byG.set(g, []);
     byG.get(g).push(r);
   }
-  // 人行道 / 路缘带（主干 & 高速；2026-12-30 加宽到 case+2.6：路两侧有人行道，不直接铺到楼脚）
-  for (const g of ['arterial', 'highway', 'main']) {
+  const order = ['outer', 'lane', 'river', 'main', 'highway', 'arterial'];
+  for (const g of order) {
     const list = byG.get(g);
     if (!list) continue;
-    const spec = MODERN_ROAD_RENDER[g];
-    strokeLineList(ctx, list, '#dcd7ca', spec.case + 2.6);
+    const spec = MODERN_PAL.road[g];
+    strokeLineList(ctx, list, spec.edge, spec.case);
   }
-  for (const g of ['outer', 'lane', 'river', 'main', 'highway', 'arterial']) {
+  for (const g of order) {
     const list = byG.get(g);
     if (!list) continue;
-    const spec = MODERN_ROAD_RENDER[g];
-    strokeLineList(ctx, list, spec.edge, Math.max(spec.w + 2.6, spec.case));
+    const spec = MODERN_PAL.road[g];
     strokeLineList(ctx, list, spec.fill, spec.w);
-    // 路名主干：机动车道中线（白虚线） + 两侧车道线
-    if (g === 'arterial' || g === 'highway') {
-      strokeLineList(ctx, list, 'rgba(120,96,44,0.55)', 0.5, [4, 3.2]);
-      const lane = list.map((r) => ({ pts: r.smooth && r.pts.length >= 3 ? sampleSmooth(r.pts, 8) : r.pts }));
-      for (const side of [-1, 1]) {
-        const offList = lane.map((l) => ({
-          pts: l.pts.map((p, i) => {
-            const a = l.pts[Math.max(0, i - 1)], b = l.pts[Math.min(l.pts.length - 1, i + 1)];
-            const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
-            const off = spec.w * 0.22 * side;
-            return [p[0] - (dy / L) * off, p[1] + (dx / L) * off];
-          }),
-        }));
-        strokeLineList(ctx, offList, 'rgba(255,255,255,0.75)', 0.32, [2.4, 2.6]);
-      }
-    } else if (g === 'main') {
-      strokeLineList(ctx, list, 'rgba(160,156,142,0.55)', 0.3, [3, 3]);
-    }
-  }
-  // 2026-12-30 街道家具：路口斑马线（每处 4 道白横条）+ 公交站（淡蓝顶棚小方块）
-  const ST = doc.layers && doc.layers.street;
-  if (ST) {
-    if (Array.isArray(ST.crosswalks) && ST.crosswalks.length) {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-      ctx.lineWidth = Math.max(1e-5, 0.55);
-      for (const cw of ST.crosswalks) {
-        const dx = Math.cos(cw.ang || 0), dy = Math.sin(cw.ang || 0);
-        const nx = -dy, ny = dx;
-        for (const off of [-1.35, -0.45, 0.45, 1.35]) {
-          const px = cw.x + dx * off, py = cw.y + dy * off;
-          ctx.beginPath();
-          ctx.moveTo(px - nx * cw.half, py - ny * cw.half);
-          ctx.lineTo(px + nx * cw.half, py + ny * cw.half);
-          ctx.stroke();
-        }
-      }
-      ctx.restore();
-    }
-    if (Array.isArray(ST.busStops) && ST.busStops.length && typeof ctx.fillRect === 'function') {
-      for (const bs of ST.busStops) {
-        ctx.save();
-        ctx.translate(bs.x, bs.y);
-        ctx.rotate(bs.ang || 0);
-        ctx.fillStyle = '#cfe0ea'; ctx.fillRect(-1.7, -0.75, 3.4, 1.5);
-        ctx.strokeStyle = '#6b7f8e'; ctx.lineWidth = Math.max(1e-5, 0.4); ctx.strokeRect(-1.7, -0.75, 3.4, 1.5);
-        ctx.fillStyle = '#5d6f7c'; ctx.fillRect(-1.95, -0.25, 0.42, 0.5);   // 站牌
-        ctx.restore();
-      }
-    }
   }
 }
 
@@ -1940,14 +2156,14 @@ function uprightAt(ctx, x, y, fn) {
   ctx.restore();
 }
 
-function drawHaloText(ctx, text, sizeM, color, weight = '600', family = '"Noto Sans SC", "Microsoft YaHei", sans-serif') {
+function drawHaloText(ctx, text, sizeM, color, weight = '600', family = '"Noto Sans SC", "Microsoft YaHei", sans-serif', halo = 'rgba(252,249,240,0.92)') {
   if (!text) return;
   ctx.font = `${weight} ${Math.max(0.5, sizeM)}px ${family}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
   if (typeof ctx.strokeText === 'function') {
-    ctx.strokeStyle = 'rgba(252,249,240,0.92)';
+    ctx.strokeStyle = halo;
     ctx.lineWidth = Math.max(0.35, sizeM * 0.34);
     ctx.strokeText(text, 0, 0);
   }
@@ -2087,14 +2303,23 @@ function layoutStreetText(text, pts, k, sizePx, grid) {
  */
 export function layoutCityDecor(doc, pxPerM, opts = {}) {
   const k = Number(pxPerM);
-  const out = { badges: [], labels: [], streets: [] };
+  const modern = eraOfDoc(doc) === 'modern';
+  const out = { badges: [], labels: [], streets: [], modern };
   if (!(k > 0) || !doc || !doc.layers) return out;
   const L = doc.layers;
   const vis = opts.layers || {};
   const grid = makeDecorGrid();
   // 2026-12-29：全景（<1.6 px/m）用较小圆标（6.4px，不画图标）—— 别让 200 个彩色圆点盖住屋顶肌理；放大后恢复 8.2px + 图标
-  const rPx = Number(opts.poiPx) > 0 ? Number(opts.poiPx) : (k < 1.6 ? 6.4 : 8.2);
+  // 2026-12-30 现代城 LOD：<2.8 px/m（整城档）只出 5.4px 小圆点、最多 60 个、不画 POI 名；放大后才出 7.6px + 图标 + 名字
+  const rPx = Number(opts.poiPx) > 0 ? Number(opts.poiPx) : (modern ? (k < 2.8 ? 5.4 : 7.6) : (k < 1.6 ? 6.4 : 8.2));
   out.rPx = rPx;
+  // 配色：现代城统一冷灰字（不是古城的暖褐描边字）
+  const colCity = modern ? '#1f2937' : '#3a2e20';
+  const colCustom = modern ? '#334155' : '#5d564a';
+  const colLandmark = modern ? '#1e293b' : '#4a3626';
+  const colWard = modern ? '#7c8796' : '#6d5f4a';
+  const colStreet = modern ? '#4b5563' : '#4c5a6b';
+  const colPoi = modern ? '#475569' : '#5d564a';
   const sel = opts.selection || null;
   const selId = sel && sel.id ? String(sel.id) : '';
   const selLayer = sel && sel.layer ? String(sel.layer) : '';
@@ -2128,32 +2353,32 @@ export function layoutCityDecor(doc, pxPerM, opts = {}) {
     for (const l of labels) {
       if (!l || !l.text || l.id !== selId) continue;
       used.add(l);
-      placePointLabel(l, l.kind === 'city' ? 22 : 11, '700', '#3a2e20', [[0, 0]], true);
+      placePointLabel(l, l.kind === 'city' ? 22 : 11, '700', colCity, [[0, 0]], true);
     }
   }
   // 2) 城名
   for (const l of labels) {
     if (!l || !l.text || used.has(l) || l.kind !== 'city') continue;
     used.add(l);
-    placePointLabel(l, 22, '800', '#3a2e20', [[0, 0]]);
+    placePointLabel(l, 22, '800', colCity, [[0, 0]]);
   }
   // 3) 自建标注（用户手加的最优先；放不下就试着挪到上/下/左右）
   for (const l of labels) {
     if (!l || !l.text || used.has(l) || l.kind !== 'custom') continue;
     used.add(l);
-    placePointLabel(l, 11, '600', '#5d564a', [[0, 0], [0, -13], [0, 13], [26, 0], [-26, 0]]);
+    placePointLabel(l, 11, '600', colCustom, [[0, 0], [0, -13], [0, 13], [26, 0], [-26, 0]]);
   }
   // 4) 地标名
   for (const l of labels) {
     if (!l || !l.text || used.has(l) || l.kind !== 'landmark') continue;
     used.add(l);
-    placePointLabel(l, 12, '700', '#4a3626', [[0, 0], [0, -13], [0, 13], [26, 0], [-26, 0]]);
+    placePointLabel(l, modern ? 11.5 : 12, '700', colLandmark, [[0, 0], [0, -13], [0, 13], [26, 0], [-26, 0]]);
   }
   // 5) 坊名 / 片区名
   for (const l of labels) {
     if (!l || !l.text || used.has(l) || l.kind !== 'ward') continue;
     used.add(l);
-    placePointLabel(l, 13, '700', '#6d5f4a', [[0, 0], [0, -14], [0, 14]]);
+    placePointLabel(l, modern ? 12.5 : 13, modern ? '600' : '700', colWard, [[0, 0], [0, -14], [0, 14]]);
   }
   // 6) 路名沿线（逐字避让）；放不下退回点标注
   if (vis.labels !== false) {
@@ -2161,9 +2386,10 @@ export function layoutCityDecor(doc, pxPerM, opts = {}) {
       if (!l || !l.text || used.has(l) || l.kind !== 'street') continue;
       used.add(l);
       const road = l.roadId ? roads.get(l.roadId) : null;
-      const cells = (road && Array.isArray(road.pts)) ? layoutStreetText(l.text, road.pts, k, 10.5, grid) : null;
-      if (cells) { out.streets.push({ l, sizePx: 10.5, weight: '600', color: '#4c5a6b', cells }); continue; }
-      placePointLabel(l, 10.5, '600', '#4c5a6b', [[0, 0]]);
+      const stSize = modern ? 9.5 : 10.5;
+      const cells = (road && Array.isArray(road.pts)) ? layoutStreetText(l.text, road.pts, k, stSize, grid) : null;
+      if (cells) { out.streets.push({ l, sizePx: stSize, weight: '600', color: colStreet, cells }); continue; }
+      placePointLabel(l, stSize, '600', colStreet, [[0, 0]]);
     }
   }
   // 7) POI 圆标（选中的第一个；其次自建；稀有类别优先；同类按确定性哈希）
@@ -2183,6 +2409,8 @@ export function layoutCityDecor(doc, pxPerM, opts = {}) {
       const rr = rPx + 1.4;
       const sh = { t: 'c', cx: sx, cy: sy, r: rPx + 1.4, x0: sx - rr, y0: sy - rr, x1: sx + rr, y1: sy + rr };
       if (it.rank !== -1 && grid.hit(sh)) continue;
+      // 现代城整城档最多 60 个圆点（放大档全开）；古城不变
+      if (modern && k < 2.8 && out.badges.length >= 60 && it.rank !== -1) continue;
       grid.add(sh);
       out.badges.push({ p, sx, sy });
       visiblePoi.add(Math.round(p.x * 10) + '|' + Math.round(p.y * 10));
@@ -2192,7 +2420,7 @@ export function layoutCityDecor(doc, pxPerM, opts = {}) {
   for (const l of labels) {
     if (!l || !l.text || used.has(l) || l.kind !== 'poi') continue;
     used.add(l);
-    if (vis.pois === false || vis.labels === false || k < POI_LABEL_MIN_PPM) continue;
+    if (vis.pois === false || vis.labels === false || k < (modern ? 3.0 : POI_LABEL_MIN_PPM)) continue;
     if (!visiblePoi.has(Math.round(l.x * 10) + '|' + Math.round(l.y * 10))) continue;
     const sx = l.x * k, sy = l.y * k;
     const w = Math.max(9.5, Array.from(String(l.text)).length * 9.5 * 1.02) + 4;
@@ -2205,7 +2433,7 @@ export function layoutCityDecor(doc, pxPerM, opts = {}) {
       const sh = { t: 'r', x0: sx + ox - w / 2, y0: sy + oy - h / 2, x1: sx + ox + w / 2, y1: sy + oy + h / 2 };
       if (grid.hit(sh)) continue;
       grid.add(sh);
-      addLabel(l, 9.5, '500', '#5d564a', sx + ox, sy + oy);
+      addLabel(l, modern ? 9 : 9.5, '500', colPoi, sx + ox, sy + oy);
       break;
     }
   }
@@ -2213,7 +2441,7 @@ export function layoutCityDecor(doc, pxPerM, opts = {}) {
   for (const l of labels) {
     if (!l || !l.text || used.has(l)) continue;
     used.add(l);
-    placePointLabel(l, 11, '600', '#5d564a', [[0, 0], [0, -13], [0, 13]]);
+    placePointLabel(l, 11, '600', colCustom, [[0, 0], [0, -13], [0, 13]]);
   }
   return out;
 }
@@ -2231,6 +2459,17 @@ function drawPoiBadges(ctx, layout, opts) {
     ctx.save();
     ctx.translate(p.x, p.y);
     if (typeof ctx.scale === 'function') ctx.scale(1, -1);
+    if (layout.modern) {
+      // 现代城：扁平白圈小圆点，无深色投影（整城档 5.4px 只当低饱和点，放大档 7.6px 才画图标）
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.94)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(120,130,140,0.32)'; ctx.lineWidth = Math.max(0.2, r * 0.08); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.74, 0, Math.PI * 2);
+      ctx.fillStyle = col; ctx.fill();
+      if (iconOk) { try { drawCanvasIcon(ctx, p.icon || 'map-pin', 0, 0, r * 0.9, '#ffffff'); } catch (e) { /* Path2D 不可用 */ } }
+      ctx.restore();
+      continue;
+    }
     // 阴影
     ctx.beginPath(); ctx.arc(r * 0.14, r * 0.2, r, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(40,36,28,0.22)'; ctx.fill();
@@ -2250,9 +2489,10 @@ function drawPoiBadges(ctx, layout, opts) {
 function drawCityLabels(ctx, layout, opts) {
   const pxPerM = Number(opts.pxPerM) > 0 ? Number(opts.pxPerM) : 0;
   if (!pxPerM || !CAN_TEXT(ctx)) return;
+  const halo = layout.modern ? 'rgba(250,251,252,0.93)' : undefined;
   for (const it of layout.labels) {
     const sizeM = Math.max(0.6, it.sizePx / pxPerM);
-    uprightAt(ctx, it.x, it.y, () => drawHaloText(ctx, it.l.text, sizeM, it.color, it.weight));
+    uprightAt(ctx, it.x, it.y, () => drawHaloText(ctx, it.l.text, sizeM, it.color, it.weight, undefined, halo));
   }
   for (const st of layout.streets) {
     const sizeM = Math.max(0.6, st.sizePx / pxPerM);
@@ -2262,7 +2502,7 @@ function drawCityLabels(ctx, layout, opts) {
       ctx.translate(c.x / pxPerM, c.y / pxPerM);
       ctx.scale(1, -1);
       ctx.rotate(-c.ang);
-      drawHaloText(ctx, c.ch, sizeM, st.color, st.weight);
+      drawHaloText(ctx, c.ch, sizeM, st.color, st.weight, undefined, halo);
       ctx.restore();
     }
   }
@@ -2415,6 +2655,34 @@ function drawLockMarks(ctx, doc, pxPerM) {
   }
 }
 
+/** 画布底色（古城纸面灰绿 / 现代城浅灰白） */
+export function cityDocBg(doc) {
+  return eraOfDoc(doc) === 'modern' ? MODERN_BG : CITY_DOC_PALETTE.bg;
+}
+
+/** 现代城整城绘制（与古城绘制链彻底分开：街坊底色 → 路网 → 楼群投影/楼体 → 水面 → 桥 → 地标场地） */
+function paintModernCity(ctx, doc, opts = {}) {
+  const S = (doc && doc.meta && doc.meta.proto && doc.meta.proto.scale > 0) ? doc.meta.proto.scale : 1;
+  const seed = (doc && doc.meta && Number.isFinite(doc.meta.seedInt)) ? doc.meta.seedInt >>> 0 : 0;
+  const vis = opts.layers || {};
+  const pxPerM = Number(opts.pxPerM) > 0 ? Number(opts.pxPerM) : 2;
+  const fw = (doc && doc.frame && doc.frame.w) || 600;
+  const F = fw * 0.4925;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(-F, -F, 2 * F, 2 * F);
+  if (typeof ctx.clip === 'function') ctx.clip();
+  if (vis.blocks !== false) drawModernBlocks(ctx, doc, S, seed);
+  if (vis.roads !== false) drawRoadsModern(ctx, doc);
+  if (vis.parcels !== false) drawModernBuildings(ctx, doc, S, pxPerM);
+  if (vis.water !== false) drawModernWater(ctx, doc, S);
+  if (vis.bridges !== false) drawModernBridges(ctx, doc);
+  if (vis.landmarks !== false) {
+    for (const m of doc.layers.landmarks || []) if (m) drawModernLandmark(ctx, m, S);
+  }
+  ctx.restore();
+}
+
 /**
  * 在“文档米制”坐标里画整座城市（ctx 由调用方变换好）。
  * opts: { layers:{water,roads,blocks,parcels,walls,landmarks,bridges,pois,labels,country}, pxPerM,
@@ -2426,6 +2694,11 @@ export function paintCity(ctx, doc, opts = {}) {
   const seed = (doc && doc.meta && Number.isFinite(doc.meta.seedInt)) ? doc.meta.seedInt >>> 0 : 0;
   const vis = opts.layers || {};
   const modern = eraOfDoc(doc) === 'modern';
+  if (modern) {
+    paintModernCity(ctx, doc, opts);
+    if (opts.pxPerM > 0 && opts.decorate !== false) paintCityDecor(ctx, doc, opts);
+    return;
+  }
   const blank = !!(doc && doc.meta && doc.meta.generator === 'blank');   // 空白手绘城：不画地形/郊野噪点
   ctx.save();
   // 原型 bakeStatic 顺序：底土+城区底 → 地形 → 郊野 → 关厢 → 山体晕渲 → 街区/屋顶 → 道路 → 地标 → 水 → 墙 → 桥
@@ -2456,6 +2729,7 @@ export function paintCity(ctx, doc, opts = {}) {
  * ctx 需已变换到文档米制。
  */
 export function paintCityTerrain(ctx, doc) {
+  if (eraOfDoc(doc) === 'modern') return;   // 现代城是平画幅，不画古城乡野山体晕渲
   const S = (doc && doc.meta && doc.meta.proto && doc.meta.proto.scale > 0) ? doc.meta.proto.scale : 1;
   const origin = (doc && doc.meta && doc.meta.proto && Array.isArray(doc.meta.proto.origin)) ? doc.meta.proto.origin : [820, 560];
   const seed = (doc && doc.meta && Number.isFinite(doc.meta.seedInt)) ? doc.meta.seedInt >>> 0 : 0;
@@ -2485,7 +2759,7 @@ export function paintCityDecor(ctx, doc, opts = {}) {
 export function drawCityDoc(ctx, doc, view, opts = {}) {
   if (!opts.skipBg) {
     ctx.save();
-    ctx.fillStyle = CITY_DOC_PALETTE.bg;
+    ctx.fillStyle = cityDocBg(doc);
     ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
     ctx.restore();
   }

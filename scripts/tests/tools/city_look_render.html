@@ -3,7 +3,7 @@
 <style>html,body{margin:0;background:#fff}canvas{display:none}</style></head>
 <body>
 <script type="module">
-import { paintCity, CITY_DOC_PALETTE } from '/src/renderer/src/utils/cityDocRender.js';
+import { paintCity, cityDocBg } from '/src/renderer/src/utils/cityDocRender.js';
 
 const qs = new URLSearchParams(location.search);
 const doc = await (await fetch(qs.get('doc') || '/build/city-look/product/city-doc.json')).json();
@@ -15,7 +15,7 @@ const W = 1280, H = 1280;
 {
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d');
-  g.fillStyle = CITY_DOC_PALETTE.bg; g.fillRect(0, 0, W, H);
+  g.fillStyle = cityDocBg(doc); g.fillRect(0, 0, W, H);
   g.setTransform(1 / S, 0, 0, -1 / S, W / 2, H / 2);
   // pxPerM = 1/S（1 原型 px = 1 画布 px）→ 装饰层（POI 圆标 / 路名 / 地名）走与画布相同的避让布局
   paintCity(g, doc, { pxPerM: 1 / S });
@@ -26,7 +26,7 @@ const W = 1280, H = 1280;
 window.__zoom = (cx, cy, Z) => {
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d');
-  g.fillStyle = CITY_DOC_PALETTE.bg; g.fillRect(0, 0, W, H);
+  g.fillStyle = cityDocBg(doc); g.fillRect(0, 0, W, H);
   const e = W / 2 - (cx - meta.origin[0]) * Z;
   const f = H / 2 + (meta.origin[1] - cy) * Z;
   g.setTransform(Z / S, 0, 0, -Z / S, e, f);

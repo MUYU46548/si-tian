@@ -71,7 +71,8 @@ async function main() {
     assert(doc.layers.pois.every((p) => p.color && IC.CANVAS_ICON_PATHS[p.icon]), 'POI 应有颜色与可画图标');
     assert(doc.layers.labels.length >= 100, '地名/路名太少：' + doc.layers.labels.length);
     assert(doc.layers.labels.some((l) => l.roadId), '应有带 roadId 的沿路路名');
-    assert(doc.layers.landmarks.length >= 20 && doc.layers.landmarks.every((m) => m.icon && IC.CANVAS_ICON_PATHS[m.icon]), '现代地标不齐');
+    // 2026-12-30 现代城画风重做（问卷 1230-现代城画风重做-4问）：地标由 30 个随机图标点改为 8–14 个整块场地地标（plot）
+    assert(doc.layers.landmarks.length >= 8 && doc.layers.landmarks.length <= 14 && doc.layers.landmarks.every((m) => m.icon && IC.CANVAS_ICON_PATHS[m.icon] && m.modern && Array.isArray(m.plot) && m.plot.length >= 3), '现代地标不齐（应只留整块场地地标）');
     const again = D.generateCityDoc({ seed: 'aurelia', extent: 300, roadSep: 60, era: 'modern', style: 'office', name: '星港' });
     assert(JSON.stringify(again) === JSON.stringify(doc), '同参数应逐字节一致');
     assert(ms < 1000, `现代城生成 ${ms}ms 超过 1s`);
@@ -95,10 +96,15 @@ async function main() {
       sigs.add(JSON.stringify(doc.layers.parcels.map((p) => [p.style, p.floors, p.poly.length])));
     }
     assert(sigs.size === sets.length, '八套风格产出应各不相同');
-    // auto：八套都要出现（居住混合 5 套 + 商务办公/商业 + 工业）
+    // 2026-12-30 现代城画风重做（问卷 1230-现代城画风重做-4问）：auto 不再同城混 8 套，
+    // 按用地固定（商务 office/商业 commercial、工业 industrial、住宅只选一种母题，全城 ≤4 套）
     const autoDoc = D.generateCityDoc({ seed: 'aurelia', extent: 300, roadSep: 60, era: 'modern', style: 'auto' });
     const autoStyles = new Set(autoDoc.layers.parcels.map((p) => p.style));
-    for (const st of sets) assert(autoStyles.has(st), 'auto 应出现 ' + st);
+    const RES_SET = new Set(['china', 'north-america', 'europe', 'japan', 'mixed-residential']);
+    const resUsed = [...autoStyles].filter((st) => RES_SET.has(st));
+    assert(autoStyles.has('office') && autoStyles.has('industrial'), 'auto 应含商务办公与工业，实际 ' + [...autoStyles].join(','));
+    assert(resUsed.length === 1, 'auto 住宅只应有一种母题，实际 ' + resUsed.join(','));
+    assert(autoStyles.size <= 4, 'auto 风格应 ≤4 套，实际 ' + autoStyles.size);
     return counts.join(' · ');
   });
 

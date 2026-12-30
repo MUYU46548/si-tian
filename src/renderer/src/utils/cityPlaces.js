@@ -130,31 +130,50 @@ const POI_CATEGORIES = [
   { kind: 'garden', label: '园', icon: 'tree', weight: 4, color: '#4f8f5a' },
 ];
 
-/** 现代城 POI 类别（咖啡/餐厅/地铁/医院/银行…） */
+/** 现代城 POI 配色：只有 7 类低饱和色（2026-12-30 问卷 S3：收掉 22 色满屏彩点） */
+const MODERN_POI_PAL = {
+  food: '#c97a55', retail: '#c6a04f', health: '#c65b55', edu: '#6f8fc0',
+  transit: '#4b93a0', office: '#7b8a9b', leisure: '#6fa36b',
+};
+/** 现代城 POI 类别（咖啡/餐厅/地铁/医院/银行…）——颜色只挂 7 类 */
 const MODERN_POI_CATEGORIES = [
-  { kind: 'cafe', label: '咖啡', icon: 'table', weight: 12, color: '#8b5e3c' },
-  { kind: 'restaurant', label: '餐厅', icon: 'table', weight: 12, color: '#e07a5f' },
-  { kind: 'bakery', label: '面包房', icon: 'shop', weight: 6, color: '#d9a441' },
-  { kind: 'market', label: '超市', icon: 'store', weight: 8, color: '#3fa38a' },
-  { kind: 'bank', label: '银行', icon: 'building', weight: 7, color: '#3d6fb4' },
-  { kind: 'hotel', label: '酒店', icon: 'bed', weight: 6, color: '#7b61c9' },
-  { kind: 'hospital', label: '医院', icon: 'shield', weight: 4, color: '#d9534f' },
-  { kind: 'pharmacy', label: '药店', icon: 'package', weight: 5, color: '#2e9e6b' },
-  { kind: 'school', label: '学校', icon: 'layers', weight: 5, color: '#5b8def' },
-  { kind: 'bookstore', label: '书店', icon: 'layers', weight: 4, color: '#a06cd5' },
-  { kind: 'metro', label: '地铁站', icon: 'route', weight: 5, color: '#2c7be5' },
-  { kind: 'bus', label: '公交站', icon: 'route', weight: 6, color: '#1f9d9d' },
-  { kind: 'parking', label: '停车场', icon: 'map-pin', weight: 5, color: '#6b7280' },
-  { kind: 'police', label: '派出所', icon: 'shield', weight: 3, color: '#3454d1' },
-  { kind: 'post', label: '邮局', icon: 'package', weight: 3, color: '#e0a100' },
-  { kind: 'cinema', label: '影院', icon: 'star', weight: 4, color: '#c2185b' },
-  { kind: 'gym', label: '健身房', icon: 'swords', weight: 4, color: '#ef6c00' },
-  { kind: 'park', label: '公园', icon: 'tree', weight: 5, color: '#4e9a51' },
-  { kind: 'dock', label: '码头', icon: 'anchor', weight: 2, color: '#2a8fb8' },
-  { kind: 'office', label: '写字楼', icon: 'building', weight: 9, color: '#4a6fa5' },
-  { kind: 'factory', label: '工厂', icon: 'factory', weight: 5, color: '#8a6d3b' },
-  { kind: 'temple', label: '寺观', icon: 'church', weight: 3, color: '#b5651d' },
+  { kind: 'cafe', label: '咖啡', icon: 'table', weight: 12, color: MODERN_POI_PAL.food },
+  { kind: 'restaurant', label: '餐厅', icon: 'table', weight: 12, color: MODERN_POI_PAL.food },
+  { kind: 'bakery', label: '面包房', icon: 'shop', weight: 6, color: MODERN_POI_PAL.food },
+  { kind: 'market', label: '超市', icon: 'store', weight: 8, color: MODERN_POI_PAL.retail },
+  { kind: 'bank', label: '银行', icon: 'building', weight: 7, color: MODERN_POI_PAL.office },
+  { kind: 'hotel', label: '酒店', icon: 'bed', weight: 6, color: MODERN_POI_PAL.leisure },
+  { kind: 'hospital', label: '医院', icon: 'shield', weight: 4, color: MODERN_POI_PAL.health },
+  { kind: 'pharmacy', label: '药店', icon: 'package', weight: 5, color: MODERN_POI_PAL.health },
+  { kind: 'school', label: '学校', icon: 'layers', weight: 5, color: MODERN_POI_PAL.edu },
+  { kind: 'bookstore', label: '书店', icon: 'layers', weight: 4, color: MODERN_POI_PAL.retail },
+  { kind: 'metro', label: '地铁站', icon: 'route', weight: 5, color: MODERN_POI_PAL.transit },
+  { kind: 'bus', label: '公交站', icon: 'route', weight: 6, color: MODERN_POI_PAL.transit },
+  { kind: 'parking', label: '停车场', icon: 'map-pin', weight: 5, color: MODERN_POI_PAL.transit },
+  { kind: 'police', label: '派出所', icon: 'shield', weight: 3, color: MODERN_POI_PAL.office },
+  { kind: 'post', label: '邮局', icon: 'package', weight: 3, color: MODERN_POI_PAL.office },
+  { kind: 'cinema', label: '影院', icon: 'star', weight: 4, color: MODERN_POI_PAL.leisure },
+  { kind: 'gym', label: '健身房', icon: 'swords', weight: 4, color: MODERN_POI_PAL.leisure },
+  { kind: 'park', label: '公园', icon: 'tree', weight: 5, color: MODERN_POI_PAL.leisure },
+  { kind: 'dock', label: '码头', icon: 'anchor', weight: 2, color: MODERN_POI_PAL.transit },
+  { kind: 'office', label: '写字楼', icon: 'building', weight: 9, color: MODERN_POI_PAL.office },
+  { kind: 'factory', label: '工厂', icon: 'factory', weight: 5, color: MODERN_POI_PAL.office },
+  { kind: 'temple', label: '寺观', icon: 'church', weight: 3, color: MODERN_POI_PAL.leisure },
 ];
+
+/** 现代城地标场地（由 cityModern 的 block.site 落成；先占整块街坊，不叠在楼上） */
+const MODERN_SITE_DEFS = {
+  park: { kind: 'park', name: '中央公园', icon: 'tree' },
+  park_riverside: { kind: 'park', name: '滨河公园', icon: 'tree' },
+  stadium: { kind: 'stadium', name: '体育场', icon: 'flag' },
+  station: { kind: 'station', name: '中央车站', icon: 'route' },
+  hospital: { kind: 'hospital', name: '市立医院', icon: 'shield' },
+  university: { kind: 'university', name: '大学', icon: 'layers' },
+  mall: { kind: 'mall', name: '中央商场', icon: 'store' },
+  civic: { kind: 'civic', name: '市政厅', icon: 'building' },
+  library: { kind: 'library', name: '图书馆', icon: 'layers' },
+  tower: { kind: 'tower', name: '电视塔', icon: 'castle' },
+};
 
 /** kind → 默认圆标颜色（手建 POI / 渲染兜底共用） */
 export const POI_KIND_COLOR = (() => {
@@ -180,6 +199,16 @@ function uniqName(base, used, idx) {
   const out = `${base}·${n}`;
   used.add(out);
   return out;
+}
+
+/** 现代城命名：重名就换一个词，绝不加「·数字」后缀（问卷 S3：整城档 0 条带编号的名字） */
+function uniqModernName(prefixIdx, suffix, used) {
+  const n = MODERN_WORDS.length;
+  for (let t = 0; t < n; t++) {
+    const nm = MODERN_WORDS[((prefixIdx % n) + n + t * 3) % n] + suffix;
+    if (!used.has(nm)) { used.add(nm); return nm; }
+  }
+  return MODERN_WORDS[((prefixIdx % n) + n) % n] + suffix;
 }
 
 /** 区域分层：按距城心半径分 core / mid / edge */
@@ -268,82 +297,57 @@ export function generateCityPlaces(doc) {
   const templates = tplSrc.slice()
     .sort((a, b) => order[a.zone] - order[b.zone])
     .slice(0, 48);
-  // 2026-12-30：现代地标（车站/商场/体育场…）画成几十米的大平面，落位必须离开宽马路（含斜向大道）与街区边界——
-  // 此前随机落点会把“中央车站”直接盖在主干道正中。按形状外接半径给每个 kind 一个余量，采样找空位。
-  const MODERN_LM_CLEAR = { civic: 10.5, station: 14, mall: 11.5, hospital: 9.5, hotel: 8, tower: 6, stadium: 12, park: 9, dock: 10.5 };
   const segClear = (x, y, a, b) => {
     const dx = b[0] - a[0], dy = b[1] - a[1];
     const L2 = dx * dx + dy * dy || 1e-9;
     const t = clamp(((x - a[0]) * dx + (y - a[1]) * dy) / L2, 0, 1);
     return Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t));
   };
-  const modernLmSpot = (b, margin, salt) => {
-    let best = null;
-    for (let k = 0; k < 28; k++) {
-      const [x, y] = pointInBlock(b, rnd(salt * 13 + k, 31 + k, 15), rnd(salt * 17 + k, 37 + k, 16));
-      let edgeD = 1e9;
-      for (let e = 0; e < b.poly.length; e++) {
-        const d = segClear(x, y, b.poly[e], b.poly[(e + 1) % b.poly.length]);
-        if (d < edgeD) edgeD = d;
-      }
-      let roadD = 1e9;
-      for (const r of roads) {
-        if (!r || !Array.isArray(r.pts)) continue;
-        const half = Number(r.w) > 0 ? r.w / 2 : 4;
-        const pts = r.pts;
-        for (let s = 0; s + 1 < pts.length; s++) {
-          const d = segClear(x, y, pts[s], pts[s + 1]) - half;
-          if (d < roadD) roadD = d;
-        }
-      }
-      const score = Math.min(edgeD - margin, roadD - margin);
-      if (!best || score > best.score) best = { x, y, score };
-      if (score >= 0) return [x, y, score];
-    }
-    return best ? [best.x, best.y, best.score] : [b.center[0], b.center[1], -1];
-  };
   const landmarks = [];
-  const cursor = { core: 0, mid: 0, edge: 0 };
-  templates.forEach((t, i) => {
-    const list = byZone[t.zone].length ? byZone[t.zone] : ranked;
-    if (!list.length) return;
-    let slot = null, x = 0, y = 0;
-    if (isModern) {
-      const margin = MODERN_LM_CLEAR[t.kind] || 12;
-      let bestPick = null;
-      for (let a = 0; a < list.length; a++) {
-        const cand = list[(cursor[t.zone] + a) % list.length];
-        const s = modernLmSpot(cand.b, margin, i * 7 + a * 97);
-        const score = s[2];
-        if (!bestPick || score > bestPick.score) bestPick = { b: cand.b, x: s[0], y: s[1], score, a };
-        if (score >= 0) break;   // edgeD ≥ margin 且 roadD ≥ margin：这块放得下
-      }
-      if (bestPick && bestPick.score >= 0) {
-        slot = bestPick.b; x = bestPick.x; y = bestPick.y;
-        cursor[t.zone] = (cursor[t.zone] + bestPick.a + 1) % list.length;
-      } else {
-        return;   // 放不下就宁可少一个地标，也不把大房子盖到马路上
-      }
+  if (isModern) {
+    // 2026-12-30 重做：现代地标不再随机钉在楼上——只认 cityModern 预留的整块场地（block.site），
+    // 一地块一标，plot/朝向/长宽随地块进 doc；渲染按真场地画校园（车站/体育场/医院/大学/公园…）。
+    let li = 0;
+    for (const b of blocks) {
+      if (!b || !b.site || !b.site.kind) continue;
+      const key = b.site.kind === 'park' && b.site.sub === 'riverside' ? 'park_riverside' : b.site.kind;
+      const def = MODERN_SITE_DEFS[key] || MODERN_SITE_DEFS[b.site.kind];
+      if (!def) continue;
+      const x = Number.isFinite(b.center && b.center[0]) ? b.center[0] : 0;
+      const y = Number.isFinite(b.center && b.center[1]) ? b.center[1] : 0;
+      if (!usedNames.has(def.name)) usedNames.add(def.name);
+      landmarks.push({
+        id: sid('lm', x, y, li++), kind: def.kind, name: def.name, icon: def.icon,
+        x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100,
+        blockId: b.id, modern: true, plot: b.poly, poly: b.poly,
+        ang: Number.isFinite(b.site.ang) ? b.site.ang : 0,
+        w: Number.isFinite(b.site.w) ? b.site.w : 60,
+        h: Number.isFinite(b.site.h) ? b.site.h : 60,
+        ...(b.site.sub ? { sub: b.site.sub } : {}),
+      });
     }
-    if (!slot) {
+  } else {
+    const cursor = { core: 0, mid: 0, edge: 0 };
+    templates.forEach((t, i) => {
+      const list = byZone[t.zone].length ? byZone[t.zone] : ranked;
+      if (!list.length) return;
       const sl = list[cursor[t.zone]++ % list.length];
       const p = pointInBlock(sl.b, rnd(i, 11, 1), rnd(i, 11, 2));
-      slot = sl.b; x = p[0]; y = p[1];
-    }
-    const name = uniqName(t.name, usedNames, i);
-    landmarks.push({
-      id: sid('lm', x, y, i), kind: t.kind, name, icon: t.icon,
-      x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100,
-      blockId: slot.id,
-      ...(isModern ? { modern: true } : {}),
+      const x = p[0], y = p[1];
+      const name = uniqName(t.name, usedNames, i);
+      landmarks.push({
+        id: sid('lm', x, y, i), kind: t.kind, name, icon: t.icon,
+        x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100,
+        blockId: sl.b.id,
+      });
     });
-  });
+  }
 
-  // ── 2. POI（数百个；每街区 2~3 个，按城市规模封顶 120..480）──
+  // ── 2. POI（现代城 2026-12-30 降噪：只留 120 个，7 类低饱和色；古城区仍 120..480）──
   const catList = isModern ? MODERN_POI_CATEGORIES : POI_CATEGORIES;
   const bag = isModern ? MODERN_POI_BAG : POI_BAG;
   const poiTarget = isModern
-    ? clamp(Math.round(useBlocks.length * 12), 220, 480)
+    ? 120
     : clamp(Math.round(useBlocks.length * 2.4), 120, 480);
   const pois = [];
   for (let i = 0; i < poiTarget && useBlocks.length; i++) {
@@ -376,7 +380,8 @@ export function generateCityPlaces(doc) {
     }
     let name;
     if (isModern) {
-      name = uniqName(MODERN_WORDS[Math.floor(rnd(i, 43, 9) * MODERN_WORDS.length) % MODERN_WORDS.length] + cat.label, usedNames, i);
+      const wi = Math.floor(rnd(i, 43, 9) * MODERN_WORDS.length) % MODERN_WORDS.length;
+      name = uniqModernName(wi, cat.label, usedNames);
     } else {
       const head = rnd(i, 37, 7) < 0.72
         ? SURNAME[Math.floor(rnd(i, 41, 8) * SURNAME.length) % SURNAME.length]
@@ -421,7 +426,8 @@ export function generateCityPlaces(doc) {
     const wardStep = Math.max(1, Math.floor(ranked.length / wardTarget));
     for (let i = 0; i < ranked.length && labels.length < 1 + wardTarget; i += wardStep) {
       const b = ranked[i].b;
-      const name = uniqName(PREFIX[Math.floor(rnd(i, 53, 10) * PREFIX.length) % PREFIX.length] + '区', usedNames, n);
+      const wi = Math.floor(rnd(i, 53, 10) * MODERN_WORDS.length) % MODERN_WORDS.length;
+      const name = uniqModernName(wi, '区', usedNames);
       addLabel(n++, name, b.center[0], b.center[1], 'ward', 'region', minDist * 1.3);
     }
   } else {
@@ -436,17 +442,18 @@ export function generateCityPlaces(doc) {
   // 路名（带 roadId，渲染层沿路排字）：按等级优先挑主干与主街
   const roadsForName = roads.slice().sort((a, b) => (GRADE_ORDER[a.grade] ?? 9) - (GRADE_ORDER[b.grade] ?? 9));
   const namedRoadIds = new Set();
-  const streetBudget = isModern ? 46 : clamp(Math.round(roads.length * 1.2), 8, 24);
+  const streetBudget = isModern ? 24 : clamp(Math.round(roads.length * 1.2), 8, 24);
   for (let i = 0; i < roadsForName.length && namedRoadIds.size < streetBudget; i++) {
     const rd = roadsForName[i];
     if (!rd || !rd.id || namedRoadIds.has(rd.id)) continue;
     if (!isModern && rd.grade === 'outer') continue;
+    if (isModern && rd.grade === 'lane') continue;
     const mid = roadMidAndGrade(rd);
     let text;
     if (isModern) {
-      const w = MODERN_WORDS[Math.floor(rnd(i, 59, 11) * MODERN_WORDS.length) % MODERN_WORDS.length];
+      const wi = Math.floor(rnd(i, 59, 11) * MODERN_WORDS.length) % MODERN_WORDS.length;
       const suffix = rd.grade === 'arterial' ? '大道' : rd.grade === 'highway' ? '高速' : rd.grade === 'main' ? '路' : '街';
-      text = uniqName(w + suffix, usedNames, n);
+      text = uniqModernName(wi, suffix, usedNames);
     } else {
       text = uniqName(PREFIX[Math.floor(rnd(i, 59, 11) * PREFIX.length) % PREFIX.length]
         + (rd.grade === 'lane' ? '巷' : rd.grade === 'arterial' ? '大街' : '街'), usedNames, n);
@@ -455,10 +462,10 @@ export function generateCityPlaces(doc) {
     // 路名不需要 declutter（沿线排字不会和点标抢位置）
     addLabel(n++, text, mid[0], mid[1], 'street', 'village', minDist * 0.5, { roadId: rd.id, roadClass: rd.grade });
   }
-  // 地标名：全部重点地标（避让后通常 20~36 条）
+  // 地标名：全部重点地标（古城区 20~36 条；现代城只有 10 个真场地）
   for (const m of landmarks) addLabel(n++, m.name, m.x, m.y, 'landmark', 'town', minDist * 0.8);
-  // POI 名抽样：补足到 ≥100 条（上限 180，避免过度拥挤）
-  const labelTarget = clamp(Math.round(pois.length * (isModern ? 0.75 : 0.45)), isModern ? 130 : 110, 220);
+  // POI 名：现代城只给放大档准备（整城档渲染层在 <3.0 px/m 不画），总量封顶 90；古城区仍按旧口径
+  const labelTarget = isModern ? 130 : clamp(Math.round(pois.length * 0.45), 110, 220);
   for (let i = 0; i < pois.length && labels.length < labelTarget; i += (isModern || labels.length < 100 ? 1 : 2)) {
     const p = pois[i];
     addLabel(n++, p.name, p.x, p.y, 'poi', 'building', minDist * (isModern ? 0.36 : 0.62));

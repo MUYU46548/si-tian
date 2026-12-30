@@ -339,7 +339,7 @@ import { useGeodataStore } from '../store/geodata';
 import { useProjectStore } from '../store/projectStore';
 import { Button } from './ui/button';
 import { generateCityDoc, normalizeCityDoc } from '../utils/cityDoc';
-import { fitCityDocView, bakeCityBaseLayer, drawCityDoc, paintCityDecor, paintCityTerrain, CITY_DOC_PALETTE } from '../utils/cityDocRender';
+import { fitCityDocView, bakeCityBaseLayer, drawCityDoc, paintCityDecor, paintCityTerrain, cityDocBg } from '../utils/cityDocRender';
 import { OFMP_STYLE_LABELS } from '../utils/ofmpStyles';
 import {
   normalizeLocks, setLock, isLayerLocked, isObjectLocked, isBlockLocked, locksCount, mergeRegenerated,
@@ -546,7 +546,7 @@ function rebuildBase(pxOverride) {
     const cw = Math.max(1, Math.ceil(doc.value.frame.w * pxPerM)), ch = Math.max(1, Math.ceil(doc.value.frame.h * pxPerM));
     const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
     const ctx = cv.getContext('2d');
-    ctx.fillStyle = CITY_DOC_PALETTE.bg; ctx.fillRect(0, 0, cw, ch);
+    ctx.fillStyle = cityDocBg(doc.value); ctx.fillRect(0, 0, cw, ch);
     const tc = ensureTerrain();
     if (tc) { ctx.imageSmoothingEnabled = true; ctx.drawImage(tc, 0, 0, cw, ch); }
     ctx.save();
@@ -577,7 +577,7 @@ const BLANK_GEN = (d) => d && d.meta && d.meta.generator === 'blank';
 function drawStageBase(ctx, w, h) {
   const d = doc.value;
   if (!d) return;
-  ctx.fillStyle = CITY_DOC_PALETTE.bg;
+  ctx.fillStyle = cityDocBg(d);
   ctx.fillRect(0, 0, w, h);
   const fw = d.frame.w, fh = d.frame.h;
   if (baseCache && baseCache.canvas) {
