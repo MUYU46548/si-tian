@@ -63,8 +63,20 @@
   labels.js measureText 缓存 + 网格桶碰撞 + 模块级 Intl.Collator（原 `localeCompare(x,'zh')` 每次新建 Collator）。
   网格桶与 Collator 都做了等价性对拍（0.5 / 1.0 / 1.6 三个 scale 的 kept 集合与 side 逐条相同）。
 
+## 真机（有头窗口 + 真 GPU）复测（2026-12-30 补）
+
+- 命令：`SITIAN_DEV_PORT=5190 SITIAN_CDP_PORT=9232 python scripts/tests/tools/probe_galaxy_frames.py --headful --tag g4-1000-headful`
+  （不开 `--headless`、不关 GPU：有头 Edge 窗口 + 独立 profile；读数 `build/galaxy-frames/g4-1000-headful.json`）
+- 窗口空 rAF 基线：avg 20.62ms / **p50 16.7** / p95 16.9（≈60Hz，偶有掉帧）→ 环境仍有抖动，fps 只作参考
+- 千星四机位（有头窗口）：稳态 fit 6.38 / 0.5× 11.88 / 1.0× 14.41 / 1.6× 14.07ms（全部 ≤ 16.7 ✓）；
+  平移帧 avg 17.80 / 20.90 / 20.34 / 21.75ms（**p50 全 16.7**，fps 56.2 / 47.8 / 49.2 / 46.0）
+- 结论：**真窗口下帧预算同样达标；平移 p50 稳在 16.7ms（60fps）**；avg 被偶发长帧（max 166–217ms）拖到 46–56fps，
+  与空 rAF 基线同源（空转也 avg 20.62）。
+- 另：Electron 真机路线试过 —— dev Electron 的 `window.sitianAPI` 是 contextBridge 只读，mock 装不进去
+  （`ensure_case_state` 报 ENOENT mock/projects）→ 没走通；有头 Edge 窗口即为本轮“真窗口”口径。
+
 ## 未做 / 注意
 
-- 无头环境空 rAF 基线 ~48fps：**真机 60fps 的 fps 实测**仍需真机（本机 GUI 起 Electron 窗口）补；本轮的 60fps 判据是帧预算口径。
+- 无头环境空 rAF 基线 ~48fps → 60fps 的 fps 读数以 **有头窗口复测**（上节）为准；无头读数只看帧预算。
 - `g4-galaxy-1000-fit.png` 里 `galaxies` 报 1018 是全局计数（潮汐界 fixture 的 18 颗 + 新世界 1000 颗）；新世界自己 1000 星。
 - 潮汐界（fixture）里已有手建星域，直接在上面「重生成」会保留手建节点 → 千星截图改走「新建世界 → 空态去工坊 → 预设 D → 用这张」。

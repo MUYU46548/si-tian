@@ -20,8 +20,15 @@
     本身只有 ~47–49fps（avg ~20ms/帧，实测 `rafBaseline`），60fps 的 fps 读数在这台机器上量不出来，
     所以 fps 只作参考、判据落在帧预算上（真机 GPU 上只会更快）。
 
+`--headful`（2026-12-30 补）：不开 --headless、不关 GPU（有头 Edge 窗口 + 独立 profile
+`.test-edge-profile-headful`）—— 真窗口复测。实测（g4-1000-headful.json）：窗口空 rAF 基线
+avg 20.62ms（p50 16.7 / p95 16.9 → 60Hz 但偶有掉帧），千星平移帧 avg 17.8–21.75ms（p50 全 16.7，
+fps 46–56），稳态 6.38 / 11.88 / 14.41 / 14.07ms。窗口能 60Hz（空 rAF 基线 ≤ 18.5ms）时，
+平移帧上限收紧到 18.5ms（pan_limit 里判）。
+
 用法：
   python scripts/tests/tools/probe_galaxy_frames.py [--tag g4-1000] [--assert]
+  python scripts/tests/tools/probe_galaxy_frames.py --headful --tag g4-1000-headful
 端口：尊重 `SITIAN_DEV_PORT` / `SITIAN_CDP_PORT`（默认 5180 / 9222；别的会话占着就换 5190 / 9232）。
 产物：build/galaxy-frames/<tag>.json
 """
@@ -212,8 +219,10 @@ MEASURE_JS = r"""(async () => {
 
 
 def pan_limit(res):
-    """平移帧间隔上限：max(18.5ms, 空 rAF 基线 × 1.2) —— 无头环境空转本身就 ~20ms/帧。"""
+    """平移帧间隔上限：窗口本身能 60Hz（空 rAF 基线 ≤ 18.5ms）→ 18.5ms；否则 max(18.5, 基线 × 1.2)。"""
     base = (res.get('rafBaseline') or {}).get('avg') or 0
+    if base and base <= 18.5:
+        return PAN_INTERVAL_MAX_MS
     return max(PAN_INTERVAL_MAX_MS, base * 1.2)
 
 
@@ -254,14 +263,27 @@ def main():
         handles.append(rt.ProcessHandle(dev, 'dev'))
         if not rt.wait_port(rt.DEV_PORT, timeout=120):
             raise RuntimeError('Vite 启动超时')
-        edge = subprocess.Popen([
-            rt.EDGE_EXE, '--headless=new',
-            ('--enable-gpu' if flag('gpu') else '--disable-gpu'),
-            '--disable-dev-shm-usage',
-            '--remote-debugging-port=%d' % rt.CDP_PORT, '--remote-allow-origins=*',
-            '--user-data-dir=%s' % os.path.join(ROOT, '.test-edge-profile'),
-            '--no-first-run', '--no-default-browser-check', '--no-sandbox', 'about:blank',
-        ])
+        if flag('headful'):
+            # 真窗口 + 真 GPU（2026-12-30 补）：无头 --disable-gpu 的空 rAF 基线只有 ~48fps
+            # （量不出 60fps 的 fps）；--headful 开一个有头 Edge 窗口（独立 profile），
+            # 先看窗口空 rAF 基线能不能到 60Hz，再看千星平移帧。
+            edge_args = [
+                rt.EDGE_EXE, '--disable-dev-shm-usage',
+                '--remote-debugging-port=%d' % rt.CDP_PORT, '--remote-allow-origins=*',
+                '--user-data-dir=%s' % os.path.join(ROOT, '.test-edge-profile-headful'),
+                '--no-first-run', '--no-default-browser-check', '--no-sandbox',
+                '--window-size=1280,800', 'about:blank',
+            ]
+        else:
+            edge_args = [
+                rt.EDGE_EXE, '--headless=new',
+                ('--enable-gpu' if flag('gpu') else '--disable-gpu'),
+                '--disable-dev-shm-usage',
+                '--remote-debugging-port=%d' % rt.CDP_PORT, '--remote-allow-origins=*',
+                '--user-data-dir=%s' % os.path.join(ROOT, '.test-edge-profile'),
+                '--no-first-run', '--no-default-browser-check', '--no-sandbox', 'about:blank',
+            ]
+        edge = subprocess.Popen(edge_args)
         handles.append(rt.ProcessHandle(edge, 'edge'))
         if not rt.wait_port(rt.CDP_PORT, timeout=60):
             raise RuntimeError('Edge CDP 启动超时')
