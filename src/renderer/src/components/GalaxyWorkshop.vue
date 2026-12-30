@@ -216,7 +216,7 @@ import {
   layoutDomains, layoutGalaxies, factionBorders, galaxyFrame,
   sparsifyHyperlanes, hyperlaneColor, hyperlaneStroke,
 } from '../utils/galaxyLayout';
-import { paintGalaxySky, skySeedFor } from '../galaxy/sky';
+import { paintGalaxySky, paintGalaxyNebulas, skySeedFor } from '../galaxy/sky';
 import { paintDomainBorders } from '../galaxy/domainPaint';
 import { paintStar, starTypeBySystemMap } from '../galaxy/starArt';
 import { paintStarIcons } from '../galaxy/starIcons';
@@ -537,11 +537,13 @@ function drawPreview() {
   const UI = 0.9;
 
   // 1) 背景银河（与画布 / 导出同一份 paintGalaxySky）
+  const skySeed = skySeedFor('gw_' + gen.params.seed);
   paintGalaxySky(ctx, { x: 0, y: 0, w, h }, {
-    seed: skySeedFor('gw_' + gen.params.seed),
+    seed: skySeed,
     frame: mappedFrame,
     dim: 1,
   });
+  paintGalaxyNebulas(ctx, { x: 0, y: 0, w, h }, { seed: skySeed, frame: mappedFrame, dim: 1 });
 
   // 2) 领土（factionBorders 世界坐标 → 映射 → paintDomainBorders 导出档）
   const borders = factionBorders({ domainNodes: domNodes, galaxyNodes: galNodes });

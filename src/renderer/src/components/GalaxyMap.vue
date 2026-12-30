@@ -338,7 +338,7 @@ import {
 } from '../utils/galaxyLayout';
 // 星系绘制美术（**吸收自 SP-1025 原型**，2026-11-01）：背景资产 / 恒星色温与归属环 / LOD 标签。
 // 🔴 这几件同时被“导出 PNG(全图)”（App.vue）调用 —— 同一份实现，不许各画一套。
-import { paintGalaxySky, skySeedFor } from '../galaxy/sky';
+import { paintGalaxySky, paintGalaxyNebulas, skySeedFor } from '../galaxy/sky';
 import { paintDomainBorders, domainLabelBox, DOMAIN_LABEL_MAX_LOD } from '../galaxy/domainPaint';
 import { distanceToLoop } from '../galaxy/territory';
 import { paintStar, starTypeBySystemMap, starTintForStar } from '../galaxy/starArt';
@@ -638,6 +638,13 @@ const filteredGalaxyNodes = computed(() => {
     return true;
   });
 });
+
+// ===== G4（2026-12-30）：千星帧预算 —— 每帧重算的三张派生表改 computed 缓存 =====
+// 1000 星实测（probe_galaxy_frames.py）：starTypeMap 1.06ms / degreeMap 0.52ms / planetParents 0.22ms
+// 每帧白算；它们只依赖 store.nodes / store.hyperlanes / store.planets —— 变了才重算。
+const galaxyDegreeMap = computed(() => hyperlaneDegreeMap());
+const galaxyPlanetParents = computed(() => new Set((store.planets || []).map(p => p.parentId).filter(Boolean)));
+const galaxyStarTypeMap = computed(() => starTypeBySystemMap(store.nodes));
 
 // ===== 势力边界编辑 =====
 // ⚠️ `getBorderPoints`（读覆盖点）已删：读取现在由 `utils/galaxyLayout.js#factionBorders` 统一做
@@ -1006,11 +1013,15 @@ function drawStarfield(ctx, w, h) {
   const frame = galaxyFrame(domainNodes, galaxyNodes.value);
   // 放大后压暗底图（近景深空近乎纯黑），远景保持满亮度让旋臂读得出来
   const dim = scale >= 1.0 ? 0.30 : scale >= 0.75 ? 0.42 : scale >= 0.5 ? 0.55 : 1;
-  paintGalaxySky(ctx, { x: cx - hw, y: cy - hh, w: hw * 2, h: hh * 2 }, {
-    seed: skySeedFor(props.world && props.world.id),
+  const rect = { x: cx - hw, y: cy - hh, w: hw * 2, h: hh * 2 };
+  const seed = skySeedFor(props.world && props.world.id);
+  paintGalaxySky(ctx, rect, {
+    seed,
     frame,
     dim,
   });
+  // 星云层（G4）：盘内 1~2 团可读星云，画在星点之下（同 seed 恒同）
+  paintGalaxyNebulas(ctx, rect, { seed, frame, dim });
 }
 // ===== 势力边界（2026-11-02：所有权场 φ 软融合；画法在 `galaxy/domainPaint.js`，导出共用）=====
 function drawFactionBorders(ctx, lod) {
@@ -1207,16 +1218,16 @@ function hyperlaneDegreeMap() {
 function drawGalaxyNodes(ctx, lod) {
   const nodes = filteredGalaxyNodes.value;
   const scale = renderer.getViewTransform().scale;
-  const degreeOf = hyperlaneDegreeMap();
+  const degreeOf = galaxyDegreeMap.value;
   const hit = renderer.getCurrentHit();
   const hoveredId = hit && hit.node ? hit.node.id : null;
   const stars = [];
   // 2026-12-25 星名灰度分级（群星）：已殖民 = 有行星（子节点）或有据点（capital/station 标签）
-  const planetParents = new Set((store.planets || []).map(p => p.parentId).filter(Boolean));
+  const planetParents = galaxyPlanetParents.value;
   const isDeveloped = (g) => planetParents.has(g.id)
     || (g.tags || []).includes('capital') || (g.tags || []).includes('station');
   // 2026-12-25（Starsector 远行星号）：星色 ← 主恒星光谱型（只认显式设过 starType 的恒星子节点）
-  const starTypeBySystem = starTypeBySystemMap(store.nodes);
+  const starTypeBySystem = galaxyStarTypeMap.value;
   // 2026-12-26 舰队图标：与 SystemView 同一数据口径（store.fleetCards 按 systemId 汇总），
   // 颜色取 FLEET_KINDS（唯一来源；两种都有时按数量多者上色）
   const fleetBySystem = new Map();

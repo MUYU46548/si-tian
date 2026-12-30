@@ -11,6 +11,10 @@
  *   g4 预设 D（1000 星）：能生成 + 硬指标（重叠 0 / 最大度 ≤ cap / 连通 1）
  *   g5 接线：工坊有密度滑杆 / Full 勾选 / 预设 D；store 的 GEN_PARAM_KEYS 有 edgeDensity、预设白名单有 D
  *   g6 星图专题模式：GalaxyMap 有 galaxy-theme-select + 4 个专题 + themeColorOf 覆盖归属色
+ *   g7 特殊天体（黑洞 / 中子星）：seed 哈希派生（不消费 rng 流）、千星图约 1.2% + 1.2%、
+ *      STAR_COLORS / STAR_TYPES / 星图取色 / 图标类型 / NodeDetailPanel 下拉接线
+ *   g8 星云（盘内 1~2 团）：galaxyNebulaClouds 同 seed 恒同、落在 frame 方形内；
+ *      paintGalaxyNebulas 有 frame 才画、用 fillRect 不用 arc（test_117 把 arc≥5 当节点圆）、画布 / 工坊 / 导出接线
  *
  * 用法：node scripts/tests/unit/test_galaxy_g4.js
  */
@@ -32,7 +36,12 @@ async function main() {
   const mod = await import(pathToFileURL(path.join(ROOT, 'src', 'renderer', 'src', 'galaxy', 'generator.js')).href);
   const {
     generateGalaxy, presetParams, GEN_SHAPES, GEN_SHAPE_CHOICES, shapeChoiceKey, effectiveDegreeCap,
+    SPECIAL_STAR_TYPES,
   } = mod;
+  const skyMod = await import(pathToFileURL(path.join(ROOT, 'src', 'renderer', 'src', 'galaxy', 'sky.js')).href);
+  const orbitMod = await import(pathToFileURL(path.join(ROOT, 'src', 'renderer', 'src', 'composables', 'systemOrbit.js')).href);
+  const starArtMod = await import(pathToFileURL(path.join(ROOT, 'src', 'renderer', 'src', 'galaxy', 'starArt.js')).href);
+  const starIconsMod = await import(pathToFileURL(path.join(ROOT, 'src', 'renderer', 'src', 'galaxy', 'starIcons.js')).href);
 
   check('g1 群星口径 10 种形态：GEN_SHAPE_CHOICES 10 项 + GEN_SHAPES 8 基础（含 wheel / spokes）', () => {
     assert(Array.isArray(GEN_SHAPE_CHOICES) && GEN_SHAPE_CHOICES.length === 10,
@@ -139,6 +148,62 @@ async function main() {
     assert(g.includes('themeColorOf(galaxy) || galaxy.factionColor'), '专题色没接进星点 factionColor');
     assert(/const theme = galaxyTheme\.value;/.test(g), 'drawGalaxyNodes 没读 galaxyTheme');
     return '默认 / 恒星类型 / 航道度 / 星域规模';
+  });
+
+  check('g7 特殊天体（黑洞 / 中子星）：seed 派生、约 2.4%、取色 / 图标 / 下拉接线', () => {
+    const g = generateGalaxy(presetParams('D'));
+    const sb = g.starBodies;
+    const bh = sb.filter((s) => s.starType === 'BH').length;
+    const ns = sb.filter((s) => s.starType === 'NS').length;
+    assert(bh >= 3 && bh <= 30, '黑洞数应在 ~1.2% 附近，实测 ' + bh + '/' + sb.length);
+    assert(ns >= 3 && ns <= 30, '中子星数应在 ~1.2% 附近，实测 ' + ns + '/' + sb.length);
+    const g2 = generateGalaxy(presetParams('D'));
+    assert(JSON.stringify(g2.starBodies) === JSON.stringify(sb), '同 seed 两次生成的特殊天体不一致');
+    assert(SPECIAL_STAR_TYPES.join(',') === 'BH,NS', 'SPECIAL_STAR_TYPES 应 BH,NS');
+    for (const s of sb) {
+      assert(SPECIAL_STAR_TYPES.includes(s.starType) || 'OBAFGKM'.includes(s.starType), '未知 starType ' + s.starType);
+    }
+    assert(orbitMod.STAR_COLORS.BH && orbitMod.STAR_COLORS.NS, 'STAR_COLORS 缺 BH/NS');
+    assert(orbitMod.STAR_TYPES.some((t) => t.key === 'BH') && orbitMod.STAR_TYPES.some((t) => t.key === 'NS'),
+      'STAR_TYPES 缺 BH/NS');
+    assert(starArtMod.starTintForStar({ id: 'x', starType: 'BH' }) === orbitMod.STAR_COLORS.BH.center,
+      'starTintForStar 没走 BH 中心色');
+    assert(starIconsMod.starIconKind({ starType: 'BH' }) === 'blackhole', 'BH 图标类型不对');
+    assert(starIconsMod.starIconKind({ starType: 'NS' }) === 'neutron', 'NS 图标类型不对');
+    const nd = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'NodeDetailPanel.vue'), 'utf8');
+    assert(nd.includes("value: 'BH'") && nd.includes("value: 'NS'"), 'NodeDetailPanel 光谱下拉缺 BH/NS');
+    return 'BH ' + bh + ' / NS ' + ns + '（' + sb.length + ' 星）';
+  });
+
+  check('g8 星云：galaxyNebulaClouds 同 seed 恒同 + paintGalaxyNebulas 有 frame 才画 / 不用 arc / 三处接线', () => {
+    const clouds = skyMod.galaxyNebulaClouds(20261230);
+    assert(clouds.length >= 1 && clouds.length <= 2, '星云应 1~2 团，实测 ' + clouds.length);
+    assert(JSON.stringify(skyMod.galaxyNebulaClouds(20261230)) === JSON.stringify(clouds), '同 seed 两次星云不一致');
+    for (const c of clouds) {
+      assert(c.nx > 0.1 && c.nx < 0.9 && c.ny > 0.1 && c.ny < 0.9, '星云中心越界：' + c.nx + ',' + c.ny);
+      assert(c.radius > 0 && c.radius < 0.25, '星云半径异常：' + c.radius);
+      assert(c.blobs.length >= 4, '星云团块太少');
+    }
+    const calls = { fillRect: 0, arc: 0, gradient: 0 };
+    const fakeCtx = {
+      save() {}, restore() {},
+      createRadialGradient() { calls.gradient++; return { addColorStop() {} }; },
+      fillRect() { calls.fillRect++; },
+      arc() { calls.arc++; },
+    };
+    const frame = { cx: 0, cy: 0, radius: 1000 };
+    const n = skyMod.paintGalaxyNebulas(fakeCtx, null, { seed: 20261230, frame });
+    assert(n === clouds.length, 'paintGalaxyNebulas 返回 ' + n + '，应 ' + clouds.length);
+    assert(calls.arc === 0, '星云不许用 arc（test_117 把半径 ≥5 的 arc 当节点圆）');
+    assert(calls.fillRect > 0 && calls.gradient > 0, '星云没真画（fillRect/gradient 为 0）');
+    assert(skyMod.paintGalaxyNebulas(fakeCtx, null, { seed: 20261230 }) === 0, '没有 frame 应返回 0');
+    const gm = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'GalaxyMap.vue'), 'utf8');
+    const gw = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'GalaxyWorkshop.vue'), 'utf8');
+    const app = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'App.vue'), 'utf8');
+    for (const [name, src] of [['GalaxyMap', gm], ['GalaxyWorkshop', gw], ['App', app]]) {
+      assert(src.includes('paintGalaxyNebulas'), name + ' 没接 paintGalaxyNebulas');
+    }
+    return clouds.length + ' 团 · 团块 ' + clouds.reduce((a, c) => a + c.blobs.length, 0);
   });
 
   const failed = results.filter((r) => !r.ok);

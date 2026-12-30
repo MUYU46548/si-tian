@@ -164,7 +164,8 @@ async function main() {
   check('d2 星系内部：每颗恒星有主恒星（光谱型合法）+ 行星（类别合法、首府至少一颗宜居行星）', () => {
     const ent = toSiTianEntities(genA, { worldId: 'w1', idPrefix: 'demo' });
     const gIds = new Set(ent.galaxies.map((g) => g.id));
-    const SPECTRAL = new Set(['O', 'B', 'A', 'F', 'G', 'K', 'M']);
+    // G4：特殊天体 BH（黑洞）/ NS（中子星）也写进主恒星的 starType（~2.4%）
+    const SPECTRAL = new Set(['O', 'B', 'A', 'F', 'G', 'K', 'M', 'BH', 'NS']);
     const CLASSES = new Set(['continental', 'ocean', 'tropical', 'savanna', 'arid', 'desert', 'tundra', 'arctic',
       'alpine', 'gaia', 'city', 'machine', 'molten', 'barren', 'frozen', 'toxic', 'gasGiant', 'iceGiant']);
     const TERRA = new Set(['continental', 'ocean', 'tropical', 'savanna', 'arid', 'desert', 'tundra', 'arctic', 'alpine', 'gaia']);
@@ -174,7 +175,7 @@ async function main() {
     for (const s of ent.stars) {
       assert(s.layer === 'star', '主恒星 layer 不对：' + s.layer);
       assert(gIds.has(s.parentId), '主恒星的父级必须是本次生成的恒星');
-      assert(SPECTRAL.has(s.starType), '光谱型非法：' + s.starType);
+      assert(SPECTRAL.has(s.starType), '恒星类型非法（光谱型 / 特殊天体）：' + s.starType);
       assert(s.tags.includes(GENERATED_TAG) && s.generatedBy === GENERATED_BY, '主恒星要带 generated 来源标记（一次 undo 才收得掉）');
       starBySystem.set(s.parentId, s.starType);
     }

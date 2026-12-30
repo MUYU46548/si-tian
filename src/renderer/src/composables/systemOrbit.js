@@ -82,6 +82,9 @@ export const STAR_COLORS = {
   G: { center: '#ffd2a1', mid: '#ff9933', outer: '#cc6600', glow: '#ff9933' },
   K: { center: '#ffcc6f', mid: '#ff7700', outer: '#cc4400', glow: '#ff7700' },
   M: { center: '#ff6666', mid: '#cc0000', outer: '#990000', glow: '#cc0000' },
+  // 特殊天体（G4）：不是光谱型，是稀有天体（黑洞吸积盘紫 / 中子星极亮青白）
+  BH: { center: '#b388ff', mid: '#5b2ea6', outer: '#140a2a', glow: '#8b5cf6' },
+  NS: { center: '#eafcff', mid: '#7fd8ff', outer: '#2f7fc4', glow: '#a5e9ff' },
 };
 
 // 光谱类型选项（用于编辑面板）
@@ -93,6 +96,8 @@ export const STAR_TYPES = [
   { key: 'G', label: 'G型（黄星）' },
   { key: 'K', label: 'K型（橙星）' },
   { key: 'M', label: 'M型（红星）' },
+  { key: 'BH', label: '黑洞（特殊天体）' },
+  { key: 'NS', label: '中子星（特殊天体）' },
 ];
 
 export function getStarColor(starType) {

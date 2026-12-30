@@ -1,0 +1,61 @@
+{
+ "world": "潮汐界",
+ "worldId": "潮汐界",
+ "themeSelect": {
+  "opts": [
+   ":默认（势力色）",
+   "spectral:恒星类型",
+   "degree:航道度",
+   "domain:星域规模"
+  ],
+  "value": "spectral"
+ },
+ "presetD": {
+  "nodeCount": 1000,
+  "clusterCount": 12,
+  "shape": "spiral",
+  "preview": {
+   "domains": 12,
+   "galaxies": 1000
+  },
+  "shapeOpts": [
+   "椭圆",
+   "2 臂旋涡",
+   "3 臂旋涡",
+   "4 臂旋涡",
+   "6 臂旋涡",
+   "环带",
+   "棒旋",
+   "星爆",
+   "车轮",
+   "轮辐",
+   "盘状"
+  ],
+  "densityVal": "1×"
+ },
+ "newWorld": {
+  "newWorld": "新世界125",
+  "newId": "world_1798601976124_xoko92dz2",
+  "page": true
+ },
+ "thousand": {
+  "workshopOpen": false,
+  "viewLevel": "domain",
+  "scale": 0.266378244385795,
+  "editMode": true,
+  "galaxies": 1018,
+  "lanes": 1547,
+  "bh": 7,
+  "ns": 13,
+  "status": ""
+ },
+ "bhFocus": {
+  "gid": "gen_20261024_my9l6hry35b_g146",
+  "gname": "苍碕二",
+  "vt": {
+   "x": -407.24800000000005,
+   "y": -1013.5200000000001,
+   "scale": 1.6
+  }
+ }
+}

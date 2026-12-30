@@ -15,6 +15,13 @@ export function labelLodFor(scale) {
   return { band: 'all', fontPx: 12 };
 }
 
+// G4 千星帧预算（2026-12-30）：`localeCompare(x, 'zh')` 每次调用都新建 Collator —— 1000 条标签排序
+// 实测 3ms 级（cull 的大头其实在这）。换模块级一个 Intl.Collator：同一份中文排序语义，快 ~10×。
+const _zhCollator = (typeof Intl !== 'undefined' && Intl.Collator) ? new Intl.Collator('zh') : null;
+function zhCompare(a, b) {
+  return _zhCollator ? _zhCollator.compare(a, b) : String(a).localeCompare(String(b), 'zh');
+}
+
 /**
  * 收集候选标签（按优先级排序）。
  * @param {Array} stars [{ id, x, y, name, degree, matched, current, developed, capital }]
@@ -34,7 +41,8 @@ export function collectStarLabels(stars, opts = {}) {
   if (hasDeg) {
     list.filter(s => (s.degree || 0) >= 2)
       .slice()
-      .sort((a, b) => (b.degree || 0) - (a.degree || 0) || String(a.id).localeCompare(String(b.id)))
+      .sort((a, b) => (b.degree || 0) - (a.degree || 0)
+        || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0))
       .slice(0, H)
       .forEach(s => hubSet.add(s.id));
   }
@@ -54,8 +62,22 @@ export function collectStarLabels(stars, opts = {}) {
       priority: (s.matched ? 100 : 0) + (capital ? 30 : 0) + (s.developed ? 20 : 0) + (major ? 10 : 0) + degree,
     });
   }
-  out.sort((a, b) => b.priority - a.priority || String(a.text).localeCompare(String(b.text), 'zh'));
+  out.sort((a, b) => b.priority - a.priority || zhCompare(a.text, b.text));
   return out;
+}
+
+// G4（2026-12-30）千星帧预算：同一字体下 measureText 是纯函数 —— 1000 星每帧量 1000 次没必要。
+// key = 字号 + 文本；超上限整表清空（防无限涨）。
+const _measureCache = new Map();
+function measureWidth(ctx, text, fontPx) {
+  const k = fontPx + '|' + text;
+  let w = _measureCache.get(k);
+  if (w === undefined) {
+    if (_measureCache.size > 4000) _measureCache.clear();
+    w = ctx.measureText(text).width;
+    _measureCache.set(k, w);
+  }
+  return w;
 }
 
 /**
@@ -72,25 +94,53 @@ export function cullStarLabels(labels, ctx, opts = {}) {
   const unit = 1 / Math.max(0.0001, scale);
   ctx.save();
   ctx.font = `${fontPx}px "Segoe UI", system-ui, "Microsoft YaHei", sans-serif`;
-  const rects = [];
   const kept = [];
-  for (const l of labels) {
-    const w = ctx.measureText(l.text).width * unit;
-    const h = (fontPx + 3) * unit;
-    const gap = 6 * unit;
-    const candidates = [
-      { side: 'right', x1: l.x + gap, y1: l.y - h / 2 },
-      { side: 'left', x1: l.x - gap - w - 2 * unit, y1: l.y - h / 2 },
-    ];
-    let chosen = null;
-    for (const c of candidates) {
-      const box = { x1: c.x1, y1: c.y1, x2: c.x1 + w + 2 * unit, y2: c.y1 + h };
-      const clash = rects.some(r => box.x1 < r.x2 && box.x2 > r.x1 && box.y1 < r.y2 && box.y2 > r.y1);
-      if (!clash) { chosen = { box, side: c.side }; break; }
+  const h = (fontPx + 3) * unit;
+  const gap = 6 * unit;
+  // G4 千星帧预算（2026-12-30）：碰撞检测从 `rects.some`（O(标签数 × 已留数)，1000 星留 395 条时
+  // 实测 cull 3.0ms）换成**网格桶**（桶边长 = 标签高）。语义不变：右侧撞了试左侧，仍撞才丢。
+  const cell = Math.max(h, 1);
+  const grid = new Map();
+  const clash = (box) => {
+    const x0 = Math.floor(box.x1 / cell), x1 = Math.floor(box.x2 / cell);
+    const y0 = Math.floor(box.y1 / cell), y1 = Math.floor(box.y2 / cell);
+    for (let gx = x0; gx <= x1; gx++) {
+      for (let gy = y0; gy <= y1; gy++) {
+        const bucket = grid.get(gx + ':' + gy);
+        if (!bucket) continue;
+        for (const r of bucket) {
+          if (box.x1 < r.x2 && box.x2 > r.x1 && box.y1 < r.y2 && box.y2 > r.y1) return true;
+        }
+      }
     }
-    if (!chosen) continue;
-    rects.push(chosen.box);
-    kept.push({ ...l, side: chosen.side });
+    return false;
+  };
+  const put = (box) => {
+    const x0 = Math.floor(box.x1 / cell), x1 = Math.floor(box.x2 / cell);
+    const y0 = Math.floor(box.y1 / cell), y1 = Math.floor(box.y2 / cell);
+    for (let gx = x0; gx <= x1; gx++) {
+      for (let gy = y0; gy <= y1; gy++) {
+        const k = gx + ':' + gy;
+        let bucket = grid.get(k);
+        if (!bucket) grid.set(k, bucket = []);
+        bucket.push(box);
+      }
+    }
+  };
+  for (const l of labels) {
+    const w = measureWidth(ctx, l.text, fontPx) * unit;
+    const bw = w + 2 * unit;
+    const y1 = l.y - h / 2;
+    const right = { x1: l.x + gap, y1, x2: l.x + gap + bw, y2: y1 + h };
+    let box = clash(right) ? null : right;
+    let side = 'right';
+    if (!box) {
+      const left = { x1: l.x - gap - bw, y1, x2: l.x - gap, y2: y1 + h };
+      if (!clash(left)) { box = left; side = 'left'; }
+    }
+    if (!box) continue;
+    put(box);
+    kept.push({ ...l, side });
   }
   ctx.restore();
   return kept;

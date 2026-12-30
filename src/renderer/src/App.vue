@@ -480,7 +480,7 @@ import {
 // 星系美术（2026-11-01 吸收 SP-1025 原型）：背景资产 / 恒星色温与归属环 / LOD 标签。
 // 🔴 画布（GalaxyMap.vue）与本导出**调同一份** —— 任何一边自己再画一套，就又回到
 //    “导出的图和屏幕上的不是一回事”（§bug 导出与画布不同源）那条老病。
-import { paintGalaxySky, skySeedFor } from './galaxy/sky';
+import { paintGalaxySky, paintGalaxyNebulas, skySeedFor } from './galaxy/sky';
 import { paintDomainBorders } from './galaxy/domainPaint';
 import { paintStar, paintDomainMarker, starTypeBySystemMap } from './galaxy/starArt';
 import { paintStarIcons } from './galaxy/starIcons';
@@ -1179,10 +1179,13 @@ async function handleExportFullPNG() {
   if (isDark) {
     // 种子必须与画布同源（按世界 id 派生），否则“导出预览”和画布上天不一样 —— 同源红线。
     // 2026-12-26：银河盘按共享 `frame` 画（与画布同一份 `paintGalaxySky`）
+    const skySeed = skySeedFor(store.currentWorld && store.currentWorld.id);
     paintGalaxySky(ctx, { x: minX, y: minY, w: width, h: height }, {
-      seed: skySeedFor(store.currentWorld && store.currentWorld.id),
+      seed: skySeed,
       frame,
     });
+    // 星云层（G4）：与画布同源（同 seed / 同 frame / 同 paintGalaxyNebulas）
+    paintGalaxyNebulas(ctx, { x: minX, y: minY, w: width, h: height }, { seed: skySeed, frame });
   } else {
     const bg = ctx.createLinearGradient(0, minY, 0, maxY);
     bg.addColorStop(0, '#f8fafc');

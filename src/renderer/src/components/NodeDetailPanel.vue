@@ -626,6 +626,8 @@ const starTypes = [
   { value: 'G', label: 'G型（黄星）' },
   { value: 'K', label: 'K型（橙星）' },
   { value: 'M', label: 'M型（红星）' },
+  { value: 'BH', label: '黑洞（特殊天体）' },
+  { value: 'NS', label: '中子星（特殊天体）' },
 ];
 
 // 航道类型选项

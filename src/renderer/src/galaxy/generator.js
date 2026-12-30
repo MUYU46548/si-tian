@@ -661,6 +661,25 @@ function pickWeighted(rng, pool) {
   return pool[pool.length - 1][0];
 }
 
+// ── 特殊天体（G4）：黑洞 BH / 中子星 NS ──────────────────────────────────────
+// 从 seed + 星系 id 做哈希派生（**不消费 rng 流** → 同 seed 同参的几何 / 星名 / 行星逐字节不变）。
+// 稀有度：黑洞 ≈ 1.2% / 中子星 ≈ 1.2%（千星图各约 12 颗）；写进主恒星的 starType，
+// 星图取色走 STAR_COLORS（systemOrbit.js），单系 2D/3D 同一张表。
+export const SPECIAL_STAR_TYPES = ['BH', 'NS'];
+export const SPECIAL_STAR_CHANCE = 0.024;
+function specialStarTypeFor(seed, id) {
+  const s = `${seed}|${id}|special`;
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  const x = h / 4294967296;
+  if (x < 0.012) return 'BH';
+  if (x < 0.024) return 'NS';
+  return '';
+}
+
 /** 区域配色：金角旋转取色（原型 regionColor 同公式） */
 function regionColor(index) {
   const hue = (index * 137.508 + 210) % 360;
@@ -812,7 +831,8 @@ function attemptGenerate(p) {
     let count = pickWeighted(rng, PLANET_COUNT_POOL);
     // 首府星系保证能落到宜居带（至少 2 颗行星）
     if (isCapital) count = Math.max(count, hz + 1, 2);
-    starBodies.push({ systemId: n.id, name: `${n.name}主星`, starType: spectral });
+    const special = specialStarTypeFor(p.seed, n.id);
+    starBodies.push({ systemId: n.id, name: `${n.name}主星`, starType: special || spectral });
     for (let k = 0; k < count; k++) {
       let planetClass;
       if (k < hz) planetClass = pickWeighted(rng, PLANET_CLASS_POOLS.hot);

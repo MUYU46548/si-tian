@@ -466,6 +466,78 @@ export function paintGalaxySky(ctx, rect, opts = {}) {
   ctx.restore();
 }
 
+// ── 星图星云（G4）：盘内可读的星云团 ──────────────────────────────────────────
+// 背景资产里那几团“极淡星云”是氛围（alpha ≤ 0.05）；这一层是**能读出来的星云**：
+// 画在星盘里、星点之下，1~2 团。位置 / 大小 / 色 / 团块都由 seed 派生（纯函数，
+// 走独立 rng 流，不消费 galaxySkySpec 的流 → 背景资产逐字节不变）。
+const CLOUD_TINTS = ['#7b5cff', '#4aa8ff', '#ff6fa8', '#48d6c2', '#ffb45c'];
+
+/** 纯函数：seed → 1~2 团盘内星云（坐标归一化到 frame 方形 0..1，0.5 = 盘心）。同 seed 恒同。 */
+export function galaxyNebulaClouds(seed = DEFAULT_SKY_SEED) {
+  const r = rng((seed ^ 0x5bd1e995) >>> 0);
+  const range = (a, b) => a + r() * (b - a);
+  const count = 1 + Math.floor(r() * 2);
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const ang = range(0, Math.PI * 2);
+    const dist = range(0.10, 0.30);           // 距盘心（占 frame 半径）
+    const blobs = [];
+    const sub = 4 + Math.floor(r() * 3);
+    for (let k = 0; k < sub; k++) {
+      const ba = range(0, Math.PI * 2);
+      const bd = range(0, 0.5);
+      blobs.push({ dx: Math.cos(ba) * bd, dy: Math.sin(ba) * bd, rr: range(0.45, 0.85) });
+    }
+    out.push({
+      nx: 0.5 + Math.cos(ang) * dist * 0.5,
+      ny: 0.5 + Math.sin(ang) * dist * 0.5,
+      radius: range(0.10, 0.17),              // 占 frame 半径
+      tint: CLOUD_TINTS[Math.floor(r() * CLOUD_TINTS.length)],
+      alpha: range(0.07, 0.13),
+      blobs,
+    });
+  }
+  return out;
+}
+
+/**
+ * 把星云层画到视口（星图与工坊预览共用）。没有 frame 直接返回 0。
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {{x:number,y:number,w:number,h:number}|null} rect 视口世界矩形（整团在视口外则跳过）
+ * @param {{seed?:number, frame?:{cx:number,cy:number,radius:number}, dim?:number}} [opts]
+ * @returns {number} 画了几团
+ */
+export function paintGalaxyNebulas(ctx, rect, opts = {}) {
+  const f = opts.frame;
+  if (!f || !Number.isFinite(f.cx) || !Number.isFinite(f.cy) || !(f.radius > 0)) return 0;
+  const clouds = galaxyNebulaClouds(opts.seed || DEFAULT_SKY_SEED);
+  const dim = Number.isFinite(opts.dim) ? Math.max(0.2, Math.min(1, opts.dim)) : 1;
+  let painted = 0;
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  for (const c of clouds) {
+    const cx = f.cx + (c.nx - 0.5) * 2 * f.radius;
+    const cy = f.cy + (c.ny - 0.5) * 2 * f.radius;
+    const R = c.radius * f.radius;
+    if (rect && (cx + R < rect.x || cx - R > rect.x + rect.w || cy + R < rect.y || cy - R > rect.y + rect.h)) continue;
+    for (const b of c.blobs) {
+      const bx = cx + b.dx * R;
+      const by = cy + b.dy * R;
+      const br = b.rr * R;
+      const g = ctx.createRadialGradient(bx, by, 0, bx, by, br);
+      g.addColorStop(0, hexAlpha(c.tint, c.alpha * dim));
+      g.addColorStop(0.55, hexAlpha(c.tint, c.alpha * 0.42 * dim));
+      g.addColorStop(1, hexAlpha(c.tint, 0));
+      ctx.fillStyle = g;
+      // ⚠️ 用 fillRect（不是 arc）：test_117 插桩 arc 半径 ≥ 5 当“节点圆”，星云不能用 arc
+      ctx.fillRect(bx - br, by - br, br * 2, br * 2);
+    }
+    painted++;
+  }
+  ctx.restore();
+  return painted;
+}
+
 /** 测试/主题切换用：清掉资产缓存 */
 export function __clearSkyCache() {
   _cache.clear();

@@ -13,9 +13,12 @@
 
 import { starScreenRadius } from './starArt.js';
 
-/** 这颗星该画哪种图标（优先级：首府 > 殖民地 > 空间站 > 星门）；没有就返回空串 */
+/** 这颗星该画哪种图标（优先级：特殊天体 > 首府 > 殖民地 > 空间站 > 星门）；没有就返回空串 */
 export function starIconKind(star) {
   if (!star) return '';
+  // 特殊天体（G4）：黑洞 / 中子星（starType 为 BH / NS，见 systemOrbit.STAR_COLORS）
+  if (star.starType === 'BH') return 'blackhole';
+  if (star.starType === 'NS') return 'neutron';
   const tags = Array.isArray(star.tags) ? star.tags : [];
   if (star.capital || tags.includes('capital')) return 'capital';
   // 殖民地圆标只给**真有行星子节点**的星（`hasPlanets`）；`station` 标签的星以前被
@@ -113,6 +116,32 @@ export function paintOneStarIcon(ctx, kind, r) {
     paintDiamond(ctx, r);
     ctx.strokeStyle = 'rgba(150,220,255,0.95)';
     ctx.lineWidth = Math.max(1.0, r * 0.24);
+    ctx.stroke();
+  } else if (kind === 'blackhole') {
+    // 黑洞：暗心 + 紫环（吸积盘）
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.60, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(5,4,10,0.96)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.86, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(179,136,255,0.95)';
+    ctx.lineWidth = Math.max(1.2, r * 0.34);
+    ctx.stroke();
+  } else if (kind === 'neutron') {
+    // 中子星：四芒星（极亮青白）
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 - Math.PI / 2;
+      const rr = i % 2 === 0 ? r : r * 0.30;
+      const px = Math.cos(a) * rr, py = Math.sin(a) * rr;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#dff8ff';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(6,12,20,0.9)';
+    ctx.lineWidth = Math.max(1.1, r * 0.28);
     ctx.stroke();
   }
   ctx.restore();
