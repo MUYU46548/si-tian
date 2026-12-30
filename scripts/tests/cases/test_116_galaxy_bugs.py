@@ -738,6 +738,35 @@ def run(cdp):
         fails += [f'[f7 边界写口] {x}' for x in r7['fails']]
     notes.append(f"f7 边界写口：只读被拒 + 零副作用（had={r7.get('had0')}）/ 可写一条 undo 还原 / 收尾清键={r7.get('cleared')}")
 
+    # ══════════════════════════════════════════════════════════════════════
+    # f8 星图体检（2026-12-29 · 其他建议卡 ③）：入口 + 8 格指标 + 点名项
+    # ══════════════════════════════════════════════════════════════════════
+    r8 = _probe(cdp, """
+  const fails = [];
+  const btn = el.querySelector('[data-testid="galaxy-checkup-toggle"]');
+  if (!btn) return { fails: ['找不到 体检 按钮'] };
+  if (el.querySelector('[data-testid="galaxy-checkup-panel"]')) fails.push('未点就已有体检面板');
+  btn.click();
+  await tick(); await tick();
+  const panel = el.querySelector('[data-testid="galaxy-checkup-panel"]');
+  if (!panel) return { fails: fails.concat(['点 体检 后没出面板']) };
+  const cells = Array.from(panel.querySelectorAll('.checkup-cell')).map(x => (x.textContent || '').replace(/\\s+/g, ' ').trim());
+  if (cells.length !== 8) fails.push(`体检指标格应 8 个，实为 ${cells.length}`);
+  const hasOk = !!panel.querySelector('[data-testid="galaxy-checkup-ok"]');
+  const issues = Array.from(panel.querySelectorAll('[data-testid="galaxy-checkup-issue"]')).map(x => (x.textContent || '').trim());
+  if (!hasOk && issues.length === 0) fails.push('体检结果区既没有“没有发现问题”，也没有问题条目');
+  // 恒星数这一格要和画布上的 galaxyNodes 对得上（不靠文案）
+  const starCell = cells.find(x => x.startsWith('恒星'));
+  if (starCell && !starCell.includes(String(st.galaxyNodes.length))) fails.push(`恒星格 ${starCell} ≠ galaxyNodes ${st.galaxyNodes.length}`);
+  btn.click();
+  await tick();
+  if (el.querySelector('[data-testid="galaxy-checkup-panel"]')) fails.push('再点 体检 没把面板收起');
+  return { fails, cells, hasOk, issueCount: issues.length, first: issues[0] || '' };
+""", 'f8 星图体检')
+    if r8.get('fails'):
+        fails += [f'[f8 星图体检] {x}' for x in r8['fails']]
+    notes.append(f"f8 星图体检：8 格={r8.get('cells')} / 问题 {r8.get('issueCount')} 项（{r8.get('first')}）/ ok={r8.get('hasOk')}")
+
     if fails:
         return False, ' | '.join(notes) + ' ⇒ ' + ' ；'.join(fails)
     return True, ' | '.join(notes)

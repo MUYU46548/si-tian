@@ -56,6 +56,43 @@
               </div>
             </div>
           </div>
+          <div class="hdr-checkup">
+            <Button
+              variant="ghost"
+              size="xs"
+              class="hdr-btn"
+              data-testid="galaxy-checkup-toggle"
+              :class="{ active: checkupPanelOpen }"
+              title="星图体检：孤立星 / 无主星域 / 重叠 + 星图指标（只读）"
+              @click="checkupPanelOpen = !checkupPanelOpen"
+            ><Icon name="activity" :size="14" /> 体检</Button>
+            <div v-if="checkupPanelOpen" class="filter-panel-galaxy checkup-panel" data-testid="galaxy-checkup-panel" @pointerdown.stop>
+              <div class="filter-section">
+                <div class="filter-section-title">星图指标</div>
+                <div class="checkup-grid">
+                  <div v-for="m in checkupCells" :key="m.label" class="checkup-cell">
+                    <span class="checkup-cell-label">{{ m.label }}</span><b class="checkup-cell-value">{{ m.value }}</b>
+                  </div>
+                </div>
+              </div>
+              <div class="filter-section">
+                <div class="filter-section-title">体检结果（{{ checkup.issues.length }} 项）</div>
+                <div v-if="checkup.issues.length === 0" class="checkup-ok" data-testid="galaxy-checkup-ok">没有发现问题</div>
+                <template v-else>
+                  <Button
+                    v-for="(it, i) in checkup.issues.slice(0, 24)"
+                    :key="i"
+                    variant="ghost"
+                    size="xs"
+                    class="checkup-issue"
+                    data-testid="galaxy-checkup-issue"
+                    @click="focusCheckupIssue(it)"
+                  >{{ it.text }}</Button>
+                  <div v-if="checkup.issues.length > 24" class="checkup-more">还有 {{ checkup.issues.length - 24 }} 项…</div>
+                </template>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -303,6 +340,7 @@ import { paintStarIcons } from '../galaxy/starIcons';
 import { rotatePoints, mirrorPoints, relaxPoints } from '../utils/galaxyBatchOps';
 import { FLEET_KINDS } from '../store/geodataModules/spaceEditing';
 import { collectStarLabels, cullStarLabels, paintStarLabels, labelLodFor } from '../galaxy/labels';
+import { computeGalaxyCheckup } from '../utils/galaxyCheckup';
 import { useCanvasRenderer } from '../composables/useCanvasRenderer';
 import { useContextMenu } from '../composables/useContextMenu';
 import { showStatusBar, hideStatusBar, setStatusThrottled, setStatus } from '../composables/useStatusBar';
@@ -512,6 +550,41 @@ let hoveredHyperlane = null;
 let targetNode = null;
 const nextHyperlaneType = ref('local');
 const filterPanelOpen = ref(false);
+// ===== 星图体检（2026-12-29 · 其他建议卡 ③）=====
+// 把星图工坊 8 格指标的口径用到**已建成的星图**上，再点名 孤立星 / 无主星域 / 重叠。
+// 纯计算在 utils/galaxyCheckup.js（单测 scripts/tests/unit/test_galaxy_checkup.js）。
+const checkupPanelOpen = ref(false);
+const checkupPlanetCount = computed(() => {
+  const set = new Set(galaxyNodes.value.map((g) => g.id));
+  return (store.nodes || []).filter((n) => n.layer === 'planet' && set.has(n.parentId)).length;
+});
+const checkup = computed(() => computeGalaxyCheckup({
+  domains: props.domains || [],
+  galaxies: galaxyNodes.value,
+  hyperlanes: store.hyperlanes || [],
+  planetCount: checkupPlanetCount.value,
+  minDistance: Number(props.world && props.world.genParams && props.world.genParams.minDistance) || undefined,
+}));
+const checkupCells = computed(() => {
+  const c = checkup.value;
+  return [
+    { label: '星域', value: c.domainCount },
+    { label: '恒星', value: c.starCount },
+    { label: '行星', value: c.planetCount },
+    { label: '航道', value: c.laneCount },
+    { label: '重叠对', value: c.overlapPairs },
+    { label: '平均度', value: Number.isFinite(c.avgDegree) ? c.avgDegree.toFixed(2) : '—' },
+    { label: '最大度', value: c.maxDegree },
+    { label: '连通分量', value: c.components },
+  ];
+});
+function focusCheckupIssue(it) {
+  if (!it || !it.id) return;
+  const g = galaxyNodes.value.find((x) => x.id === it.id);
+  if (g) { renderer.focusOn(g.x, g.y, 1.5); showFocusHighlight(g); return; }
+  const d = domainNodes.find((x) => x.id === it.id);
+  if (d) { renderer.focusOn(d.x, d.y, 1.2); showFocusHighlight(d); }
+}
 // ===== 星图工坊页（2026-12-27）：独立页（参数 + 同源预览 + 指标），不再在画布上浮 248px 生成器面板 =====
 const workshopPageOpen = ref(false);
 /** 编辑态“星域（N）”展开的星域列表（改名 / 颜色 / 移除） */
@@ -2370,6 +2443,17 @@ defineExpose({ canvas, renderer });
   color: var(--ui-success);
 }
 .hdr-filter { position: relative; }
+.hdr-checkup { position: relative; }
+
+/* ===== 星图体检面板（2026-12-29 · 其他建议卡 ③）===== */
+.checkup-panel { min-width: 280px; }
+.checkup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
+.checkup-cell { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 12px; }
+.checkup-cell-label { color: var(--ui-muted-foreground); }
+.checkup-cell-value { font-variant-numeric: tabular-nums; }
+.checkup-ok { font-size: 12px; color: var(--ui-muted-foreground); }
+.checkup-issue { display: flex; width: 100%; justify-content: flex-start; text-align: left; font-size: 12px; }
+.checkup-more { padding-top: 2px; font-size: 12px; color: var(--ui-muted-foreground); }
 
 /* ===== 筛选面板（从筛选按钮向下展开）===== */
 .filter-panel-galaxy {
