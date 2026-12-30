@@ -7,6 +7,7 @@
     python scripts/tests/run_tests.py [用例名...]
     python scripts/tests/run_tests.py --real-data      # 对着真实知识库跑（默认用仓库内合成 fixture）
     python scripts/tests/run_tests.py --retry-env 1    # 环境没起来时自动重建浏览器重来（默认 0 = 直接中止）
+    python scripts/tests/run_tests.py --no-unit        # 跳过前置 Node 单测（只跑指定 CDP 用例时用；少 261 次 node 启动）
 
 流程：
     1. 备份 index.html + 注入 mock sitianAPI + 准备 mock 数据（默认 = 合成 fixture）
@@ -43,6 +44,12 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, 'scripts', 'tests'))
+
+# 🔴 Windows 子进程统一不弹窗口（2026-12-29 事故）：从无可继承控制台的宿主（例如小浣熊 /
+#    Office Raccoon 的 ipykernel）跑本脚本时，每个 node 子进程都会新开一个 console；
+#    Win11 默认 console host 是 Windows Terminal → 261 个 Node 单测连弹 261 个黑窗。
+#    这里统一给子进程加 CREATE_NO_WINDOW；posix 上为 0（该常量不存在）。
+_NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0
 
 # 🔴 控制台编码（2026-10-11 修）：本编排器的每一条结论都带 ✅/❌，而 Windows 控制台默认是
 #    GBK（cp936）—— 于是**单测失败时**那一句 `print(f'... ❌ {detail}')` 自己抛
@@ -102,6 +109,7 @@ _case_names = []
 _retry_env = 0
 _fast_only = False      # --fast：只跑静态闸门（Node 单测 + 源码守卫），不开浏览器
 _since = ''             # --since <git-ref>：只跑与这些改动**相关**的用例
+_no_unit = False        # --no-unit：跳过前置 Node 单测（261 次 node 启动）
 _i = 0
 while _i < len(_args):
     if _args[_i] == '--vault' and _i + 1 < len(_args):
@@ -112,6 +120,8 @@ while _i < len(_args):
         USE_REAL_VAULT = True; _i += 1
     elif _args[_i] == '--fast':
         _fast_only = True; _i += 1
+    elif _args[_i] == '--no-unit':
+        _no_unit = True; _i += 1
     elif _args[_i] == '--since' and _i + 1 < len(_args):
         _since = _args[_i + 1]; _i += 2
     elif _args[_i] == '--retry-env' and _i + 1 < len(_args):
@@ -661,7 +671,8 @@ def free_port(port):
     try:
         out = subprocess.run(
             ['netstat', '-ano'], capture_output=True, text=True,
-            encoding='gbk', errors='replace', timeout=10).stdout
+            encoding='gbk', errors='replace', timeout=10,
+            creationflags=_NO_WINDOW).stdout
         pids = set()
         for line in out.splitlines():
             if f':{port}' in line and 'LISTENING' in line:
@@ -669,7 +680,8 @@ def free_port(port):
                 if parts:
                     pids.add(parts[-1])
         for pid in pids:
-            subprocess.run(['taskkill', '/PID', pid, '/F'], capture_output=True, timeout=10)
+            subprocess.run(['taskkill', '/PID', pid, '/F'], capture_output=True, timeout=10,
+                           creationflags=_NO_WINDOW)
     except Exception:
         pass
 
@@ -839,7 +851,7 @@ def _launch_edge(handles, label='edge'):
         '--no-first-run', '--no-default-browser-check',
         '--disable-sync', '--disable-features=SyncConsentUI,SigninCheckoutFlow',
         '--no-sandbox', 'about:blank',
-    ])
+    ], creationflags=_NO_WINDOW)
     h = ProcessHandle(edge, label)
     handles.append(h)
     if not wait_port(CDP_PORT):
@@ -958,7 +970,8 @@ def run_node_unit_tests():
             proc = subprocess.run(
                 ['node', os.path.join(UNIT_TEST_DIR, f)],
                 capture_output=True, text=True, encoding='utf-8', errors='replace',
-                timeout=300, cwd=ROOT, env=env)
+                timeout=300, cwd=ROOT, env=env,
+                creationflags=_NO_WINDOW)
         except FileNotFoundError:
             return {'ok': True, 'detail': '（未找到 node，跳过）', 'output': '', 'skipped': True}
         except subprocess.TimeoutExpired:
@@ -1046,7 +1059,8 @@ def _changed_files_since(ref):
                  ['git', 'diff', '--name-only', '--cached'],
                  ['git', 'ls-files', '--others', '--exclude-standard']):
         try:
-            r = _sp.run(args, cwd=ROOT, capture_output=True, text=True, timeout=30)
+            r = _sp.run(args, cwd=ROOT, capture_output=True, text=True, timeout=30,
+                        creationflags=_NO_WINDOW)
             if r.returncode == 0:
                 out.update(x.strip().replace('\\', '/') for x in (r.stdout or '').splitlines() if x.strip())
         except Exception:
@@ -1080,6 +1094,9 @@ def cases_for_changes(files, all_cases):
     return sel, sorted(hits), []
 
 def main():
+    if _fast_only and _no_unit:
+        print('--fast（只跑 Node 单测）与 --no-unit 冲突：二选一。')
+        return 2
     # 用例过滤参数（--vault/--edge 已在常量解析阶段从 argv 剥离）
     case_names = _case_names
     cases_dir = os.path.join(ROOT, 'scripts', 'tests', 'cases')
@@ -1101,6 +1118,9 @@ def main():
             print('   （要收窄范围：把该模块补进 run_tests.py 的 CHANGE_TO_CASES）')
         elif not picked:
             print(f'--since {_since}：改动里没有任何源码文件（{len(changed)} 个文件都不相关）→ 没有要跑的用例')
+            if _no_unit:
+                print('  （--no-unit：跳过 Node 单测）')
+                return 0
             unit = run_node_unit_tests()
             return 0 if unit.get('ok') else 1
         else:
@@ -1113,7 +1133,11 @@ def main():
     print(f'用例: {len(case_files)} 个')
 
     # 前置：Node 单元测试（主进程文件 I/O；CDP 用例覆盖不到）。失败计为 1 个失败用例。
-    unit = run_node_unit_tests()
+    if _no_unit:
+        unit = {'ok': True, 'detail': '（--no-unit 跳过）', 'output': '', 'skipped': True}
+        print(f'前置 Node 单元测试 {unit["detail"]}')
+    else:
+        unit = run_node_unit_tests()
     if unit.get('skipped'):
         print(f'前置 Node 单元测试 {unit["detail"]}')
     elif unit['ok']:
@@ -1139,7 +1163,8 @@ def main():
         _dev_cmd = ['cmd', '/c', 'npm', 'run', 'dev'] if os.name == 'nt' else ['npm', 'run', 'dev']
         dev = subprocess.Popen(
             _dev_cmd, cwd=ROOT,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=_NO_WINDOW)
         handles.append(ProcessHandle(dev, 'dev'))
         if not wait_port(DEV_PORT):
             raise RuntimeError(
