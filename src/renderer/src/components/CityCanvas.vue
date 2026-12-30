@@ -36,6 +36,8 @@
     </div>
 
     <div ref="stageRef" class="cc-stage">
+      <!-- 现代城底图：MapLibre GL（Bright 改写样式，纯虚构 GeoJSON 源）；古城时隐藏 -->
+      <div ref="mapWrapRef" class="cc-map-wrap" data-testid="city-modern-map" v-show="mapActive"></div>
       <canvas ref="canvas" class="cc-canvas" data-testid="city-canvas-el"
               @wheel.prevent="onWheel" @pointerdown="onPointerDown" @pointermove="onPointerMove"
               @pointerup="onPointerUp" @pointerleave="onPointerUp" @dblclick="onDblClick"
@@ -340,6 +342,10 @@ import { useProjectStore } from '../store/projectStore';
 import { Button } from './ui/button';
 import { generateCityDoc, normalizeCityDoc } from '../utils/cityDoc';
 import { fitCityDocView, bakeCityBaseLayer, drawCityDoc, paintCityDecor, paintCityTerrain, cityDocBg } from '../utils/cityDocRender';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import {
+  buildModernStyle, cameraForView, updateModernSources, addModernMapIcons, applyModernVisibility,
+} from '../utils/cityModernMap';
 import { OFMP_STYLE_LABELS } from '../utils/ofmpStyles';
 import {
   normalizeLocks, setLock, isLayerLocked, isObjectLocked, isBlockLocked, locksCount, mergeRegenerated,
@@ -363,6 +369,8 @@ const readOnly = computed(() => store.isReadOnly || !projectStore.isOpen);
 const readOnlyReason = computed(() => store.readOnlyReason || (projectStore.isOpen ? '当前只读' : '先打开或新建一个项目，才能保存城市修改'));
 
 const stageRef = ref(null);
+const mapWrapRef = ref(null);
+const mapActive = ref(false);
 const canvas = ref(null);
 const doc = shallowRef(null);
 const docRev = ref(0);
@@ -539,7 +547,7 @@ function ensureTerrain() {
   return cv;
 }
 function rebuildBase(pxOverride) {
-  if (!doc.value) { baseCache = null; return; }
+  if (!doc.value || isModernDoc(doc.value)) { baseCache = null; return; }
   const t0 = performance.now();
   try {
     const pxPerM = pxOverride || (baseCache && baseCache.pxPerM) || lowResPx();
@@ -565,7 +573,7 @@ function scheduleHighRes() {
   if (highResTimer) clearTimeout(highResTimer);
   highResTimer = window.setTimeout(() => {
     highResTimer = 0;
-    if (!doc.value) return;
+    if (!doc.value || isModernDoc(doc.value)) return;
     const target = highResPx();
     if (!baseCache || baseCache.pxPerM < target - 0.05) {
       rebuildBase(target);
@@ -680,13 +688,16 @@ function renderNow() {
   const w = cvs.width / dpr, h = cvs.height / dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  drawStageBase(ctx, w, h);
+  const modern = isModernDoc(doc.value);
+  if (modern) syncModernCamera();
+  else drawStageBase(ctx, w, h);
   // 装饰层（POI 圆标 / 路名 / 地名 / 锁定 / 冲突 / 选中 / 拖拽 ghost / 工具预览）
   ctx.save();
   ctx.setTransform(dpr * view.k, 0, 0, -dpr * view.k, dpr * view.ox, dpr * view.oy);
   paintCityDecor(ctx, doc.value, {
     pxPerM: view.k, layers: layerOpts(), selection: selected.value, activeVertex: activeVertex.value,
     showLocks: mode.value === 'edit' || lockSummary.value.total > 0, showConflicts: true,
+    mapBase: modern,
   });
   if (mode.value === 'edit') { drawGhost(ctx); drawToolPreview(ctx); }
   ctx.restore();
@@ -699,8 +710,22 @@ function requestRender() {
 }
 function bump(mutated = false) {
   docRev.value += 1;
-  // 编辑后的重烘一律用低清底图（约 800px，百毫秒级，保证点击提交不卡）；放大到高倍再在空闲时补高清
-  if (mutated) rebuildBase(lowResPx());
+  if (isModernDoc(doc.value)) {
+    // 现代城：MapLibre 底图跟着文档源更新（不再烘 Canvas2D 底图）
+    mapActive.value = true;
+    if (modernMap && modernMapLoaded) {
+      try {
+        updateModernSources(modernMap, doc.value);
+        applyModernVisibility(modernMap, vis);
+        syncModernCamera();
+      } catch (e) { /* ignore */ }
+    }
+    nextTick(() => { ensureModernMap(); });
+  } else {
+    mapActive.value = false;
+    // 编辑后的重烘一律用低清底图（约 800px，百毫秒级，保证点击提交不卡）；放大到高倍再在空闲时补高清
+    if (mutated) rebuildBase(lowResPx());
+  }
   requestRender();
 }
 
@@ -716,6 +741,7 @@ function resizeCanvas() {
   dpr = Math.min(2, window.devicePixelRatio || 1);
   const w = Math.max(1, Math.round(rect.width * dpr)), h = Math.max(1, Math.round(rect.height * dpr));
   if (cvs.width !== w || cvs.height !== h) { cvs.width = w; cvs.height = h; }
+  if (modernMap) { try { modernMap.resize(); } catch (e) { /* ignore */ } }
 }
 function fitView() {
   if (!doc.value) return;
@@ -1391,7 +1417,9 @@ function toggleLayerLock(key) {
   requestRender();
 }
 function onLayerVisibility() {
-  rebuildBase();
+  if (isModernDoc(doc.value)) {
+    if (modernMap && modernMapLoaded) { try { applyModernVisibility(modernMap, vis); } catch (e) { /* ignore */ } }
+  } else rebuildBase();
   requestRender();
 }
 function layerCount(l) {
@@ -1407,6 +1435,12 @@ function layerCount(l) {
 async function buildExportDataUrl() {
   const d = doc.value;
   if (!d) return null;
+  if (isModernDoc(d)) {
+    try {
+      const url = await buildModernExportDataUrl(d);
+      if (url) return url;
+    } catch (e) { /* MapLibre 取图失败时退回 Canvas2D 烘焙，不让导出整个不可用 */ }
+  }
   const baked = bakeCityBaseLayer(d, {
     pxPerM: Math.max(2, Math.min(4, 1800 / Math.max(100, d.frame.w))),
     layers: layerOpts(), decorate: true, showLocks: false, showConflicts: true,
@@ -1634,6 +1668,146 @@ const renderer = {
   lastFrameMs: () => frameMs,
 };
 
+// ===== 现代城 MapLibre 底图（纯虚构数据 → Bright 改写样式）=====
+// 双层结构：MapLibre 负责底图（建筑/路网/绿地/水系/Bright 图标与文字），
+// 上层 Canvas2D 透明画布负责选中框 / 顶点手柄 / 草稿 / 拖拽 ghost / 锁定与冲突标记。
+// 所有指针交互仍由本组件的 canvas 接管，再把 view（k/ox/oy）同步成 MapLibre 相机。
+let maplibreLib = null;
+let maplibreLoading = null;
+let modernMap = null;
+let modernMapLoaded = false;
+let modernMapBusy = false;
+
+function isModernDoc(d) { return !!(d && d.params && d.params.era === 'modern'); }
+
+function ensureMapLibre() {
+  if (maplibreLib) return Promise.resolve(maplibreLib);
+  if (!maplibreLoading) {
+    maplibreLoading = import('maplibre-gl').then((mod) => {
+      maplibreLib = mod.default || mod;
+      return maplibreLib;
+    }).catch((e) => { maplibreLoading = null; throw e; });
+  }
+  return maplibreLoading;
+}
+
+function modernMapOptions(container, style, cam) {
+  return {
+    container,
+    style,
+    center: cam.center,
+    zoom: cam.zoom,
+    interactive: false,
+    attributionControl: false,
+    preserveDrawingBuffer: true,
+    fadeDuration: 0,
+    renderWorldCopies: false,
+    maxPitch: 0,
+    pixelRatio: Math.min(2, window.devicePixelRatio || 1),
+    // 中文由本机字体即时栅格化（本地字形 PBF 只带拉丁/标点/半角区段）
+    localIdeographFontFamily: '"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Noto Sans CJK SC", sans-serif',
+  };
+}
+
+function syncModernCamera() {
+  if (!modernMap || !doc.value || !isModernDoc(doc.value)) return;
+  const cvs = canvas.value;
+  if (!cvs) return;
+  const w = cvs.clientWidth || 1, h = cvs.clientHeight || 1;
+  const cam = cameraForView(doc.value, { k: view.k, ox: view.ox, oy: view.oy }, w, h);
+  try { modernMap.jumpTo({ center: cam.center, zoom: cam.zoom, bearing: 0, pitch: 0 }); } catch (e) { /* 地图实例未就绪 */ }
+}
+
+async function ensureModernMap() {
+  if (!doc.value || !isModernDoc(doc.value)) { mapActive.value = false; return; }
+  mapActive.value = true;
+  if (!mapWrapRef.value) return;
+  if (modernMap) {
+    try { modernMap.resize(); } catch (e) { /* ignore */ }
+    if (modernMapLoaded) {
+      try {
+        updateModernSources(modernMap, doc.value);
+        addModernMapIcons(modernMap);
+        applyModernVisibility(modernMap, vis);
+      } catch (e) { /* ignore */ }
+    }
+    syncModernCamera();
+    return;
+  }
+  if (modernMapBusy) return;
+  modernMapBusy = true;
+  try {
+    const maplibregl = await ensureMapLibre();
+    if (modernMap || !doc.value || !isModernDoc(doc.value) || !mapWrapRef.value) {
+      mapActive.value = isModernDoc(doc.value);
+      return;
+    }
+    await nextTick();
+    const cvs = canvas.value;
+    const w = Math.max(1, (cvs && cvs.clientWidth) || 1), h = Math.max(1, (cvs && cvs.clientHeight) || 1);
+    const cam = cameraForView(doc.value, { k: view.k, ox: view.ox, oy: view.oy }, w, h);
+    const map = new maplibregl.Map(modernMapOptions(mapWrapRef.value, buildModernStyle(doc.value), cam));
+    modernMap = map;
+    modernMapLoaded = false;
+    map.on('load', () => {
+      if (modernMap !== map) return;
+      modernMapLoaded = true;
+      try {
+        if (doc.value && isModernDoc(doc.value)) updateModernSources(map, doc.value);
+        addModernMapIcons(map);
+        applyModernVisibility(map, vis);
+        map.resize();
+      } catch (e) { /* ignore */ }
+      syncModernCamera();
+    });
+    map.on('error', () => { /* 单个资源/图标缺失只告警，不打断画布 */ });
+  } catch (e) {
+    setMsg(`现代城底图初始化失败：${(e && e.message) || e}`, true);
+  } finally {
+    modernMapBusy = false;
+  }
+}
+
+function destroyModernMap() {
+  if (modernMap) { try { modernMap.remove(); } catch (e) { /* ignore */ } }
+  modernMap = null;
+  modernMapLoaded = false;
+}
+
+/** 现代城整城导出：离屏建一张同款 MapLibre 地图，适配全城后取 canvas */
+async function buildModernExportDataUrl(d) {
+  const maplibregl = await ensureMapLibre();
+  const W = 1600;
+  const H = Math.max(2, Math.round((W * d.frame.h) / d.frame.w));
+  const host = document.createElement('div');
+  host.style.cssText = `position:fixed;left:-20000px;top:0;width:${W}px;height:${H}px;pointer-events:none;`;
+  document.body.appendChild(host);
+  let tmp = null;
+  try {
+    const v = fitCityDocView(d, W, H, 28);
+    const cam = cameraForView(d, v, W, H);
+    tmp = new maplibregl.Map(modernMapOptions(host, buildModernStyle(d), cam));
+    await new Promise((resolve) => {
+      let finished = false;
+      const finish = () => { if (!finished) { finished = true; clearTimeout(timer); resolve(); } };
+      const timer = setTimeout(finish, 8000);
+      tmp.once('load', () => {
+        try { addModernMapIcons(tmp); } catch (e) { /* ignore */ }
+        try {
+          tmp.once('idle', finish);
+          tmp.triggerRepaint();
+          tmp.redraw();
+        } catch (e) { finish(); }
+      });
+      tmp.on('error', () => { /* 资源告警忽略 */ });
+    });
+    return tmp.getCanvas().toDataURL('image/png');
+  } finally {
+    if (tmp) { try { tmp.remove(); } catch (e) { /* ignore */ } }
+    if (host.parentNode) host.parentNode.removeChild(host);
+  }
+}
+
 let resizeObs = null;
 onMounted(() => {
   loadCity();
@@ -1652,13 +1826,37 @@ onBeforeUnmount(() => {
   if (rafId) cancelAnimationFrame(rafId);
   if (msgTimer) clearTimeout(msgTimer);
   if (highResTimer) clearTimeout(highResTimer);
+  destroyModernMap();
 });
 watch(() => props.cityNode && props.cityNode.id, (n, o) => { if (n !== o) loadCity(); });
 
 defineExpose({
   canvas, renderer, doc, view, params, locks, authored, mode, selected, undoStack, redoStack,
   genForm, lastExport, lastGenerateMs, baseBakeMs: () => baseBakeMs, lastFrameMs: () => frameMs,
-  buildExportDataUrl, exportPng, rebuildBase, loadCity, status: () => ({
+  buildExportDataUrl, exportPng, rebuildBase, loadCity,
+  modernMapInfo: () => {
+    const info = {
+      active: mapActive.value, loaded: modernMapLoaded,
+      ready: !!(modernMap && modernMap.loaded && modernMap.loaded()),
+      center: modernMap ? modernMap.getCenter().toArray() : null,
+      zoom: modernMap ? modernMap.getZoom() : null,
+      poiVisible: null, buildingCount: null, roadVisible: null,
+    };
+    if (modernMap && modernMapLoaded) {
+      try {
+        const layers = modernMap.getStyle().layers || [];
+        const poiL = layers.find((l) => l.source === 'src-poi');
+        const roadL = layers.find((l) => l.source === 'src-transportation');
+        if (poiL) info.poiVisible = modernMap.getLayoutProperty(poiL.id, 'visibility') !== 'none';
+        if (roadL) info.roadVisible = modernMap.getLayoutProperty(roadL.id, 'visibility') !== 'none';
+        const src = modernMap.getSource('src-building');
+        const data = src && (src._data || (src.serialize && src.serialize().data));
+        if (data && data.features) info.buildingCount = data.features.length;
+      } catch (e) { /* ignore */ }
+    }
+    return info;
+  },
+  status: () => ({
     mode: mode.value, authored: authored.value, tool: editTool.value, selected: selected.value,
     locks: locksCount(locks.value), undo: undoStack.value.length, redo: redoStack.value.length,
     params: { ...params }, saved: citySaveReading(projectStore.project || { cities: {} }, cityId.value),
@@ -1693,8 +1891,9 @@ defineExpose({
 .cc-btn.danger { color: var(--ui-destructive); border-color: var(--ui-destructive); }
 .cc-btn.tiny { padding: 3px 8px; font-size: 12px; }
 .cc-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.cc-stage { position: relative; flex: 1; min-height: 0; }
-.cc-canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.cc-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.cc-map-wrap { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.cc-canvas { position: absolute; inset: 0; z-index: 2; display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 .cc-panel { position: absolute; z-index: 15; background: color-mix(in srgb, var(--ui-card) 96%, transparent); border: 1px solid var(--ui-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); padding: 12px 14px; }
 .cc-panel-head { display: flex; align-items: center; gap: 10px; justify-content: space-between; margin-bottom: 8px; }
 .cc-x { border: none; background: transparent; cursor: pointer; font-size: 20px; line-height: 1; color: var(--ui-muted-foreground); padding: 0 4px; min-width: 28px; min-height: 28px; }

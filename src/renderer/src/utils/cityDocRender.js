@@ -2748,9 +2748,12 @@ export function paintCityTerrain(ctx, doc) {
 export function paintCityDecor(ctx, doc, opts = {}) {
   const vis = opts.layers || {};
   if (!(opts.pxPerM > 0)) return;
-  const layout = layoutCityDecor(doc, opts.pxPerM, opts);
-  if (vis.pois !== false) drawPoiBadges(ctx, layout, opts);
-  if (vis.labels !== false) drawCityLabels(ctx, layout, opts);
+  // mapBase：现代城底图由 MapLibre（Bright 样式）画，POI 图标与路名/地名也由它出，这里只留编辑叠加层
+  if (!opts.mapBase) {
+    const layout = layoutCityDecor(doc, opts.pxPerM, opts);
+    if (vis.pois !== false) drawPoiBadges(ctx, layout, opts);
+    if (vis.labels !== false) drawCityLabels(ctx, layout, opts);
+  }
   if (opts.showLocks) drawLockMarks(ctx, doc, opts.pxPerM);
   if (opts.showConflicts !== false) drawRegenMarks(ctx, doc, opts.pxPerM);
   if (opts.selection) drawSelectionOutline(ctx, doc, opts.selection, opts.pxPerM, opts.activeVertex);

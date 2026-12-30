@@ -31,7 +31,8 @@ export default defineConfig({
   // dev 模式下**必须**预打包 —— 否则首次点开 3D 时 Vite 才发现新依赖 → 触发整页 reload，
   // 3D 视图刚挂上就被刷掉（真机上表现为"点一下闪回 2D"）。构建产物不受此项影响。
   optimizeDeps: {
-    include: ['three', 'three/examples/jsm/controls/OrbitControls.js'],
+    // maplibre-gl 只在现代城画布挂载后 `await import('maplibre-gl')`，同 three：不预打包会首次打开时整页 reload
+    include: ['three', 'three/examples/jsm/controls/OrbitControls.js', 'maplibre-gl'],
   },
   // P2-4：派生 worker（workers/deriveWorker.js，经 `?worker` 引入）。
   // 显式用 iife 而不是 'es' —— 打包后的应用是以 file:// 加载 dist/index.html 的，

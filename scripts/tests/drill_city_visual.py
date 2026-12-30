@@ -260,8 +260,10 @@ def main():
         time.sleep(0.5)
         shot(cdp, 'modern-zoom.png')
         log('现代城读数：%s' % sm)
-        ck('现代城观感素材：无墙宽路 + ≥400 栋平顶楼（有高层）+ 彩色 POI + 沿路路名',
-           sm['era'] == 'modern' and sm['parcels'] >= 400 and sm['maxFloors'] >= 20 and sm['roadLabels'] >= 10, sm)
+        # 2026-12-30 接入 Bright 样张生成器（gen_city 移植）：同尺度对照 v7 样张 ±300m 框内真实楼数 382 栋，
+        # 现代城 300m 画幅（含专属街坊）阈值按新基线 250 栋；高层 / 路名 / POI 要求不变。
+        ck('现代城观感素材：无墙宽路 + ≥250 栋平顶楼（有高层）+ 彩色 POI + 沿路路名',
+           sm['era'] == 'modern' and sm['parcels'] >= 250 and sm['maxFloors'] >= 20 and sm['roadLabels'] >= 10, sm)
 
         # 并排对照图
         made = montage()

@@ -758,6 +758,17 @@ def main():
            st_m['era'] == 'modern' and st_m['style'] == 'office' and st_m['walls'] == 0 and st_m['flat'] == st_m['parcels'] and st_m['maxFloors'] >= 20
            and st_m['pois'] >= 120 and lg_m.get('genMs', 99999) <= 1000,
            {'era': st_m['era'], 'walls': st_m['walls'], 'parcels': st_m['parcels'], 'maxFloors': st_m['maxFloors'], 'ms': lg_m.get('genMs')})
+        # 2026-12-30 接入 MapLibre Bright 底图：现代城必须真的由 MapLibre 出图（底图实例就绪 + 建筑源有数据）
+        mm_ok = False
+        mm_info = {}
+        for _ in range(30):
+            mm_info = json.loads(cdp.eval("(function(){ %s const ex=__cc(); return JSON.stringify(ex.modernMapInfo ? ex.modernMapInfo() : null); })()" % EX_JS)) or {}
+            if mm_info.get('ready') and (mm_info.get('buildingCount') or 0) > 0:
+                mm_ok = True
+                break
+            time.sleep(0.3)
+        ck('H 现代城底图：MapLibre GL 实例就绪且建筑源有数据（Bright 样式出图）',
+           mm_ok and mm_info.get('poiVisible') is True and mm_info.get('roadVisible') is True, mm_info)
         saved_m = project_city(cdp, CITY2)
         ck('H 现代城未手改：只存参数（cityDoc 0 字节）', saved_m['has'] and saved_m['docBytes'] == 0 and (saved_m['params'] or {}).get('era') == 'modern', saved_m)
         click(cdp, 'city-mode-browse')

@@ -164,6 +164,7 @@ const MODERN_POI_CATEGORIES = [
 /** 现代城地标场地（由 cityModern 的 block.site 落成；先占整块街坊，不叠在楼上） */
 const MODERN_SITE_DEFS = {
   park: { kind: 'park', name: '中央公园', icon: 'tree' },
+  park_second: { kind: 'park', name: '望江公园', icon: 'tree' },
   park_riverside: { kind: 'park', name: '滨河公园', icon: 'tree' },
   stadium: { kind: 'stadium', name: '体育场', icon: 'flag' },
   station: { kind: 'station', name: '中央车站', icon: 'route' },
@@ -173,6 +174,9 @@ const MODERN_SITE_DEFS = {
   civic: { kind: 'civic', name: '市政厅', icon: 'building' },
   library: { kind: 'library', name: '图书馆', icon: 'layers' },
   tower: { kind: 'tower', name: '电视塔', icon: 'castle' },
+  tower_finance: { kind: 'tower', name: '金融中心', icon: 'building' },
+  tower_intl: { kind: 'tower', name: '国际中心', icon: 'building' },
+  tower_tv: { kind: 'tower', name: '电视塔', icon: 'castle' },
 };
 
 /** kind → 默认圆标颜色（手建 POI / 渲染兜底共用） */
@@ -310,7 +314,7 @@ export function generateCityPlaces(doc) {
     let li = 0;
     for (const b of blocks) {
       if (!b || !b.site || !b.site.kind) continue;
-      const key = b.site.kind === 'park' && b.site.sub === 'riverside' ? 'park_riverside' : b.site.kind;
+      const key = b.site.sub ? (b.site.kind + '_' + b.site.sub) : b.site.kind;
       const def = MODERN_SITE_DEFS[key] || MODERN_SITE_DEFS[b.site.kind];
       if (!def) continue;
       const x = Number.isFinite(b.center && b.center[0]) ? b.center[0] : 0;

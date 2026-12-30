@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, protocol } = require('electron');
 const path = require('path');
 const os = require('os');
 const fs = require('fs').promises;
@@ -29,6 +29,33 @@ const log = require('electron-log');
 let mainWindow;
 let vaultWatcherEnabled = true;
 let indexWatcher = null;
+
+// 打包后页面以 file:// 加载，渲染层 fetch(file://) 不被允许（MapLibre 取本地字形 PBF 会失败）。
+// 注册只读的 sitian-asset:// 协议，只暴露 dist/ 下的静态资源（字形 PBF 等），不碰用户数据。
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'sitian-asset', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+]);
+function registerAssetProtocol() {
+  const distDir = path.resolve(__dirname, '../../dist');
+  const MIME = { '.pbf': 'application/x-protobuf', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf' };
+  try {
+    protocol.handle('sitian-asset', async (request) => {
+      try {
+        const u = new URL(request.url);
+        const rel = decodeURIComponent(u.pathname || '').replace(/^\/+/, '');
+        const target = path.resolve(distDir, rel);
+        if (target !== distDir && !target.startsWith(distDir + path.sep)) return new Response('forbidden', { status: 403 });
+        const data = await fs.readFile(target);
+        const ext = path.extname(target).toLowerCase();
+        return new Response(data, { status: 200, headers: { 'Content-Type': MIME[ext] || 'application/octet-stream' } });
+      } catch (e) {
+        return new Response('not found', { status: 404 });
+      }
+    });
+  } catch (e) {
+    log.error('[main] registerAssetProtocol failed:', (e && e.message) || e);
+  }
+}
 
 /**
  * 全库索引监听（D2 / T6）：任何 `.md` 增删改 → 250ms 防抖 → 增量重建索引 →
@@ -188,6 +215,7 @@ app.whenReady().then(async () => {
   await loadConfig();
   // 启动时静默备份 .sitian/ 缓存（P1-2 数据安全；失败不影响启动）
   backupSitianCache();
+  registerAssetProtocol();
   createWindow();
 
   app.on('activate', () => {

@@ -376,7 +376,7 @@ export function generateCityDoc(input = {}) {
 
   // ── 现代/未来城：无墙无壕、宽路大街区、OFMP 平顶楼/高层、机动车道 ──
   if (era === 'modern') {
-    const modern = generateModernCity({ seed, extent, roadSep, pop, style });
+    const modern = generateModernCity({ seed, extent, roadSep, pop, style, name: docName });
     const baseDoc = {
       id: docId, name: docName, seed,
       frame: { w: extent * 2, h: extent * 2, origin: 'center' },
@@ -385,6 +385,18 @@ export function generateCityDoc(input = {}) {
       layers: modern.layers,
     };
     const places = generateCityPlaces(baseDoc);
+    // 2026-12-30 接入 Bright 样张：POI 与片区/路名标注直接用生成器（gen_city 移植版）产出的
+    // OpenMapTiles 语义数据（class/rank 供 MapLibre 样式使用）；地标仍由 cityPlaces 按整块场地生成。
+    const modernPois = Array.isArray(modern.layers.pois) && modern.layers.pois.length ? modern.layers.pois : places.pois;
+    const modernLabels = Array.isArray(modern.layers.labels) && modern.layers.labels.length ? modern.layers.labels.slice() : places.labels.slice();
+    const seenLm = new Set(modernLabels.filter((l) => l && l.text).map((l) => l.text + '@' + Math.round(l.x) + ',' + Math.round(l.y)));
+    let lbSeq = modernLabels.length;
+    for (const lm of places.landmarks) {
+      const key = lm.name + '@' + Math.round(lm.x) + ',' + Math.round(lm.y);
+      if (seenLm.has(key)) continue;
+      seenLm.add(key);
+      modernLabels.push({ id: 'lmlb-' + (lbSeq++), text: lm.name, kind: 'landmark', presetKey: 'town', x: lm.x, y: lm.y });
+    }
     return assembleGeneratedCityDoc({
       id: docId,
       name: docName,
@@ -397,8 +409,8 @@ export function generateCityDoc(input = {}) {
       layers: {
         ...modern.layers,
         landmarks: places.landmarks,
-        pois: places.pois,
-        labels: places.labels,
+        pois: modernPois,
+        labels: modernLabels,
       },
       meta: {
         ...modern.meta,
