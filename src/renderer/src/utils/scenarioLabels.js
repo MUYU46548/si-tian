@@ -74,9 +74,6 @@ export function collectScenarioLabels({
   // C3（2026-10-29）：只显示**已命名**的省。判据（`isPlaceholderProvinceName`）本来就只有一份，
   // 之前只有导出链在用；画布这边加个开关，用户才能在 415 个“新省份 N”里看清自己起过名的那些。
   skipPlaceholderProvinces = false,
-  // 2026-12-06：国名保底只在**地图基本铺满视口**时启用（由 labels.js 按可见比例算好传入）。
-  // 缩到 13% 那种“地图只有指甲盖大”的档位，保底会把十几个国名挤在小地图上 —— 比只剩一个还糟。
-  polityNameFloor = false,
   // 2026-12-17（首进/缩放卡顿）：省名几何（OBB/内切落点/脊线）计算贵，交给 labels 的
   //   分帧生成器逐省算；这里只先做视口/面积筛选，返回 ringPoints 与 area。
   lazyProvinceGeometry = false,
@@ -149,6 +146,8 @@ export function collectScenarioLabels({
       const owner = meta.owner;
       const text = labelTextFor(polityOfEra ? polityOfEra(era, owner) : null, polityTier);
       if (!text) continue;                          // 查不到势力 → 静默跳过（绝不画 id 上去）
+      // 2026-12-30（EU4 口径 S1=A）：视口外的势力不出候选（省掉排布成本；整幅档全部可见）
+      if (rect && !ringsByOwner.has(key)) continue;
       cands.push({
         kind: 'polity', text, x: st.cx, y: st.cy, owner, era,
         // 2026-12-11：稳定 key —— 手工标签覆盖（拖到哪存哪）按它落库
@@ -171,15 +170,10 @@ export function collectScenarioLabels({
         highlight: !!highlightOwnerId && highlightOwnerId === owner,
       });
     }
-    // 2026-11-27（5000 省 / 300 势力，recover 2026-12-06）：整幅档每个势力只有几百 px²，
-    // 面积门槛会把**全部**国名滤掉 → 世界图只剩色块（“修好的国名又没了”）。
-    // 保底取最大的 24 个：缩得再小，也要读得出哪几个是大国；小邦等放大再由面积门槛接管。
-    // 注意只在“几乎全被滤掉”（<4 个）时启用，正常档位一个字节不变。
-    let chosen = cands.filter((c) => labelFitsOnScreen(c.area, scale, minAreaPx.polity));
-    if (polityNameFloor && chosen.length < 4) {
-      chosen = cands.slice().sort((a, b) => b.area - a.area).slice(0, 24);
-    }
-    out.push(...chosen);
+    // 2026-12-30（问卷 1230-国名排布-EU4口径 S1=A）：EU4 口径 —— **不再按屏上面积门槛过滤势力名**；
+    // 凡有（可见）领土的势力都出候选。放不放得下交给标签层（缩字到 ≥8px / 随形旋转 /
+    // 在自己领土内搜落点；字盒仍须全在领土内、不重叠）。旧的“整幅档保底 24 个”随之退场。
+    out.push(...cands);
   }
 
   // ── 最详档：再叠一层省名 ───────────────────────────────────────────────

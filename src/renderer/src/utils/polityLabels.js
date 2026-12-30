@@ -35,28 +35,17 @@ export const POLITY_LABEL_THRESHOLDS = Object.freeze({
   polityVisibleRatio: 1.2,
 });
 
-/** 屏上面积门槛（px²）：比这更小的省份/势力不挂标签，否则碎块会把画布糊满 */
+/**
+ * 屏上面积门槛（px²）：比这更小的省份不挂标签，否则碎块会把画布糊满。
+ * 2026-12-30（问卷 `1230-国名排布-EU4口径` S1=A）：**势力名不再设面积门槛** ——
+ * EU4 里一省小国也显示国名（贴形斜放、缩到约 8px）。势力名候选一律进排布，
+ * 放不放得下交给标签层（缩字 / 随形 / 在自己领土内搜落点；字盒仍须全在领土内）。
+ */
 export const LABEL_MIN_AREA_PX = Object.freeze({
   province: 900,
-  polity: 2500,
 });
 
 export const LABEL_TIERS = Object.freeze(['province', 'polity', 'abbr']);
-
-/**
- * 国名保底（2026-12-06）的启用条件：只有**地图基本铺满视口**时才补国名。
- *
- * ratio = 视口世界宽 / 地图世界宽（1.0 ≈ 整幅）。5000 省世界的整幅档 ratio≈1，
- * 面积门槛会把 300 个国名全滤掉 → 这时才取最大的 24 个；缩到 ratio≈4 的档位不补，
- * 否则十几个国名会挤在指甲盖大的地图上（比只剩色块还糟）。
- * 阈值放在这里（`test_73` f0 要求档位判定单源），组件里不许再写裸阈值比较。
- */
-export const POLITY_NAME_FLOOR_MAX_RATIO = 1.6;
-
-export function polityNameFloorFor(mapFillRatio) {
-  const r = Number(mapFillRatio);
-  return Number.isFinite(r) && r > 0 && r <= POLITY_NAME_FLOOR_MAX_RATIO;
-}
 
 /**
  * 2026-11-29（EU4 口径，用户拍板改档位）：EU4 的省名不是按“地图占比”切，而是

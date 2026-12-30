@@ -393,10 +393,10 @@ export function splitLabelLines(text, maxWidthPx, fontSize, opts = {}) {
   return lines;
 }
 
-/** 旋转夹持：±30°（转太多就"倒着读"了） */
-export const POLITY_MAX_ROTATE = Math.PI / 6;
-/** 转不转的判据：细长比 ≥ 2.0 才认为是"有走向"的国土（用户手绘参考图：方的/团的一律横排） */
-export const POLITY_ROTATE_ELONGATION = 2.0;
+/** 旋转夹持：±45°（2026-12-30 问卷 1230-国名排布-EU4口径 S1=A：EU4 一省国名贴形斜放） */
+export const POLITY_MAX_ROTATE = Math.PI / 4;
+/** 转不转的判据：细长比 ≥ 1.5 才认为“有走向”（原 2.0；EU4 小国也随形斜放，与省名同档） */
+export const POLITY_ROTATE_ELONGATION = 1.5;
 
 /**
  * 省名形状决策（2026-11-29，节点二 + 参考图 refs/src/20261129-01-eu4-近档省名.png）：
