@@ -23,7 +23,7 @@
 
 // ⚠️ 显式写 `.js`：这份模块被 Node 单测**复制到临时目录当 ESM 跑**（`test_galaxy_layout.js`），
 //    无扩展名的相对 import 在 Node ESM 下解析不了（Vite 能解析，Node 不能）。
-import { buildFieldInputs, computeDomainShapes, resampleLoop, loopCentroid, labelAnchor, galaxyFrame, TERRITORY } from '../galaxy/territory.js';
+import { buildFieldInputs, buildFactionFieldInputs, computeDomainShapes, resampleLoop, loopCentroid, labelAnchor, galaxyFrame, TERRITORY } from '../galaxy/territory.js';
 
 export { galaxyFrame };
 
@@ -39,8 +39,18 @@ export const FACTION_COLORS = {
   '银月帝国': '#95A5A6',
 };
 
-/** 未归属星域的默认色 */
+/** 未归属星域的默认色（历史口径；2026-12-31 起势力图例不再使用“未归属色”） */
 export const DEFAULT_FACTION_COLOR = '#6b5b95';
+
+/**
+ * 2026-12-31（星系地图整段重做）：生成器给势力轮转用的**明亮色板**（12 色）。
+ * 势力归属只记在星系上、可空；颜色由世界节点 `factionPalette` 记住（可改），
+ * 没收录的势力名按名字哈希落到这张色板（确定性、鲜明，适合深空底）。
+ */
+export const FACTION_PALETTE = [
+  '#4DA3FF', '#F2554D', '#F5B63F', '#54D17A', '#B277FF', '#33D6D0',
+  '#FF7A9E', '#E6DD55', '#FF8A3D', '#8FD14F', '#6C8CFF', '#D05CE3',
+];
 
 /** 势力名 → 颜色（表内直取；表外按名字哈希出确定性 hsl） */
 export function getFactionColor(faction) {
@@ -55,6 +65,25 @@ export function getFactionColor(faction) {
 }
 
 /**
+ * 势力当前颜色（**画布 / 导出 / 工坊预览 / 图例的唯一解析口**，2026-12-31）：
+ *   ① 世界节点上的 `factionPalette[faction]`（用户或生成器定下的颜色）
+ *   ② 固定表 FACTION_COLORS（老项目常见势力名仍按老配色读）
+ *   ③ 名字哈希落到 FACTION_PALETTE（确定性明亮色）
+ * **空势力 / 空名返回空串**（无主星系不染色，绝不回落默认色）。
+ */
+export function resolveFactionColor(faction, palette) {
+  const name = typeof faction === 'string' ? faction.trim() : '';
+  if (!name) return '';
+  if (palette && typeof palette === 'object' && typeof palette[name] === 'string' && palette[name]) {
+    return palette[name];
+  }
+  if (FACTION_COLORS[name]) return FACTION_COLORS[name];
+  let h = 2166136261;
+  for (let i = 0; i < name.length; i++) { h ^= name.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return FACTION_PALETTE[(h % FACTION_PALETTE.length + FACTION_PALETTE.length) % FACTION_PALETTE.length];
+}
+
+/**
  * 星域当前颜色的**唯一解析口**（图例 / 画布 / 边界 / 导出四处共用）。
  * 优先级：① 运行期预览覆盖（**按 domain.id**）② 节点持久化的 `factionColor` ③ 按势力名推的默认色。
  */
@@ -64,6 +93,19 @@ export function resolveDomainColor(domain, overrides) {
   if (ov) return ov;
   if (domain.factionColor) return domain.factionColor;
   return getFactionColor(domain.faction);
+}
+
+/**
+ * 星域视图边界线的默认色（2026-12-31 用户拍板）：中性冰蓝，不再沿用旧星域色。
+ * 星域可在编辑态按自己存 `domainColor`（缺省/非法一律回落这个默认色）。
+ */
+export const DOMAIN_LINE_COLOR = '#8fb8e8';
+
+/** 星域边界线颜色（星域视图 / 鹰眼 / 域列表色块共用唯一解析口；与势力色无关） */
+export function resolveDomainLineColor(domain) {
+  if (!domain) return DOMAIN_LINE_COLOR;
+  const c = typeof domain.domainColor === 'string' ? domain.domainColor.trim() : '';
+  return /^#[0-9a-fA-F]{6}$/.test(c) ? c : DOMAIN_LINE_COLOR;
 }
 
 /** 布局常量（**唯一实现**：导出与画布不许各拿一套数字） */
@@ -416,7 +458,14 @@ export function layoutGalaxies(galaxies, domainNodes, opts = {}) {
         gx = galaxy.coordinate.x;
         gy = galaxy.coordinate.y;
       }
-      out.push({ ...galaxy, x: gx, y: gy, domainId: galaxy.parentId, factionColor: parentDomain.factionColor });
+      // 2026-12-31：势力归属只认星系自己的 `faction`（可空）；无主 → factionColor = ''（不染色）
+      out.push({
+        ...galaxy,
+        x: gx,
+        y: gy,
+        domainId: galaxy.parentId,
+        factionColor: resolveFactionColor(galaxy.faction, opts.factionPalette),
+      });
     });
   }
   void opts;
@@ -457,10 +506,17 @@ export function domainShapes(domainNodes, galaxyNodes) {
   return shapes;
 }
 
-export function factionBorders({ domainNodes, galaxyNodes, overrides } = {}) {
+/**
+ * **星域（行政）边界**（2026-12-31 改名：原 `factionBorders` 画的是星域色块，与"势力归属在星系"的新模型相反）：
+ *   ① 用户覆盖点优先（逐点可拖，原样返回 —— `test_116` f5 / 单测守这条身份）
+ *   ② 其余星域由 `galaxy/territory.js` 的场派生出**闭合软轮廓**（`loops`，多环）
+ *   ③ `points` 是对最大环**等距重采样**后的 14 个手柄点
+ * 星域视图只用它画细线 + 名字（不填色）。画布 / 导出 / 工坊共用这一份。
+ */
+export function domainBorders({ domainNodes, galaxyNodes, overrides, frame } = {}) {
   const borders = [];
   const shapes = new Map(domainShapes(domainNodes, galaxyNodes).map(s => [s.domainId, s]));
-  const frame = galaxyFrame(domainNodes, galaxyNodes);
+  const fr = frame || galaxyFrame(domainNodes, galaxyNodes);
   for (const domain of domainNodes || []) {
     const override = overrides && overrides[domain.id];
     const overridden = Array.isArray(override) && override.length >= 3;
@@ -468,15 +524,13 @@ export function factionBorders({ domainNodes, galaxyNodes, overrides } = {}) {
       borders.push({
         domainId: domain.id, name: domain.name, color: domain.factionColor,
         points: override, loops: [override], center: { x: domain.x, y: domain.y },
-        labelPos: labelAnchor(override, frame),
+        labelPos: labelAnchor(override, fr),
         soft: false, editable: true,
       });
       continue;
     }
     const shape = shapes.get(domain.id);
     if (!shape) continue;
-    // 标签/徽标放在**领土内离边界最远的点**（`computeDomainShapes` 已算好 `labelPos`）：
-    // 连续版图里星域中心可能贴边，环抱亮核的领土形心还可能落进亮核空洞（8 星域 fixture 实测）。
     borders.push({
       domainId: domain.id, name: domain.name, color: domain.factionColor,
       points: resampleLoop(shape.loops[0], TERRITORY.resampleN),
@@ -488,6 +542,64 @@ export function factionBorders({ domainNodes, galaxyNodes, overrides } = {}) {
     });
   }
   return borders;
+}
+
+// 势力版图（2026-12-31）：按“星系上的 faction 归属”聚合的领土 —— 输入是星系，不是星域。
+// 形状缓存键 = 势力名 + 成员坐标；颜色不进键（改色不用重算形状）。
+const _factionShapeCache = new Map();
+const _FACTION_SHAPE_CACHE_MAX = 6;
+
+function factionShapeKey(galaxyNodes, frame) {
+  const g = (galaxyNodes || [])
+    .map((n) => `${n.id}:${String(n.faction || '').trim()}@${Math.round(n.x)},${Math.round(n.y)}`)
+    .join('|');
+  return `${Math.round(frame.cx)}:${Math.round(frame.cy)}:${Math.round(frame.radius)}##${g}`;
+}
+
+/** 势力领土形状（带缓存；场算法与星域完全同一份：`territory.js#computeDomainShapes`） */
+export function factionShapes(galaxyNodes, opts = {}) {
+  const frame = opts.frame || galaxyFrame(opts.domainNodes || [], galaxyNodes);
+  const key = factionShapeKey(galaxyNodes, frame);
+  const hit = _factionShapeCache.get(key);
+  if (hit) return hit;
+  const inputs = buildFactionFieldInputs(galaxyNodes, { frame, salt: opts.salt || GALAXY_LAYOUT.fieldSalt });
+  const shapes = computeDomainShapes(inputs);
+  if (_factionShapeCache.size >= _FACTION_SHAPE_CACHE_MAX) {
+    _factionShapeCache.delete(_factionShapeCache.keys().next().value);
+  }
+  _factionShapeCache.set(key, shapes);
+  return shapes;
+}
+
+/**
+ * 势力版图（2026-12-31 · 取代旧"星域色块"）：按星系 `faction` 归并成半透明亮色块 + 粗边界带。
+ * 无主星系不进任何势力 → 不产生色块（`factionBorders` 结果为空/只含真正有成员的势力）。
+ * 同一势力可跨多块星域：该势力星系全并进同一块领土（同名合并）。
+ * @param {{galaxyNodes?:Array, domainNodes?:Array, factionPalette?:object, frame?:object, colorOf?:Function}} opts
+ * @returns {Array<{faction:string, name:string, color:string, loops:Array, points:Array, center:object,
+ *                  labelPos:object, fadeRadius:number, galaxyCount:number, soft:boolean}>}
+ */
+export function factionBorders({ galaxyNodes, domainNodes, factionPalette, frame, colorOf } = {}) {
+  const fr = frame || galaxyFrame(domainNodes || [], galaxyNodes || []);
+  const shapes = factionShapes(galaxyNodes || [], { frame: fr, domainNodes });
+  return shapes.map((shape) => {
+    const faction = shape.name || shape.domainId;
+    const color = typeof colorOf === 'function'
+      ? colorOf(faction)
+      : resolveFactionColor(faction, factionPalette);
+    return {
+      faction,
+      name: faction,
+      color: color || DEFAULT_FACTION_COLOR,
+      loops: shape.loops,
+      points: resampleLoop(shape.loops[0], TERRITORY.resampleN),
+      center: shape.center,
+      labelPos: shape.labelPos || loopCentroid(shape.loops[0]),
+      fadeRadius: shape.fadeRadius,
+      galaxyCount: shape.galaxyCount || 0,
+      soft: true,
+    };
+  }).filter((b) => b.color);
 }
 
 /**
@@ -563,15 +675,15 @@ export function hyperlaneStroke(h, opts = {}) {
 }
 
 /**
- * 远景整批不画航道（2026-11-03，对照群星截图）：群星的全景**一条连接线都没有** ——
- * 远景是“星点 + 领土色块”，线一出现整幅图就变成蛛网。所以这里给一个明确的 LOD 门槛，
- * 画布与命中测试**都**走它（`hyperlanesToDraw` 是唯一入口）：
- *   · 编辑态 → 永远画（要能点、能改）；
- *   · 有悬停/选中的那条 → 永远画（不能“看不见却点得到”）；
- *   · 其余：`lod < LANE_FAR_LOD` 时整批不画。
- * ⚠️ 导出 PNG 走的是中景（`lod: 0.45`），不受这个门槛影响。
+ * 2026-12-31（星系地图整段重做 · 用户签字 q28 A）：
+ *   “全图：势力版图 + 势力名 + 星系名 + **航道**”。2026-11-03 的“远景整批不画航道”口径退场。
+ * 全图也走 `sparsifyHyperlanes`（MST 骨架 + 每对星域 1 条 + 每颗星 ≤2 条局部边），
+ * 所以看到的是细亮骨架而不是旧版蛛网。画布与命中测试**都**走它（`hyperlanesToDraw` 是唯一入口）：
+ *   · 编辑态 / 有悬停的那条 → 永远画（要能点、要能改）；
+ *   · 其余：`lod < LANE_FAR_LOD` 时整批不画 —— 门槛现在为 0（全图也画）。
+ * ⚠️ 导出 PNG 走的是中景（`lod: 0.45`），同样不受门槛影响。
  */
-export const LANE_FAR_LOD = 0.22;
+export const LANE_FAR_LOD = 0;
 
 export function lanesVisibleAt(lod, opts = {}) {
   if (opts.editMode || opts.hovered) return true;

@@ -91,6 +91,18 @@ async function main() {
     return 'ok';
   });
 
+  check('a2b 星域线色：默认中性冰蓝 #8fb8e8；domainColor 仅接受 #rrggbb，其余回落冰蓝', () => {
+    assert(G.DOMAIN_LINE_COLOR === '#8fb8e8', '默认星域线色应为 #8fb8e8');
+    assert(G.resolveDomainLineColor(dom('d1')) === '#8fb8e8', '没自定义时应回落冰蓝');
+    assert(G.resolveDomainLineColor(dom('d1', { domainColor: '#ff8800' })) === '#ff8800', '自定义 domainColor 应生效');
+    assert(G.resolveDomainLineColor(dom('d1', { domainColor: 'red' })) === '#8fb8e8', '非法颜色应回落冰蓝');
+    assert(G.resolveDomainLineColor(dom('d1', { domainColor: '#123' })) === '#8fb8e8', '短 hex 不认，应回落冰蓝');
+    // 星域线色与势力色彻底分家：旧 factionColor / faction 不再影响星域视图
+    assert(G.resolveDomainLineColor(dom('d1', { faction: '赤焰王国', factionColor: '#123456' })) === '#8fb8e8',
+      '旧 factionColor 不应再当星域视图颜色');
+    return '冰蓝默认 / 合法 hex 才采纳';
+  });
+
   check('b1 星域布局：环形半径 = 700×0.9；单个星域落在原点；遗留 coordinate 不采信', () => {
     const ds = [dom('a', { coordinate: { x: 737, y: 131 } }), dom('b', { coordinate: { x: 864, y: 184 } })];
     const out = G.layoutDomains(ds, {});
@@ -132,7 +144,14 @@ async function main() {
       const d = Math.hypot(g.x - a.x, g.y - a.y);
       assert(d <= 100 + 60 + 1e-6, `${g.id} 离星域中心 ${d.toFixed(1)}，超出簇半径`);
     }
-    assert(out.every(g => g.factionColor === a.factionColor || g.factionColor), '应带上所属星域的 factionColor');
+    // 2026-12-31：势力归属只认星系自己的 faction（无主 = 空串不染色）；颜色从世界色板解析
+    assert(out.every(g => g.factionColor === ''), '无主星系不应染色（factionColor 应为空串）');
+    const colored = G.layoutGalaxies(
+      [gal('g4', 'a', { faction: '赤焰王国' }), gal('g5', 'a', { faction: '自定义势力' })],
+      domains, { factionPalette: { '自定义势力': '#123456' } },
+    );
+    assert(colored.find(g => g.id === 'g4').factionColor === '#E74C3C', '势力色应走 resolveFactionColor 固定表');
+    assert(colored.find(g => g.id === 'g5').factionColor === '#123456', '势力色应走世界 factionPalette');
     return `${out.length} 个星系有位置`;
   });
 
@@ -165,7 +184,7 @@ async function main() {
       assert(Math.hypot(n.x - f.cx, n.y - f.cy) <= f.radius + 1e-6, `${n.id} 落到画幅外`);
     }
     assert(f.coreRadius > 0, '多星域应留亮核空洞（coreRadius > 0）');
-    const borders = G.factionBorders({ domainNodes: domains, galaxyNodes: galaxies, overrides: {} });
+    const borders = G.domainBorders({ domainNodes: domains, galaxyNodes: galaxies, overrides: {} });
     assert(borders.length === 4, '4 个星域应有 4 条边界');
     assert(borders.every(b => b.labelPos && Number.isFinite(b.labelPos.x) && Number.isFinite(b.labelPos.y)), '缺 labelPos（徽标/名字应放领土形心）');
     for (const b of borders) {
@@ -253,7 +272,7 @@ async function main() {
   check('d1 边界：星系数 < 3 也必须有边界（导出原先直接 continue → 星域凭空消失）', () => {
     const domains = G.layoutDomains([dom('a'), dom('b')], {});
     const galaxies = G.layoutGalaxies([gal('g1', 'a'), gal('g2', 'a'), gal('g3', 'b')], domains, {});
-    const borders = G.factionBorders({ domainNodes: domains, galaxyNodes: galaxies, overrides: {} });
+    const borders = G.domainBorders({ domainNodes: domains, galaxyNodes: galaxies, overrides: {} });
     // 2026-11-02 改口径：边界不再是“凸包 / 12 边形”，而是**所有权场 φ 派生的软轮廓**。
     // 守的东西不变：**每个星域都必须有边界**（导出原先在这里直接 continue），且轮廓是闭合环。
     assert(borders.length === 2, `应有 2 条边界（软轮廓），实测 ${borders.length}`);
@@ -278,7 +297,7 @@ async function main() {
   check('d1b 两个星域的软轮廓**互不重叠**（argmin 互斥：色块零重叠的代数性质）', () => {
     const domains = G.layoutDomains([dom('a'), dom('b')], {});
     const galaxies = G.layoutGalaxies([gal('g1', 'a'), gal('g2', 'a'), gal('g3', 'b'), gal('g4', 'b')], domains, {});
-    const borders = G.factionBorders({ domainNodes: domains, galaxyNodes: galaxies, overrides: {} });
+    const borders = G.domainBorders({ domainNodes: domains, galaxyNodes: galaxies, overrides: {} });
     // 在两家连线的中点附近采样：任一点不应同时落在两条轮廓内
     const A = domains.find(d => d.id === 'a'), B = domains.find(d => d.id === 'b');
     let overlap = 0, sampled = 0;
@@ -297,8 +316,8 @@ async function main() {
   check('d1c 同输入两次 → 边界逐点一致（确定性；画布与导出不会各画一套）', () => {
     const domains = G.layoutDomains([dom('a'), dom('b')], {});
     const galaxies = G.layoutGalaxies([gal('g1', 'a'), gal('g2', 'a'), gal('g3', 'b')], domains, {});
-    const one = G.factionBorders({ domainNodes: domains, galaxyNodes: galaxies, overrides: {} });
-    const two = G.factionBorders({ domainNodes: domains, galaxyNodes: galaxies.map(g => ({ ...g })), overrides: {} });
+    const one = G.domainBorders({ domainNodes: domains, galaxyNodes: galaxies, overrides: {} });
+    const two = G.domainBorders({ domainNodes: domains, galaxyNodes: galaxies.map(g => ({ ...g })), overrides: {} });
     const sig = (bs) => JSON.stringify(bs.map(b => b.loops.map(l => l.map(p => [Math.round(p.x * 1000), Math.round(p.y * 1000)]))));
     assert(sig(one) === sig(two), '同一布局两次算出的边界不一致');
     return 'ok';
@@ -314,7 +333,7 @@ async function main() {
     let si = 0;
     counts.forEach((k, i) => { for (let t = 0; t < k; t++) gs.push(gal('g' + (si++), 'd' + i)); });
     const galaxies = G.layoutGalaxies(gs, domains, {});
-    const borders = G.factionBorders({ domainNodes: domains, galaxyNodes: galaxies, overrides: {} });
+    const borders = G.domainBorders({ domainNodes: domains, galaxyNodes: galaxies, overrides: {} });
     const near = [];
     for (const b of borders) {
       for (const p of b.loops[0]) {
@@ -352,7 +371,7 @@ async function main() {
   check('d3 边界：用户覆盖点优先，且颜色取星域当前色（不是按名字哈希的第二套）', () => {
     const domains = G.layoutDomains([dom('a', { factionColor: '#abcdef' })], {});
     const pts = [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }];
-    const borders = G.factionBorders({ domainNodes: domains, galaxyNodes: [], overrides: { a: pts } });
+    const borders = G.domainBorders({ domainNodes: domains, galaxyNodes: [], overrides: { a: pts } });
     assert(borders.length === 1 && borders[0].points === pts, '覆盖点应原样使用');
     assert(borders[0].color === '#abcdef', `颜色应为星域当前色，实测 ${borders[0].color}`);
     return 'ok';
@@ -421,9 +440,11 @@ async function main() {
     return `${alpha(base)} → ${alpha(blk)}`;
   });
 
-  check('i1 远景整批不画航道（群星全景没有线）；编辑态 / 悬停例外，画与命中同一份', () => {
+  check('i1 全图也画航道（2026-12-31 签字 q28 A：全图 = 版图 + 势力名 + 星系名 + 航道）；画与命中同一份', () => {
     assert(typeof G.lanesVisibleAt === 'function', '缺 lanesVisibleAt（唯一实现）');
-    assert(G.lanesVisibleAt(0.1, {}) === false, '远景应不画');
+    assert(G.LANE_FAR_LOD === 0, '全图也画：LANE_FAR_LOD 应为 0，实测 ' + G.LANE_FAR_LOD);
+    assert(G.lanesVisibleAt(0.1, {}) === true, '远景（全图）应画航道');
+    assert(G.lanesVisibleAt(0, {}) === true, 'lod=0 的全图应画航道');
     assert(G.lanesVisibleAt(0.3, {}) === true, '中景应画');
     assert(G.lanesVisibleAt(G.LANE_FAR_LOD, {}) === true, '边界值应画（>= 门槛）');
     assert(G.lanesVisibleAt(0.1, { editMode: true }) === true, '编辑态必须画（要能点、能改）');
@@ -435,7 +456,7 @@ async function main() {
     // 导出侧（App.vue）必须也有同一笔 —— 否则"导出比画布少一层"
     const app = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'App.vue'), 'utf8');
     assert(/2\.2 \* uiScale/.test(app), 'App.vue 导出没有航道端点圆点（2.2 * uiScale）');
-    return `门槛 lod=${G.LANE_FAR_LOD}`;
+    return `门槛 lod=${G.LANE_FAR_LOD}（全图也画）`;
   });
 
   check('e2 节点观感：星系用势力色（导出原先固定 #ffd700）；半径按层', () => {
@@ -460,7 +481,7 @@ async function main() {
     const naiveX = 737;
     assert(legacy.x !== naiveX, '反向探针失效：遗留坐标竟然被采信');
     // ② 如果哪天有人把"星系数<3 跳过"写回来 —— d1 的断言会红
-    const borders = G.factionBorders({
+    const borders = G.domainBorders({
       domainNodes: G.layoutDomains([dom('b')], {}), galaxyNodes: [], overrides: {},
     });
     assert(borders.length === 1, '反向探针失效：无星系的星域没有边界');

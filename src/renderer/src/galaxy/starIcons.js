@@ -21,12 +21,11 @@ export function starIconKind(star) {
   if (star.starType === 'NS') return 'neutron';
   const tags = Array.isArray(star.tags) ? star.tags : [];
   if (star.capital || tags.includes('capital')) return 'capital';
-  // 殖民地圆标只给**真有行星子节点**的星（`hasPlanets`）；`station` 标签的星以前被
-  // `developed` 一并算成已殖民 → 示例星系一半的星误画成绿圆点，现在分开。
-  if (star.hasPlanets) return 'colony';
+  // 2026-12-30 V3：殖民地圆标只认显式 colony 标记（生成器按 seed 只给 ~7% 的星，
+  // 见 generator.js#colonyMarkFor）—— 旧口径 hasPlanets → 千星图 880/1000 颗星全挂绿点。
+  if (star.colony || tags.includes('colony')) return 'colony';
   if (tags.includes('station')) return 'station';
   if (tags.includes('gateway')) return 'gateway';
-  if (star.developed) return 'colony';
   return '';
 }
 
@@ -161,14 +160,14 @@ export function paintStarIcons(ctx, stars, opts = {}) {
   const uiScale = opts.uiScale || 1;
   if (!exportMode && lod < STAR_ICON_MIN_LOD) return 0;
   const unit = exportMode ? uiScale : 1 / Math.max(0.0001, scale);
-  const iconR = (exportMode ? 6.2 : 5.2) * unit;
+  const iconR = (exportMode ? 6.2 : 4.4) * unit;
   let count = 0;
   for (const star of stars || []) {
     const kind = starIconKind(star);
     const major = !!star.major || !!star.capital || (star.degree || 0) >= 4 || !!star.matched;
     const rPx = starScreenRadius(lod, { major, exportMode, uiScale });
     if (kind) {
-      const lift = (rPx + (exportMode ? 10 : 9)) * unit;
+      const lift = (rPx + (exportMode ? 10 : 7.5)) * unit;
       ctx.save();
       ctx.translate(star.x, star.y - lift);
       paintOneStarIcon(ctx, kind, iconR);

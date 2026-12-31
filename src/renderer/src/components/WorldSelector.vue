@@ -77,6 +77,8 @@
         <h3>{{ world.displayName || world.name }}</h3>
         <p class="world-desc">{{ world.tags?.filter(t => !['世界', '地理系统'].includes(t)).slice(0, 3).join(' · ') || '暂无描述' }}</p>
         <div class="world-meta">
+          <span>{{ getFactionCount(world) }} 个势力</span>
+          <span class="separator">·</span>
           <span>{{ getDomainCount(world.id) }} 个星域</span>
           <span class="separator">·</span>
           <span>{{ getGalaxyCount(world.id) }} 个星系</span>
@@ -152,6 +154,23 @@ function getWorldAccent(name) {
 
 function getDomainCount(worldId) {
   return props.domains.filter(d => d.parentId === worldId).length;
+}
+
+// 2026-12-31：世界卡统计换势力（势力名单在世界节点 factionPalette + 星系上实际用到的名字；去重）
+function getFactionCount(world) {
+  if (!world) return 0;
+  const set = new Set();
+  const pal = world.factionPalette;
+  if (pal && typeof pal === 'object' && !Array.isArray(pal)) {
+    for (const k of Object.keys(pal)) if (String(k || '').trim()) set.add(String(k).trim());
+  }
+  const domainIds = new Set(props.domains.filter(d => d.parentId === world.id).map(d => d.id));
+  for (const g of props.galaxies) {
+    if (!g || !domainIds.has(g.parentId)) continue;
+    const f = typeof g.faction === 'string' ? g.faction.trim() : '';
+    if (f) set.add(f);
+  }
+  return set.size;
 }
 
 function getGalaxyCount(worldId) {

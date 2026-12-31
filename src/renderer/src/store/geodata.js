@@ -19,6 +19,8 @@ import { createChannelBrushModule } from './geodataModules/channelBrush';
 import { createLoreBindingModule } from './geodataModules/loreBinding';
 // 星图生成器（正式产品路径，2026-12-27；原型 SP-1025 的 generator/topology/metrics 整包移植，2026-11-02）
 import { generateGalaxy, presetParams as genPresetParams, toSiTianEntities, generatedSlotOfId } from '../galaxy/generator';
+// 势力默认色板（2026-12-31）：新增势力不填色时按名单顺序取色（与生成器同一份色板）
+import { FACTION_PALETTE } from '../utils/galaxyLayout';
 // 项目文件接线（Phase 2.4）：画布事实源可在“知识库缓存”与“.sitian 项目文件”之间切换。
 // 与 projectStore 之间**不互相 import**，只经本注册表通信（防循环依赖，见该文件头注释）。
 import { setCanvasAdapter, getProjectSink, setGotoHandler } from './canvasBridge';
@@ -625,6 +627,7 @@ export const useGeodataStore = defineStore('geodata', () => {
     saveScenarios();
   }
   function scheduleAutoSaveScenarios() {
+    canvasChangeSeq += 1;           // 剧本又改了、还没并进 project（见 canvasChangeSeq）
     if (gateIsReadOnly.value) return;
     if (scenarioSaveTimer) clearTimeout(scenarioSaveTimer);
     scenarioSaveTimer = setTimeout(runScenarioAutoSave, 300);
@@ -634,6 +637,12 @@ export const useGeodataStore = defineStore('geodata', () => {
   // 模块级可变状态：自动保存定时器（geodata 域持有，经 ctx 以函数引用方式供各子模块调度）
   let autoSaveTimer = null;
   let autoSaveMapTimer = null;
+  // 画布“待同步改动”的单调序号（2026-12-31）：画布上的写入只要还会走防抖（scheduleAutoSave*）就 +1。
+  //   谁用它：projectStore.saveProjectNow 的 superseded 守卫 —— 保存 await 期间画布若又变了
+  //   （undo/redo 只调度防抖、**不立刻换 project.value**），只比 `project.value !== snapshotOf`
+  //   抓不到它，保存完成会把旧 merged 写回内存+画布（test_190 d2“直接调用重生成后 undo 没回到
+  //   原态”：undo 后 100ms 内被在途自动保存用重生成态的实体表刷了回去）。
+  let canvasChangeSeq = 0;
   // 手势闸门的顺延状态（每链一份：景况不同、上限各自计）
   const autoSaveDeferrer = createSaveDeferrer();
   const mapSaveDeferrer = createSaveDeferrer();
@@ -642,6 +651,7 @@ export const useGeodataStore = defineStore('geodata', () => {
   const pendingMapIds = new Set();
 
   function scheduleAutoSave() {
+    canvasChangeSeq += 1;
     if (!autoSaveEnabled.value) return;
     if (gateIsReadOnly.value) return; // 只读态：不起自动保存定时器（落盘必被拒，省无谓的定时器与报错）
     if (autoSaveTimer) clearTimeout(autoSaveTimer);
@@ -669,6 +679,7 @@ export const useGeodataStore = defineStore('geodata', () => {
   }
 
   function scheduleAutoSaveMap(planetId) {
+    canvasChangeSeq += 1;
     if (!autoSaveEnabled.value) return;
     if (gateIsReadOnly.value) return;
     if (planetId) pendingMapIds.add(planetId);
@@ -1065,6 +1076,206 @@ export const useGeodataStore = defineStore('geodata', () => {
     });
     scheduleAutoSave();
     return { ok: true, moved: moved.length };
+  }
+
+  // ===== 2026-12-31 星系地图整段重做：势力归属（只记在星系节点上，可空 = 无主）=====
+  // 写纪律：每个写口首行 guardWrite；数据修改全部在 execute 的 undo/redo 回调内；一条操作 = 一条 undo。
+  // 势力名单/配色存世界节点的 `factionPalette`（{ 势力名: '#rrggbb' }）—— 星系上只记名字，颜色一处定义。
+  const FACTION_HEX_RE = /^#[0-9a-fA-F]{6}$/;
+
+  /**
+   * 势力笔刷（单颗 / 框选批量 / 拖拽一笔 = 一次调用 = 一条 undo）。faction 为空 = 改回无主（删字段，空值不落盘）。
+   * @returns {{ ok:boolean, moved?:number, reason?:string }}
+   */
+  function setGalaxyFactionBatch(nodeIds, faction) {
+    if (!guardWrite('势力笔刷').ok) return { ok: false, reason: '只读态（打开项目后可编辑）' };
+    const name = typeof faction === 'string' ? faction.trim() : '';
+    const ids = Array.isArray(nodeIds) ? [...new Set(nodeIds.filter(Boolean))] : [];
+    if (!ids.length) return { ok: false, reason: '没有选中星系' };
+    const changes = [];
+    for (const id of ids) {
+      const node = nodes.value.find(n => n.id === id);
+      if (!node || node.layer !== 'galaxy') continue;
+      const prev = typeof node.faction === 'string' ? node.faction : '';
+      if (prev === name) continue;
+      changes.push({ id, prev, edited: node.userEdited ? { ...node.userEdited } : null });
+    }
+    if (!changes.length) return { ok: false, reason: '没有需要改势力的星系（已在该势力或无变化）' };
+    execute({
+      type: 'set-galaxy-faction',
+      label: name ? `势力笔刷：${changes.length} 颗星系归“${name}”` : `势力笔刷：${changes.length} 颗星系改回无主`,
+      category: 'property',
+      undo: () => {
+        for (const c of changes) {
+          const n = nodes.value.find(nn => nn.id === c.id);
+          if (!n) continue;
+          if (c.prev) n.faction = c.prev; else delete n.faction;
+          if (c.edited) n.userEdited = { ...c.edited }; else delete n.userEdited;
+        }
+      },
+      redo: () => {
+        for (const c of changes) {
+          const n = nodes.value.find(nn => nn.id === c.id);
+          if (!n) continue;
+          if (name) n.faction = name; else delete n.faction;
+          if (isGeneratedNode(n)) n.userEdited = { ...(n.userEdited || {}), faction: true };
+        }
+      },
+    });
+    scheduleAutoSave();
+    return { ok: true, moved: changes.length };
+  }
+
+  /** 内部：把世界节点的 factionPalette 读出来（{ had, prev }）。 */
+  function _factionPaletteTarget(worldId) {
+    const w = nodes.value.find(n => n.id === worldId && n.layer === 'world') || null;
+    if (!w) return { ok: false, reason: '世界不存在' };
+    const raw = w.factionPalette && typeof w.factionPalette === 'object' && !Array.isArray(w.factionPalette) ? w.factionPalette : null;
+    return { ok: true, w, had: !!raw, prev: raw ? JSON.parse(JSON.stringify(raw)) : {} };
+  }
+
+  /** 新增势力（只进名单；星系归属用势力笔刷涂）。color 省略时按色板顺序取色。 */
+  function addFaction(worldId, name, color) {
+    if (!guardWrite('新增势力').ok) return { ok: false, reason: '只读态（打开项目后可编辑）' };
+    const nm = typeof name === 'string' ? name.trim() : '';
+    if (!nm) return { ok: false, reason: '势力名不能为空' };
+    if (nm.length > 40) return { ok: false, reason: '势力名太长（≤40 字）' };
+    const t = _factionPaletteTarget(worldId);
+    if (!t.ok) return t;
+    if (Object.prototype.hasOwnProperty.call(t.prev, nm)) return { ok: false, reason: '已有同名势力' };
+    let col = typeof color === 'string' ? color.trim() : '';
+    if (col && !FACTION_HEX_RE.test(col)) return { ok: false, reason: '颜色须为 #rrggbb' };
+    if (!col) col = FACTION_PALETTE[Object.keys(t.prev).length % FACTION_PALETTE.length];
+    const next = { ...t.prev, [nm]: col };
+    execute({
+      type: 'add-faction',
+      label: `新增势力“${nm}”`,
+      category: 'property',
+      undo: () => { const ww = nodes.value.find(n => n.id === worldId); if (!ww) return; if (t.had) ww.factionPalette = JSON.parse(JSON.stringify(t.prev)); else delete ww.factionPalette; },
+      redo: () => { const ww = nodes.value.find(n => n.id === worldId); if (ww) ww.factionPalette = { ...next }; },
+    });
+    scheduleAutoSave();
+    return { ok: true, name: nm, color: col };
+  }
+
+  /** 改势力色（图例色块 / 工坊调色）：只改 factionPalette 一处，全图同势力星系自动跟色。 */
+  function setFactionColor(worldId, name, color) {
+    if (!guardWrite('改势力色').ok) return { ok: false, reason: '只读态（打开项目后可编辑）' };
+    const nm = typeof name === 'string' ? name.trim() : '';
+    const col = typeof color === 'string' ? color.trim() : '';
+    if (!FACTION_HEX_RE.test(col)) return { ok: false, reason: '颜色须为 #rrggbb' };
+    const t = _factionPaletteTarget(worldId);
+    if (!t.ok) return t;
+    if (!Object.prototype.hasOwnProperty.call(t.prev, nm)) return { ok: false, reason: '势力不存在' };
+    if (t.prev[nm] === col) return { ok: false, reason: '颜色未变' };
+    const next = { ...t.prev, [nm]: col };
+    execute({
+      type: 'set-faction-color',
+      label: `势力配色“${nm}”`,
+      category: 'property',
+      undo: () => { const ww = nodes.value.find(n => n.id === worldId); if (ww) ww.factionPalette = JSON.parse(JSON.stringify(t.prev)); },
+      redo: () => { const ww = nodes.value.find(n => n.id === worldId); if (ww) ww.factionPalette = { ...next }; },
+    });
+    scheduleAutoSave();
+    return { ok: true, name: nm, color: col };
+  }
+
+  /**
+   * 星域边界线颜色（2026-12-31）：星域视图默认中性冰蓝 #8fb8e8；编辑态可按星域自定义。
+   * 只写星域节点的 `domainColor`（写默认色 = 删字段，回到统一冰蓝）；一条操作 = 一条 undo。
+   */
+  function setDomainColor(domainId, color) {
+    if (!guardWrite('改星域颜色').ok) return { ok: false, reason: '只读态（打开项目后可编辑）' };
+    const node = nodes.value.find(n => n.id === domainId && n.layer === 'star_domain');
+    if (!node) return { ok: false, reason: '星域不存在' };
+    const col = typeof color === 'string' ? color.trim() : '';
+    if (!FACTION_HEX_RE.test(col)) return { ok: false, reason: '颜色须为 #rrggbb' };
+    const prev = typeof node.domainColor === 'string' && node.domainColor ? node.domainColor : '';
+    const next = col.toLowerCase() === '#8fb8e8' ? '' : col;
+    if (prev.toLowerCase() === next.toLowerCase()) return { ok: false, reason: '颜色未变' };
+    const edited = node.userEdited ? { ...node.userEdited } : null;
+    execute({
+      type: 'set-domain-color',
+      label: next ? `星域配色“${node.name}”` : `星域配色“${node.name}”恢复默认冰蓝`,
+      category: 'property',
+      undo: () => {
+        const n = nodes.value.find(nn => nn.id === domainId);
+        if (!n) return;
+        if (prev) n.domainColor = prev; else delete n.domainColor;
+        if (edited) n.userEdited = { ...edited }; else delete n.userEdited;
+      },
+      redo: () => {
+        const n = nodes.value.find(nn => nn.id === domainId);
+        if (!n) return;
+        if (next) n.domainColor = next; else delete n.domainColor;
+        if (isGeneratedNode(n)) n.userEdited = { ...(n.userEdited || {}), domainColor: true };
+      },
+    });
+    scheduleAutoSave();
+    return { ok: true, domainId, color: next || '#8fb8e8' };
+  }
+
+  /** 势力改名：名单键 + 名下星系一起改（一条 undo）。 */
+  function renameFaction(worldId, oldName, newName) {
+    if (!guardWrite('势力改名').ok) return { ok: false, reason: '只读态（打开项目后可编辑）' };
+    const from = typeof oldName === 'string' ? oldName.trim() : '';
+    const to = typeof newName === 'string' ? newName.trim() : '';
+    if (!to) return { ok: false, reason: '新势力名不能为空' };
+    if (to.length > 40) return { ok: false, reason: '势力名太长（≤40 字）' };
+    const t = _factionPaletteTarget(worldId);
+    if (!t.ok) return t;
+    if (!Object.prototype.hasOwnProperty.call(t.prev, from)) return { ok: false, reason: '势力不存在' };
+    if (from === to) return { ok: false, reason: '名字未变' };
+    if (Object.prototype.hasOwnProperty.call(t.prev, to)) return { ok: false, reason: '已有同名势力' };
+    const next = {};
+    for (const [k, v] of Object.entries(t.prev)) next[k === from ? to : k] = v;
+    const targets = nodes.value.filter(n => n && n.layer === 'galaxy' && n.faction === from).map(n => n.id);
+    execute({
+      type: 'rename-faction',
+      label: `势力“${from}”改名“${to}”`,
+      category: 'property',
+      undo: () => {
+        const ww = nodes.value.find(n => n.id === worldId);
+        if (ww) ww.factionPalette = JSON.parse(JSON.stringify(t.prev));
+        for (const id of targets) { const n = nodes.value.find(nn => nn.id === id); if (n) n.faction = from; }
+      },
+      redo: () => {
+        const ww = nodes.value.find(n => n.id === worldId);
+        if (ww) ww.factionPalette = { ...next };
+        for (const id of targets) { const n = nodes.value.find(nn => nn.id === id); if (n) n.faction = to; }
+      },
+    });
+    scheduleAutoSave();
+    return { ok: true, moved: targets.length };
+  }
+
+  /** 移除势力：从名单删掉，名下星系一并改回无主（一条 undo，可撤）。 */
+  function removeFaction(worldId, name) {
+    if (!guardWrite('移除势力').ok) return { ok: false, reason: '只读态（打开项目后可编辑）' };
+    const nm = typeof name === 'string' ? name.trim() : '';
+    const t = _factionPaletteTarget(worldId);
+    if (!t.ok) return t;
+    const targets = nodes.value.filter(n => n && n.layer === 'galaxy' && n.faction === nm).map(n => ({ id: n.id, edited: n.userEdited ? { ...n.userEdited } : null }));
+    if (!Object.prototype.hasOwnProperty.call(t.prev, nm) && !targets.length) return { ok: false, reason: '势力不存在' };
+    const next = { ...t.prev };
+    delete next[nm];
+    execute({
+      type: 'remove-faction',
+      label: `移除势力“${nm}”（${targets.length} 颗星系改回无主）`,
+      category: 'property',
+      undo: () => {
+        const ww = nodes.value.find(n => n.id === worldId);
+        if (ww) ww.factionPalette = JSON.parse(JSON.stringify(t.prev));
+        for (const c of targets) { const n = nodes.value.find(nn => nn.id === c.id); if (!n) continue; n.faction = nm; if (c.edited) n.userEdited = { ...c.edited }; else delete n.userEdited; }
+      },
+      redo: () => {
+        const ww = nodes.value.find(n => n.id === worldId);
+        if (ww) { if (Object.keys(next).length) ww.factionPalette = { ...next }; else delete ww.factionPalette; }
+        for (const c of targets) { const n = nodes.value.find(nn => nn.id === c.id); if (!n) continue; delete n.faction; if (isGeneratedNode(n)) n.userEdited = { ...(n.userEdited || {}), faction: true }; }
+      },
+    });
+    scheduleAutoSave();
+    return { ok: true, unowned: targets.length };
   }
 
   // ===== 工具函数 =====
@@ -1691,7 +1902,7 @@ export const useGeodataStore = defineStore('geodata', () => {
   // 用户手改过的字段记在生成物节点的 `userEdited` 账本里（{ 字段名: true }）；
   // replace 时按“生成槽位”（generatedSlotOfId：…_g12 → 'g12'）把旧节点配到新生成节点上，
   // 只把账本里点到的字段搬过去 —— 拓扑（id / 航道 / 父子）是新的，手改字段照旧生效。
-  const GENERATED_EDIT_FIELDS = ['name', 'coordinate', 'parentId', 'starType', 'planetClass', 'planetColors'];
+  const GENERATED_EDIT_FIELDS = ['name', 'coordinate', 'parentId', 'starType', 'planetClass', 'planetColors', 'faction', 'domainColor'];
   // 正式来源标记 'generated'（2026-12-27）；早先示例数据的旧标签 'sample' 同样认作生成物（不迁移旧项目）。
   function isGeneratedNode(n) {
     return !!(n && Array.isArray(n.tags) && (n.tags.includes('generated') || n.tags.includes('sample')));
@@ -1704,7 +1915,8 @@ export const useGeodataStore = defineStore('geodata', () => {
   }
   // 随世界节点落库的生成参数（工坊重开回显 / 重生成默认同参）：只收这些纯量字段。
   const GEN_PARAM_KEYS = ['seed', 'nodeCount', 'clusterCount', 'shape', 'arms', 'clusterSpread',
-    'minDistance', 'margin', 'edgeRule', 'edgeDegreeCap', 'edgeDensity', 'namingStyle', 'namePrefix', 'genVersion'];
+    'minDistance', 'margin', 'edgeRule', 'edgeDegreeCap', 'edgeDensity', 'namingStyle', 'namePrefix',
+    'factionCount', 'genVersion'];
 
   /**
    * 生成世界星图（正式写口 · 2026-12-27）：星图工坊的参数 → 一片星域 / 恒星系 / 主恒星 / 行星 / 航道。
@@ -1759,6 +1971,19 @@ export const useGeodataStore = defineStore('geodata', () => {
     const laneIds = new Set(ent.lanes.map(l => l.id));
     const mode = (opts.mode === 'append' || opts.append === true) ? 'append' : 'replace';
     const replacing = mode === 'replace';
+    // 势力名单/配色（2026-12-31）：存世界节点 factionPalette；生成器给的新色板只补名单里还没有的势力，
+    // 已有势力（含用户手改过的颜色）原样保留；replace 时把已不存在的势力从名单里清掉（防图例出现幽灵势力）。
+    const prevPaletteRaw = worldNode && worldNode.factionPalette && typeof worldNode.factionPalette === 'object' && !Array.isArray(worldNode.factionPalette) ? worldNode.factionPalette : null;
+    const prevPalette = prevPaletteRaw ? JSON.parse(JSON.stringify(prevPaletteRaw)) : null;
+    const genPalette = ent.factionPalette && typeof ent.factionPalette === 'object' ? ent.factionPalette : {};
+    let nextPalette = {};
+    if (replacing) {
+      const names = new Set(ent.galaxies.map(g => g.faction).filter(Boolean));
+      for (const nm of names) nextPalette[nm] = (prevPalette && prevPalette[nm]) || genPalette[nm] || '';
+    } else {
+      nextPalette = { ...(prevPalette || {}) };
+      for (const [nm, col] of Object.entries(genPalette)) if (!nextPalette[nm]) nextPalette[nm] = col;
+    }
     const prevNodes = replacing ? nodes.value.slice() : null;
     const prevLanes = replacing ? hyperlanes.value.slice() : null;
     // 2026-12-27：replace 只动**本世界**的生成物 —— 同一项目里的别的世界（节点 / 航道 / 锁）一律不碰。
@@ -1831,6 +2056,9 @@ export const useGeodataStore = defineStore('geodata', () => {
             nn.planetClass = old.planetClass;
           } else if (k === 'planetColors' && old.planetColors) {
             nn.planetColors = JSON.parse(JSON.stringify(old.planetColors));
+          } else if (k === 'faction') {
+            // 势力笔刷手改过的归属：重生成照搬（旧节点是“无主”就保持无主）
+            if (old.faction) nn.faction = old.faction; else delete nn.faction;
           }
         }
         nn.userEdited = { ...marks };
@@ -1882,7 +2110,10 @@ export const useGeodataStore = defineStore('geodata', () => {
           hyperlanes.value = hyperlanes.value.filter(h => !laneIds.has(h.id));
         }
         const w = nodes.value.find(n => n.id === worldId);
-        if (w) { if (snapGen) w.genParams = JSON.parse(JSON.stringify(snapGen)); else delete w.genParams; }
+        if (w) {
+          if (snapGen) w.genParams = JSON.parse(JSON.stringify(snapGen)); else delete w.genParams;
+          if (prevPalette) w.factionPalette = JSON.parse(JSON.stringify(prevPalette)); else delete w.factionPalette;
+        }
       },
       redo: () => {
         if (replacing) { nodes.value = nextNodes; hyperlanes.value = nextLanes; } else {
@@ -1890,13 +2121,16 @@ export const useGeodataStore = defineStore('geodata', () => {
           hyperlanes.value.push(...ent.lanes);
         }
         const w = nodes.value.find(n => n.id === worldId);
-        if (w) w.genParams = JSON.parse(JSON.stringify(genParams));
+        if (w) {
+          w.genParams = JSON.parse(JSON.stringify(genParams));
+          if (Object.keys(nextPalette).length) w.factionPalette = JSON.parse(JSON.stringify(nextPalette)); else delete w.factionPalette;
+        }
       },
     });
     scheduleAutoSave();
     return {
       ok: true, worldId, mode, ...ent.summary, keptLocked: keptIds.size, mergedEdits,
-      replaced: removedGenerated, added: newNodes.length, genParams,
+      replaced: removedGenerated, added: newNodes.length, genParams, factionPalette: nextPalette,
     };
   }
 
@@ -2722,6 +2956,8 @@ export const useGeodataStore = defineStore('geodata', () => {
   // 注册适配器：projectStore 在 打开/保存/关闭 项目 时回调这里
   setCanvasAdapter({
     source: () => canvasSourceRef.value,
+    // 画布“待同步改动”序号：projectStore 的保存竞态守卫拿它在保存前后做对比（见 canvasChangeSeq）
+    canvasChangeSeq: () => canvasChangeSeq,
     applyProject: applyProjectToCanvas,
     releaseProject: releaseProjectFromCanvas,
     refreshEntities: refreshEntitiesFromProject,
@@ -2790,6 +3026,8 @@ export const useGeodataStore = defineStore('geodata', () => {
     statusRevision,
     FACTION_COLORS, getFactionColor,
       updateNodePosition, updateAllCoordinates, applyNodePositionsBatch, reparentNodesBatch,
+      // 2026-12-31 星系地图整段重做：势力归属（星系 faction）与势力名单/配色（世界 factionPalette）写口
+      setGalaxyFactionBatch, addFaction, setFactionColor, setDomainColor, renameFaction, removeFaction,
       addNode, removeNode, updateNode, changeNodeId, reparentNode, reparentNodes,
       // 聚落 ↔ 场景节点绑定（2026-12-24）：一条 undo；写口登记在 writeGate#MEMORY_WRITE_CALLSITES
       bindBaseMapBurgToNode, createNodeForBurg,

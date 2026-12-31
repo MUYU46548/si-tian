@@ -91,6 +91,26 @@ PREVIEW = r"""
   }
   if (!out.preview0 || out.preview0.domains.length !== 4) out.fails.push('预览星域数不是 4');
 
+  // ⓪ 势力数（2026-12-31 重做验收）：默认 8、可调 —— 改 5 → 预览 5 家；再改回 8
+  const fcInp = page.querySelector('[data-testid="gw-faction-count"]');
+  if (!fcInp) out.fails.push('工坊缺“势力数”输入');
+  else {
+    const numSet = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    out.factionDefault = Number(fcInp.value);
+    if (Number(fcInp.value) !== 8) out.fails.push('势力数默认不是 8：' + fcInp.value);
+    numSet.call(fcInp, '5');
+    fcInp.dispatchEvent(new Event('input', { bubbles: true }));
+    fcInp.dispatchEvent(new Event('change', { bubbles: true }));
+    await sleep(380);
+    out.faction5 = { form: wst.form.factionCount, pal: wst.preview ? Object.keys(wst.preview.ent.factionPalette || {}).length : -1 };
+    if (wst.form.factionCount !== 5 || out.faction5.pal !== 5) out.fails.push('势力数改成 5 没生效：' + JSON.stringify(out.faction5));
+    numSet.call(fcInp, '8');
+    fcInp.dispatchEvent(new Event('input', { bubbles: true }));
+    fcInp.dispatchEvent(new Event('change', { bubbles: true }));
+    await sleep(380);
+    if (wst.form.factionCount !== 8) out.fails.push('势力数没改回 8：' + wst.form.factionCount);
+  }
+
   // ① 换一批：只改种子
   const seedBefore = wst.form.seed;
   const restBefore = JSON.stringify({ ...wst.form, seed: 0 });
@@ -463,7 +483,10 @@ CLICK_CENTER = r"""
   const mk = (t) => new MouseEvent(t, { clientX: r.left + sx, clientY: r.top + sy, bubbles: true, cancelable: true, button: 0 });
   c.dispatchEvent(mk('mousedown'));
   c.dispatchEvent(mk('mouseup'));
-  await sleep(80);
+  await sleep(150);
+  // 2026-12-31：单击恒星先出卡片，再点“进入恒星系”（不再单击直接跳层）
+  const enter = document.querySelector('[data-testid="galaxy-card-enter"]');
+  if (enter) { enter.click(); await sleep(80); }
 """
 
 AFTER_CLICK_3D = r"""

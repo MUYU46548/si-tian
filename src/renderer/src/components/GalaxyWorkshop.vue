@@ -62,19 +62,23 @@
 
         <section class="gw-section">
           <div class="gw-section-title">星图参数</div>
-          <label class="gw-row">
+          <label class="gw-row" title="种子：同一个种子 + 同一组参数 = 同一张图；点“换一批”随机换种子">
             <span>种子</span>
             <input type="number" class="gw-input" data-testid="gw-seed" v-model.number="form.seed" />
           </label>
-          <label class="gw-row">
+          <label class="gw-row" title="恒星数：生成的恒星系数量（1–2000）">
             <span>恒星数</span>
             <input type="number" class="gw-input" min="1" max="2000" data-testid="gw-node-count" v-model.number="form.nodeCount" />
           </label>
-          <label class="gw-row">
+          <label class="gw-row" title="星域数：星域（行政区）的数量 —— 星域和势力是两回事">
             <span>星域数</span>
             <input type="number" class="gw-input" min="1" :max="form.nodeCount" data-testid="gw-cluster-count" v-model.number="form.clusterCount" />
           </label>
-          <label class="gw-row">
+          <label class="gw-row" title="势力数：把恒星分到几个势力下（默认 8，可调）；无主恒星不染色">
+            <span>势力数</span>
+            <input type="number" class="gw-input" min="1" :max="form.nodeCount" data-testid="gw-faction-count" v-model.number="form.factionCount" />
+          </label>
+          <label class="gw-row" title="形态：银河的形状（群星 10 种形态 + 盘状）">
             <span>形态</span>
             <select class="gw-input" data-testid="gw-shape" :value="shapeChoice" @change="onShapeChoice">
               <option v-if="!shapeChoice" value="">自定义（{{ form.arms }} 臂）</option>
@@ -82,22 +86,22 @@
               <option value="disc">盘状</option>
             </select>
           </label>
-          <label class="gw-row" v-if="form.shape === 'spiral'">
+          <label class="gw-row" v-if="form.shape === 'spiral'" title="旋臂数：旋臂的条数（只对旋涡形态有效）">
             <span>旋臂数</span>
             <input type="number" class="gw-input" min="1" max="6" data-testid="gw-arms" v-model.number="form.arms" />
           </label>
-          <label class="gw-row">
+          <label class="gw-row" title="连接规则：近邻 = 每颗星连最近的几颗；平面图 = 连线不交叉（更慢）">
             <span>连接规则</span>
             <select class="gw-input" data-testid="gw-edge-rule" v-model="form.edgeRule">
               <option value="knn">近邻</option>
               <option value="degree">平面图</option>
             </select>
           </label>
-          <label class="gw-row">
+          <label class="gw-row" title="度上限：一颗星最多连出去几条航道">
             <span>度上限</span>
             <input type="number" class="gw-input" min="1" max="32" data-testid="gw-degree-cap" v-model.number="form.edgeDegreeCap" />
           </label>
-          <label class="gw-row gw-row-density">
+          <label class="gw-row gw-row-density" title="航道密度：在基础连线上乘倍率；勾“满载 Full”= 不限密度">
             <span>航道密度</span>
             <input type="range" class="gw-range" min="0.5" max="2.75" step="0.25" data-testid="gw-edge-density"
                    :value="densityValue" :disabled="form.edgeDensity === 'full'" @input="onDensityInput" />
@@ -107,11 +111,23 @@
             <input type="checkbox" data-testid="gw-edge-density-full" :checked="form.edgeDensity === 'full'" @change="onDensityFull" />
             <span>满载 Full（不按倍率限密度）</span>
           </label>
+          <label class="gw-row" title="星域散布：星域中心离开银河核心的总铺开程度">
+            <span>星域散布</span>
+            <input type="number" class="gw-input" min="1" data-testid="gw-cluster-spread" v-model.number="form.clusterSpread" />
+          </label>
+          <label class="gw-row" title="最小间距：恒星之间至少隔多远（世界单位）">
+            <span>最小间距</span>
+            <input type="number" class="gw-input" min="1" data-testid="gw-min-distance" v-model.number="form.minDistance" />
+          </label>
+          <label class="gw-row" title="边距：星图外圈留白（世界单位）">
+            <span>边距</span>
+            <input type="number" class="gw-input" min="0" data-testid="gw-margin" v-model.number="form.margin" />
+          </label>
         </section>
 
         <section class="gw-section">
           <div class="gw-section-title">命名</div>
-          <label class="gw-row">
+          <label class="gw-row" title="命名风格：生成出来的星域 / 恒星 / 行星叫什么名字">
             <span>命名风格</span>
             <select class="gw-input" data-testid="gw-naming-style" v-model="form.namingStyle">
               <option value="cn">中文古风</option>
@@ -191,8 +207,8 @@
             </div>
           </div>
           <div class="gw-caption">
-            <span>候选底稿 · 种子 {{ previewSeed }} · 预设 {{ activePreset || '自定义' }}{{ hasWorldGen ? ' · 已回显上次参数' : '' }}</span>
-            <span v-if="preview">按当前窗口内的候选数据绘制，与星图 / 导出同一套画法 · 滚轮缩放 / 拖动平移</span>
+            <span>预览 · 种子 {{ previewSeed }} · 预设 {{ activePreset || '自定义' }}{{ hasWorldGen ? ' · 沿用上次生成参数' : '' }}</span>
+            <span v-if="preview">与星图 / 导出同一套画法 · 滚轮缩放 · 放大后按住拖动平移</span>
           </div>
         </div>
         <div class="gw-metrics" data-testid="gw-metrics">
@@ -217,7 +233,7 @@ import {
   sparsifyHyperlanes, hyperlaneColor, hyperlaneStroke,
 } from '../utils/galaxyLayout';
 import { paintGalaxySky, paintGalaxyNebulas, skySeedFor } from '../galaxy/sky';
-import { paintDomainBorders } from '../galaxy/domainPaint';
+import { paintFactionTerritories, factionLabelBoxes } from '../galaxy/domainPaint';
 import { paintStar, starTypeBySystemMap } from '../galaxy/starArt';
 import { paintStarIcons } from '../galaxy/starIcons';
 import { collectStarLabels, cullStarLabels, paintStarLabels } from '../galaxy/labels';
@@ -277,6 +293,7 @@ const activePreset = computed(() => {
   for (const p of PRESETS) {
     const q = presetParams(p.key);
     if (q.nodeCount === form.nodeCount && q.clusterCount === form.clusterCount
+      && q.factionCount === form.factionCount
       && q.shape === form.shape && q.edgeRule === form.edgeRule
       && q.edgeDegreeCap === form.edgeDegreeCap
       && (q.edgeDensity ?? 1) === (form.edgeDensity ?? 1)) return p.key;
@@ -327,6 +344,7 @@ function buildParams() {
     clusterSpread: form.clusterSpread,
     minDistance: form.minDistance,
     margin: form.margin,
+    factionCount: form.factionCount,
     namingStyle: form.namingStyle,
     namePrefix: form.namePrefix,
   };
@@ -477,13 +495,14 @@ function applyCandidate() {
 const metricCells = computed(() => {
   const pv = preview.value;
   if (!pv) {
-    return ['星域', '恒星', '行星', '航道', '重叠对', '平均度', '最大度', '连通分量']
+    return ['星域', '势力', '恒星', '行星', '航道', '重叠对', '平均度', '最大度', '连通分量']
       .map((label) => ({ label, value: '—' }));
   }
   const { gen, ent } = pv;
   const m = gen.metrics || {};
   return [
     { label: '星域', value: ent.domains.length },
+    { label: '势力', value: ent.factions ? ent.factions.length : Object.keys(ent.factionPalette || {}).length },
     { label: '恒星', value: ent.galaxies.length },
     { label: '行星', value: ent.planets.length },
     { label: '航道', value: ent.lanes.length },
@@ -518,7 +537,7 @@ function drawPreview() {
   if (!pv) return;
   const { gen, ent } = pv;
   const domNodes = layoutDomains(ent.domains, {});
-  const galNodes = layoutGalaxies(ent.galaxies, domNodes, {});
+  const galNodes = layoutGalaxies(ent.galaxies, domNodes, { factionPalette: ent.factionPalette || {} });
   const frame = galaxyFrame(domNodes, galNodes);
   if (!(frame.radius > 0)) return;
   const fitS = Math.min(w / (frame.radius * 2 * 1.04), h / (frame.radius * 2 * 1.04));
@@ -542,11 +561,12 @@ function drawPreview() {
     seed: skySeed,
     frame: mappedFrame,
     dim: 1,
+    shape: gen.params.shape,
+    arms: gen.params.arms,
   });
-  paintGalaxyNebulas(ctx, { x: 0, y: 0, w, h }, { seed: skySeed, frame: mappedFrame, dim: 1 });
 
-  // 2) 领土（factionBorders 世界坐标 → 映射 → paintDomainBorders 导出档）
-  const borders = factionBorders({ domainNodes: domNodes, galaxyNodes: galNodes });
+  // 2) 势力版图（2026-12-31 重做：按星系归属聚合的势力 → factionBorders → paintFactionTerritories 导出档）
+  const borders = factionBorders({ galaxyNodes: galNodes, domainNodes: domNodes, factionPalette: ent.factionPalette || {} });
   const mappedBorders = borders.map((b) => ({
     ...b,
     points: (b.points || []).map(P),
@@ -555,13 +575,18 @@ function drawPreview() {
     labelPos: b.labelPos ? P(b.labelPos) : undefined,
     fadeRadius: (b.fadeRadius || 360) * s,
   }));
-  paintDomainBorders(ctx, mappedBorders, {
+  // 2026-12-31：预览画布只有 ~665×505，势力名比全图导出再收一档（0.9 → 0.7）——
+  // 否则 17px 的势力名把 300 星预览挤成文字墙；字号与避让盒共用同一份 labelUI。
+  const labelUI = UI * 0.78;
+  paintFactionTerritories(ctx, mappedBorders, {
     exportMode: true,
-    uiScale: UI,
+    uiScale: labelUI,
     isDark: true,
     lod: 0,
     labelAlpha: 1,
   });
+  // 2.5) 星云层（G4，V5 起改在领土填充之后）：与画布 / 导出一致
+  paintGalaxyNebulas(ctx, { x: 0, y: 0, w, h }, { seed: skySeed, frame: mappedFrame, dim: 1 });
 
   // 3) 航道（sparsifyHyperlanes 同源；颜色 / 线型走 hyperlaneColor / hyperlaneStroke）
   const mappedGals = galNodes.map((g) => ({ ...g, ...P(g) }));
@@ -639,7 +664,11 @@ function drawPreview() {
   paintStarIcons(ctx, starEntries, { exportMode: true, uiScale: 0.45 });
 
   const fontPx = 11;
-  const labels = cullStarLabels(collectStarLabels(starEntries, { scale: 0.6 }), ctx, { fontPx, scale: 1 });
+  // 2026-12-31：300 星以上预览只留枢纽/首府级名字（far 档，数量自然收在十余条）；
+  // 星名避让势力名（同一份 factionLabelBox）—— 名字不再互相压。
+  const labelScale = ent.galaxies.length >= 200 ? 0.36 : 0.6;
+  const avoid = factionLabelBoxes(mappedBorders, { exportMode: true, uiScale: labelUI });
+  const labels = cullStarLabels(collectStarLabels(starEntries, { scale: labelScale }), ctx, { fontPx, scale: 1, avoid });
   paintStarLabels(ctx, labels, { scale: 1, fontPx, isDark: true });
 }
 
@@ -791,9 +820,8 @@ onUnmounted(() => {
   letter-spacing: 0.02em;
   color: var(--ui-foreground);
 }
-.gw-presets { display: flex; gap: 6px; }
+.gw-presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .gw-preset {
-  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -918,8 +946,9 @@ select.gw-input { padding: 0 4px; }
   user-select: none;
 }
 .gw-zoom-ctl button {
-  min-width: 24px;
-  height: 24px;
+  /* 可点区 ≥28×28（showroom CatalogBlock 硬口径）—— 原 24×24 低于口径 */
+  min-width: 28px;
+  height: 28px;
   padding: 0 6px;
   border: 0;
   border-radius: var(--radius-sm);

@@ -129,7 +129,7 @@ async function main() {
     const white = painted.find(p => p.t === '已殖民星');
     const gray = painted.find(p => p.t === '未殖民星');
     assert(white && white.fill.includes('255,255,255'), `已殖民应是白字，实测 ${white && white.fill}`);
-    assert(gray && gray.fill.includes('146,158,176'), `未殖民应是灰字，实测 ${gray && gray.fill}`);
+    assert(gray && gray.fill.includes('112,124,142'), `未殖民应是更暗的灰字（2026-12-30 V4），实测 ${gray && gray.fill}`);
     assert(/^11px/.test(gray.font) && /^12px/.test(white.font), `未殖民应小一号：${gray.font} / ${white.font}`);
     return 'ok';
   });
@@ -196,11 +196,13 @@ async function main() {
   check('f1 图标层：首府/殖民地/空间站/星门按数据判型；远景不画、中近景画；画布与导出同源', () => {
     assert(typeof I.starIconKind === 'function' && typeof I.paintStarIcons === 'function', '缺 starIcons 导出');
     assert(I.starIconKind({ tags: ['capital'], developed: true }) === 'capital', 'capital 应优先');
-    assert(I.starIconKind({ hasPlanets: true, tags: ['station'] }) === 'colony', '真有行星的星应出殖民地圆标');
+    assert(I.starIconKind({ tags: ['colony'], hasPlanets: true }) === 'colony', '有 colony 标记的星应出殖民地圆标');
+    assert(I.starIconKind({ hasPlanets: true, tags: ['default'] }) === '',
+      '只有行星（hasPlanets）没有 colony 标记 → 不再出殖民地圆标（2026-12-30 V3 减量）');
     assert(I.starIconKind({ developed: true, tags: ['station'] }) === 'station',
-      '只有 station 标签（无行星）的星应出空间站六边形，不该误画成殖民地圆标');
+      'station 标签的星应出空间站六边形');
     assert(I.starIconKind({ tags: ['gateway'] }) === 'gateway', 'gateway 标签应出星门图标');
-    assert(I.starIconKind({ tags: ['default'] }) === '', '无据点/无行星的星不该凭空出图标');
+    assert(I.starIconKind({ tags: ['default'] }) === '', '无据点 / 无 colony 的星不该凭空出图标');
     assert(typeof I.STAR_ICON_MIN_LOD === 'number' && I.STAR_ICON_MIN_LOD > 0, '缺 STAR_ICON_MIN_LOD');
     // 假 ctx：只数 translate 次数（每个图标一次）
     const makeCtx = () => {
@@ -229,9 +231,9 @@ async function main() {
     return 'capital/colony/station/gateway';
   });
 
-  check('g1 标签密度与避让：中景 0.5 起出枢纽/首府；右侧撞了试左侧', () => {
+  check('g1 标签密度与避让：全图出首府/枢纽名，中景更松，近景全量；右侧撞了试左侧', () => {
     assert(L.labelLodFor(0.55).band === 'major', '中景 0.55 应出枢纽/首府名（对齐群星中景有星名）');
-    assert(L.labelLodFor(0.45).band === 'none', '0.45 以下应无星名');
+    assert(L.labelLodFor(0.45).band === 'far', '0.45 应走全图档 far（2026-12-31 q28 A：全图也要看到星系名）');
     assert(L.labelLodFor(1.2).band === 'all', '近景应全量');
     const labels = L.collectStarLabels([
       { id: 'cap', x: 0, y: 0, name: '首府星', degree: 2, capital: true },
@@ -243,6 +245,16 @@ async function main() {
     assert(labels.some(l => l.id === 'hub'), '中景应保留枢纽名');
     assert(!labels.some(l => l.id === 'dev'), '中景不该把普通已殖民星也放进来（只留枢纽/首府）');
     assert(!labels.some(l => l.id === 'plain'), '中景不该出普通未殖民星名');
+    const farLabels = L.collectStarLabels([
+      { id: 'cap', x: 0, y: 0, name: '首府星', degree: 2, capital: true },
+      { id: 'hub', x: 50, y: 0, name: '枢纽星', degree: 5 },
+      { id: 'plain', x: 100, y: 0, name: '边星', degree: 1 },
+      { id: 'dev', x: 200, y: 0, name: '殖民星', degree: 1, developed: true },
+    ], { scale: 0.27 });
+    assert(farLabels.some(l => l.id === 'cap') && farLabels.some(l => l.id === 'hub'),
+      '全图档应保留首府 + 枢纽名（全图 = 版图 + 势力名 + 星系名 + 航道）');
+    assert(!farLabels.some(l => l.id === 'dev') && !farLabels.some(l => l.id === 'plain'),
+      '全图档不该出普通星名（避让/淡出）');
     // 两个标签贴在同一位置：第二个应换到左侧而不是直接丢
     const ctx = {
       save() {}, restore() {}, font: '',
@@ -254,6 +266,44 @@ async function main() {
     ], ctx, { scale: 1, fontPx: 12 });
     assert(kept.length === 2, `同位置两条标签应一条右一条左都保留，实测 ${kept.length}`);
     assert(kept[0].side === 'right' && kept[1].side === 'left', `第二条应换左侧，实测 ${JSON.stringify(kept.map(k => k.side))}`);
+    return 'ok';
+  });
+
+  check('g2 星名避让势力名：factionLabelBox 与绘制同口径；cullStarLabels 的 avoid 让星名让位', () => {
+    const b = { name: '苍联邦', faction: '苍联邦', labelPos: { x: 100, y: 50 }, fadeRadius: 1000 };
+    const box = D.factionLabelBox(b, { scale: 0.6 });
+    assert(box && box.x1 < 100 && box.x2 > 100 && box.y1 < 50 && box.y2 > 50, 'factionLabelBox 应围住 labelPos');
+    assert(D.factionLabelBox({ name: '', faction: '' }, { scale: 0.6 }) === null, '没名字应返回 null');
+    assert(D.factionLabelBox({ name: '小势力', fadeRadius: 10 }, { scale: 0.5 }) === null,
+      '屏幕半径 <22 不画名 → 应返回 null');
+    const fakeM = { save() {}, restore() {}, font: '', measureText(t) { return { width: t.length * 12 }; } };
+    const labels = [{ id: 's1', text: '星名', x: 100, y: 50 }];
+    const noAvoid = L.cullStarLabels(labels, fakeM, { scale: 1, fontPx: 12 });
+    const withAvoid = L.cullStarLabels(labels, fakeM, { scale: 1, fontPx: 12, avoid: [box] });
+    assert(noAvoid.length === 1, '无 avoid 时星名应保留');
+    assert(withAvoid.length === 0, '星名压在势力名盒上时应被丢弃（不能压势力名）');
+    // 源码闸门：画布 / 导出 / 工坊预览都把 scale 与 avoid 传给 cullStarLabels
+    const gm = fs.readFileSync(path.join(SRC, 'components', 'GalaxyMap.vue'), 'utf8');
+    const app = fs.readFileSync(path.join(SRC, 'App.vue'), 'utf8');
+    const gw = fs.readFileSync(path.join(SRC, 'components', 'GalaxyWorkshop.vue'), 'utf8');
+    assert(/cullStarLabels\(collectStarLabels\(stars, \{ scale \}\), ctx, \{ fontPx, scale, avoid \}\)/.test(gm),
+      'GalaxyMap 没把 scale / avoid 传给 cullStarLabels（中景会互相压）');
+    assert(app.includes('factionLabelBoxes(exportFactions, { exportMode: true, uiScale })') && app.includes('avoid: exportAvoid'),
+      'App.vue 导出没做势力名避让');
+    assert(gw.includes('factionLabelBoxes(mappedBorders, { exportMode: true, uiScale: labelUI })') && gw.includes('scale: 1, avoid'),
+      'GalaxyWorkshop 预览没做势力名避让');
+    assert(gm.includes('factionLabelBoxes(computeFactionTerritories(), { scale })'),
+      'GalaxyMap 没把势力名摆位的包围盒作为 avoid（与绘制同一份摆位）');
+    // 2026-12-31 晚：字号放大后两家名字挤在一起 → 摆位要自动挪开一行（不重叠）
+    const b2 = { name: '湮议会', faction: '湮议会', labelPos: { x: 100, y: 50 }, fadeRadius: 1000, galaxyCount: 5 };
+    const b3 = { name: '苍同盟', faction: '苍同盟', labelPos: { x: 100, y: 50 }, fadeRadius: 1000, galaxyCount: 9 };
+    const plans = D.planFactionLabels([b2, b3], { scale: 0.6 });
+    assert(plans[0] && plans[1], '两家势力名都应保留（挪位而不是丢字）');
+    const overlap = Math.min(plans[0].x2, plans[1].x2) > Math.max(plans[0].x1, plans[1].x1)
+      && Math.min(plans[0].y2, plans[1].y2) > Math.max(plans[0].y1, plans[1].y1);
+    assert(!overlap, '两家势力名同点摆位时应自动挪开：' + JSON.stringify([plans[0], plans[1]].map(p => [p.x1, p.y1, p.x2, p.y2])));
+    const boxes = D.factionLabelBoxes([b2, b3], { scale: 0.6 });
+    assert(boxes.length === 2 && boxes[0].y1 !== plans[0].y1 + 999, 'factionLabelBoxes 应与 planFactionLabels 同口径');
     return 'ok';
   });
 

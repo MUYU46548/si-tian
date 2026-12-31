@@ -29,6 +29,8 @@ fps 46–56），稳态 6.38 / 11.88 / 14.41 / 14.07ms。窗口能 60Hz（空 rA
 用法：
   python scripts/tests/tools/probe_galaxy_frames.py [--tag g4-1000] [--assert]
   python scripts/tests/tools/probe_galaxy_frames.py --headful --tag g4-1000-headful
+  python scripts/tests/tools/probe_galaxy_frames.py --preset C --tag galaxy-300 --assert   # 300 星（预设 C）
+  （--preset 取生成器预设 A/B/C/D；默认 D = 1000 星。2026-12-31 补：验收要 120/300/1000 三档读数）
 端口：尊重 `SITIAN_DEV_PORT` / `SITIAN_CDP_PORT`（默认 5180 / 9222；别的会话占着就换 5190 / 9232）。
 产物：build/galaxy-frames/<tag>.json
 """
@@ -63,14 +65,14 @@ def log(msg):
     print('[%s] %s' % (time.strftime('%H:%M:%S'), msg), flush=True)
 
 
-# 生成 1000 星（预设 D）世界并选中 → 进星域地图（galaxy map）
+# 生成指定预设（默认 D = 1000 星；C = 300 星）世界并选中 → 进星域地图（galaxy map）
 GEN_JS = r"""(async () => {
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   const s = document.querySelector('#app').__vue_app__._instance.setupState.store;
   const w = s.nodes.find(n => n.layer === 'world');
   if (!w) return JSON.stringify({ ok: false, error: 'no-world' });
   const t0 = performance.now();
-  const res = s.generateWorldGalaxy({ worldId: w.id, preset: 'D', mode: 'replace' });
+  const res = s.generateWorldGalaxy({ worldId: w.id, preset: __PRESET__, mode: 'replace' });
   const genMs = Math.round(performance.now() - t0);
   if (!res || res.ok === false) {
     return JSON.stringify({ ok: false, error: (res && (res.message || res.rejected)) || 'generate-failed' });
@@ -177,7 +179,8 @@ MEASURE_JS = r"""(async () => {
     const layers = {};
     ctx.save(); ctx.translate(w / 2 + vt.x, h / 2 + vt.y); ctx.scale(vt.scale, vt.scale);
     layers.starfield = timeFn(() => sm.drawStarfield(ctx, w, h), 5);
-    layers.borders = timeFn(() => sm.drawFactionBorders(ctx, lod), 5);
+    // 2026-12-31 重做：drawFactionBorders 已改名 drawFactionView（势力版图）；旧名留兜底
+    layers.borders = timeFn(() => (sm.drawFactionView || sm.drawFactionBorders)(ctx, lod), 5);
     layers.hyperlanes = timeFn(() => sm.drawHyperlanes(ctx), 5);
     layers.nodes = timeFn(() => sm.drawGalaxyNodes(ctx, lod), 5);
     ctx.restore();
@@ -247,6 +250,8 @@ def verdict(res):
 
 def main():
     tag = arg('tag', 'g4-1000')
+    preset = arg('preset', 'D')
+    gen_js = GEN_JS.replace('__PRESET__', json.dumps(preset))
     out_dir = os.path.join(ROOT, 'build', 'galaxy-frames')
     os.makedirs(out_dir, exist_ok=True)
 
@@ -315,8 +320,9 @@ def main():
           window.addEventListener('unhandledrejection', e => window.__gfErrs.push(String(e.reason && e.reason.message || e.reason)));
           return 'ok'; })()""")
 
-        ok, gen = eval_json(cdp, GEN_JS, required=None, desc='生成千星世界')
-        log('生成 1000 星：%s' % json.dumps(gen, ensure_ascii=False)[:300])
+        ok, gen = eval_json(cdp, gen_js, required=None, desc='生成星图世界')
+        log('生成预设 %s（%s 星）：%s' % (preset, (gen or {}).get('galaxies') if isinstance(gen, dict) else '?',
+                                      json.dumps(gen, ensure_ascii=False)[:300]))
         if not ok or not isinstance(gen, dict) or not gen.get('ok'):
             log('生成失败，无法量帧')
             return 3

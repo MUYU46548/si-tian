@@ -155,7 +155,7 @@ async function main() {
       '四家份额应均衡（旧 Prim 会滚雪球成 49/19/5/3），实测 ' + share.join('/'));
     const dn = GL.layoutDomains(ent.domains, {});
     const gn = GL.layoutGalaxies(ent.galaxies, dn, {});
-    const borders = GL.factionBorders({ domainNodes: dn, galaxyNodes: gn, overrides: {} });
+    const borders = GL.domainBorders({ domainNodes: dn, galaxyNodes: gn, overrides: {} });
     assert(borders.length === 4, '示例星系 4 个星域都应有连续边界，实测 ' + borders.length);
     return ent.domains.length + '/' + ent.galaxies.length + '/' + ent.lanes.length + ' · 份额 ' + share.join('/')
       + ' · 盘半径 ' + Math.round(maxR) + ' · 星域最小间距 ' + Math.round(minPair);
@@ -249,8 +249,8 @@ async function main() {
 
   check('g2 重生成属性级合并接线：手改账本 + 写口打标 + replace 按槽位搬字段', () => {
     const gd = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'store', 'geodata.js'), 'utf8');
-    assert(/const GENERATED_EDIT_FIELDS = \['name', 'coordinate', 'parentId', 'starType', 'planetClass', 'planetColors'\]/.test(gd),
-      'geodata.js 缺 GENERATED_EDIT_FIELDS 手改字段表');
+    assert(/const GENERATED_EDIT_FIELDS = \['name', 'coordinate', 'parentId', 'starType', 'planetClass', 'planetColors', 'faction', 'domainColor'\]/.test(gd),
+      'geodata.js 缺 GENERATED_EDIT_FIELDS 手改字段表（含 faction / domainColor）');
     assert(/function isGeneratedNode\(/.test(gd), '缺 isGeneratedNode');
     assert(/n\.tags\.includes\('generated'\) \|\| n\.tags\.includes\('sample'\)/.test(gd), 'isGeneratedNode 应同时认正式标签与旧 sample 标签');
     // 四个写口都要打标（updateNode / updateNodePosition / applyNodePositionsBatch / reparentNodesBatch）

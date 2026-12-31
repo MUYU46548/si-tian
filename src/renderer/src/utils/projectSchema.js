@@ -66,7 +66,12 @@ import { normalizePlanetClassList } from './planetClasses.js';
 // 2026-12-27（城市画布）：1.0.0 → 1.1.0 —— 新增顶层 `cities`（城市参数/手改 cityDoc/锁定），迁移器补空表。
 // 旧 1.0.0 项目照常打开（migrateProject：1.0.0 → 1.1.0 自动补 cities:{}）；cities 不进快照（与 maps 同口径，
 // 单城整份 1.87MB，快照只存 diff，避免把快照撑爆）。
-export const PROJECT_VERSION = '1.1.0';
+// 2026-12-31（星系地图整段重做）：1.1.0 → 1.2.0 —— 势力归属从星域下沉到星系：
+//   · 只迁移**填过势力名**（star_domain.faction 非空）的星域：其下星系 `faction` = 该名（同名天然合并）；
+//   · 没填的星域下星系保持无主（不写 faction 字段）；
+//   · 旧星域色 `factionColor` 不当势力色（一并从星域实体上移除）；星域只作行政区。
+//   · 磁盘旧文件在保存前不动（内存迁移），保存时主进程先备份旧文件 → 可回退。
+export const PROJECT_VERSION = '1.2.0';
 export const PROJECT_EXT = '.sitian';
 export const SNAPSHOT_KEEP = 50;
 
@@ -130,11 +135,44 @@ export function compareVersion(a, b) {
 
 // 版本迁移表：目标版本 → (project) => project。
 // 1.1.0（2026-12-27）：新增顶层 cities（城市参数/手改 cityDoc/锁定）；旧项目补空表。
+// 1.2.0（2026-12-31）：星系地图整段重做 —— 只把“填过势力名的星域”的势力下沉到其下星系（同名合并），
+//   没填过的星域/星系保持无主；旧星域色不当势力色；星域实体上的 faction / factionColor 清掉。
 const MIGRATIONS = {
   '1.1.0': (p) => ({
     ...p,
     cities: (p && p.cities && typeof p.cities === 'object' && !Array.isArray(p.cities)) ? p.cities : {},
   }),
+  '1.2.0': (p) => {
+    if (!isPlainObject(p) || !isPlainObject(p.entities)) return { ...p, version: '1.2.0' };
+    const src = p.entities;
+    const next = {};
+    const domainFaction = new Map();
+    for (const [id, e] of Object.entries(src)) {
+      if (!isPlainObject(e)) { next[id] = e; continue; }
+      if (e.layer === 'star_domain') {
+        const name = typeof e.faction === 'string' ? e.faction.trim() : '';
+        if (name) domainFaction.set(id, name);
+        if (Object.prototype.hasOwnProperty.call(e, 'faction')
+          || Object.prototype.hasOwnProperty.call(e, 'factionColor')) {
+          const { faction, factionColor, ...rest } = e;
+          next[id] = rest;
+          continue;
+        }
+      }
+      next[id] = e;
+    }
+    if (domainFaction.size) {
+      for (const [id, e] of Object.entries(next)) {
+        if (!isPlainObject(e) || e.layer !== 'galaxy') continue;
+        const inherited = domainFaction.get(e.parentId);
+        if (!inherited) continue;                       // 没填势力名的星域 → 星系保持无主
+        const own = typeof e.faction === 'string' ? e.faction.trim() : '';
+        if (own === inherited) continue;
+        next[id] = { ...e, faction: own || inherited };
+      }
+    }
+    return { ...p, version: '1.2.0', entities: next };
+  },
 };
 
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);

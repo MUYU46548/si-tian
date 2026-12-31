@@ -27,8 +27,8 @@ export const TERRITORY = {
   wobbleAmp: 42,        // 边界波浪幅值（世界单位；实际按 claim 的比例自适应，见 buildFieldInputs）
   wobbleFadeDist: 150,  // d 小于它的地方波浪归零（保证色块包住自己的星）
   claimPad: 1.16,       // claim 半径 = 中心到最远恒星 × 该系数
-  claimGapRatio: 0.62,  // claim 要**超过**与邻居的中点（0.5）才有“两家共享同一条边”的融合感，
-                        // 只到 0.47 时四块领土之间永远隔着一条真空带（第一版实测：像四个圆点）
+  claimGapRatio: 1.0,   // claim 至少到最近邻居的中心（≥0.5 才有“两家共享同一条边”的融合感）；
+                        // 2026-12-30 V1：不再用 discRadius×1.2 把整盘铺满 → 外缘留深空（群星）
   claimMin: 210,        // 没有恒星时的兜底半径（星域半径 350 的 0.6，比 12 边形好看）
   claimMax: 5200,       // 上限放宽（2026-12-26）：claim 现在按**银河盘**给，领土由 discRadius/coreRadius 截断
   chaikinIters: 2,
@@ -36,8 +36,23 @@ export const TERRITORY = {
   resampleN: 14,        // 可编辑手柄点数（软形状点一下转覆盖点时点数）
   discRatio: 0.86,      // 银河盘半径 = 画幅半径 × 该系数（背景银河 / 领土外缘 / 适屏共用）
   coreRatio: 0.13,      // 亮核空洞半径 = 画幅半径 × 该系数（且不超过最近星域中心的 55%）
-  discWobble: 0.060,    // 银河盘外缘的有机起伏（相对 discRadius）
-  coreWobble: 0.080,    // 亮核空洞边缘的起伏（相对 coreRadius）
+  discWobble: 0.100,    // 银河盘外缘的有机起伏（相对 discRadius）——V1 加强：外缘不再像正圆
+  coreWobble: 0.120,    // 亮核空洞边缘的起伏（相对 coreRadius）
+};
+
+/**
+ * 势力版图的场参数（2026-12-31 · 星系地图整段重做）：
+ * 星域是行政级别、势力归属只记在星系上；势力领土沿用同一套所有权场算法，
+ * 输入换成“同一势力的星系”（可跨星域合并）——**无主星系不产生任何场输入**。
+ * 数值都相对银河画幅给（claimMin/claimMax 按 radius 比例），不写死世界单位。
+ */
+export const FACTION_FIELD = {
+  claimPad: 1.12,        // claim = 到最远成员 × 该系数 + claimPadExtra
+  claimPadExtra: 55,
+  claimGapRatio: 0.62,   // 至少覆盖到最近邻势力中心距离的 62%（相邻两家在中垂线相接，外缘可留深空）
+  claimMinFrac: 0.13,    // 没有/很少成员时的兜底边界（相对画幅半径）
+  claimMaxFrac: 0.72,
+  wobbleAmpFrac: 0.12,   // 边界有机起伏幅值（相对画幅半径）
 };
 
 /**
@@ -143,6 +158,13 @@ export function labelAnchor(loop, frame) {
 
 /** 确定性浮点（场里不许有 Math.random，同输入必须同一边界） */
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/** FNV-1a → [0,1)：权重抖动等确定性小扰动（同 id 恒同，跨画布/导出一致） */
+function hash01(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return (h % 100000) / 100000;
+}
 
 /**
  * 有机轮廓扰动：**按角度**的三组低频正弦叠加（相对星域中心）。
@@ -405,17 +427,27 @@ export function buildFieldInputs(domainNodes, galaxyNodes, opts = {}) {
       const dd = Math.hypot(g.x - d.x, g.y - d.y);
       if (dd > maxDist) maxDist = dd;
     }
-    // 2026-12-26（群星 `星域视图1`）：领土不再是一颗颗独立气泡，而是**铺满银河盘、相邻共享边界**的版图。
-    // claim 直接给到银河盘外（真正的截断交给 discRadius + argmin 中垂线），
-    // 这样星少的星域也不会缩成一个圆点，盘面不会被大片真空切开。
+    // 2026-12-30 V1（观感第一轮）：**不再把 claim 给到 discRadius×1.2 铺满整盘**。
+    //   · claim = max(星撑开半径, 最近邻居距离 × claimGapRatio) —— 星域只包住自己的星群，
+    //     相邻星域仍在中垂线处共享同一条边界（claimGapRatio=1.0 保证越过中点）；
+    //   · 外圈 / 星少的地方留深空（群星星域视图1：暗色块 + 大片留白，不是一张饼）；
+    //   · discRadius 仍作为最外层安全截断（边界有机起伏 discWobble 0.10）。
+    let nearest = Infinity;
+    for (const o of list) {
+      if (o.id === d.id) continue;
+      const dd = Math.hypot(o.x - d.x, o.y - d.y);
+      if (dd < nearest) nearest = dd;
+    }
+    const starClaim = (maxDist || TERRITORY.claimMin / TERRITORY.claimPad) * TERRITORY.claimPad + 60;
+    const gapClaim = Number.isFinite(nearest) ? nearest * TERRITORY.claimGapRatio : 0;
     const claim = clamp(
-      Math.max((maxDist || TERRITORY.claimMin / TERRITORY.claimPad) * TERRITORY.claimPad + 60,
-        frame.discRadius * 1.2),
+      Math.max(starClaim, gapClaim),
       TERRITORY.claimMin,
       TERRITORY.claimMax,
     );
-    // 权重：星星多的星域略占优（版图不对称，但同一个星域永远同一个权重；指数压低避免滚雪球）
-    const weight = clamp(1 + 0.03 * Math.sqrt(galaxies.length), 1, 1.22);
+    // 权重：星星多的星域略占优 + 按 id 确定性抖动 ±6%（打破四等分饼图的对称；同 id 恒定）
+    const weight = clamp(1 + 0.03 * Math.sqrt(galaxies.length), 1, 1.22)
+      * (0.94 + 0.12 * hash01(`${d.id}|weight`));
     return {
       id: d.id,
       name: d.name,
@@ -424,10 +456,71 @@ export function buildFieldInputs(domainNodes, galaxyNodes, opts = {}) {
       color: d.factionColor,
       claim,
       // 波浪幅值按画幅给：边界要看出 2~3 个大瓣（群星 `星域视图1` 的帝国边界不是直线中垂线）
-      wobbleAmp: clamp(frame.radius * 0.085, 34, 112),
+      // V1 复测（12-30）：0.10/130 → 0.12/150 —— 4 域外缘周长/等面积圆周长中位 1.131 → ≥1.15
+      wobbleAmp: clamp(frame.radius * 0.12, 40, 150),
       weight,
       saltOffset: (idx * 17.17) + (opts.salt || 0),
       galaxyCount: galaxies.length,
+      galaxyCx: frame.cx,
+      galaxyCy: frame.cy,
+      discRadius: frame.discRadius,
+      coreRadius: frame.coreRadius,
+    };
+  });
+}
+
+/**
+ * 势力 → 场的输入（2026-12-31）：按**星系节点上的 faction 字段**分组（同名合并、可跨星域）。
+ * **空 faction / 空白字符串的星系不参与**（无主不染色）。返回与 buildFieldInputs 同形的输入，
+ * 直接喂给 computeDomainShapes —— 画布、导出、工坊预览共用同一份算法与结果。
+ * @param {Array} galaxyNodes 已经过 layoutGalaxies 的星系（有 x/y/faction）
+ * @param {{frame?:object, domainNodes?:Array, salt?:number, colorOf?:Function}} [opts]
+ */
+export function buildFactionFieldInputs(galaxyNodes, opts = {}) {
+  const groups = new Map();
+  for (const g of galaxyNodes || []) {
+    if (!g) continue;
+    const name = typeof g.faction === 'string' ? g.faction.trim() : '';
+    if (!name) continue;
+    if (!Number.isFinite(g.x) || !Number.isFinite(g.y)) continue;
+    let arr = groups.get(name);
+    if (!arr) { arr = []; groups.set(name, arr); }
+    arr.push(g);
+  }
+  if (!groups.size) return [];
+  const frame = opts.frame || galaxyFrame(opts.domainNodes || [], galaxyNodes);
+  const entries = [];
+  for (const [name, members] of groups) {
+    let cx = 0, cy = 0;
+    for (const m of members) { cx += m.x; cy += m.y; }
+    cx /= members.length; cy /= members.length;
+    let maxDist = 0;
+    for (const m of members) maxDist = Math.max(maxDist, Math.hypot(m.x - cx, m.y - cy));
+    entries.push({ name, members, cx, cy, maxDist });
+  }
+  const claimMin = Math.max(120, frame.radius * FACTION_FIELD.claimMinFrac);
+  const claimMax = Math.max(claimMin, frame.radius * FACTION_FIELD.claimMaxFrac);
+  return entries.map((e, idx) => {
+    let nearest = Infinity;
+    for (let j = 0; j < entries.length; j++) {
+      if (j === idx) continue;
+      const d = Math.hypot(entries[j].cx - e.cx, entries[j].cy - e.cy);
+      if (d < nearest) nearest = d;
+    }
+    const starClaim = e.maxDist * FACTION_FIELD.claimPad + FACTION_FIELD.claimPadExtra;
+    const gapClaim = Number.isFinite(nearest) ? nearest * FACTION_FIELD.claimGapRatio : 0;
+    return {
+      id: e.name,
+      name: e.name,
+      x: e.cx,
+      y: e.cy,
+      color: opts.colorOf ? opts.colorOf(e.name) : '',
+      claim: clamp(Math.max(starClaim, gapClaim), claimMin, claimMax),
+      wobbleAmp: clamp(frame.radius * FACTION_FIELD.wobbleAmpFrac, 40, 150),
+      weight: clamp(1 + 0.025 * Math.sqrt(e.members.length), 1, 1.18)
+        * (0.95 + 0.10 * hash01(`${e.name}|weight`)),
+      saltOffset: idx * 17.17 + (opts.salt || 0),
+      galaxyCount: e.members.length,
       galaxyCx: frame.cx,
       galaxyCy: frame.cy,
       discRadius: frame.discRadius,
@@ -538,6 +631,9 @@ export function computeDomainShapes(fieldInputs, opts = {}) {
       : null;
     out.push({
       domainId: domains[f].id,
+      name: domains[f].name || domains[f].id,
+      color: domains[f].color || '',
+      galaxyCount: domains[f].galaxyCount || 0,
       loops,
       area: loopArea(loops[0]),
       center: { x: domains[f].x, y: domains[f].y },

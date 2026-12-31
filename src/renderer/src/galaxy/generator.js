@@ -19,7 +19,7 @@
 //
 // 种子只走注入的 mulberry32；生成是原子的（调用方一条 undo 收掉）。
 
-import { sampleDomainShape } from '../utils/galaxyLayout.js';
+import { sampleDomainShape, FACTION_PALETTE } from '../utils/galaxyLayout.js';
 import { TRANSLIT_NAMES } from './translitLexicon.js';
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -31,9 +31,12 @@ import { TRANSLIT_NAMES } from './translitLexicon.js';
  *   1 = 2026-12-27 首版（3 形态 disc/spiral/ring · 自建音译音节池）
  *   2 = 2026-12-29 G1（形态 6 种 + OFMP 音译词库，见 translitLexicon.js；`genVersion` 进 genParams）
  *   3 = 2026-12-30 G4（形态 8 基础 / 群星 10 种口径 + 航道密度 edgeDensity；旧参数同 seed 仍同图）
+ *   4 = 2026-12-31 势力版图：新增 `factionCount`（默认 8）—— 生成时把星系按权重分给若干势力
+ *       （可跨星域，独立随机流不消费主 rng → 星位 / 星名 / 星域 / 航道与 v3 同 seed 逐字节不变），
+ *       星域仍是行政区（clusterCount 不改）。
  * 改了几何 / 命名算法就 +1；旧世界回显 genParams 时能看出当年是哪个版本。
  */
-export const GEN_VERSION = 3;
+export const GEN_VERSION = 4;
 
 /** 银河形态（2026-12-29 G1 起 6 种；2026-12-30 G4 加 wheel / spokes → 8 种基础形态；`arms` 只对 spiral 有意义） */
 export const GEN_SHAPES = ['disc', 'spiral', 'ring', 'elliptical', 'barred', 'starburst', 'wheel', 'spokes'];
@@ -119,7 +122,7 @@ export const ROOT_RHO_MAX = 0.45;
  * `edgeDensity`（G4 航道密度）：1 = 按 edgeDegreeCap 原样；0.5×–2.75× 按倍率缩放度上限；'full' = 满载。
  */
 export function presetParams(group = 'A') {
-  const base = { clusterSpread: 150, minDistance: 30, margin: 80, shape: 'spiral', arms: 3, edgeDensity: 1 };
+  const base = { clusterSpread: 150, minDistance: 30, margin: 80, shape: 'spiral', arms: 3, edgeDensity: 1, factionCount: 8 };
   if (group === 'B') return { ...base, seed: 20261024, nodeCount: 30, clusterCount: 1, edgeRule: 'knn', edgeDegreeCap: 3 };
   if (group === 'C') return { ...base, seed: 20261024, nodeCount: 300, clusterCount: 8, edgeRule: 'degree', edgeDegreeCap: 8 };
   if (group === 'D') return { ...base, seed: 20261024, nodeCount: 1000, clusterCount: 12, edgeRule: 'knn', edgeDegreeCap: 6, minDistance: 10, clusterSpread: 80 };
@@ -154,6 +157,8 @@ export function validateParams(p) {
     [Number.isInteger(p.edgeDegreeCap) && p.edgeDegreeCap >= 1 && p.edgeDegreeCap <= 32, 'edgeDegreeCap 必须是 1~32 的整数'],
     [p.edgeDensity == null || p.edgeDensity === 'full' || (typeof p.edgeDensity === 'number' && Number.isFinite(p.edgeDensity) && p.edgeDensity >= 0.5 && p.edgeDensity <= 2.75),
       'edgeDensity 必须是 0.5~2.75 的倍率或 full'],
+    [p.factionCount == null || (Number.isInteger(p.factionCount) && p.factionCount >= 1 && p.factionCount <= p.nodeCount),
+      'factionCount 必须是 1~nodeCount 的整数'],
     [p.margin >= 0 && p.margin * 2 < GEN_WORLD.width && p.margin * 2 < GEN_WORLD.height, 'margin 过大，生成区域为空'],
     [GEN_SHAPES.includes(shape), `shape 必须是 ${GEN_SHAPES.join(' / ')}`],
     [p.namingStyle == null || NAMING_STYLES.includes(p.namingStyle), 'namingStyle 必须是 cn / translit / prefix'],
@@ -601,6 +606,8 @@ const PLANET_ROMAN = ['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ', 'Ⅶ', 'Ⅷ', '�
 //    光谱型与行星全部不变；同 seed + 同参数仍逐字节同图。
 export const NAMING_STYLES = ['cn', 'translit', 'prefix'];
 const DOMAIN_SUFFIX = ['岚', '野', '原', '海', '陆', '洲', '泽', '霄', '垣', '墟'];
+// 2026-12-31：势力名（与星域/恒星名同一套命名风格；势力是星系归属、不是行政级别，后缀用政体词）
+const FACTION_SUFFIX = ['帝国', '联邦', '共和国', '王朝', '同盟', '商会', '公国', '议会', '联盟', '领'];
 // 西式音译 = 中文音译串。2026-12-29 起词源改接 `vendor/ofmp/name-generator` 的拉丁地名
 // （规则音译后的词库 = translitLexicon.js，由 scripts/extract-ofmp-translit.mjs 生成）——
 // 不再是自建的 20×14 音节池（那个池子只有 280 种组合，星一多就撞名补序数）。
@@ -618,6 +625,7 @@ function makeNamer(naming, seed) {
   const rng = new Rng(((seed >>> 0) ^ 0x9e3779b9) >>> 0);
   const usedStar = new Set();
   const usedDomain = new Set();
+  const usedFaction = new Set();
   const ordinal = cnOrdinal;
   const pickTranslit = () => TRANSLIT_NAMES[rng.int(TRANSLIT_NAMES.length)];
   const cnStar = (suffixPool) => `${naming.prefix}${rng.pick(NAME_PREFIX)}${rng.pick(suffixPool)}`;
@@ -647,7 +655,26 @@ function makeNamer(naming, seed) {
     usedDomain.add(name);
     return name;
   }
-  return { makeStar, makeDomain };
+  const freshFaction = () => (naming.style === 'translit'
+    ? `${pickTranslit()}${rng.pick(FACTION_SUFFIX)}`
+    : `${naming.prefix}${rng.pick(NAME_PREFIX)}${rng.pick(FACTION_SUFFIX)}`);
+  /** 势力名（2026-12-31）：与星域名同样去重（撞名补序数），后缀是政体词、不以“星域”结尾 */
+  function makeFaction() {
+    let name = freshFaction();
+    for (let attempt = 0; attempt < 12 && usedFaction.has(name); attempt++) name = freshFaction();
+    if (usedFaction.has(name)) {
+      let n = 1;
+      let candidate = name;
+      while (usedFaction.has(candidate)) {
+        n += 1;
+        candidate = `${name}${ordinal(n)}`;
+      }
+      name = candidate;
+    }
+    usedFaction.add(name);
+    return name;
+  }
+  return { makeStar, makeDomain, makeFaction };
 }
 
 function pickWeighted(rng, pool) {
@@ -678,6 +705,21 @@ function specialStarTypeFor(seed, id) {
   if (x < 0.012) return 'BH';
   if (x < 0.024) return 'NS';
   return '';
+}
+
+// ── 殖民地标记（2026-12-30 V3）：只给一小撮星（~7%）──
+// 旧口径 starIcons 把“有行星”一律当殖民地 → 千星图 880/1000 颗星挂绿点（94% 的星都有图标）。
+// 现在按 seed + 节点 id 哈希派生（不消费 rng 流 → 几何/星名/行星逐字节不变），
+// 只标在 default 星上（首府 / 站 / 星门各自已有图标），~7% 的星是殖民地。
+export const COLONY_CHANCE = 0.065;
+function colonyMarkFor(seed, id) {
+  const s = `${seed}|${id}|colony`;
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return (h / 4294967296) < COLONY_CHANCE;
 }
 
 /** 区域配色：金角旋转取色（原型 regionColor 同公式） */
@@ -795,11 +837,12 @@ function attemptGenerate(p) {
     const id = pt.id;
     let type;
     if (capitalIds.has(id)) type = 'capital';
-    else if (articulation.has(id) && (degree.get(id) ?? 0) >= 3) type = 'station';
+    else if (articulation.has(id) && (degree.get(id) ?? 0) >= 5) type = 'station';
     else {
       const r = rng.next();
-      type = r < 0.12 ? 'station' : r < 0.16 ? 'gateway' : 'default';
+      type = r < 0.02 ? 'station' : r < 0.035 ? 'gateway' : 'default';
     }
+    const colony = type === 'default' && colonyMarkFor(p.seed, id);
     const name = namer.makeStar(type);
     const cluster = grown.factionOf.get(id);
     return {
@@ -808,6 +851,7 @@ function attemptGenerate(p) {
       y: rawNodes[i].y,
       name,
       type,
+      colony,
       cluster: cluster === undefined ? null : cluster,
       rho: pt.rho,
     };
@@ -820,6 +864,32 @@ function attemptGenerate(p) {
       nodeIds: nodes.filter((n) => n.cluster === c).map((n) => n.id),
       color: regionColor(c),
     });
+  }
+  // ── 势力（2026-12-31 星系地图整段重做）：与星域（行政区）**分开生成** ──────────
+  // 独立随机流（不消费主 rng / nameRng 之外任何既有序列）→ 同 seed 同参的星位 / 航道 /
+  // 星名 / 星域名与 v3 逐字节一致；势力可跨星域（按加权 Voronoi 分给若干势力）。
+  const fRng = new Rng(((p.seed >>> 0) ^ 0x51ed270b) >>> 0);
+  const fWeights = factionWeights(p.factionCount, fRng);
+  const fGrown = growRegions(pts, p.factionCount, fWeights, fRng, INTERIOR_RHO, ROOT_RHO_MAX);
+  const fCounts = new Array(p.factionCount).fill(0);
+  for (const v of fGrown.factionOf.values()) if (v >= 0 && v < p.factionCount) fCounts[v] += 1;
+  for (let f = 0; f < p.factionCount; f++) {
+    if (!fCounts[f]) throw new Error(`势力 ${f} 在腹地内没有成员（腹地过小或势力数过多）`);
+  }
+  const factions = [];
+  for (let f = 0; f < p.factionCount; f++) {
+    factions.push({
+      id: `f${f + 1}`,
+      name: namer.makeFaction(),
+      color: FACTION_PALETTE[f % FACTION_PALETTE.length],
+    });
+  }
+  for (const n of nodes) {
+    const fi = fGrown.factionOf.get(n.id);
+    n.faction = fi === undefined || fi === null ? null : factions[fi].name;
+  }
+  for (const fa of factions) {
+    fa.nodeIds = nodes.filter((n) => n.faction === fa.name).map((n) => n.id);
   }
   // ── 星系内部：主恒星（光谱型）+ 行星（轨道分带）────────────────────────────
   const starBodies = [];
@@ -844,7 +914,7 @@ function attemptGenerate(p) {
     }
   }
   return {
-    nodes, edges: lanes.pairs, regions,
+    nodes, edges: lanes.pairs, regions, factions,
     params: { ...p, namingStyle: naming.style, namePrefix: naming.prefix, genVersion: GEN_VERSION },
     starBodies, planetBodies,
   };
@@ -856,6 +926,8 @@ function attemptGenerate(p) {
  */
 export function generateGalaxy(pIn) {
   const p = { ...presetParams('A'), ...(pIn || {}) };
+  // 旧调用方只改 nodeCount 不带 factionCount 时：默认势力数收敛到 nodeCount 以内（不因合并预设默认 8 报错）
+  if ((!pIn || pIn.factionCount == null) && p.factionCount > p.nodeCount) p.factionCount = Math.max(1, p.nodeCount);
   validateParams(p);
   const reasons = [];
   for (let offset = 0; offset < 3; offset++) {
@@ -930,7 +1002,6 @@ export function toSiTianEntities(gen, opts = {}) {
       parentId: worldId,
       coordinate: { x: Math.round(cx * 100) / 100, y: Math.round(cy * 100) / 100 },
       userMoved: true,
-      factionColor: r.color,
       tags: [GENERATED_TAG],
       generatedBy: GENERATED_BY,
       sourcePath: '',
@@ -960,18 +1031,21 @@ export function toSiTianEntities(gen, opts = {}) {
   const galaxies = gen.nodes.map((n, i) => {
     const p = posOf(n);
     const cluster = n.cluster === null ? nearestRegion(p.x, p.y) : n.cluster;
-    return {
+    const g = {
       id: `${prefix}_g${i + 1}`,
       name: n.name,
       layer: 'galaxy',
       parentId: clusterToDomain.get(cluster) ?? worldId,
       coordinate: { x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 },
       userMoved: true,
-      tags: [GENERATED_TAG, n.type],
+      tags: n.colony ? [GENERATED_TAG, n.type, 'colony'] : [GENERATED_TAG, n.type],
       generatedBy: GENERATED_BY,
       sourcePath: '',
       draft: true,
     };
+    // 2026-12-31：势力归属记在星系节点上（可空 = 无主不染色）；空 faction 不落字段
+    if (n.faction) g.faction = n.faction;
+    return g;
   });
   const galaxyIdOf = new Map(gen.nodes.map((n, i) => [n.id, galaxies[i].id]));
   const galaxyIndex = new Map(gen.nodes.map((n, i) => [n.id, i]));
@@ -1019,16 +1093,21 @@ export function toSiTianEntities(gen, opts = {}) {
       type: ca !== null && ca === cb ? 'local' : 'cross_domain',
     };
   });
+  const factionPalette = {};
+  for (const fa of factionsOf(gen)) factionPalette[fa.name] = fa.color;
   return {
     domains,
     galaxies,
     stars,
     planets,
     lanes,
+    factions: factionsOf(gen).map((fa) => ({ id: fa.id, name: fa.name, color: fa.color, galaxyCount: (fa.nodeIds || []).length })),
+    factionPalette,
     summary: {
       seed: gen.params.seed,
       shape: gen.params.shape,
       domains: domains.length,
+      factions: factionsOf(gen).length,
       stars: galaxies.length,
       starBodies: stars.length,
       planets: planets.length,
@@ -1037,6 +1116,11 @@ export function toSiTianEntities(gen, opts = {}) {
       metrics: gen.metrics,
     },
   };
+}
+
+/** 生成结果里的势力表（老结果对象没有 factions 字段时回退为空表） */
+function factionsOf(gen) {
+  return Array.isArray(gen && gen.factions) ? gen.factions : [];
 }
 
 /**

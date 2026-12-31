@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """用例 10：单恒星系 3D 主视图（2026-12-26 · 问卷 sitian-域内2D-SystemView-20261226-v2 · S1 选 A）
 
-链路：GalaxyMap 点击恒星亮点 → system_detail（挂 SystemDetail3DView = 单系 3D 主视图）
+链路：GalaxyMap 点击恒星亮点 → 小卡片 →“进入恒星系”→ system_detail（挂 SystemDetail3DView = 单系 3D 主视图）
       → 邻系面板（点行跳邻系）→ 行星下钻 → 行星地图返回 → 回星域地图
 原 2D 单系的“邻系箭头画在画布上”随 SystemDetailView 一起退场 → 这里守 3D 主视图壳里的邻系面板。
 """
@@ -42,7 +42,8 @@ def run(cdp):
     if view_level(cdp) != 'domain':
         return False, f'未进入 domain ({view_level(cdp)}, world={world_id})'
 
-    # 2. GalaxyMap 点击"曜川星系"恒星亮点 → 直接下钻单系 3D 主视图
+    # 2. GalaxyMap 点击"曜川星系"恒星亮点 → 小卡片 → 点“进入恒星系”→ 下钻单系 3D 主视图
+    #    （2026-12-31 起单击出卡片、双击或卡片按钮才进——产品交互口径，用例跟着产品走）
     star = cdp.eval("""(() => {
       const st = document.querySelector('.galaxy-map-container').__vueParentComponent.setupState;
       const g = st.galaxyNodes.find(n => n.id === __alias('曜川星系'));
@@ -61,10 +62,22 @@ def run(cdp):
     r = click_canvas_at(cdp, '.galaxy-map-container', sx, sy)
     if r != 'ok':
         return False, f'点击恒星亮点失败 ({r})'
+    time.sleep(0.5)
+    lv_single = view_level(cdp)
+    if lv_single != 'domain':
+        return False, f'单击恒星不该直接跳层（旧交互），实际停在 {lv_single}'
+    enter = cdp.eval("""(() => {
+      const b = document.querySelector('[data-testid="galaxy-card-enter"]');
+      if (!b) return 'no-card-enter';
+      b.click();
+      return 'ok';
+    })()""")
+    if enter != 'ok':
+        return False, f'单击恒星后卡片缺“进入恒星系”按钮 ({enter})'
     time.sleep(0.8)
     lv = view_level(cdp)
     if lv != 'system_detail':
-        return False, f'点恒星未进入 system_detail ({lv})'
+        return False, f'点“进入恒星系”未进入 system_detail ({lv})'
 
     state = cdp.eval("""(() => {
       const s = document.querySelector('#app').__vue_app__._instance.setupState.store;
@@ -154,9 +167,12 @@ def run(cdp):
     })()""")
     if nav != 'planet':
         return False, f'行星下钻失败 ({nav})'
-    time.sleep(0.5)
+    # 行星地图是异步组件（defineAsyncComponent）：等它的统一面包屑返回按钮真的挂上再点
+    wait_for(cdp, "!!document.querySelector('.planet-map-container .back-btn')", timeout=10, desc='行星地图返回按钮')
+    time.sleep(0.2)
     cdp.eval("document.querySelector('.planet-map-container .back-btn').click()")
-    time.sleep(0.5)
+    wait_for(cdp, "document.querySelector('#app').__vue_app__._instance.setupState.store.viewLevel === 'system_detail'",
+             timeout=5, desc='返回恒星系视图')
     back_lv = view_level(cdp)
     back_sys = cdp.eval("document.querySelector('#app').__vue_app__._instance.setupState.store.currentSystem.id")
     if not (back_lv == 'system_detail' and back_sys == A('曜川星系')):

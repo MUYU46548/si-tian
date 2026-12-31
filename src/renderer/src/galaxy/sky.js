@@ -74,8 +74,13 @@ export const DISC_FLATTEN = 0.72;
 /** 盘内归一化半径（0.5 = 资产半边长；旋臂/盘面都画到这个半径内） */
 const DISC_R = 0.43;
 
-/** 纯函数：种子 → 背景构图（星场 / 旋臂 / 亮核 / 尘带 / 星云）。同 seed 恒定。 */
-export function galaxySkySpec(seed = DEFAULT_SKY_SEED) {
+/**
+ * 纯函数：种子 → 背景构图（星场 / 旋臂 / 亮核 / 尘带 / 星云）。同 seed 恒定。
+ * 2026-12-30 V5：opts.shape / opts.arms —— 背景盘随生成器形态变（默认 spiral 与旧版同构）。
+ */
+export function galaxySkySpec(seed = DEFAULT_SKY_SEED, opts = {}) {
+  const shape = String((opts && opts.shape) || 'spiral');
+  const wantArms = Number.isInteger(opts && opts.arms) && opts.arms > 0 ? opts.arms : 0;
   const r = rng((seed ^ 0x9e3779b9) >>> 0);
   const range = (a, b) => a + r() * (b - a);
   const int = (n) => Math.floor(r() * n);
@@ -125,21 +130,17 @@ export function galaxySkySpec(seed = DEFAULT_SKY_SEED) {
   // ── 亮核（资产正中 = 画幅中心）+ 压扁的核球光晕 ──
   const core = {
     x: 0.5, y: 0.5,
-    radius: 0.055,                                    // 亮核半径（占资产边长）
-    rx: 0.17, ry: 0.122,                              // 核球椭圆光晕（rx > ry；别太大，中景对着盘心时不能糊一屏米色）
+    // 2026-12-30 V5：亮核收小、核球光晕收扁（原来 0.17×0.122 在 1.6× 读成一颗米色行星）
+    radius: 0.048,                                    // 亮核半径（占资产边长）
+    rx: 0.115, ry: 0.082,                             // 核球椭圆光晕（rx > ry）
     halo: '#748dd0', tint: '#ffe8b8',
   };
 
-  // ── 对数螺线旋臂（2~3 条）：blobs = 柔光底；stars = 细星；dust = 内侧暗尘带 ──
-  const armCount = 2 + int(2);
-  const armPhase0 = range(0, Math.PI * 2);
+  // ── 旋臂 / 环带 / 辐条（V5：随形态变；默认 spiral 的 rng 消费顺序与旧版完全一致）──
   const arms = [];
-  for (let a = 0; a < armCount; a++) {
-    const phase = armPhase0 + (a * Math.PI * 2) / armCount + range(-0.12, 0.12);
-    const twist = range(2.7, 3.15);
+  const pushSpiralArm = (phase, twist, startR = 0.045, starN = 680) => {
     const thetaAt = (t) => phase + twist * Math.log(1 + 5.2 * t);
-    const radiusAt = (t) => 0.045 + (DISC_R - 0.045) * Math.pow(t, 0.9);
-
+    const radiusAt = (t) => startR + (DISC_R - startR) * Math.pow(t, 0.9);
     const blobs = [];
     const n = 34;
     for (let i = 0; i < n; i++) {
@@ -150,12 +151,12 @@ export function galaxySkySpec(seed = DEFAULT_SKY_SEED) {
         x: 0.5 + Math.cos(ang) * rr,
         y: 0.5 + Math.sin(ang) * rr * DISC_FLATTEN,
         r: 0.016 + 0.036 * t + range(-0.004, 0.004),
-        alpha: range(0.045, 0.085) * (1 - 0.30 * t),
+        // V5 复测：0.045~0.085 → 0.07~0.13 —— 领土填充盖掉四成后旋臂仍要读得出
+        alpha: range(0.07, 0.13) * (1 - 0.30 * t),
       });
     }
-
     const stars = [];
-    const m = 680;
+    const m = starN;
     for (let i = 0; i < m; i++) {
       const t = (i + r()) / m;
       const rr = radiusAt(t) + gauss(r) * (0.010 + 0.017 * t);
@@ -170,7 +171,6 @@ export function galaxySkySpec(seed = DEFAULT_SKY_SEED) {
         flare: bright > 0.982,
       });
     }
-
     const dust = [];
     const dn = 26;
     for (let i = 0; i < dn; i++) {
@@ -184,9 +184,83 @@ export function galaxySkySpec(seed = DEFAULT_SKY_SEED) {
         alpha: range(0.20, 0.36),
       });
     }
-
     arms.push({ phase, blobs, stars, dust });
+  };
+  // 一条“带”：place(t) 给 0..1 的归一化坐标（0.5 = 盘心），沿带撒柔团 + 细星
+  const pushBand = (place, starN, blobN) => {
+    const blobs = [];
+    for (let i = 0; i < blobN; i++) {
+      const t = (i + 0.5) / blobN;
+      const p = place(t);
+      blobs.push({
+        x: p.x + range(-0.008, 0.008),
+        y: p.y + range(-0.008, 0.008),
+        r: 0.014 + 0.022 * r() + range(-0.004, 0.004),
+        alpha: range(0.10, 0.17),
+      });
+    }
+    const stars = [];
+    for (let i = 0; i < starN; i++) {
+      const t = (i + r()) / starN;
+      const p = place(t);
+      const bright = r();
+      stars.push({
+        x: p.x + gauss(r) * 0.016,
+        y: p.y + gauss(r) * 0.016,
+        r: 0.40 + Math.pow(r(), 2.2) * 1.05 + (bright > 0.975 ? 0.85 : 0),
+        alpha: range(0.62, 1.0),
+        tint: ARM_TINTS[int(ARM_TINTS.length)],
+        flare: bright > 0.982,
+      });
+    }
+    arms.push({ phase: 0, blobs, stars, dust: [] });
+  };
+  const ringPlace = (t, rad) => {
+    const a = t * Math.PI * 2;
+    const rr = rad + 0.035 * Math.sin(a * 3 + 0.7);
+    return { x: 0.5 + Math.cos(a) * rr, y: 0.5 + Math.sin(a) * rr * DISC_FLATTEN };
+  };
+  const spokePlace = (k, n, r0, r1) => (t) => {
+    const a = (k / n) * Math.PI * 2 + 0.35;
+    const rr = r0 + (r1 - r0) * t;
+    return { x: 0.5 + Math.cos(a) * rr, y: 0.5 + Math.sin(a) * rr * DISC_FLATTEN };
+  };
+  if (shape === 'spiral') {
+    const armCount = wantArms || (2 + int(2));
+    const armPhase0 = range(0, Math.PI * 2);
+    for (let a = 0; a < armCount; a++) {
+      const phase = armPhase0 + (a * Math.PI * 2) / armCount + range(-0.12, 0.12);
+      const twist = range(2.7, 3.15);
+      pushSpiralArm(phase, twist);
+    }
+  } else if (shape === 'barred') {
+    const armPhase0 = range(0, Math.PI * 2);
+    pushBand((t) => ({
+      x: 0.5 + (t - 0.5) * 0.56,
+      y: 0.5 + (r() - 0.5) * 0.045,
+    }), 300, 18);
+    for (let a = 0; a < 2; a++) {
+      const phase = (a ? Math.PI : 0) + armPhase0 * 0.05;
+      const twist = range(2.3, 2.6);
+      pushSpiralArm(phase, twist, 0.10, 420);
+    }
+  } else if (shape === 'ring') {
+    pushBand((t) => ringPlace(t, 0.30), 700, 44);
+  } else if (shape === 'wheel') {
+    pushBand((t) => ringPlace(t, 0.31), 620, 40);
+    for (let k = 0; k < 4; k++) pushBand(spokePlace(k, 4, 0.12, 0.30), 130, 8);
+  } else if (shape === 'spokes') {
+    for (let k = 0; k < 5; k++) pushBand(spokePlace(k, 5, 0.05, 0.40), 240, 10);
+  } else if (shape === 'starburst') {
+    for (let k = 0; k < 5; k++) {
+      pushBand((t) => {
+        const a = (k / 5) * Math.PI * 2 + 0.2;
+        const rr = 0.04 + Math.pow(t, 1.05) * 0.38;
+        return { x: 0.5 + Math.cos(a) * rr, y: 0.5 + Math.sin(a) * rr * DISC_FLATTEN };
+      }, 250, 12);
+    }
   }
+  // elliptical / disc / 其它未知形态：无旋臂（椭圆在下面 discStars 压扁 y），纯盘 + 核球
 
   // ── 盘内均匀细星（旋臂之间不空）+ 核球密星 ──
   const discStars = [];
@@ -197,13 +271,18 @@ export function galaxySkySpec(seed = DEFAULT_SKY_SEED) {
       x: 0.5 + Math.cos(ang) * rr,
       y: 0.5 + Math.sin(ang) * rr * DISC_FLATTEN,
       r: 0.30 + Math.pow(r(), 2.0) * 0.74,
-      alpha: range(0.16, 0.52),
+      alpha: range(0.12, 0.40),
       tint: STAR_TINTS[int(STAR_TINTS.length)],
     });
   }
+  if (shape === 'elliptical') {
+    // 椭圆星系：盘内细星压扁成椭圆（无旋臂）
+    for (const s of discStars) s.y = 0.5 + (s.y - 0.5) * 0.58;
+  }
   const bulgeStars = [];
-  for (let i = 0; i < 300; i++) {
-    const rr = Math.pow(r(), 1.8) * 0.115;
+  // V5：核球改密星核（460 颗 / 半径 0.105），亮核收小后靠星点密度撑住“核”
+  for (let i = 0; i < 460; i++) {
+    const rr = Math.pow(r(), 1.8) * 0.105;
     const ang = r() * Math.PI * 2;
     bulgeStars.push({
       x: 0.5 + Math.cos(ang) * rr,
@@ -234,17 +313,20 @@ function drawTinyStar(ctx, x, y, rr, tint, alpha) {
 }
 
 /**
- * 画一张背景资产（离屏 canvas，不透明方形）。**只在种子/尺寸变化时调用一次**。
+ * 画一张背景资产（离屏 canvas，不透明方形）。**只在种子/尺寸/形态变化时调用一次**。
  * 四角收进 `SKY_BASE_COLOR`（纯黑深空），铺到视口上时方形边界不可见。
  * @param {number} px 资产边长（像素）
  * @param {number} seed
+ * @param {{shape?:string, arms?:number}} [opts] 2026-12-30 V5：形态决定背景盘长什么样
  */
-export function paintSkyAsset(px = 1024, seed = DEFAULT_SKY_SEED) {
-  const key = `${px}:${seed}`;
+export function paintSkyAsset(px = 1024, seed = DEFAULT_SKY_SEED, opts = {}) {
+  const shape = String((opts && opts.shape) || 'spiral');
+  const arms = Number.isInteger(opts && opts.arms) && opts.arms > 0 ? opts.arms : 0;
+  const key = `${px}:${seed}:${shape}:${arms}`;
   const hit = _cache.get(key);
   if (hit) return hit;
 
-  const spec = galaxySkySpec(seed);
+  const spec = galaxySkySpec(seed, { shape, arms });
   const c = document.createElement('canvas');
   c.width = px;
   c.height = px;
@@ -417,7 +499,7 @@ export function paintSkyAsset(px = 1024, seed = DEFAULT_SKY_SEED) {
  * 把深空 + 银河铺到视口（画布与导出**都调它**，同源）。
  * @param {CanvasRenderingContext2D} ctx
  * @param {{x:number,y:number,w:number,h:number}} rect 视口世界矩形（先铺纯深空底色）
- * @param {{seed?:number, frame?:{cx:number,cy:number,radius:number}, px?:number, maxPx?:number}} [opts]
+ * @param {{seed?:number, frame?:{cx:number,cy:number,radius:number}, px?:number, maxPx?:number, shape?:string, arms?:number, dim?:number}} [opts]
  */
 export function paintGalaxySky(ctx, rect, opts = {}) {
   ctx.save();
@@ -443,7 +525,7 @@ export function paintGalaxySky(ctx, rect, opts = {}) {
     px = need > 1500 ? 2048 : need > 1050 ? 1536 : need > 700 ? 1024 : need > 420 ? 768 : 512;
     if (opts.maxPx) px = Math.min(px, opts.maxPx);
   }
-  const asset = paintSkyAsset(px, opts.seed || DEFAULT_SKY_SEED);
+  const asset = paintSkyAsset(px, opts.seed || DEFAULT_SKY_SEED, { shape: opts.shape, arms: opts.arms });
   ctx.imageSmoothingEnabled = true;
   // 近景压暗底图（`dim` 0.3~1）：放大后背景密星会变成一屏抢眼的斑点，群星近景的深空近乎纯黑
   const dim = Number.isFinite(opts.dim) ? Math.max(0.2, Math.min(1, opts.dim)) : 1;
@@ -452,11 +534,11 @@ export function paintGalaxySky(ctx, rect, opts = {}) {
   ctx.globalAlpha = 1;
   // 压暗底图时单独补一层亮核（近景深空变暗，但盘心亮核仍应是暖白亮斑，而不是一坨暗黄）
   if (f && dim < 1 && Number.isFinite(f.cx)) {
-    const rCore = f.radius * 0.115;
+    const rCore = f.radius * 0.078;
     const glow = 1 - dim * 0.55;
     const cg2 = ctx.createRadialGradient(f.cx, f.cy, 0, f.cx, f.cy, rCore);
-    cg2.addColorStop(0, `rgba(255,249,232,${(0.72 * glow).toFixed(3)})`);
-    cg2.addColorStop(0.42, `rgba(255,228,176,${(0.26 * glow).toFixed(3)})`);
+    cg2.addColorStop(0, `rgba(255,249,232,${(0.64 * glow).toFixed(3)})`);
+    cg2.addColorStop(0.42, `rgba(255,228,176,${(0.22 * glow).toFixed(3)})`);
     cg2.addColorStop(1, 'rgba(255,210,140,0)');
     ctx.fillStyle = cg2;
     ctx.beginPath();
@@ -493,7 +575,8 @@ export function galaxyNebulaClouds(seed = DEFAULT_SKY_SEED) {
       ny: 0.5 + Math.sin(ang) * dist * 0.5,
       radius: range(0.10, 0.17),              // 占 frame 半径
       tint: CLOUD_TINTS[Math.floor(r() * CLOUD_TINTS.length)],
-      alpha: range(0.07, 0.13),
+      // V5：0.07~0.13 → 0.12~0.20（挪到领土填充之上后要压得住势力色底，但仍要透得出边界）
+      alpha: range(0.12, 0.20),
       blobs,
     });
   }

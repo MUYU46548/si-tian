@@ -86,25 +86,21 @@ def source_gates():
     # ② 势力改色：必须落库 + 重排 + 重绘，且取色单源
     if 'function setFactionColor(' in gm:
         fails.append('🔴 旧的 setFactionColor 还在（它只写组件局部 ref，不落库不重绘）')
+    # 2026-12-31 星系地图重做：势力色改为世界节点 factionPalette（按势力名一处定义），
+    # 星系色在共享布局里由 resolveFactionColor(galaxy.faction, opts.factionPalette) 解析（无主 → 空串不染色）。
     for needle, why in (
-        ('function resolveDomainColor(', '星域取色的单一解析口'),
-        ('function commitFactionColor(', '落库口'),
-        ('store.updateNode(domain.id, { factionColor: color })', '改色必须落库到节点（否则切走视图就没了）'),
+        ('function resolveDomainColor(', '星域取色解析口（星域列表/星域视图）'),
+        ('function factionColorOf(', '势力取色单一解析口（图例/画布/鹰眼）'),
+        ('function commitFactionColor(', '势力改色落库口'),
+        ('store.setFactionColor(props.world.id, f.name, color)', '改色必须落库到世界节点 factionPalette'),
         ('applyStableLayout();', '改色后必须重排（渲染读的是布局期快照）'),
         ('renderer.requestRender();', '改色后必须重绘'),
     ):
         if needle not in gm:
             fails.append(f'🔴 GalaxyMap 缺 {why}（找不到 `{needle}`）')
-    if gm.count('color: resolveDomainColor(domain),') < 3:
-        # ⚠️ 第十二修后这几句实现搬进了 `utils/galaxyLayout.js`（画布与导出共用同一份）——
-        #    **判据跟着实现搬家**（本仓纪律：判据不许留在旧位置变成恒绿/恒红的僵尸）。
-        gl = _code_only(_read('src/renderer/src/utils/galaxyLayout.js'))
-        if 'factionColor: resolveDomainColor(domain, opts.overrides)' not in gl:
-            fails.append('🔴 共享布局的 factionColor 没有走 resolveDomainColor（图例/画布/导出会分裂）')
-    if 'factionColor: resolveDomainColor(domain),' not in gm:
-        gl = _code_only(_read('src/renderer/src/utils/galaxyLayout.js'))
-        if 'factionColor: resolveDomainColor(domain, opts.overrides)' not in gl:
-            fails.append('🔴 布局里的 factionColor 没有走 resolveDomainColor')
+    gl = _code_only(_read('src/renderer/src/utils/galaxyLayout.js'))
+    if 'resolveFactionColor(galaxy.faction, opts.factionPalette)' not in gl:
+        fails.append('🔴 共享布局的星系 factionColor 没有走 resolveFactionColor(galaxy.faction, opts.factionPalette)')
 
     # ③ 星域可命中
     seg = gm.split('function hitTest(', 1)
@@ -178,13 +174,19 @@ def source_gates():
     if '星域位置目前由布局决定、不可拖动' in gm:
         fails.append('🔴 上一轮的“星域不可拖动”回执文案还在（现在能拖了）')
 
-    # ⑦ faction 写入路径（此前**一个写口都没有** → 图例永远同一个默认色）
-    if 'function commitFaction(' not in gm:
-        fails.append('🔴 缺 commitFaction —— `faction` 字段没有写入路径（图例/画布恒为默认色 #6b5b95）')
-    if 'store.updateNode(domain.id, { faction:' not in gm:
-        fails.append('🔴 势力名没有走 updateNode 落库（改完切视图就丢，也进不了项目文件）')
-    if 'legend-faction-input' not in gm:
-        fails.append('🔴 图例里没有势力名输入框（用户没有写入入口 = 能力等于不存在）')
+    # ⑦ 势力写入路径（2026-12-31 重做：归属只记在星系上 → 势力笔刷 / 单星系下拉 / 图例名单维护）
+    for needle, why in (
+        ('function commitFactionRename(', '势力改名写口'),
+        ('store.addFaction(', '新增势力写口'),
+        ('store.renameFaction(', '势力改名走 store'),
+        ('store.removeFaction(', '移除势力走 store'),
+        ('store.setGalaxyFactionBatch(', '星系势力归属写口（势力笔刷/下拉共用）'),
+        ('legend-faction-input', '图例里的势力名单输入框'),
+        ('data-testid="galaxy-faction-brush-toggle"', '编辑态势力笔刷入口'),
+        ('data-testid="galaxy-reassign-faction"', '选中星系的势力归属下拉'),
+    ):
+        if needle not in gm:
+            fails.append(f'🔴 GalaxyMap 缺 {why}（找不到 `{needle}`）')
 
     # ⑧ 势力边界：组件不许再直写 store ref；store 侧写口必须有闸门 + 进契约
     if 'store.domainBorderOverrides[domainId] =' in gm:
@@ -321,16 +323,27 @@ def run(cdp):
     r2 = _probe(cdp, """
   const fails = [];
   const store = document.querySelector('#app').__vue_app__._instance.setupState.store;
-  const domains = (st.props && st.props.domains) || st.domainNodes || [];
-  const domain = domains[0];
-  if (!domain) return { fails: ['取不到星域（props.domains / domainNodes 都是空）'], keys: Object.keys(st).slice(0, 60) };
   if (!(await enterEdit())) return { fails: ['进不了编辑模式（色板只在编辑态图例里）'] };
-  const node = store.nodes.find(n => n.id === domain.id);
-  const before = node ? node.factionColor : undefined;
-  const pickers = document.querySelectorAll('.legend-color-picker');
-  if (!pickers.length) return { fails: ['图例里没有色板'], note: 'no-picker' };
-  const picker = pickers[0];
-
+  // 2026-12-31 重做：势力色存世界节点 factionPalette（按势力名），改色 = store.setFactionColor
+  const world = (st.props && st.props.world) || store.currentWorld;
+  if (!world) return { fails: ['没有当前世界'] };
+  const galaxies = (st.props && st.props.galaxies) || [];
+  if (!galaxies.length) return { fails: ['当前世界没有星系'], note: 'no-galaxy' };
+  const FNAME = '用例势力改色';
+  if (!(world.factionPalette && world.factionPalette[FNAME])) {
+    const ar = store.addFaction(world.id, FNAME, '#3366cc');
+    if (!ar || !ar.ok) return { fails: ['addFaction 失败：' + JSON.stringify(ar)] };
+  }
+  const gsel = galaxies.find(g => g.faction !== FNAME);
+  if (gsel) store.setGalaxyFactionBatch([gsel.id], FNAME);
+  await tick();
+  const f = (st.factionEntries || []).find(x => x.name === FNAME);
+  if (!f) return { fails: ['factionEntries 里没有新势力'] };
+  const node = store.nodes.find(n => n.id === world.id);
+  const before = node && node.factionPalette ? node.factionPalette[FNAME] : undefined;
+  const picker = document.querySelector('.legend-item[data-faction="' + FNAME + '"] .legend-color-picker');
+  if (!picker) return { fails: ['图例里没有该势力的色板'], note: 'no-picker' };
+  const c = document.querySelector('.galaxy-map-container canvas');
   const g2 = c.getContext('2d');
   const W = c.width, H = c.height;
   const snap = () => Array.from(g2.getImageData(0, 0, W, H).data);
@@ -340,37 +353,30 @@ def run(cdp):
   picker.value = NEW;
   picker.dispatchEvent(new Event('input', { bubbles: true }));
   await raf2();
-  const midColor = st.resolveDomainColor(st.domainNodes.find(d => d.id === domain.id));
-  // 快照必须**在 input 之后、change 之前**读：change 那条路自己会重排，
-  // 放在后面读就永远绿（反向验证实测踩到过 —— 判据要打在"预览路径"上）
-  const layoutAfterInput = (st.domainNodes.find(d => d.id === domain.id) || {}).factionColor;
-  // ① **根因判据：预览路径必须自己重排**。渲染恒星用的 `galaxy.factionColor` 来自布局期副本
-  //    （`applyStableLayout` 展开出来的），只改覆盖表或只 `requestRender()` 都会"画布重绘了、
-  //    颜色还是旧的"。⚠️ 反向验证实测：把预览里的 `requestRender()` 去掉，像素判据仍然绿
-  //    （另有路径会重绘）→ 所以必须有这一条，否则"改色不重绘"的根因没人守。
+  const midColor = st.factionColorOf(FNAME);
+  const layoutAfterInput = ((st.galaxyNodes || []).find(x => x.faction === FNAME) || {}).factionColor;
   if (layoutAfterInput !== NEW) fails.push(`预览后布局快照没跟上（恒星用的就是这份副本）：${layoutAfterInput}`);
-  // ① **预览路径必须自己重绘**（只拖色板、还没 `change`）：这一条正是"改色不重绘"的根因所在，
-  //    单独判 —— 否则"落库那条路顺带重绘"会把这条判据掩盖成永远绿（实测：去掉预览重绘时
-  //    合并判据仍然是绿的 = 没有判别力）。
   const m = snap();
   const diffPreview = diffOf(a, m);
   picker.dispatchEvent(new Event('change', { bubbles: true }));
   await raf2();
   const b = snap();
   const diff = diffOf(a, b);
-
-  const nodeAfter = store.nodes.find(n => n.id === domain.id);
-  if (midColor !== NEW) fails.push(`预览色没生效：resolveDomainColor=${midColor}（期望 ${NEW}）`);
+  const nodeAfter = store.nodes.find(n => n.id === world.id);
+  const saved = nodeAfter && nodeAfter.factionPalette ? nodeAfter.factionPalette[FNAME] : undefined;
+  if (midColor !== NEW) fails.push(`预览色没生效：factionColorOf=${midColor}（期望 ${NEW}）`);
   if (diffPreview === 0) fails.push('只拖色板（input）时画布**一个像素都没变** —— 预览不重绘');
   if (diff === 0) fails.push('改色后画布**一个像素都没变** —— 只改了图例（§bug 改色不重绘）');
-  if (!nodeAfter || nodeAfter.factionColor !== NEW) fails.push(`颜色没落库：node.factionColor=${nodeAfter && nodeAfter.factionColor}`);
-
-  // 一次 undo 复原（落库走的是一条 update-node）
+  if (saved !== NEW) fails.push(`颜色没落库：factionPalette=${saved}`);
   store.undo();
   await raf2();
-  const nodeUndone = store.nodes.find(n => n.id === domain.id);
-  const backOk = (nodeUndone ? nodeUndone.factionColor : undefined) === before;
-  if (!backOk) fails.push(`一次 undo 没把颜色还原：${nodeUndone && nodeUndone.factionColor}（期望 ${before}）`);
+  const nodeUndone = store.nodes.find(n => n.id === world.id);
+  const back = nodeUndone && nodeUndone.factionPalette ? nodeUndone.factionPalette[FNAME] : undefined;
+  if (back !== before) fails.push(`一次 undo 没把颜色还原：${back}（期望 ${before}）`);
+  // 收尾：撤销测试加的归属与势力，保持世界干净
+  if (gsel) store.undo();
+  store.undo();
+  await raf2();
   await exitEdit();
   return { fails, diff, diffPreview, beforeColor: before === undefined ? '(空)' : before, midColor };
 """, 'f2 改色')
@@ -387,7 +393,7 @@ def run(cdp):
   if (!(await enterEdit())) return { fails: ['进不了编辑模式'] };
 
   // 星域边界多边形的重心一定在多边形内（凸包/覆盖点），且远离恒星（恒星的 hit 半径 16）
-  const borders = st.computeFactionBorders();
+  const borders = st.computeDomainBorders();
   const border = borders.find(b => b.points && b.points.length >= 3);
   if (!border) return { fails: ['没有星域边界'], note: 'no-border' };
   const wx = border.center.x, wy = border.center.y;
@@ -651,39 +657,52 @@ def run(cdp):
     r6 = _probe(cdp, """
   const fails = [];
   const store = document.querySelector('#app').__vue_app__._instance.setupState.store;
-  const domainsProp = (st.props && st.props.domains) || [];
   if (!(await enterEdit())) return { fails: ['进不了编辑模式（势力输入框在编辑态图例里）'] };
-  const inputs = document.querySelectorAll('.legend-faction-input');
-  if (inputs.length < 2 || domainsProp.length < 2) return { fails: ['图例里没有势力输入框或星域不足'], note: 'no-input' };
-  const domain = domainsProp[1];
-  const before = domain.faction;
-  if (before) { return { fails: [`前提不成立：${domain.id} 已经有 faction=${before}`], note: 'has-faction' }; }
-  const c2 = c.getContext('2d');
-  const snap = () => Array.from(c2.getImageData(0, 0, c.width, c.height).data);
+  const world = (st.props && st.props.world) || store.currentWorld;
+  const galaxies = (st.props && st.props.galaxies) || [];
+  if (!world || !galaxies.length) return { fails: ['没有世界/星系'], note: 'no-world' };
+  const addInput = document.querySelector('.legend-add-input');
+  const addBtn = document.querySelector('.legend-add-btn');
+  if (!addInput || !addBtn) return { fails: ['图例里没有新增势力输入框/按钮'], note: 'no-add' };
+  const NAME = '用例势力甲';
+  if (world.factionPalette && world.factionPalette[NAME]) { store.removeFaction(world.id, NAME); await tick(); }
+  const gsel = galaxies[0];
+  const col0 = st.factionColorOf(NAME);
+  const c2 = document.querySelector('.galaxy-map-container canvas').getContext('2d');
+  const snap = () => Array.from(c2.getImageData(0, 0, c2.canvas.width, c2.canvas.height).data);
   const diffOf = (a, b) => { let d = 0; for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i+1] !== b[i+1] || a[i+2] !== b[i+2]) d++; return d; };
-  const colorOf = (id) => st.resolveDomainColor(st.domainNodes.find(x => x.id === id));
-  const col0 = colorOf(domain.id);
   const a = snap();
-  const inp = inputs[1];
-  inp.value = '用例势力甲';
-  inp.dispatchEvent(new Event('change', { bubbles: true }));
-  await raf2();
-  const nodeAfter = store.nodes.find(n => n.id === domain.id);
-  const col1 = colorOf(domain.id);
-  const diff = diffOf(a, snap());
-  if (!nodeAfter) return { fails: ['拿不到星域节点'] };
-  if (nodeAfter.faction !== '用例势力甲') fails.push(`势力名没落库：node.faction=${nodeAfter.faction}`);
-  if (col0 === col1) fails.push(`写了势力名但配色没变（都是 ${col1}）—— getFactionColor 没接上`);
-  if (col1 === '#6b5b95') fails.push('配色仍是"无势力"的默认色 #6b5b95');
-  if (!diff) fails.push('画布一个像素都没变');
-  store.undo();
+  addInput.value = NAME;
+  addInput.dispatchEvent(new Event('input', { bubbles: true }));
   await tick();
-  const nodeUndo = store.nodes.find(n => n.id === domain.id);
-  if ((nodeUndo.faction || undefined) !== (before || undefined)) {
-    fails.push(`一次 undo 没复原 faction（${nodeUndo.faction} vs ${before}）`);
+  addBtn.click();
+  await tick();
+  const palAfterAdd = store.nodes.find(n => n.id === world.id).factionPalette || {};
+  if (!palAfterAdd[NAME]) fails.push('新增势力没落库（factionPalette 里没有）');
+  store.setGalaxyFactionBatch([gsel.id], NAME);
+  await raf2();
+  const gAfter = store.nodes.find(n => n.id === gsel.id);
+  if (gAfter.faction !== NAME) fails.push('星系 faction 没落库：' + gAfter.faction);
+  const col1 = st.factionColorOf(NAME);
+  if (!col1) fails.push('新势力没有解析出颜色');
+  const diff = diffOf(a, snap());
+  if (!diff) fails.push('画布一个像素都没变');
+  const rin = document.querySelector('.legend-item[data-faction="' + NAME + '"] .legend-faction-input');
+  if (!rin) fails.push('找不到势力改名输入框');
+  else {
+    rin.value = NAME + '改';
+    rin.dispatchEvent(new Event('change', { bubbles: true }));
+    await tick();
+    const pal = store.nodes.find(n => n.id === world.id).factionPalette || {};
+    if (!pal[NAME + '改'] || pal[NAME]) fails.push('改名没落库');
+    const g2 = store.nodes.find(n => n.id === gsel.id);
+    if (g2.faction !== NAME + '改') fails.push('改名后星系归属没跟上：' + g2.faction);
+    store.undo(); await tick();
   }
+  store.undo(); await tick();
+  store.undo(); await tick();
   await exitEdit();
-  return { fails, col0, col1, diff, faction: nodeAfter.faction };
+  return { fails, col0, col1, diff, faction: gAfter.faction };
 """, 'f6 势力写入')
     if r6.get('fails'):
         fails += [f'[f6 势力写入] {x}' for x in r6['fails']]
@@ -696,7 +715,7 @@ def run(cdp):
   const fails = [];
   const store = document.querySelector('#app').__vue_app__._instance.setupState.store;
   const G = await import('/src/store/writeGate.js');
-  const border = st.computeFactionBorders().find(b => b.points && b.points.length >= 3);
+  const border = st.computeDomainBorders().find(b => b.points && b.points.length >= 3);
   if (!border) return { fails: ['没有星域边界'], note: 'no-border' };
   const id = border.domainId;
   const pts0 = border.points.map(p => ({ x: p.x, y: p.y }));

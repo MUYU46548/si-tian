@@ -5,8 +5,7 @@
     <div v-show="!workshopPageOpen" class="galaxy-main">
       <div class="map-header">
         <div class="header-left">
-          <Button variant="ghost" size="xs" class="back-btn" @click="$emit('back')" title="返回世界选择"><Icon name="chevron-left" :size="14" /> 返回</Button>
-          <h2 class="galaxy-title">{{ world?.name }}<span class="title-dot">·</span><span class="title-sub">星图</span></h2>
+          <AppBreadcrumb />
         </div>
         <div class="header-actions">
           <Button
@@ -43,6 +42,17 @@
               @click="filterPanelOpen = !filterPanelOpen"
             ><Icon name="filter" :size="14" /> 筛选</Button>
             <div v-if="filterPanelOpen" class="filter-panel-galaxy" @pointerdown.stop>
+              <div class="filter-section">
+                <div class="filter-section-title">显示</div>
+                <label class="filter-chip" :class="{ active: showLanes }">
+                  <input type="checkbox" data-testid="galaxy-toggle-lanes" v-model="showLanes" />
+                  <span>航道</span>
+                </label>
+                <label class="filter-chip" :class="{ active: showStarNames }">
+                  <input type="checkbox" data-testid="galaxy-toggle-star-names" v-model="showStarNames" />
+                  <span>星系名</span>
+                </label>
+              </div>
               <div class="filter-section">
                 <div class="filter-section-title">按层级显示</div>
                 <label v-for="layer in availableFilterLayers" :key="layer" class="filter-chip" :class="{ active: layerFilter.includes(layer) }">
@@ -120,9 +130,9 @@
               size="xs"
               data-testid="galaxy-brush-toggle"
               :class="{ active: brushOn }"
-              title="归属笔刷：选一个星域，按住拖划过恒星系即归到它（松手 = 一条撤销）"
+              title="星域笔刷：选一个星域，按住拖划过恒星系即归到它（松手 = 一条撤销）"
               @click="toggleBrush"
-            ><Icon name="brush" :size="13" /> 归属笔刷</Button>
+            ><Icon name="brush" :size="13" /> 星域笔刷</Button>
             <select
               v-if="brushOn"
               v-model="brushTargetId"
@@ -132,6 +142,24 @@
             >
               <option value="">涂到…</option>
               <option v-for="d in domains" :key="d.id" :value="d.id">{{ d.name }}</option>
+            </select>
+            <Button
+              variant="ghost"
+              size="xs"
+              data-testid="galaxy-faction-brush-toggle"
+              :class="{ active: factionBrushOn }"
+              title="势力笔刷：选一个势力（或无主），按住拖划过恒星系即改归属（松手 = 一条撤销）"
+              @click="toggleFactionBrush"
+            ><Icon name="flag" :size="13" /> 势力笔刷</Button>
+            <select
+              v-if="factionBrushOn"
+              v-model="factionBrushTarget"
+              class="toolbar-select"
+              data-testid="galaxy-faction-brush-target"
+              title="涂到哪个势力（无主 = 清除归属）"
+            >
+              <option value="__unowned__">无主（清除）</option>
+              <option v-for="f in factionEntries" :key="f.name" :value="f.name">{{ f.name }}</option>
             </select>
           </div>
 
@@ -170,6 +198,20 @@
             </select>
           </div>
 
+          <div class="toolbar-group" v-if="selectedGalaxyForEdit" title="选中恒星的势力归属（只记在星系上，可空）">
+            <span class="toolbar-label">势力</span>
+            <select
+              :value="selectedGalaxyForEdit.faction || '__unowned__'"
+              class="toolbar-select"
+              data-testid="galaxy-reassign-faction"
+              :disabled="store.isReadOnly"
+              @change="reassignSelectedFaction($event.target.value)"
+            >
+              <option value="__unowned__">无主</option>
+              <option v-for="f in factionEntries" :key="f.name" :value="f.name">{{ f.name }}</option>
+            </select>
+          </div>
+
           <div class="toolbar-group" v-if="selectedGalaxyNodes.length >= 2" data-testid="galaxy-batch-ops" title="批量操作（Shift 拖动框选）">
             <span class="toolbar-label">已选 {{ selectedGalaxyNodes.length }} 颗</span>
             <Button variant="ghost" size="xs" data-testid="batch-rotate-90" @click="rotateSelection(90)">旋转 90°</Button>
@@ -180,6 +222,11 @@
             <select data-testid="galaxy-batch-reassign" class="toolbar-select" :disabled="store.isReadOnly" @change="reassignSelection($event)">
               <option value="">批量归属…</option>
               <option v-for="d in domains" :key="d.id" :value="d.id">{{ d.name }}</option>
+            </select>
+            <select data-testid="galaxy-batch-faction" class="toolbar-select" :disabled="store.isReadOnly" @change="reassignBatchFaction($event)">
+              <option value="">批量设势力…</option>
+              <option value="__unowned__">无主（清除）</option>
+              <option v-for="f in factionEntries" :key="f.name" :value="f.name">{{ f.name }}</option>
             </select>
           </div>
 
@@ -210,10 +257,10 @@
             <input
               type="color"
               class="domain-color"
-              :value="toHex6(resolveDomainColor(d)) || '#6b5b95'"
-              title="改星域颜色（一条撤销）"
-              @input="previewFactionColor(d, $event.target.value)"
-              @change="commitFactionColor(d, $event.target.value)"
+              :value="toHex6(resolveDomainColor(d)) || '#8fb8e8'"
+              title="改星域视图的边界线颜色（默认中性冰蓝 #8fb8e8；一条撤销）"
+              @input="previewDomainColor(d, $event.target.value)"
+              @change="commitDomainColor(d, $event.target.value)"
             />
             <input
               class="domain-name-input"
@@ -236,6 +283,11 @@
         </div>
       </div>
 
+      <div v-if="editMode" class="edit-hint-bar" data-testid="galaxy-edit-hint">
+        编辑态：点一颗恒星改它的 <b>星域 / 势力</b>；或用 <b>星域笔刷 / 势力笔刷</b> 按住拖批量涂（松手一条撤销）；
+        图例里点色块改色、点名字直接改、还能新增或移除势力。改完点右上角“完成编辑”。
+      </div>
+
       <div class="canvas-wrapper">
         <canvas ref="canvas"></canvas>
         <transition name="skeleton-fade"><canvas-skeleton v-if="!skeletonReady" /></transition>
@@ -248,43 +300,92 @@
         <zoom-controls :renderer="renderer" :on-fit-all="fitAllGalaxy" />
         <context-menu :state="ctxMenu.state" @close="closeCtxMenu" />
 
-        <!-- 势力图例（浮在画布左下角）：色板改的是**星域自己的颜色**（落库到节点 factionColor），
-             所以键必须是 domain.id —— 老实现用 `domain.faction` 当键 → 所有星域共用一个键“undefined”：
-             改一个色 = 改全部（见 §bug2）。势力名 = `faction` 字段的唯一写入入口（§faction 写入路径）。 -->
-        <div v-if="domains.length" class="faction-legend" data-testid="galaxy-legend">
+        <!-- 视图框（2026-12-31 · EU4 式）：右下小地图上方，只放“势力／星域”视图切换。
+             其他开关各归各位：图例就地开关、航道/星系名进顶栏“筛选”的显示区、
+             回到全图用缩放条已有的“适配全部”—— 不再把所有东西塞进一个“更多”面板。 -->
+        <div class="view-frame" data-testid="galaxy-view-frame" @pointerdown.stop>
+          <div class="view-frame-title">视图</div>
+          <div class="view-frame-modes" role="group" aria-label="视图模式">
+            <Button variant="ghost" size="xs" class="view-frame-btn" :class="{ active: viewMode === 'faction' }" data-testid="view-frame-faction" @click="setViewMode('faction')">势力</Button>
+            <Button variant="ghost" size="xs" class="view-frame-btn" :class="{ active: viewMode === 'domain' }" data-testid="view-frame-domain" @click="setViewMode('domain')">星域</Button>
+          </div>
+        </div>
+
+        <!-- 单击星系的小卡片（2026-12-31）：不直接跳层；双击星系或点“进入恒星系”才进 -->
+        <div v-if="galaxyCardInfo" class="galaxy-card" data-testid="galaxy-card" :style="galaxyCardStyle" @pointerdown.stop @click.stop>
+          <div class="galaxy-card-head">
+            <span class="galaxy-card-dot" :style="{ background: galaxyCardInfo.color || '#8fa3bf' }"></span>
+            <b class="galaxy-card-name">{{ galaxyCardInfo.name }}</b>
+          </div>
+          <div class="galaxy-card-rows">
+            <div class="galaxy-card-row"><span>势力</span><b :style="{ color: galaxyCardInfo.color || undefined }">{{ galaxyCardInfo.faction || '无主' }}</b></div>
+            <div class="galaxy-card-row"><span>星域</span><b>{{ galaxyCardInfo.domainName || '—' }}</b></div>
+          </div>
+          <div class="galaxy-card-actions">
+            <Button variant="default" size="xs" data-testid="galaxy-card-enter" @click="enterFromCard">进入恒星系</Button>
+            <Button variant="ghost" size="xs" data-testid="galaxy-card-close" @click="closeGalaxyCard">关闭</Button>
+          </div>
+        </div>
+
+        <!-- 势力图例（浮在画布左下角；2026-12-31 重做）：列的是**势力**（星系归属聚合），颜色来自世界
+             factionPalette（一处定义、全图同色）；星域视图不显示图例（星域是行政级别，不是势力）。
+             图例开关就地放在图例旁边（收起后只留一枚“图例 ▸”小标，不再塞进“更多”面板）。 -->
+        <div v-if="viewMode === 'faction'" class="legend-dock" data-testid="galaxy-legend-dock">
+          <Button variant="ghost" size="xs" class="legend-toggle" data-testid="galaxy-legend-toggle" :aria-expanded="showLegend"
+                  :title="showLegend ? '收起势力图例' : '展开势力图例'" @click="showLegend = !showLegend">
+            <Icon name="layers" :size="12" /> 图例 {{ showLegend ? '▾' : '▸' }}
+          </Button>
+          <div v-if="showLegend && (factionEntries.length || editMode)" class="faction-legend" data-testid="galaxy-legend">
           <span
-            v-for="domain in domains"
-            :key="domain.id"
+            v-for="f in factionEntries"
+            :key="f.name"
             class="legend-item"
-            :style="{ '--faction-color': resolveDomainColor(domain) }"
+            :data-faction="f.name"
+            :style="{ '--faction-color': f.color }"
           >
             <span v-if="!editMode" class="legend-dot"></span>
             <template v-if="editMode">
               <input
                 type="color"
                 class="legend-color-picker"
-                :value="toHex6(resolveDomainColor(domain)) || '#6b5b95'"
-                @input="previewFactionColor(domain, $event.target.value)"
-                @change="commitFactionColor(domain, $event.target.value)"
+                :value="toHex6(f.color) || '#4da3ff'"
+                @input="previewFactionColor(f, $event.target.value)"
+                @change="commitFactionColor(f, $event.target.value)"
                 @click.stop
-                title="点击修改星域颜色"
+                title="点击修改势力颜色"
               />
-              <span class="legend-name">{{ domain.name }}</span>
               <input
                 type="text"
                 class="legend-faction-input"
-                :value="domain.faction || ''"
-                placeholder="势力名"
-                title="所属势力（决定默认配色；留空 = 未归属）"
-                @change="commitFaction(domain, $event.target.value)"
+                :value="f.name"
+                :disabled="store.isReadOnly"
+                title="改势力名（回车或失焦生效）"
+                @change="commitFactionRename(f, $event)"
                 @click.stop
               />
+              <span class="legend-count" title="该势力的星系数量">{{ f.count }}</span>
+              <Button variant="ghost" size="xs" class="legend-remove" :disabled="store.isReadOnly" title="移除势力（名下星系改回无主，可撤销）" @click.stop="commitRemoveFaction(f)">移除</Button>
             </template>
             <template v-else>
-              <span class="legend-name">{{ domain.name }}</span>
-              <span v-if="domain.faction" class="legend-faction-text">{{ domain.faction }}</span>
+              <span class="legend-name">{{ f.name }}</span>
+              <span class="legend-count">{{ f.count }}</span>
             </template>
           </span>
+          <span v-if="unownedCount > 0" class="legend-unowned" data-testid="galaxy-legend-unowned" title="没有势力归属的星系：不染色">无主 {{ unownedCount }}</span>
+          <span v-if="editMode" class="legend-add">
+            <input
+              type="text"
+              class="legend-faction-input legend-add-input"
+              v-model="newFactionName"
+              placeholder="新势力名"
+              :disabled="store.isReadOnly"
+              @click.stop
+              @keydown.enter="commitAddFaction"
+            />
+            <Button variant="ghost" size="xs" class="legend-add-btn" :disabled="store.isReadOnly || !newFactionName.trim()" @click.stop="commitAddFaction">＋势力</Button>
+          </span>
+          <span v-if="editMode" class="legend-edit-note">点色块改色 · 点名字直接改 · 移除 = 星系回无主</span>
+          </div>
         </div>
 
         <!-- 空世界空态：有文案 + 两条入口（去星图工坊 / 手动开始） -->
@@ -332,14 +433,15 @@ import { targetMatches } from '../utils/eventTarget';
 // 布局 / 凸包 / 配色 / 航道色：与“导出 PNG(全图)”**共用同一份实现**
 // （§bug 导出与画布不同源：这些原先在 App.vue 里各有一份，两边结果不一致且不报错）
 import {
-  getFactionColor, resolveDomainColor as resolveDomainColorShared,
-  layoutDomains, layoutGalaxies, factionBorders, hyperlaneColor, hyperlaneStroke, sparsifyHyperlanes,
+  getFactionColor, resolveFactionColor, DOMAIN_LINE_COLOR, resolveDomainLineColor,
+  layoutDomains, layoutGalaxies, domainBorders, factionBorders as factionTerritories,
+  hyperlaneColor, hyperlaneStroke, sparsifyHyperlanes,
   lanesVisibleAt, LANE_FAR_LOD, galaxyFrame,
 } from '../utils/galaxyLayout';
 // 星系绘制美术（**吸收自 SP-1025 原型**，2026-11-01）：背景资产 / 恒星色温与归属环 / LOD 标签。
 // 🔴 这几件同时被“导出 PNG(全图)”（App.vue）调用 —— 同一份实现，不许各画一套。
 import { paintGalaxySky, paintGalaxyNebulas, skySeedFor } from '../galaxy/sky';
-import { paintDomainBorders, domainLabelBox, DOMAIN_LABEL_MAX_LOD } from '../galaxy/domainPaint';
+import { paintDomainBorders, paintFactionTerritories, domainLabelBox, factionLabelBoxes, DOMAIN_LABEL_MAX_LOD, FACTION_LABEL_MAX_LOD } from '../galaxy/domainPaint';
 import { distanceToLoop } from '../galaxy/territory';
 import { paintStar, starTypeBySystemMap, starTintForStar } from '../galaxy/starArt';
 import { paintStarIcons } from '../galaxy/starIcons';
@@ -356,6 +458,7 @@ import EagleEye from './EagleEye.vue';
 import ZoomControls from './ZoomControls.vue';
 import ContextMenu from './ContextMenu.vue';
 import GalaxyWorkshop from './GalaxyWorkshop.vue';
+import AppBreadcrumb from './AppBreadcrumb.vue';
 
 const props = defineProps({
   world: { type: Object, default: null },
@@ -518,6 +621,17 @@ let draggingDomainId = null;
 
 // ===== 航道编辑状态 =====
 const editMode = ref(false);
+// ===== 视图框（2026-12-31 · EU4 式）：只切换 势力／星域；其他显示开关各归各位 =====
+const viewMode = ref('faction');           // 'faction' 势力视图（默认） | 'domain' 星域视图（只边界线 + 名字，不填色）
+const showLegend = ref(true);
+const showLanes = ref(true);
+const showStarNames = ref(true);
+function setViewMode(mode) {
+  if (mode !== 'faction' && mode !== 'domain') return;
+  viewMode.value = mode;
+  renderer.requestRender();
+  setStatus(mode === 'domain' ? '星域视图：只看星域边界线 + 名字（不填色）' : '势力视图：按星系归属聚合的势力版图', 'info');
+}
 // 浏览态的拖拽语义：'pan'（默认，防误触）/ 'move'（拖恒星改坐标）。
 // 与 SystemView / SystemDetailView 同一套语义（那两处早就有，只有这里漏了 ——
 // 而提示文案却一直写着"拖拽恒星编辑坐标"，属"文案承诺了不存在的能力"）。
@@ -544,11 +658,55 @@ function toggleBrush() {
   brushOn.value = !brushOn.value;
   isBrushing = false;
   brushIds = new Set();
+  if (brushOn.value) { factionBrushOn.value = false; isFactionBrushing = false; factionBrushIds = new Set(); }
   if (brushOn.value && !brushTargetId.value && props.domains.length) brushTargetId.value = props.domains[0].id;
   setStatus(brushOn.value
-    ? '归属笔刷：先在“涂到…”选目标星域，再按住拖 —— 划过的恒星系归到它（松手一条 undo）'
-    : '已退出归属笔刷', 'info');
+    ? '星域笔刷：先在“涂到…”选目标星域，再按住拖 —— 划过的恒星系归到它（松手一条 undo）'
+    : '已退出星域笔刷', 'info');
   renderer.requestRender();
+}
+
+// ===== 2026-12-31 · 势力笔刷（编辑态）：按住拖划过恒星系 → 松手一条 undo 改星系 faction =====
+const factionBrushOn = ref(false);
+const factionBrushTarget = ref('__unowned__');
+let isFactionBrushing = false;
+let factionBrushIds = new Set();
+function factionBrushAddAt(wx, wy) {
+  const scale = renderer.viewTransform.scale || 1;
+  const r = BRUSH_RADIUS_PX / scale;
+  let added = false;
+  for (const g of galaxyNodes.value) {
+    if (factionBrushIds.has(g.id)) continue;
+    if (Math.hypot(g.x - wx, g.y - wy) <= r) { factionBrushIds.add(g.id); added = true; }
+  }
+  return added;
+}
+function toggleFactionBrush() {
+  factionBrushOn.value = !factionBrushOn.value;
+  isFactionBrushing = false;
+  factionBrushIds = new Set();
+  if (factionBrushOn.value) {
+    brushOn.value = false; isBrushing = false; brushIds = new Set();
+    const names = factionEntries.value.map(f => f.name);
+    if (!names.includes(factionBrushTarget.value)) factionBrushTarget.value = names.length ? names[0] : '__unowned__';
+  }
+  setStatus(factionBrushOn.value
+    ? '势力笔刷：先在“涂到…”选势力（或无主），再按住拖 —— 划过的恒星系改势力归属（松手一条 undo）'
+    : '已退出势力笔刷', 'info');
+  renderer.requestRender();
+}
+function applyFactionBrush(ids, targetRaw) {
+  const name = targetRaw === '__unowned__' ? '' : String(targetRaw || '');
+  const res = store.setGalaxyFactionBatch(ids, name);
+  if (res && res.ok) {
+    applyStableLayout();
+    renderer.requestRender();
+    emit('dirty', true);
+    setStatus(name ? `势力笔刷：${res.moved} 颗恒星归“${name}” —— Ctrl+Z 可撤回` : `势力笔刷：${res.moved} 颗恒星改回无主 —— Ctrl+Z 可撤回`, 'info');
+  } else if (res) {
+    setStatus(res.reason || '势力笔刷没有改动任何恒星', 'warn');
+  }
+  return res;
 }
 let dragSourceNode = null;
 let dragMousePos = { x: 0, y: 0 };
@@ -679,71 +837,105 @@ let animationTime = 0;
 // ⚠️ `FACTION_COLORS` / `getFactionColor` 现在只有一份实现（`utils/galaxyLayout.js`），
 //    import 在上面 —— 本组件与“导出 PNG(全图)”共用它（原先两处各有一份同形表）。
 
-/**
- * **星域当前颜色的唯一解析口**（图例 / 布局 / 边界 / 鹰眼 / 导出五处共用）。
- * 优先级：① 本组件内的即时预览覆盖（按 **domain.id** 存，见 §bug2 的“undefined 共用键”）
- *        ② 节点自己持久化的 `factionColor`（用户改过色 → 落库 → 重开还在）
- *        ③ 按势力名推的默认色（`FACTION_COLORS` 表 → 名字哈希 hsl）
- *
- * ⚠️ `factionColorOverrides` 是**运行期预览**，不是真相：真相在节点上（`store.updateNode`）。
- *    它存在的唯一理由是 `input` 事件连续触发时别把 undo 栈刷爆（落库在 `change` 时做一次）。
- */
+// ===== 势力配色 / 名单（2026-12-31 重做）=====
+// 势力归属只记在星系节点 `faction`（可空 = 无主，不染色）；颜色一处定义：世界节点 `factionPalette`。
+// factionColorOverrides 只是拖动色板时的运行期预览（按势力名存），真相在 store.setFactionColor。
+const factionPalette = computed(() => {
+  const w = props.world || (store.nodes || []).find(n => n.id === (props.world && props.world.id));
+  const pal = w && w.factionPalette;
+  return pal && typeof pal === 'object' && !Array.isArray(pal) ? pal : {};
+});
+const effectivePalette = computed(() => ({ ...factionPalette.value, ...factionColorOverrides.value }));
+function factionColorOf(name) {
+  const nm = typeof name === 'string' ? name.trim() : '';
+  if (!nm) return '';
+  const ov = factionColorOverrides.value[nm];
+  if (ov) return ov;
+  return resolveFactionColor(nm, factionPalette.value);
+}
+const factionEntries = computed(() => {
+  const pal = factionPalette.value;
+  const names = [];
+  const seen = new Set();
+  for (const n of Object.keys(pal)) { if (n && !seen.has(n)) { seen.add(n); names.push(n); } }
+  const counts = new Map();
+  // 2026-12-31：只数当前世界的星系（`galaxyNodes` 是 layoutGalaxies 按当前世界星域过滤后的结果）——
+  // `props.galaxies` 是 store 全世界的星系（多世界项目里会把别世界的势力/无主也塞进图例，已复现）。
+  for (const g of galaxyNodes.value || []) {
+    const f = typeof g.faction === 'string' ? g.faction.trim() : '';
+    if (!f) continue;
+    counts.set(f, (counts.get(f) || 0) + 1);
+    if (!seen.has(f)) { seen.add(f); names.push(f); }
+  }
+  return names.map(name => ({ name, color: factionColorOf(name), count: counts.get(name) || 0 }));
+});
+const unownedCount = computed(() => (galaxyNodes.value || []).filter(g => !(typeof g.faction === 'string' && g.faction.trim())).length);
+
+// 星域边界线颜色（星域视图用）：默认中性冰蓝 #8fb8e8；允许在编辑态按星域自定义（存 domainColor）。
+// domainColorOverrides 只是拖动取色器时的运行期预览（按星域 id 存），真相在 store.setDomainColor。
+const domainColorOverrides = ref({});
+/** 星域当前线色（星域列表色块 / 星域视图细线 / 鹰眼共用；与势力配色彻底分家） */
 function resolveDomainColor(domain) {
-  return resolveDomainColorShared(domain, factionColorOverrides.value);
+  if (!domain) return DOMAIN_LINE_COLOR;
+  const ov = domainColorOverrides.value[domain.id];
+  return ov || resolveDomainLineColor(domain);
+}
+function previewDomainColor(domain, color) {
+  if (!domain) return;
+  domainColorOverrides.value = { ...domainColorOverrides.value, [domain.id]: color };
+  renderer.requestRender();
+}
+function commitDomainColor(domain, color) {
+  if (!domain) return;
+  const r = store.setDomainColor(domain.id, color);
+  if (!r || !r.ok) { setStatus((r && r.reason) || '改星域颜色没生效', 'warn'); return; }
+  const ov = { ...domainColorOverrides.value }; delete ov[domain.id]; domainColorOverrides.value = ov;
+  renderer.requestRender(); emit('dirty', true);
+  setStatus(`星域“${domain.name}”边界色已更新（默认冰蓝可随时改回；Ctrl+Z 可撤销）`, 'info');
 }
 
 /** 预览（`input` 事件，频繁）：只改内存 + 重排 + 重绘，**不落库、不进 undo** */
-function previewFactionColor(domain, color) {
-  if (!domain) return;
-  factionColorOverrides.value[domain.id] = color;
-  // ⚠️ 这两句缺一不可，各有判据守：
-  //    · `applyStableLayout()` —— 渲染恒星读的是布局期副本（只重绘会让"画布变了、颜色还是旧的"）；
-  //    · `requestRender()` —— 不重绘就是"拖了色板没反应"。
-  //    （反向验证实测：抽掉任一句，`test_116` f2 的对应断言各自红。）
+function previewFactionColor(f, color) {
+  if (!f) return;
+  factionColorOverrides.value = { ...factionColorOverrides.value, [f.name]: color };
   applyStableLayout();
   renderer.requestRender();
 }
-
-/**
- * 落库（`change` 事件，用户松开色板时一次）：走 `store.updateNode`（有 `guardWrite` + 一条 undo），
- * 把 `factionColor` 写进节点 → 由 `entityExtras()` 原样带进项目文件（不必动 schema）。
- *
- * 🔴 为什么必须落库：老实现只写组件局部 ref —— 切走视图颜色就没了，
- *    而且真实库里所有星域的 `faction` 都是 undefined → 图例/画布/鹰眼/导出全是同一个默认色
- *    （`#6b5b95`），"势力区分"能力实际为零。
- */
-function commitFactionColor(domain, color) {
-  if (!domain) return;
-  factionColorOverrides.value[domain.id] = color;
-  // `updateNode` 只在**被拒**或节点不存在时返回 null（成功返回节点本身）→ 拒绝必须有回音
-  const r = store.updateNode(domain.id, { factionColor: color });
-  if (!r) setStatus('改势力颜色没生效：当前是只读态，或这个星域节点不存在', 'warn');
-  applyStableLayout();
-  renderer.requestRender();
-  emit('dirty', true);
+function commitFactionColor(f, color) {
+  if (!f || !props.world) return;
+  const r = store.setFactionColor(props.world.id, f.name, color);
+  if (!r || !r.ok) { setStatus((r && r.reason) || '改势力颜色没生效', 'warn'); return; }
+  const ov = { ...factionColorOverrides.value }; delete ov[f.name]; factionColorOverrides.value = ov;
+  applyStableLayout(); renderer.requestRender(); emit('dirty', true);
+  setStatus(`势力“${f.name}”配色已更新（一次 Ctrl+Z 可撤销）`, 'info');
 }
-
-/**
- * 写 `faction`（势力名）—— 这是**该字段的唯一写入路径**。
- *
- * 为什么必须在这里给入口：`faction` 此前**没有任何写口**（提取器不产、建笔记不写、store 无 setter），
- * 于是 `getFactionColor()` 永远走 `!faction → '#6b5b95'` —— 图例/画布/鹰眼/全图导出**全是同一个默认色**，
- * "势力区分"能力为零。现在从图例直接填名字：走 `updateNode`（有闸门 + **一条 undo**），
- * 而 `faction` 不在 `ENTITY_SHAPE_KEYS` 白名单里 → 由 `entityExtras()` 原样进项目文件（不必动 schema）。
- */
-function commitFaction(domain, value) {
-  if (!domain) return;
-  const next = String(value == null ? '' : value).trim();
-  const prev = domain.faction || '';
-  if (next === prev) return;                     // 同值 = 空操作，不压栈（与省份批量指派同一纪律）
-  const r = store.updateNode(domain.id, { faction: next || undefined });
-  if (!r) {
-    setStatus('改势力没生效：当前是只读态，或这个星域节点不存在', 'warn');
-    return;
-  }
-  applyStableLayout();
-  renderer.requestRender();
-  emit('dirty', true);
+const newFactionName = ref('');
+function commitAddFaction() {
+  if (!props.world) return;
+  const name = String(newFactionName.value || '').trim();
+  if (!name) return;
+  const r = store.addFaction(props.world.id, name);
+  if (!r || !r.ok) { setStatus((r && r.reason) || '新增势力失败', 'warn'); return; }
+  newFactionName.value = '';
+  applyStableLayout(); renderer.requestRender(); emit('dirty', true);
+  setStatus(`已新增势力“${name}”：用势力笔刷把星系涂给它`, 'info');
+}
+function commitFactionRename(f, ev) {
+  if (!f || !props.world) return;
+  const input = ev && ev.target;
+  const next = String(input ? input.value : '').trim();
+  if (next === f.name) return;
+  const r = store.renameFaction(props.world.id, f.name, next);
+  if (!r || !r.ok) { if (input) input.value = f.name; setStatus((r && r.reason) || '势力改名没生效', 'warn'); return; }
+  applyStableLayout(); renderer.requestRender(); emit('dirty', true);
+  setStatus(`势力已改名为“${next}”（一次 Ctrl+Z 可撤销）`, 'info');
+}
+function commitRemoveFaction(f) {
+  if (!f || !props.world) return;
+  const r = store.removeFaction(props.world.id, f.name);
+  if (!r || !r.ok) { setStatus((r && r.reason) || '移除势力没生效', 'warn'); return; }
+  applyStableLayout(); renderer.requestRender(); emit('dirty', true);
+  setStatus(`已移除势力“${f.name}”，${r.unowned || 0} 颗星系改回无主（可撤销）`, 'info');
 }
 
 // ===== 布局计算 =====
@@ -757,17 +949,36 @@ function applyStableLayout() {
   });
 
   // 星系：按 parentId 一次分组摆进各自星域（O(n)；原先每星系 filter 是 O(n²)）
-  galaxyNodes.value = layoutGalaxies(props.galaxies, domainNodes, {});
+  galaxyNodes.value = layoutGalaxies(props.galaxies, domainNodes, { factionPalette: effectivePalette.value });
 }
 
-// ===== 计算势力边界（凸包 / 覆盖点 / 正多边形）=====
+// ===== 星域（行政）边界：星域视图只画细线 + 名字，不填色 =====
 // 同样走共享实现：**星系数 < 3 的星域也必须画**（导出原先在这里 `continue` → 星域凭空消失）
-function computeFactionBorders() {
-  return factionBorders({
+function computeDomainBorders() {
+  return domainBorders({
     domainNodes,
     galaxyNodes: galaxyNodes.value,
     overrides: store.domainBorderOverrides,
   });
+}
+
+// ===== 势力版图（2026-12-31 · 按星系归属聚合；无主星系不进任何势力 → 无色块）=====
+const _factionTerritoryCache = { key: '', list: [] };
+function computeFactionTerritories() {
+  const g = galaxyNodes.value;
+  const pal = effectivePalette.value;
+  const key = g.map(n => `${n.id}:${n.faction || ''}@${Math.round(n.x)},${Math.round(n.y)}`).join('|')
+    + '##' + Object.entries(pal).map(([k, v]) => `${k}=${v}`).join(',');
+  if (_factionTerritoryCache.key === key) return _factionTerritoryCache.list;
+  const list = factionTerritories({
+    galaxyNodes: g,
+    domainNodes,
+    factionPalette: pal,
+    colorOf: (name) => factionColorOf(name),
+  });
+  _factionTerritoryCache.key = key;
+  _factionTerritoryCache.list = list;
+  return list;
 }
 
 // ===== 布局计算（旧实现已删：数学搬进 utils/galaxyLayout.js，见上）=====
@@ -789,8 +1000,8 @@ function hitTest(wx, wy) {
   if (!editMode.value) {
     const scale = renderer.getViewTransform().scale;
     const lod = Math.min(1, Math.max(0, (scale - 0.3) / 0.7));
-    if (lod < DOMAIN_LABEL_MAX_LOD) {
-      for (const border of computeFactionBorders()) {
+    if (viewMode.value === 'domain' && lod < DOMAIN_LABEL_MAX_LOD) {
+      for (const border of computeDomainBorders()) {
         if (border.points.length < 3) continue;
         const box = domainLabelBox(border, { scale });
         if (wx >= box.x1 && wx <= box.x2 && wy >= box.y1 && wy <= box.y2) {
@@ -802,7 +1013,7 @@ function hitTest(wx, wy) {
     // 2026-12-26：移动工具下整片领土都算星域手柄（星域名现在画在腹地锚点、不一定是领土几何中心，
     // 只认小字框会导致“拖领土中心拖不动”）。拖手模式保持原语义（点领土 = 点空白）。
     if (interactionMode.value === 'move') {
-      for (const border of computeFactionBorders()) {
+      for (const border of computeDomainBorders()) {
         if (border.points.length >= 3 && pointInPolygon(wx, wy, border.points)) {
           const d = domainNodes.find(dd => dd.id === border.domainId);
           if (d) return { type: 'domain', node: d, border };
@@ -812,7 +1023,7 @@ function hitTest(wx, wy) {
   }
 
   if (editMode.value) {
-    const borders = computeFactionBorders();
+    const borders = computeDomainBorders();
     // 命中半径一律**屏幕恒定**（÷scale）：软轮廓的手柄在远景只有几个像素，
     // 用固定的 12 世界单位会出现“看得见的点拖不动、看不见的地方反而拖得动”。
     const scale = renderer.getViewTransform().scale || 1;
@@ -973,10 +1184,13 @@ function onRender(ctx, w, h) {
   drawStarfield(ctx, w, h);
   
   if (layers.isVisible('domain', 'background')) {
-    drawFactionBorders(ctx, lod);
+    if (viewMode.value === 'domain') drawDomainView(ctx, lod);
+    else drawFactionView(ctx, lod);
   }
+  // 星云层（V5）：挪到领土填充之上（填充 42% 近黑会把压在底下的星云吃掉），仍压在航道 / 星点之下
+  drawSkyNebulas(ctx);
   
-  if (layers.isVisible('domain', 'hyperlanes')) {
+  if (showLanes.value && layers.isVisible('domain', 'hyperlanes')) {
     drawHyperlanes(ctx);
   }
   
@@ -1011,27 +1225,52 @@ function drawStarfield(ctx, w, h) {
   const cx = -vt.x / scale;
   const cy = -vt.y / scale;
   const frame = galaxyFrame(domainNodes, galaxyNodes.value);
-  // 放大后压暗底图（近景深空近乎纯黑），远景保持满亮度让旋臂读得出来
-  const dim = scale >= 1.0 ? 0.30 : scale >= 0.75 ? 0.42 : scale >= 0.5 ? 0.55 : 1;
+  // 放大后压暗底图，远景保持满亮度让旋臂读得出来
+  // V5：近景 0.30 → 0.50（原先压得太黑，背景盘形态在近景完全读不到）
+  const dim = scale >= 1.0 ? 0.50 : scale >= 0.75 ? 0.58 : scale >= 0.5 ? 0.68 : 1;
   const rect = { x: cx - hw, y: cy - hh, w: hw * 2, h: hh * 2 };
   const seed = skySeedFor(props.world && props.world.id);
+  // V5：背景盘随生成器形态（椭圆 / 环带 / 棒旋 / 星爆 / 车轮 / 轮辐…）
+  const gp = (props.world && props.world.genParams) || {};
   paintGalaxySky(ctx, rect, {
     seed,
     frame,
     dim,
+    shape: gp.shape,
+    arms: gp.arms,
   });
-  // 星云层（G4）：盘内 1~2 团可读星云，画在星点之下（同 seed 恒同）
-  paintGalaxyNebulas(ctx, rect, { seed, frame, dim });
+  _skyLayer = { rect, frame, dim, seed };
 }
-// ===== 势力边界（2026-11-02：所有权场 φ 软融合；画法在 `galaxy/domainPaint.js`，导出共用）=====
-function drawFactionBorders(ctx, lod) {
-  paintDomainBorders(ctx, computeFactionBorders(), {
+let _skyLayer = null;
+// 星云层（G4，V5 起改在领土填充之后画）：盘内 1~2 团可读星云（同 seed 恒同）
+function drawSkyNebulas(ctx) {
+  if (!_skyLayer) return;
+  paintGalaxyNebulas(ctx, _skyLayer.rect, { seed: _skyLayer.seed, frame: _skyLayer.frame, dim: _skyLayer.dim });
+}
+// ===== 势力视图（2026-12-31）：半透明亮块 + 粗边界带 + 势力名；无主星系不进任何势力 → 无色块 =====
+function drawFactionView(ctx, lod) {
+  paintFactionTerritories(ctx, computeFactionTerritories(), {
+    scale: renderer.getViewTransform().scale,
+    isDark: currentTheme.value !== 'light',
+    lod,
+    labelAlpha: 1,
+  });
+}
+// ===== 星域视图（2026-12-31）：只有边界线 + 星域名，不填色、不画徽标 =====
+function drawDomainView(ctx, lod) {
+  const borders = computeDomainBorders().map(b => ({
+    ...b,
+    color: resolveDomainColor(domainNodes.find(d => d.id === b.domainId)),
+  }));
+  paintDomainBorders(ctx, borders, {
     scale: renderer.getViewTransform().scale,
     isDark: currentTheme.value !== 'light',
     lod,
     editingId: editingBoundary.value?.domainId || null,
     hoveredId: hoveredBoundaryVertex.value?.domainId || null,
     labelAlpha: 1,
+    fill: false,
+    emblem: false,
   });
 }
 
@@ -1044,6 +1283,8 @@ function drawHyperlanes(ctx) {
   // （bezier/quadratic 曲线必在控制点凸包内，此测试不会漏画穿屏曲线）
   const vt = renderer.getViewTransform();
   const lod = Math.min(1, Math.max(0, ((vt.scale || 1) - 0.3) / 0.7));
+  // 2026-12-30 V6：千星（≥400 星）近景航道密 —— 线宽 / 亮度再降一档（悬停那条仍满亮度）
+  const denseLanes = galaxyNodes.value.length >= 400;
   const cvs = canvas.value;
   let vp = null;
   if (cvs) {
@@ -1052,6 +1293,52 @@ function drawHyperlanes(ctx) {
     const cx = -vt.x / vt.scale;
     const cy = -vt.y / vt.scale;
     vp = { minX: cx - hw, minY: cy - hh, maxX: cx + hw, maxY: cy + hh };
+  }
+
+  // 2026-12-31（性能）：全图档（scale<0.5、非编辑、无悬停）把航道按 (颜色|线宽|虚线) 分组，
+  // 每组一条 Path 一次 stroke —— 与逐条画同像素口径（同一份 hyperlaneColor / hyperlaneStroke /
+  // laneAlpha 0.62 / 屏幕恒定线宽），只省掉 1000 次 beginPath+stroke 的固定开销。
+  // 实测（probe_galaxy_frames 1000 星）：fit 平移帧 26.6ms → 见本轮读数。
+  if (vt.scale < 0.5 && !editMode.value && !hoveredHyperlane) {
+    const px = 1 / (vt.scale || 1);
+    const groups = new Map();
+    for (const h of hyperlanes) {
+      const from = nodeMap.get(h.fromId);
+      const to = nodeMap.get(h.toId);
+      if (!from || !to) continue;
+      const color = hyperlaneColor(h, { isDark: true, hovered: false });
+      const stroke = hyperlaneStroke(h, { hovered: false });
+      const lineWidth = stroke.width * (denseLanes ? 0.78 : 1);
+      const dash = stroke.dash;
+      const key = `${color}|${lineWidth}|${dash ? dash.join(',') : ''}`;
+      let g = groups.get(key);
+      if (!g) { g = { color, lineWidth, dash, segs: [] }; groups.set(key, g); }
+      g.segs.push({ from, to, cps: h.controlPoints });
+    }
+    for (const g of groups.values()) {
+      ctx.save();
+      ctx.strokeStyle = g.color;
+      ctx.globalAlpha = 0.62;
+      ctx.lineWidth = g.lineWidth * px;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      if (g.dash) ctx.setLineDash(g.dash.map(d => d * px));
+      ctx.beginPath();
+      for (const s of g.segs) {
+        ctx.moveTo(s.from.x, s.from.y);
+        if (s.cps && s.cps.length === 1) {
+          ctx.quadraticCurveTo(s.cps[0].x, s.cps[0].y, s.to.x, s.to.y);
+        } else if (s.cps && s.cps.length >= 2) {
+          ctx.bezierCurveTo(s.cps[0].x, s.cps[0].y, s.cps[1].x, s.cps[1].y, s.to.x, s.to.y);
+        } else {
+          ctx.lineTo(s.to.x, s.to.y);
+        }
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+    return;
   }
 
   hyperlanes.forEach(h => {
@@ -1083,35 +1370,39 @@ function drawHyperlanes(ctx) {
     // 线宽收细（2026-11-01）：原先跨域线 2px 紫虚线在远景把整幅图铺成"紫色乱麻"（原型 README 点名过的病）。
     // 2026-12-25：线宽/虚线改走共享 `hyperlaneStroke`（普通航道 = 实线、贸易路线 = 细虚线，画布与导出同一份）。
     const stroke = hyperlaneStroke(h, { hovered: isHovered });
-    const lineWidth = stroke.width;
+    const lineWidth = stroke.width * (denseLanes && !isHovered ? 0.78 : 1);
     const dash = stroke.dash;
     // 远景再压一档透明度：`scale < 0.5` 时线是背景，不该比星还抢眼
-    const laneAlpha = vt.scale < 0.5 ? 0.62 : 1;
+    const laneAlpha = isHovered ? 1 : vt.scale < 0.5 ? 0.62 : denseLanes ? 0.78 : 1;
     
     // 🔴 线宽/虚线一律**屏幕像素 ÷ scale**（原型口径“缩放不变粗”）：
     //    旧实现写死世界单位 → 放大后航道变成粗管子、缩小后细到看不见。
     const px = 1 / (vt.scale || 1);
     ctx.save();
-    // 光晕底衬（原型做法：单独一条更宽的半透明线，比 shadowBlur 便宜得多）
-    ctx.strokeStyle = color;
-    ctx.globalAlpha = 0.16;
-    ctx.lineWidth = Math.max(1.5 * px, lineWidth * px + 3 * px);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(from.x, from.y);
-    if (h.controlPoints && h.controlPoints.length === 1) {
-      ctx.quadraticCurveTo(h.controlPoints[0].x, h.controlPoints[0].y, to.x, to.y);
-    } else if (h.controlPoints && h.controlPoints.length >= 2) {
-      ctx.bezierCurveTo(
-        h.controlPoints[0].x, h.controlPoints[0].y,
-        h.controlPoints[1].x, h.controlPoints[1].y,
-        to.x, to.y
-      );
-    } else {
-      ctx.lineTo(to.x, to.y);
+    // 光晕底衬（原型做法：单独一条更宽的半透明线，比 shadowBlur 便宜得多）——
+    // 2026-12-31：全图档（scale<0.5）不画底衬（千星全图 1062 条航道时底衬=第二遍全量描边，
+    // 实测把 1000 星 fit 平移帧从 22.6ms 抬到 26.6ms）；细亮单线在全图已够读出“青蓝骨架”。
+    if (vt.scale >= 0.5 || isHovered) {
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = denseLanes && !isHovered ? 0.10 : 0.16;
+      ctx.lineWidth = Math.max(1.5 * px, lineWidth * px + 3 * px);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      if (h.controlPoints && h.controlPoints.length === 1) {
+        ctx.quadraticCurveTo(h.controlPoints[0].x, h.controlPoints[0].y, to.x, to.y);
+      } else if (h.controlPoints && h.controlPoints.length >= 2) {
+        ctx.bezierCurveTo(
+          h.controlPoints[0].x, h.controlPoints[0].y,
+          h.controlPoints[1].x, h.controlPoints[1].y,
+          to.x, to.y
+        );
+      } else {
+        ctx.lineTo(to.x, to.y);
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
     ctx.globalAlpha = laneAlpha;
     ctx.strokeStyle = color;
     ctx.lineWidth = lineWidth * px;
@@ -1149,6 +1440,23 @@ function drawHyperlanes(ctx) {
         ctx.arc(p.x, p.y, dotR, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.restore();
+    }
+
+    // 阻断标记（2026-12-31 重做 spec：阻断压暗 + 小叉）：中/近景在航道中点画一颗小叉；
+    // 颜色走同一条线的压暗色，线本身已由 hyperlaneColor 压到 0.38 alpha。
+    if (h.blocked && lod >= 0.3 && !isHovered) {
+      const midX = (from.x + to.x) / 2;
+      const midY = (from.y + to.y) / 2;
+      const s = 3.2 * px;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 150, 130, 0.9)';
+      ctx.lineWidth = 1.2 * px;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(midX - s, midY - s); ctx.lineTo(midX + s, midY + s);
+      ctx.moveTo(midX + s, midY - s); ctx.lineTo(midX - s, midY + s);
+      ctx.stroke();
       ctx.restore();
     }
 
@@ -1284,7 +1592,7 @@ function drawGalaxyNodes(ctx, lod) {
       x: galaxy.x,
       y: galaxy.y,
       name: galaxy.displayName || galaxy.name,
-      factionColor: themeColorOf(galaxy) || galaxy.factionColor || getFactionColor(galaxy.faction),
+      factionColor: themeColorOf(galaxy) || galaxy.factionColor || factionColorOf(galaxy.faction),
       degree: degreeOf.get(galaxy.id) || 0,
       matched,
       current: isCurrent,
@@ -1297,7 +1605,7 @@ function drawGalaxyNodes(ctx, lod) {
       fleetColor: fleetColorOf(fleetRec),
       starType: starTypeBySystem.get(galaxy.id) || '',
       hovered: hoveredId === galaxy.id,
-      selected: selectedNodeIds.value.has(galaxy.id) || brushIds.has(galaxy.id),
+      selected: selectedNodeIds.value.has(galaxy.id) || brushIds.has(galaxy.id) || factionBrushIds.has(galaxy.id),
       fade,
     };
     paintStar(ctx, star, { scale, lod, time: animationTime, exportMode: false });
@@ -1309,8 +1617,20 @@ function drawGalaxyNodes(ctx, lod) {
 
   // 标签最后画（压在所有星点之上）：远景不出名字，中景留枢纽/首府/已殖民，近景全量 + 避让
   const { band, fontPx } = labelLodFor(scale);
-  if (band !== 'none') {
-    const kept = cullStarLabels(collectStarLabels(stars, { scale }), ctx, { fontPx });
+  if (band && showStarNames.value) {
+    // 2026-12-31：避让要跟绘制同一坐标口径（scale 换算屏幕像素→世界单位），否则中景的碰撞盒只有
+    // 应有宽度的 1/2~1/3（星名互相压）。势力视图里再把势力名的包围盒预占位 —— 星名不得压势力名。
+    let avoid = [];
+    if (viewMode.value === 'faction' && lod < FACTION_LABEL_MAX_LOD) {
+      avoid = factionLabelBoxes(computeFactionTerritories(), { scale });
+    } else if (viewMode.value === 'domain' && lod < DOMAIN_LABEL_MAX_LOD) {
+      // 2026-12-31 晚：星域视图里星域名同样是“主角标签”—— 星名不得压星域名（与势力视图同一套避让）。
+      // 星域视图不画徽标（emblem:false）→ 包围盒按纯文字算；太小的星域本来就不画名字（同 paintDomainBorders）。
+      avoid = computeDomainBorders()
+        .filter(b => b && (b.labelPos || b.center) && (b.fadeRadius || 360) * scale >= 26)
+        .map(b => domainLabelBox(b, { scale, emblem: false }));
+    }
+    const kept = cullStarLabels(collectStarLabels(stars, { scale }), ctx, { fontPx, scale, avoid });
     paintStarLabels(ctx, kept, { scale, fontPx, isDark: true });
   }
 }
@@ -1356,7 +1676,7 @@ function drawDragPreview(ctx) {
 function drawBoundaryEditHelpers(ctx) {
   // 编辑辅助（锚点/手柄）仅编辑模式绘制，避免"看得到却拖不动"的困惑
   if (!editMode.value) return;
-  const borders = computeFactionBorders();
+  const borders = computeDomainBorders();
   const editingId = editingBoundary.value?.domainId || null;
   const hoveredId = hoveredBoundaryVertex.value?.domainId || null;
   const scale = renderer.getViewTransform().scale;
@@ -1524,9 +1844,18 @@ const renderer = useCanvasRenderer(canvas, {
     // panTry=true：pan 模式的顶点试探，本组件无顶点拖拽，直接允许平移
     if (panTry) return true;
     
+    // 2026-12-31 · 势力笔刷：按住拖，划过的恒星系改势力归属（松手一条 undo）
+    if (factionBrushOn.value) {
+      isFactionBrushing = true;
+      factionBrushIds = new Set();
+      factionBrushAddAt(wx, wy);
+      renderer.requestRender();
+      return false;
+    }
+
     // 2026-12-26 P1-A · 归属笔刷：按住拖，划过的恒星系归到目标星域（松手一条 undo）
     if (brushOn.value) {
-      if (!brushTargetId.value) { setStatus('归属笔刷：先在“涂到…”选一个目标星域', 'warn'); return true; }
+      if (!brushTargetId.value) { setStatus('星域笔刷：先在“涂到…”选一个目标星域', 'warn'); return true; }
       isBrushing = true;
       brushIds = new Set();
       brushAddAt(wx, wy);
@@ -1634,6 +1963,11 @@ const renderer = useCanvasRenderer(canvas, {
     return { mode: 'node', nodeId: hit.node.id };
   },
   onDragMove: (wx, wy, dragInfo) => {
+    if (isFactionBrushing) {
+      factionBrushAddAt(wx, wy);
+      renderer.requestRender();
+      return;
+    }
     // 2026-12-26 P1-A · 归属笔刷：沿着拖动路径把划过的恒星收进本次笔刷
     if (isBrushing) {
       brushAddAt(wx, wy);
@@ -1723,6 +2057,16 @@ const renderer = useCanvasRenderer(canvas, {
     }
   },
   onDragEnd: (wx, wy, dragInfo) => {
+    // 2026-12-31 · 势力笔刷收笔：划过的恒星系一次性改势力（一条 undo）
+    if (isFactionBrushing) {
+      isFactionBrushing = false;
+      const ids = [...factionBrushIds];
+      factionBrushIds = new Set();
+      renderer.requestRender();
+      if (!ids.length) return;
+      applyFactionBrush(ids, factionBrushTarget.value);
+      return;
+    }
     // 2026-12-26 P1-A · 归属笔刷收笔：划过的恒星系一次性归到目标星域（一条 undo）
     if (isBrushing) {
       isBrushing = false;
@@ -1735,7 +2079,7 @@ const renderer = useCanvasRenderer(canvas, {
       if (res && res.ok) {
         const d = props.domains.find(x => x.id === targetId);
         emit('dirty', true);
-        setStatus(`归属笔刷：${res.moved} 颗恒星归到“${d ? d.name : '目标星域'}” —— Ctrl+Z 可撤回`, 'info');
+        setStatus(`星域笔刷：${res.moved} 颗恒星归到“${d ? d.name : '目标星域'}” —— Ctrl+Z 可撤回`, 'info');
       } else if (res) {
         setStatus(res.reason || '笔刷没有改动任何恒星', 'warn');
       }
@@ -1829,6 +2173,11 @@ const renderer = useCanvasRenderer(canvas, {
   },
   onClick: (hit) => {
     closeCtxMenu();
+    // 2026-12-31 · 编辑态势力笔刷：单击一颗恒星也直接改势力（一条 undo）
+    if (editMode.value && factionBrushOn.value && hit?.type === 'galaxy') {
+      applyFactionBrush([hit.node.id], factionBrushTarget.value);
+      return;
+    }
     if (hit?.node) {
       // 点击节点 → 清空旧选择并单选（多选由 Shift 框选产生）
       if (!selectedNodeIds.value.has(hit.node.id)) {
@@ -1836,6 +2185,7 @@ const renderer = useCanvasRenderer(canvas, {
         selectedNodeIds.value.add(hit.node.id);
       }
       emit('select-node', hit.node);
+      renderer.requestRender();
     } else if (!hit) {
       // 点击空白 → 清空多选
       if (selectedNodeIds.value.size > 0) {
@@ -1848,7 +2198,7 @@ const renderer = useCanvasRenderer(canvas, {
     if (editMode.value) return;
     
     if (hit?.type === 'galaxy') {
-      emit('enter-system', hit.node);
+      // 2026-12-31：单击星系不再直接跳层 → 选中出小卡片；双击或卡片上的“进入恒星系”才进
     } else if (hit?.type === 'domain-label') {
       // 2026-12-26（问卷 sitian-域内2D-SystemView-20261226-v2 · S1 选 A）：域内 2D（SystemView）已删 →
       // 点星域名称不再换屏，改为在星域地图上聚焦这个星域（放大看它的全部恒星系）；currentDomain 照旧记下
@@ -1890,7 +2240,51 @@ const renderer = useCanvasRenderer(canvas, {
     }
     openContextMenu(wx, wy, target);
   },
+  // 2026-12-31：双击星系 = 进入恒星系（单击只出小卡片，不直接跳层）
+  onDblClick: (hit) => {
+    if (editMode.value) return;
+    if (hit?.type === 'galaxy' && hit.node) emit('enter-system', hit.node);
+  },
 });
+
+// ===== 单击星系的小卡片（2026-12-31）：显示名字 / 势力 / 星域 + “进入恒星系”按钮 =====
+const galaxyCardInfo = computed(() => {
+  if (editMode.value || selectedNodeIds.value.size !== 1) return null;
+  const id = [...selectedNodeIds.value][0];
+  const g = galaxyNodes.value.find(x => x.id === id);
+  if (!g) return null;
+  const d = domainNodes.find(dd => dd.id === g.parentId);
+  return {
+    id: g.id,
+    name: g.displayName || g.name,
+    faction: typeof g.faction === 'string' ? g.faction.trim() : '',
+    color: factionColorOf(g.faction),
+    domainName: d ? d.name : '',
+  };
+});
+const galaxyCardStyle = computed(() => {
+  const info = galaxyCardInfo.value;
+  if (!info) return {};
+  const cvs = canvas.value;
+  const g = galaxyNodes.value.find(x => x.id === info.id);
+  if (!cvs || !g) return {};
+  const vt = renderer.viewTransform;
+  const x = g.x * vt.scale + vt.x + cvs.clientWidth / 2;
+  const y = g.y * vt.scale + vt.y + cvs.clientHeight / 2;
+  const left = Math.max(8, Math.min(cvs.clientWidth - 212, x + 18));
+  const top = Math.max(8, Math.min(cvs.clientHeight - 132, y - 20));
+  return { left: `${Math.round(left)}px`, top: `${Math.round(top)}px` };
+});
+function enterFromCard() {
+  const info = galaxyCardInfo.value;
+  if (!info) return;
+  const g = galaxyNodes.value.find(x => x.id === info.id);
+  if (g) emit('enter-system', g);
+}
+function closeGalaxyCard() {
+  selectedNodeIds.value.clear();
+  renderer.requestRender();
+}
 
 // ===== 监听聚焦节点事件 =====
 let focusHighlightNode = null;
@@ -1968,6 +2362,8 @@ onMounted(() => {
   renderer.initCanvas();
   applyStableLayout();
   renderer.requestRender();
+  // 2026-12-31：默认进入 = fit-all 全图（不再落在 scale=1 的局部）
+  nextTick(() => { fitAllGalaxy(); renderer.requestRender(); });
   requestAnimationFrame(() => requestAnimationFrame(() => { skeletonReady.value = true; }));
   showStatusBar('星域地图');
   setStatus({ toolLabel: '浏览' });
@@ -1997,7 +2393,11 @@ watch([() => props.galaxies, () => props.domains], () => {
 watch(() => props.world && props.world.id, () => {
   workshopPageOpen.value = false;
   domainListOpen.value = false;
-  renderer.requestRender();
+  factionColorOverrides.value = {};
+  viewMode.value = 'faction';
+  domainColorOverrides.value = {};
+  applyStableLayout();
+  nextTick(() => { fitAllGalaxy(); renderer.requestRender(); });
 });
 
 watch(visibleHyperlanes, () => {
@@ -2030,7 +2430,13 @@ function toggleEditMode() {
   // 2026-12-26 P1-A：退出编辑时把归属笔刷一并收掉（笔刷只在编辑态用）
   if (!editMode.value) {
     brushOn.value = false; isBrushing = false; brushIds = new Set();
+    factionBrushOn.value = false; isFactionBrushing = false; factionBrushIds = new Set();
     domainListOpen.value = false;
+  }
+  if (editMode.value) {
+    setStatus('编辑态：点恒星改星域 / 势力；或用 星域笔刷 / 势力笔刷 按住拖批量涂；图例里可改色 / 改名 / 新增 / 移除势力。改完点“完成编辑”', 'info');
+  } else {
+    setStatus('已退出编辑', 'info');
   }
   if (canvas.value) canvas.value.style.cursor = 'default';
   renderer.requestRender();
@@ -2269,6 +2675,36 @@ function reassignSelectedGalaxy(targetId) {
   setStatus(`已把“${g.name}”划入${d ? d.name : '所选星域'}（一次 Ctrl+Z 可撤销）`, 'info');
 }
 
+/** 2026-12-31：选中恒星的势力归属（无主 / 势力名）→ 一条 undo */
+function reassignSelectedFaction(value) {
+  const g = selectedGalaxyForEdit.value;
+  if (!g) return;
+  const name = value === '__unowned__' ? '' : String(value || '');
+  const res = store.setGalaxyFactionBatch([g.id], name);
+  if (!res || !res.ok) { setStatus((res && res.reason) || '调整势力归属失败', 'warn'); return; }
+  applyStableLayout();
+  renderer.requestRender();
+  emit('dirty', true);
+  setStatus(name ? `已把“${g.name}”归到势力“${name}”（一次 Ctrl+Z 可撤销）` : `已把“${g.name}”改回无主（一次 Ctrl+Z 可撤销）`, 'info');
+}
+
+/** 2026-12-31：批量设势力（框选 ≥2 颗）→ 一条 undo */
+function reassignBatchFaction(ev) {
+  const sel = ev && ev.target;
+  const raw = sel ? sel.value : '';
+  if (sel) sel.value = '';
+  if (!raw) return;
+  const ids = selectedGalaxyNodes.value.map(g => g.id);
+  if (ids.length < 2) return;
+  const name = raw === '__unowned__' ? '' : raw;
+  const res = store.setGalaxyFactionBatch(ids, name);
+  if (!res || !res.ok) { setStatus((res && res.reason) || '批量设势力失败', 'warn'); return; }
+  applyStableLayout();
+  renderer.requestRender();
+  emit('dirty', true);
+  setStatus(name ? `已把 ${res.moved} 颗恒星归到势力“${name}”（一次 Ctrl+Z 可撤销）` : `已把 ${res.moved} 颗恒星改回无主（一次 Ctrl+Z 可撤销）`, 'info');
+}
+
 function removeDomain(domain) {
   if (store.isReadOnly) {
     setStatus('只读：打开项目后才能移除星域', 'warn');
@@ -2340,7 +2776,7 @@ const galaxyEyeElements = computed(() => {
       x: g.x,
       y: g.y,
       r: 5,
-      color: g.factionColor || '#4a90d9',
+      color: g.factionColor || '#8fa3bf',
       glow: true,
     });
   }
@@ -2363,15 +2799,18 @@ const galaxyEyeElements = computed(() => {
     });
   }
   
-  const borders = computeFactionBorders();
-  for (const border of borders) {
-    if (border.points.length < 3) continue;
-    elements.push({
-      type: 'polygon',
-      points: border.points,
-      color: border.color,
-      id: border.domainId,
-    });
+  if (viewMode.value === 'domain') {
+    for (const border of computeDomainBorders()) {
+      if (border.points.length < 3) continue;
+      const d = domainNodes.find(x => x.id === border.domainId);
+      elements.push({ type: 'polygon', points: border.points, color: resolveDomainColor(d), id: border.domainId });
+    }
+  } else {
+    // 势力视图：小地图只显示有主的势力版图（无主星系不产生色块）
+    for (const border of computeFactionTerritories()) {
+      if (!border.points || border.points.length < 3) continue;
+      elements.push({ type: 'polygon', points: border.points, color: border.color, id: border.faction });
+    }
   }
   
   return elements;
@@ -2572,15 +3011,18 @@ defineExpose({ canvas, renderer });
   padding: 5px 12px;
   background: var(--ui-card);
   border-bottom: 1px solid var(--ui-border-soft);
-  overflow-x: auto;
+  /* 星域列表面板挂在工具条下方（top:100%）：这里必须可见，横向滚动交给内层工具条 */
+  overflow: visible;
 }
 .edit-toolbar {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-width: max-content;
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
-.toolbar-group { display: flex; align-items: center; gap: 4px; }
+.toolbar-group { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; }
 .toolbar-group + .toolbar-group { padding-left: 10px; border-left: 1px solid var(--ui-border-soft); }
 .toolbar-group button {
   display: inline-flex;
@@ -2619,6 +3061,19 @@ defineExpose({ canvas, renderer });
   cursor: pointer;
 }
 .toolbar-select:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* 编辑态一句话提示条（2026-12-31：新用户进编辑态不知道先点哪） */
+.edit-hint-bar {
+  flex: 0 0 auto;
+  padding: 4px 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-muted-foreground);
+  background: color-mix(in srgb, var(--ui-card) 78%, transparent);
+  border-bottom: 1px solid var(--ui-border-soft);
+}
+.edit-hint-bar b { color: var(--ui-foreground); font-weight: 600; }
+.legend-edit-note { font-size: 12px; color: var(--ui-muted-foreground); }
 
 /* 编辑态“星域（N）”展开的星域列表（内联改名 / 颜色 / 数量 / 移除） */
 .domain-list-panel {
@@ -2707,16 +3162,44 @@ canvas {
   background: var(--ui-background);
 }
 
-/* ===== 势力图例（浮在画布左下角，不再占一整行）===== */
-.faction-legend {
+/* ===== 势力图例（浮在画布左下角）＋ 就地开关（2026-12-31 从“更多”迁回）===== */
+.legend-dock {
   position: absolute;
   left: 12px;
   bottom: 12px;
   z-index: 15;
   display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  /* 2026-12-31：给右下小地图（200px + 12 边距）让位 —— 窄窗口（960）下编辑态图例
+     不再钻到小地图下面；宽度不够时由 .faction-legend 的 flex-wrap 换行。 */
+  max-width: min(86%, 920px, calc(100% - 250px));
+}
+.legend-toggle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-border-soft);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ui-card) 86%, transparent);
+  color: var(--ui-muted-foreground);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  box-shadow: var(--shadow-md);
+}
+.legend-toggle:hover { color: var(--ui-foreground); border-color: var(--ui-primary); }
+.faction-legend {
+  position: static;
+  min-width: 0;
+  display: flex;
   flex-wrap: wrap;
   gap: 2px 14px;
-  max-width: min(74%, 780px);
+  max-width: 100%;
   padding: 5px 12px;
   border: 1px solid var(--ui-border-soft);
   border-radius: var(--radius-md);
@@ -2857,5 +3340,92 @@ canvas {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* ===== 视图框（2026-12-31 · EU4 式）：右下小地图上方 ===== */
+.view-frame {
+  position: absolute;
+  right: 12px;
+  bottom: 372px;
+  z-index: 24;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  min-width: 132px;
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+.view-frame-title { font-size: 12px; color: var(--ui-muted-foreground); padding: 0 2px; }
+.view-frame-modes { display: flex; gap: 4px; }
+.view-frame-btn {
+  flex: 1;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ui-border);
+  background: transparent;
+  color: var(--ui-foreground);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.view-frame-btn:hover { border-color: var(--ui-primary); }
+.view-frame-btn.active {
+  background: var(--ui-primary);
+  border-color: var(--ui-primary);
+  color: var(--ui-primary-foreground);
+  font-weight: 600;
+}
+
+/* ===== 单击星系小卡片（2026-12-31） ===== */
+.galaxy-card {
+  position: absolute;
+  z-index: 26;
+  width: 196px;
+  padding: 8px 10px;
+  background: var(--ui-card);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  font-size: 12px;
+  color: var(--ui-foreground);
+}
+.galaxy-card-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.galaxy-card-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; }
+.galaxy-card-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.galaxy-card-rows { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }
+.galaxy-card-row { display: flex; justify-content: space-between; gap: 8px; color: var(--ui-muted-foreground); }
+.galaxy-card-row b { color: var(--ui-foreground); font-weight: 600; }
+.galaxy-card-actions { display: flex; gap: 6px; }
+
+.legend-count { font-size: 12px; color: var(--ui-muted-foreground); }
+.legend-unowned { font-size: 12px; color: var(--ui-muted-foreground); padding: 0 4px; }
+.legend-remove {
+  height: 22px;
+  padding: 0 6px;
+  font-size: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ui-border);
+  background: transparent;
+  color: var(--ui-muted-foreground);
+  cursor: pointer;
+}
+.legend-remove:hover { color: var(--ui-destructive); border-color: currentColor; }
+.legend-add { display: inline-flex; align-items: center; gap: 4px; }
+.legend-add-input { width: 84px; }
+.legend-add-btn {
+  height: 24px;
+  padding: 0 6px;
+  font-size: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ui-border);
+  background: transparent;
+  color: var(--ui-foreground);
+  cursor: pointer;
+}
+.legend-add-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 </style>

@@ -1,19 +1,33 @@
 // galaxy/labels.js —— 星域视图标签层（**吸收自 SP-1025 `src/render/labels.ts`，MIT，自研**）
 //
-// 2026-12-26 按群星 `星域视图2/4` 调密度：
-//   ① **LOD 门控**：<0.5 不画名字；0.5~1.0 只留枢纽/首府/已殖民；≥1.0 全量 + 贪心避让；
+// 2026-12-26 按群星 `星域视图2/4` 调密度；2026-12-31 按签字 q28-A 三档 LOD 重排：
+//   ① **LOD 三档**：全图（<0.5）只留首府 + 枢纽（“全图也要看到星系名”）；中档（0.5~1.0）
+//      首府 + 枢纽 + 度数高的星（名字避让更松）；近景（≥1.0）全量 + 贪心避让（top 90）；
 //   ② **无底框**：字 + 深色描边（深色底）或亮描边（浅色底），星点不被遮；
 //   ③ **贪心避让（右→左两面试探）**：右侧被占就试左侧，仍撞则丢弃 —— 丢弃是画法，不是丢数据；
 //   ④ 星名灰度：已殖民/首府 = 白字，未殖民 = 灰字小一号（`星域视图2~4`）。
 //
 // 画布与导出共用本模块（导出传 `exportMode` + `uiScale`）。
 
-/** 缩放 → 标签档位（2026-12-26：中景 0.5 起就出枢纽/首府名，对齐群星中景有星名；近景 1.0 全量） */
+/** 缩放 → 标签档位（2026-12-31：全图也出首府/枢纽名；中景更松；近景全量） */
 export function labelLodFor(scale) {
-  if (scale < 0.5) return { band: 'none', fontPx: 12 };
+  if (scale < 0.5) return { band: 'far', fontPx: 12 };
   if (scale < 1.0) return { band: 'major', fontPx: 12 };
-  return { band: 'all', fontPx: 12 };
+  // 2026-12-30 V4：近景字号收一档（12 → 11）；候选数量在 collectStarLabels 里封顶
+  return { band: 'all', fontPx: 11 };
 }
+
+/**
+ * 2026-12-30 V4：近景（band 'all'）候选标签上限 —— 千星图原来 1000 颗全进候选，
+ * 避让后仍留 ~395 条 12px 白字（文字墙）。按优先级取 top-N（60~120 区间取 90）。
+ */
+export const MAX_STAR_LABELS = 90;
+
+/**
+ * 2026-12-31：中景候选上限 —— 300 星预设 C 的度 >=5 有 153 颗（153 个候选糊满屏）；
+ * 按优先级取 top-48（≈ 1080×699 画布上 12px 名字不互相压的密度），再交给避让。
+ */
+export const MAX_MAJOR_LABELS = 48;
 
 // G4 千星帧预算（2026-12-30）：`localeCompare(x, 'zh')` 每次调用都新建 Collator —— 1000 条标签排序
 // 实测 3ms 级（cull 的大头其实在这）。换模块级一个 Intl.Collator：同一份中文排序语义，快 ~10×。
@@ -29,7 +43,7 @@ function zhCompare(a, b) {
  */
 export function collectStarLabels(stars, opts = {}) {
   const { band } = labelLodFor(opts.scale || 1);
-  if (band === 'none') return [];
+  if (!band) return [];
   const list = stars || [];
   // 中景“枢纽”= 首府/匹配项 + 度数最高的少量星（全局最多 10 颗 ≈ 6%）。
   // 不写死度数门槛：120 星示例里 degree>=4 有 27 颗（中景糊满名字），>=5 又只剩 1 颗；
@@ -52,8 +66,11 @@ export function collectStarLabels(stars, opts = {}) {
     if (!text) continue;
     const degree = s.degree || 0;
     const capital = !!s.capital;
-    const major = !!s.matched || capital || hubSet.has(s.id) || degree >= 5;
-    if (band === 'major' && !major) continue;
+    // 全图档：首府 + 枢纽（+ 搜索命中）—— 稀疏但“两级名字”一眼可见；
+    // 中景档：再放开度数 ≥ 5 的高连通星（“名字避让更松”）；近景档：全量。
+    const major = !!s.matched || capital || hubSet.has(s.id);
+    if (band === 'far' && !major) continue;
+    if (band === 'major' && !major && degree < 5) continue;
     out.push({
       id: s.id, text, x: s.x, y: s.y, degree, major, capital,
       matched: !!s.matched, current: !!s.current,
@@ -63,6 +80,8 @@ export function collectStarLabels(stars, opts = {}) {
     });
   }
   out.sort((a, b) => b.priority - a.priority || zhCompare(a.text, b.text));
+  if (band === 'all' && out.length > MAX_STAR_LABELS) out.length = MAX_STAR_LABELS;
+  if (band === 'major' && out.length > MAX_MAJOR_LABELS) out.length = MAX_MAJOR_LABELS;
   return out;
 }
 
@@ -85,7 +104,8 @@ function measureWidth(ctx, text, fontPx) {
  * 每个标签先试星点右侧，撞了再试左侧（`side: 'left'`）；仍撞才丢。
  * @param {Array} labels collectStarLabels 的结果
  * @param {CanvasRenderingContext2D} ctx 用于 measureText（字体由本函数设置）
- * @param {{scale:number, fontPx:number}} opts
+ * @param {{scale:number, fontPx:number, avoid?:Array<{x1:number,y1:number,x2:number,y2:number}>}} opts
+ *   avoid：预占位矩形（世界坐标）—— 例如势力名的包围盒；星名不得压在上面。
  */
 export function cullStarLabels(labels, ctx, opts = {}) {
   const fontPx = opts.fontPx || 12;
@@ -127,6 +147,12 @@ export function cullStarLabels(labels, ctx, opts = {}) {
       }
     }
   };
+  // 2026-12-31：先把“主角标签”（势力名）的包围盒塞进网格 —— 星名遇它就换边或丢弃。
+  const avoid = Array.isArray(opts.avoid) ? opts.avoid : [];
+  for (const b of avoid) {
+    if (!b || !Number.isFinite(b.x1) || !Number.isFinite(b.y1) || !Number.isFinite(b.x2) || !Number.isFinite(b.y2)) continue;
+    put({ x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2 });
+  }
   for (const l of labels) {
     const w = measureWidth(ctx, l.text, fontPx) * unit;
     const bw = w + 2 * unit;
@@ -179,7 +205,7 @@ export function paintStarLabels(ctx, labels, opts = {}) {
       ? (l.current ? '#ffd766' : '#ffb648')
       : (lit
         ? (isDark ? 'rgba(255,255,255,0.96)' : 'rgba(28,32,38,0.92)')
-        : (isDark ? 'rgba(146,158,176,0.78)' : 'rgba(96,106,118,0.8)'));
+        : (isDark ? 'rgba(112,124,142,0.72)' : 'rgba(96,106,118,0.8)'));
     ctx.fillText(rawName, x, l.y);
   }
   ctx.restore();

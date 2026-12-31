@@ -93,10 +93,21 @@ export function starTypeBySystemMap(nodes) {
  *     2.2px 的点在整幅图里会"看不见星"、只剩标签飘在空中（2026-11-01 首版就是这个问题）。 */
 export function starScreenRadius(lod, { major = false, exportMode = false, uiScale = 1 } = {}) {
   if (exportMode) return (major ? 8 : 6.5) * uiScale;
-  // 2026-12-26：远景收小一档（2.7→2.2）：120 颗星在星域总览里像一串米色珠子，群星远景是细碎星点
-  if (lod < 0.28) return major ? 2.9 : 2.2;
-  const base = Math.min(8.0, Math.max(4.2, 3.2 + lod * 3.4));
-  return major ? base * 1.25 : base;
+  // 2026-12-30 V2（观感第一轮）：再收小一档 —— 千星 1.0× 原来是 4.2~8px 的“糖豆”，
+  // 群星是细碎星点（1~2px 为主，少数亮星）。远景 1.6~1.9 / 近景上限 ~5.2（枢纽 ×1.15 ≤ 6）。
+  if (lod < 0.28) return major ? 1.9 : 1.6;
+  const base = Math.min(5.2, Math.max(3.4, 2.6 + lod * 2.6));
+  return major ? base * 1.15 : base;
+}
+
+/**
+ * 2026-12-30 V2：每颗星的**亮度层次**（按 id 哈希，同 id 恒定；约 10% 亮星）。
+ * 用 globalAlpha 乘在主星体/光晕上（不改 fillStyle → 中景降饱和 / 近景原色的契约不变）。
+ * 导出态不用它（导出是静态全图，亮度层次保持均匀，test_117 像素判据不受影响）。
+ */
+export function starBrightnessOf(id) {
+  const h = hash01(String(id || ''), 13);
+  return h > 0.90 ? 1 : 0.45 + 0.45 * (h / 0.90);
 }
 
 /**
@@ -137,16 +148,18 @@ export function paintStar(ctx, star, o) {
   const tint = softenStarTint(starTintForStar(star), lod, exportMode);
   const owner = star.factionColor || null;
   const showHalo = exportMode || lod >= STAR_HALO_MIN_LOD;
+  // V2：亮度层次（导出态固定 1，不改导出像素）
+  const bright = exportMode ? 1 : starBrightnessOf(star.id);
 
   ctx.save();
-  if (fade < 1) ctx.globalAlpha = fade;
+  ctx.globalAlpha = fade * bright;
 
   // ① 归属光晕底衬（低透明）：远处也能看出"这一片是谁的"
   if (owner && showHalo) {
-    const hr = r * (exportMode ? 3.6 : 3.2);
+    const hr = r * (exportMode ? 3.6 : 2.6);
     const g = ctx.createRadialGradient(star.x, star.y, 0, star.x, star.y, hr);
-    g.addColorStop(0, rgba(owner, 0.22));
-    g.addColorStop(0.55, rgba(owner, 0.08));
+    g.addColorStop(0, rgba(owner, 0.16));
+    g.addColorStop(0.55, rgba(owner, 0.06));
     g.addColorStop(1, rgba(owner, 0));
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -180,10 +193,11 @@ export function paintStar(ctx, star, o) {
   ctx.fillStyle = 'rgba(255,255,255,0.82)';
   ctx.fill();
 
-  // ⑤ 归属细环（读归属靠它；远景不画，免得糊成一圈）
+  // ⑤ 归属细环（V2：只给首府 / 枢纽 / 选中 / 悬停 —— 千星图里“每颗星一圈”像带圈糖豆）
   // ⚠️ 导出态用**不透明**描边：`test_117` 要按“势力色像素数 > 0”证明星系真的按归属色画出来了，
   //    半透明描边叠在深色底上出来的颜色会偏、数不到。
-  if (owner && (exportMode || lod >= 0.45)) {
+  const showOwnerRing = exportMode || major || star.capital || star.selected || star.hovered;
+  if (owner && showOwnerRing && lod >= 0.45) {
     ctx.beginPath();
     ctx.arc(star.x, star.y, r * 1.28, 0, Math.PI * 2);
     ctx.strokeStyle = rgba(owner, exportMode ? 1 : 0.95);

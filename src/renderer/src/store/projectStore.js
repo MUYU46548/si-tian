@@ -880,6 +880,12 @@ export const useProjectStore = defineStore('project', () => {
       //    表象就是「undo 后内存已回、磁盘还是生成后的值」，60s 轮询也等不到。
       //    提前到第一个 await 之前捕获，任何 await 期间的项目替换都会走 superseded 分支重排保存。
       const snapshotOf = project.value;
+      // 2026-12-31：还要记下“画布待同步改动序号”。undo/redo 这类写口只调度防抖（800ms 后才
+      // syncCanvasToProject），保存 await 的这几十~几百毫秒里画布变了、project.value 却还是同一个
+      // 引用 —— 光比 snapshotOf 抓不到，保存完成会把旧 merged 写回去（test_190 d2 的实测形状：
+      // undo 立即生效，100ms 内被在途自动保存用“重生成后”的实体表刷回）。序号变了同样走 superseded。
+      const canvasSeqOf = typeof adapter.canvasChangeSeq === 'function' ? adapter.canvasChangeSeq : null;
+      const canvasSeq0 = canvasSeqOf ? canvasSeqOf() : null;
       // 2026-12-01 诊断（test_58「改名被保存写回旧值」）：保存载荷与内存项目对同一 id 的
       // 显示名不一致时记一笔。正常情况下 `watch(entities)`（flush:'sync'）已把项目侧改名推给
       // 画布，`exportCanvas()` 不会给出旧名；若这里命中，说明画布导出落后于项目，
@@ -970,7 +976,8 @@ export const useProjectStore = defineStore('project', () => {
       bytes = projectJson.length;
       lastSavedAt.value = new Date().toISOString();
       recordSaveRun({ label, stages, bytes, ok: true, total: +(nowMs() - startedAt).toFixed(1), snapshotSkipped });
-      if (project.value !== snapshotOf) {
+      const canvasMoved = !!(canvasSeqOf && canvasSeqOf() !== canvasSeq0);
+      if (project.value !== snapshotOf || canvasMoved) {
         // 保存期间有新编辑：以内存为准，稍后再落一次盘（本次写入的内容已成为历史）
         dirty.value = true;
         setSaveStatus('saving');

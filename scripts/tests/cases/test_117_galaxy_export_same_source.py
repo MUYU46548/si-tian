@@ -89,7 +89,8 @@ def source_gates():
     for needle, why in (
         ('layoutDomains(', '星域布局'),
         ('layoutGalaxies(', '星系布局'),
-        ('factionBorders(', '势力边界（覆盖点/正多边形/凸包外扩）'),
+        ('factionBorders(', '势力边界（按星系归属聚合）'),
+        ('paintFactionTerritories(', '势力版图（亮块+粗边界带+势力名，2026-12-31 重做）'),
         ('hyperlaneColor(', '航道配色（4 类）'),
         ('paintGalaxySky(', '背景资产（星云/尘埃带/星场/暗角）'),
         ('paintStar(', '恒星美术（色温 + 归属环 + 光晕）'),
@@ -107,7 +108,8 @@ def source_gates():
         if bad in gm:
             fails.append(f'🔴 GalaxyMap 里还有旧的写死配色/星云（`{bad}`）')
     for fn in ('export function layoutDomains(', 'export function layoutGalaxies(',
-               'export function factionBorders(', 'export function hyperlaneColor(',
+               'export function domainBorders(', 'export function factionBorders(',
+               'export function hyperlaneColor(',
                'export function nodeColor(', 'export const STARFIELD'):
         if fn not in gl:
             fails.append(f'🔴 galaxyLayout.js 缺 {fn}')
@@ -167,7 +169,8 @@ def run(cdp):
   // 先按"共享布局"算期望（与导出内部同一份函数、同一份输入）
   // ⚠️ 2026-10-30：只算**画布真的画的东西** —— 星域 + 星系。更深层节点不再进导出（见文件头）。
   const domainNodes = G.layoutDomains(store.currentWorldDomains, {});
-  const galaxyNodes = G.layoutGalaxies(store.galaxies, domainNodes, {});
+  const palette = (store.currentWorld && store.currentWorld.factionPalette) || {};
+  const galaxyNodes = G.layoutGalaxies(store.galaxies, domainNodes, { factionPalette: palette });
   const expected = [
     ...domainNodes.map(d => ({ id: d.id, x: d.x, y: d.y, layer: 'star_domain' })),
     ...galaxyNodes.map(g => ({ id: g.id, x: g.x, y: g.y, layer: 'galaxy' })),
@@ -325,7 +328,8 @@ def run(cdp):
   const store = document.querySelector('#app').__vue_app__._instance.setupState.store;
   const G = await import('/src/utils/galaxyLayout.js');
   const domainNodes = G.layoutDomains(store.currentWorldDomains, {});
-  const galaxyNodes = G.layoutGalaxies(store.galaxies, domainNodes, {});
+  const palette = (store.currentWorld && store.currentWorld.factionPalette) || {};
+  const galaxyNodes = G.layoutGalaxies(store.galaxies, domainNodes, { factionPalette: palette });
 
   // 直接复用 f1 抓下来的导出产物（**不再导一次**：导出会关菜单、也要等 toBlob 回调）
   const blob = window.__exportBlob;
@@ -347,7 +351,7 @@ def run(cdp):
   out.size = { w: img.width, h: img.height };
   out.gold = count([255, 215, 0], 6);              // 旧的固定星系色
   // 星系现在的色 = 所属星域的当前色（默认 #6b5b95 / 表内势力色 / 名字哈希 hsl）
-  const galColors = new Set(galaxyNodes.map(g => g.factionColor));
+  const galColors = new Set(galaxyNodes.map(g => g.factionColor).filter(Boolean));
   let galPixels = 0;
   for (const c of galColors) {
     const m = /^#([0-9a-f]{6})$/i.exec(String(c));
@@ -359,7 +363,7 @@ def run(cdp):
   out.galaxyColorPixels = galPixels;
   out.galaxyColors = [...galColors].slice(0, 3);
   if (out.gold > 0) out.fails.push(`导出图里还有 ${out.gold} 个 #ffd700 像素 —— 星系仍用旧的固定金色（与画布不同源）`);
-  if (out.galaxyColorPixels === 0) out.fails.push('导出图里找不到任何星系色像素（星系没被画出来？）');
+  if (galColors.size > 0 && out.galaxyColorPixels === 0) out.fails.push('导出图里找不到任何星系色像素（星系没被画出来？）');
   if (img.width < 100 || img.height < 100) out.fails.push(`导出位图太小：${img.width}x${img.height}`);
   return JSON.stringify(out);
 """, 'f2 导出像素')

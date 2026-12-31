@@ -156,8 +156,10 @@ export const MEMORY_WRITE_CALLSITES = [
   { id: 2, file: 'src/renderer/src/store/geodata.js',
     fns: ['updateNode', 'removeNode', 'updateNodePosition', 'toggleNodeLock', 'updateAllCoordinates', 'changeNodeId',
           'applyNodePositionsBatch', 'reparentNodesBatch',
+          // 2026-12-31 星系地图整段重做：势力笔刷 / 势力名单配色（首行 guardWrite，改在 execute 回调内）
+          'setGalaxyFactionBatch', 'addFaction', 'setFactionColor', 'setDomainColor', 'renameFaction', 'removeFaction',
           'reextract'],
-    what: '节点 CRUD / 坐标 / 锁定 / id 变更（先改内存后 execute → 必须守函数首行）+ 重新提取' },
+    what: '节点 CRUD / 坐标 / 锁定 / id 变更（先改内存后 execute → 必须守函数首行）+ 势力归属与势力名单 + 重新提取' },
   { id: 3, file: 'src/renderer/src/store/geodata.js',
     fns: ['selectBuilding'],
     what: '建筑内部容器懒建（只守懒建那一段；视图导航在只读态照常工作）' },
