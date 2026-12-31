@@ -328,19 +328,31 @@ function roadMidLocal(pts) {
   return [(pts[bi][0] + pts[bi + 1][0]) / 2, (pts[bi][1] + pts[bi + 1][1]) / 2];
 }
 function chunkRuns(pts, inside, bridge) {
+  // 2026-12-31 修“桥断一半”：原实现按点 classifying，出河那一段（河内点→岸外点）被切进普通路
+  // → 桥只剩河内半截、靠岸一小段成了“水上的普通路”。现在在岸线交点处精确切开：桥段从一岸岸线
+  // 到另一岸岸线，两段共用同一个交点（几何连续不断缝）。
+  const n = pts.length;
+  if (n < 2) return [];
+  const inArr = pts.map(inside);
   const runs = [];
-  let cur = [], curIn = null;
-  for (const p of pts) {
-    const v = inside(p);
-    if (curIn === null) curIn = v;
-    if (v !== curIn) {
-      if (cur.length >= 1) runs.push({ bridge: curIn, pts: cur });
-      cur = [cur[cur.length - 1]];
-      curIn = v;
+  let cur = { bridge: !!inArr[0], pts: [pts[0]] };
+  for (let i = 0; i + 1 < n; i++) {
+    const a = pts[i], b = pts[i + 1], ia = inArr[i], ib = inArr[i + 1];
+    if (ia === ib) { cur.pts.push(b); continue; }
+    // 二分找岸线交点
+    let lo = 0, hi = 1;
+    for (let k = 0; k < 16; k++) {
+      const mid = (lo + hi) / 2;
+      const m = [a[0] + (b[0] - a[0]) * mid, a[1] + (b[1] - a[1]) * mid];
+      if (inside(m) === ia) lo = mid; else hi = mid;
     }
-    cur.push(p);
+    const t = (lo + hi) / 2;
+    const cp = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    cur.pts.push(cp);
+    if (cur.pts.length >= 2) runs.push(cur);
+    cur = { bridge: !!ib, pts: [cp, b] };
   }
-  if (cur.length) runs.push({ bridge: curIn, pts: cur });
+  if (cur.pts.length >= 2) runs.push(cur);
   return runs;
 }
 function addRoad(ptsLocal, cls, opts = {}) {
@@ -348,7 +360,7 @@ function addRoad(ptsLocal, cls, opts = {}) {
   const grade = opts.grade || CLS_GRADE[cls] || 'main';
   const w = opts.w || CLS_W[cls] || 9;
   const dpts = densify(ptsLocal, 12.0);
-  const runs = chunkRuns(dpts, (p) => inRiverLocal(p[0], p[1], 1.2));
+  const runs = chunkRuns(dpts, (p) => inRiverLocal(p[0], p[1], 0.6));
   const out = [];
   let named = false;
   for (const run of runs) {
@@ -411,10 +423,16 @@ function addBuilding(ptsLocal, kind = 'res', poiKind = null, opts = {}) {
   if (!ptsLocal || ptsLocal.length < 3) return null;
   const pts = ccw(ptsLocal);
   const cl = polyCentroid(pts);
-  // 斜向干道走廊里不放楼
+  // 斜向干道走廊里不放楼（2026-12-31：大城 2 条斜向干道时，大建筑中心与角点都不在走廊里、
+  // 但走廊从楼身中间穿过去 → 补一条“整块多边形是否被走廊裁掉面积”的判据，按真裁切结果判）
+  const ptsArea = polyArea(pts);
   for (const d of C.diags) {
     if (distPtSeg(cl, [d.ax, d.ay], [d.bx, d.by]) < d.hw + 1.0) return null;
     for (const q of pts) if (distPtSeg(q, [d.ax, d.ay], [d.bx, d.by]) < d.hw + 0.4) return null;
+    const pieces = clipCorridor(pts, [d.ax, d.ay], [d.nx, d.ny], d.hw + 0.3);
+    let aout = 0;
+    for (const pc of pieces) aout += polyArea(pc);
+    if (aout < ptsArea - 0.5) return null;
   }
   // 河里不放楼
   if (inRiverLocal(cl[0], cl[1], 3.0)) return null;
@@ -479,6 +497,52 @@ function addPoiDoc(cls, name, x, y, rank = 12, extra = null) {
 function addPoi(cls, name, localP, rank = 12, extra = null) {
   const [x, y] = toDoc(localP[0], localP[1]);
   return addPoiDoc(cls, name, x, y, rank, extra);
+}
+
+// 线段裁剪到矩形外：返回落在矩形外的子段（Liang-Barsky 求矩形内区间）
+function clipSegOutsideRect(a, b, r) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  let t0 = 0, t1 = 1;
+  const p = [-dx, dx, -dy, dy], q = [a[0] - r[0], r[2] - a[0], a[1] - r[1], r[3] - a[1]];
+  let inside = true;
+  for (let k = 0; k < 4; k++) {
+    if (Math.abs(p[k]) < 1e-12) { if (q[k] < 0) { inside = false; break; } continue; }
+    const t = q[k] / p[k];
+    if (p[k] < 0) { if (t > t1) { inside = false; break; } if (t > t0) t0 = t; }
+    else { if (t < t0) { inside = false; break; } if (t < t1) t1 = t; }
+  }
+  if (!inside) return [[a, b]];
+  const parts = [];
+  const P = (t) => [a[0] + dx * t, a[1] + dy * t];
+  if (t0 > 1e-6) parts.push([a, P(t0)]);
+  if (t1 < 1 - 1e-6) parts.push([P(t1), b]);
+  return parts;
+}
+/** 步道绕开建筑：按障碍 AABB（外扩 path 半宽 2.5m + 0.5m 余量）逐段裁剪，落在楼里的那截直接不画（2026-12-31 修“路压楼”） */
+function addPathAvoiding(pts, obstacles, cls = 'path') {
+  if (!pts || pts.length < 2) return;
+  const pad = 3.0;
+  const rects = obstacles.map((o) => [o[0] - pad, o[1] - pad, o[2] + pad, o[3] + pad]);
+  const segs = [];
+  for (let i = 0; i + 1 < pts.length; i++) {
+    let pieces = [[pts[i], pts[i + 1]]];
+    for (const r of rects) {
+      const next = [];
+      for (const sg of pieces) next.push(...clipSegOutsideRect(sg[0], sg[1], r));
+      pieces = next;
+      if (!pieces.length) break;
+    }
+    for (const sg of pieces) {
+      if (Math.hypot(sg[1][0] - sg[0][0], sg[1][1] - sg[0][1]) > 0.4) segs.push(sg);
+    }
+  }
+  const runs = [];
+  let cur = null;
+  for (const sg of segs) {
+    if (cur && Math.hypot(cur[cur.length - 1][0] - sg[0][0], cur[cur.length - 1][1] - sg[0][1]) < 1e-6) cur.push(sg[1]);
+    else { cur = [sg[0], sg[1]]; runs.push(cur); }
+  }
+  for (const run of runs) addRoad(run, cls);
 }
 
 // ── 街区类型：生成建筑（移植自 gen_city.py）──
@@ -571,9 +635,12 @@ function genResModern(rect) {
       const gx = rnd(iu0 + 2, Math.max(iu0 + 3, (iu0 + iu1) / 2 - 6));
       const gy = rnd(iv0 + 2, Math.max(iv0 + 3, (iv0 + iv1) / 2 - 6));
       const gx1 = gx + rnd(14, 24), gy1 = gy + rnd(10, 18);
-      if (gx1 < u1 - 1 && gy1 < v1 - 1) {
+      // 2026-12-31：小院绿地 + 园路先查是否压到已放的楼（原来直接叠上去，路穿楼）
+      const gbb = [gx, gy, gx1, gy1];
+      if (gx1 < u1 - 1 && gy1 < v1 - 1 && !occupied.some((o) => overlap(gbb, o, 1.2))) {
         addGreen([[gx, gy], [gx1, gy], [gx1, gy1], [gx, gy1]], 'grass');
         addRoad([[gx, (gy + gy1) / 2], [gx1, (gy + gy1) / 2]], 'path');
+        occupied.push(gbb);
       }
     }
   }
@@ -585,15 +652,18 @@ function genResOld(rect) {
   const [u0, v0, u1, v1] = rect;
   const W = u1 - u0, H = v1 - v0;
   if (W < 25 || H < 25) return;
-  let y = v0 + 14.0;
+  // 2026-12-31 修“里弄两排房屋对撞”：原来弄距 23–27m、进深 10.5–12.8m + 2.2m 退距，
+  // 两侧楼最远吃到 15m 以上，相邻两条弄堂的楼直接叠在一起（modern-drill 165 对重叠）。
+  // 现在按进深反推弄距（两排之间固定留 3m 院落间隙），L 形房不再比进深多出一截。
+  const depth = rnd(9.5, 11.5);
+  const M = 2.9;                      // 弄堂中心 → 楼外墙（service 半宽 2.7 + 0.2）
+  const laneGap = 2 * (M + depth) + 3.0;
   const lanes = [];
-  while (y <= v1 - 14.0) { lanes.push(y); y += rnd(23.0, 27.0); }
+  for (let y = v0 + M + depth + 0.8; y <= v1 - M - depth - 0.8; y += laneGap) lanes.push(y);
   for (const laneY of lanes) {
-    addRoad([[u0 + 1.0, laneY], [u1 - 1.0, laneY]], 'service');
+    addRoad([[u0 + 0.2, laneY], [u1 - 0.2, laneY]], 'service');
     for (const side of [-1, 1]) {
-      const depth = rnd(10.5, 12.8);
-      const cy = laneY + side * (2.2 + depth / 2);
-      if (cy - depth / 2 < v0 + 0.8 || cy + depth / 2 > v1 - 0.8) continue;
+      const cy = laneY + side * (M + depth / 2);
       let x = u0 + rnd(0.8, 2.0);
       while (x < u1 - 7.5) {
         let w = rnd(7.2, 10.8);
@@ -601,16 +671,11 @@ function genResOld(rect) {
         if (rnd() < 0.045) { x += w * 0.8; continue; }
         const cx = x + w / 2;
         let pts;
-        if (rnd() < 0.06 && w > 9.0) pts = place(shL(w, depth * 1.2), cx, cy + side * 1.0);
+        if (rnd() < 0.06 && w > 9.0) pts = place(shL(w, depth), cx, cy);
         else pts = place(shRect(w, depth), cx, cy);
         addBuilding(pts, 'old', rnd() < 0.42 ? 'old' : null);
-        x += w + rnd(0.25, 0.95);
+        x += w + rnd(0.3, 1.0);
       }
-    }
-    if (rnd() < 0.22) {
-      const gy0 = laneY + 7.0, gy1 = Math.min(v1 - 2, laneY + 12.0);
-      const gx0 = rnd(u0 + 5, Math.max(u0 + 6, u1 - 24));
-      if (gy1 - gy0 > 2) addGreen([[gx0, gy0], [gx0 + 16, gy0], [gx0 + 16, gy1], [gx0, gy1]], 'grass');
     }
   }
 }
@@ -687,6 +752,7 @@ function genCommercial(rect) {
     } else {
       addGreen([[iu0, iv0], [iu1, iv0], [iu1, iv1], [iu0, iv1]], 'grass');
       addRoad([[iu0, (iv0 + iv1) / 2], [iu1, (iv0 + iv1) / 2]], 'path');
+      occupied.push([iu0, iv0, iu1, iv1]);   // 2026-12-31：中庭绿地+园路占位，补空隙小楼不许再压上去
     }
   }
   fillGaps(rect, occupied, 'aux', 30, 2, 5.0, 9.5);
@@ -736,6 +802,7 @@ function genOffice(rect) {
   const pu1 = Math.min(u1 - 6, pu0 + W * 0.32), pv1 = Math.min(v1 - 8, pv0 + 10);
   if (pu1 - pu0 > 10 && pv1 - pv0 > 7 && !occupied.some((o) => overlap([pu0, pv0, pu1, pv1], o, 0))) {
     addGreen([[pu0, pv0], [pu1, pv0], [pu1, pv1], [pu0, pv1]], 'grass');
+    occupied.push([pu0, pv0, pu1, pv1]);     // 2026-12-31：绿地占位，补空隙小楼不再压上去
   }
   fillGaps(rect, occupied, 'aux', 32, 2, 5.0, 9.5);
 }
@@ -877,7 +944,9 @@ function buildPark(rect, second) {
   // 湖
   const lr = Math.min(W, H);
   const lcx = cu + (second ? -0.06 * W : 0.08 * W), lcy = cv + (second ? 0.04 * H : -0.02 * H);
-  const lrx = Math.min(second ? 50 : 68, lr * 0.30), lry = Math.min(second ? 32 : 45, lr * 0.21);
+  // 2026-12-31：湖面收一点（lry ≤ 0.16·lr）—— 原尺寸在 520/600m 大城里北岸顶到博物馆底边（楼落水）
+  const lrx = Math.min(second ? 42 : 62, lr * (second ? 0.22 : 0.26));
+  const lry = Math.min(second ? 24 : 34, lr * (second ? 0.10 : 0.16));
   const lakeName = second ? (C.lakeNamesPool[1] || '望江池') : C.lakeNamesPool[0];
   addLake(shBlob(lcx, lcy, lrx, lry, second ? 22 : 26, second ? 0.22 : 0.20), lakeName);
   // 草地斑块 + 林斑
@@ -891,7 +960,14 @@ function buildPark(rect, second) {
     const wy = v1 - rnd(0.08, 0.16) * H;
     addGreen(place(shEllipse(rnd(15, 25) * s, rnd(9, 15) * s, 14, 0.12), wx, wy), 'wood');
   }
-  // 环湖步道 + 园路
+  // 公园建筑：博物馆（L 形）/ 展廊 / 亭子（2026-12-31 重排：原展廊压在博物馆左臂上、亭子压进博物馆底边）
+  const obs = [];
+  const addPB = (pts) => { if (addBuilding(pts, 'civic', null, { keep: true })) obs.push(aabb(pts)); };
+  const mb = addPB(place(shL(Math.min(88 * s, 0.40 * W), Math.min(44 * s, 0.24 * H)), u0 + 0.36 * W, v1 - 0.17 * H));
+  addPB(place(shNotch(Math.min(34 * s, 0.16 * W), Math.min(20 * s, 0.10 * H)), u0 + 0.68 * W, v1 - 0.17 * H));
+  addPB(place(shEllipse(10 * s, 9 * s, 14), u0 + 0.07 * W, v0 + 0.50 * H));
+  addPB(place(shRect(9 * s, 6 * s), u0 + 0.20 * W, v0 + 0.16 * H));
+  // 环湖步道 + 园路（2026-12-31：按建筑 AABB 切段，不再穿过博物馆/亭子）
   const ringP = [];
   for (let k = 0; k < 30; k++) {
     const th = (TAU * k) / 30;
@@ -899,14 +975,9 @@ function buildPark(rect, second) {
     ringP.push([lcx + Math.cos(th) * lrx * 1.32 * f, lcy + Math.sin(th) * lry * 1.42 * f]);
   }
   ringP.push(ringP[0], ringP[1]);
-  addRoad(ringP, 'path');
-  addRoad([[u0 + 4, cv + 0.08 * H], [lcx - lrx, lcy + 0.2 * lry], [lcx, lcy + lry * 1.45], [lcx + lrx, lcy + lry * 0.8], [u1 - 4, cv + 0.22 * H]], 'path');
-  addRoad([[u0 + 0.12 * W, v0 + 4], [u0 + 0.17 * W, v0 + 0.18 * H], [lcx - lrx * 0.8, lcy - lry * 0.7]], 'path');
-  // 公园建筑：博物馆（L 形）/ 亭子
-  const mb = addBuilding(place(shL(Math.min(88 * s, 0.40 * W), Math.min(44 * s, 0.24 * H)), u0 + 0.36 * W, v1 - 0.17 * H), 'civic', null, { keep: true });
-  addBuilding(place(shNotch(Math.min(34 * s, 0.2 * W), Math.min(20 * s, 0.12 * H)), u0 + 0.20 * W, v1 - 0.16 * H), 'civic', null, { keep: true });
-  addBuilding(place(shEllipse(10 * s, 9 * s, 14), lcx - lrx * 1.28, lcy + lry * 0.95), 'civic', null, { keep: true });
-  addBuilding(place(shRect(9 * s, 6 * s), u0 + 0.20 * W, v0 + 0.16 * H), 'civic', null, { keep: true });
+  addPathAvoiding(ringP, obs);
+  addPathAvoiding([[u0 + 4, cv + 0.08 * H], [lcx - lrx, lcy + 0.2 * lry], [lcx, lcy + lry * 1.45], [lcx + lrx, lcy + lry * 0.8], [u1 - 4, cv + 0.22 * H]], obs);
+  addPathAvoiding([[u0 + 0.12 * W, v0 + 4], [u0 + 0.17 * W, v0 + 0.18 * H], [lcx - lrx * 0.8, lcy - lry * 0.7]], obs);
   // POI
   if (!second) {
     addPoi('museum', C.cityShort + '市博物馆', [u0 + 0.34 * W, v1 - 0.18 * H], 1);
@@ -935,14 +1006,15 @@ function buildCivic(rect) {
   if (bn) {
     setCur(bn);
     const Hn = v1 - vMid;
-    addBuilding(place(shU(Math.min(128 * s, W * 0.52), Math.min(62 * s, Hn * 0.62)), u0 + 0.34 * W, v1 - 0.40 * Hn), 'civic', null, { keep: true });
-    addBuilding(place(shNotch(Math.min(40 * s, W * 0.2), Math.min(18 * s, Hn * 0.26)), u0 + 0.34 * W, v1 - 0.11 * Hn), 'civic', null, { keep: true });
+    // 2026-12-31 重排（市民中心 U + 北翼 + 剧院椭圆 + 方厅原先把彼此压住）：四处落位互不重叠
+    addBuilding(place(shU(Math.min(124 * s, W * 0.48), Math.min(60 * s, Hn * 0.58)), u0 + 0.32 * W, vMid + 0.40 * Hn), 'civic', null, { keep: true });
+    addBuilding(place(shNotch(Math.min(40 * s, W * 0.18), Math.min(16 * s, Hn * 0.16)), u0 + 0.32 * W, vMid + 0.90 * Hn), 'civic', null, { keep: true });
     // 大剧院：椭圆厅 + 方厅
-    const tx = u0 + 0.78 * W, ty = v1 - 0.44 * Hn;
-    addBuilding(place(shEllipse(Math.min(30 * s, W * 0.12), Math.min(24 * s, Hn * 0.30), 20, 0.04), tx, ty), 'civic', null, { keep: true });
-    addBuilding(place(shRect(Math.min(22 * s, W * 0.08), Math.min(34 * s, Hn * 0.42)), tx - Math.min(28 * s, W * 0.11), ty - 0.06 * Hn), 'civic', null, { keep: true });
-    addGreen([[u0 + 0.06 * W, vMid + 0.06 * Hn], [u0 + 0.20 * W, vMid + 0.06 * Hn], [u0 + 0.20 * W, v1 - 0.06 * Hn], [u0 + 0.06 * W, v1 - 0.06 * Hn]], 'grass');
-    addPoi('town_hall', C.cityShort + '市市民中心', [u0 + 0.34 * W, v1 - 0.42 * Hn], 1);
+    const tx = u0 + 0.80 * W, ty = vMid + 0.42 * Hn;
+    addBuilding(place(shEllipse(Math.min(28 * s, W * 0.10), Math.min(22 * s, Hn * 0.26), 20, 0.04), tx, ty), 'civic', null, { keep: true });
+    addBuilding(place(shRect(Math.min(18 * s, W * 0.06), Math.min(30 * s, Hn * 0.34)), u0 + 0.64 * W, vMid + 0.36 * Hn), 'civic', null, { keep: true });
+    addGreen([[u0 + 0.02 * W, vMid + 0.05 * Hn], [u0 + 0.06 * W, vMid + 0.05 * Hn], [u0 + 0.06 * W, v1 - 0.05 * Hn], [u0 + 0.02 * W, v1 - 0.05 * Hn]], 'grass');
+    addPoi('town_hall', C.cityShort + '市市民中心', [u0 + 0.32 * W, vMid + 0.42 * Hn], 1);
     addPoi('theatre', C.cityShort + '大剧院', [tx, ty], 1);
   }
   // 南块：图书馆（site library）
@@ -953,11 +1025,11 @@ function buildCivic(rect) {
   if (bs) {
     setCur(bs);
     const Hs = vMid - v0;
-    const lx = u0 + 0.52 * W, ly = v0 + 0.42 * Hs;
-    addBuilding(place(shL(Math.min(92 * s, W * 0.36), Math.min(46 * s, Hs * 0.5)), lx, ly), 'civic', null, { keep: true });
-    addBuilding(place(shEllipse(Math.min(17 * s, W * 0.07), Math.min(17 * s, Hs * 0.18), 16, 0.03), lx - Math.min(34 * s, W * 0.13), ly + Math.min(26 * s, Hs * 0.28)), 'civic', null, { keep: true });
-    addGreen([[u0 + 0.14 * W, v0 + 0.14 * Hs], [u0 + 0.34 * W, v0 + 0.14 * Hs], [u0 + 0.34 * W, v0 + 0.5 * Hs], [u0 + 0.14 * W, v0 + 0.5 * Hs]], 'grass');
-    addRoad([[u0 + 6, v0 + 0.16 * Hs], [u1 - 6, v0 + 0.16 * Hs]], 'path');
+    const lx = u0 + 0.42 * W, ly = v0 + 0.46 * Hs;
+    addBuilding(place(shL(Math.min(84 * s, W * 0.34), Math.min(44 * s, Hs * 0.46)), lx, ly), 'civic', null, { keep: true });
+    addBuilding(place(shEllipse(Math.min(16 * s, W * 0.07), Math.min(16 * s, Hs * 0.16), 16, 0.03), u0 + 0.78 * W, v0 + 0.58 * Hs), 'civic', null, { keep: true });
+    addGreen([[u0 + 0.06 * W, v0 + 0.20 * Hs], [u0 + 0.20 * W, v0 + 0.20 * Hs], [u0 + 0.20 * W, v0 + 0.56 * Hs], [u0 + 0.06 * W, v0 + 0.56 * Hs]], 'grass');
+    addRoad([[u0 + 6, v0 + 0.10 * Hs], [u1 - 6, v0 + 0.10 * Hs]], 'path');
     addPoi('library', C.cityShort + '图书馆', [lx, ly], 2);
   }
 }
@@ -978,10 +1050,11 @@ function buildMall(rect) {
   if (bm) {
     setCur(bm);
     const Hn = v1 - vMid;
-    addBuilding(place(shU(Math.min(190 * s, W * 0.74), Math.min(100 * s, Hn * 0.66)), uc, v1 - 0.46 * Hn), 'mall', 'comm', { keep: true });
-    addBuilding(place(shNotch(Math.min(34 * s, W * 0.14), Math.min(30 * s, Hn * 0.32)), u0 + 0.12 * W, vMid + 0.22 * Hn), 'comm', 'comm', { keep: true });
-    addGreen([[u0 + 0.08 * W, vMid + 0.08 * Hn], [u0 + 0.24 * W, vMid + 0.08 * Hn], [u0 + 0.24 * W, vMid + 0.34 * Hn], [u0 + 0.08 * W, vMid + 0.34 * Hn]], 'grass');
-    addPoi('shop', C.cityShort + '中心', [uc, v1 - 0.5 * Hn], 2);
+    // 2026-12-31 重排：商场 U 主体（x 0.14–0.86W）与左翼/绿地不再互相压住
+    addBuilding(place(shU(Math.min(190 * s, W * 0.72), Math.min(100 * s, Hn * 0.64)), uc, vMid + 0.46 * Hn), 'mall', 'comm', { keep: true });
+    addBuilding(place(shNotch(Math.min(30 * s, W * 0.10), Math.min(28 * s, Hn * 0.30)), u0 + 0.07 * W, vMid + 0.24 * Hn), 'comm', 'comm', { keep: true });
+    addGreen([[u0 + 0.02 * W, vMid + 0.44 * Hn], [u0 + 0.11 * W, vMid + 0.44 * Hn], [u0 + 0.11 * W, vMid + 0.72 * Hn], [u0 + 0.02 * W, vMid + 0.72 * Hn]], 'grass');
+    addPoi('shop', C.cityShort + '中心', [uc, vMid + 0.48 * Hn], 2);
   }
   // 南块：两栋办公/酒店塔楼（各占一块，site tower）
   const uMid = u0 + W * 0.5;
@@ -1022,24 +1095,23 @@ function buildUniversity(rect) {
   });
   if (!b) return;
   setCur(b);
-  addBuilding(place(shU(Math.min(150 * s, W * 0.60), Math.min(50 * s, H * 0.22)), u0 + 0.40 * W, v0 + 0.74 * H), 'civic', null, { keep: true });
-  addBuilding(place(shL(Math.min(62 * s, W * 0.26), Math.min(48 * s, H * 0.22)), u0 + 0.20 * W, v0 + 0.52 * H), 'civic', null, { keep: true });
-  addBuilding(place(shL(Math.min(46 * s, W * 0.19), Math.min(32 * s, H * 0.14)), u0 + 0.21 * W, v0 + 0.80 * H), 'civic', null, { keep: true });
-  addBuilding(place(shRect(Math.min(60 * s, W * 0.24), Math.min(40 * s, H * 0.18)), u0 + 0.84 * W, v0 + 0.74 * H), 'civic', null, { keep: true });
+  // 2026-12-31 重排：主楼/教学楼/西翼/东楼/运动场各自占独立区块（原先 L 形西翼与主楼、教学楼互撞）
+  addBuilding(place(shU(Math.min(150 * s, W * 0.56), Math.min(50 * s, H * 0.20)), u0 + 0.42 * W, v0 + 0.80 * H), 'civic', null, { keep: true });
+  addBuilding(place(shRect(Math.min(56 * s, W * 0.18), Math.min(34 * s, H * 0.14)), u0 + 0.85 * W, v0 + 0.80 * H), 'civic', null, { keep: true });
   for (let k = 0; k < 3; k++) {
-    addBuilding(place(shH(Math.min(74 * s, W * 0.30), Math.min(13 * s, H * 0.06)), u0 + 0.40 * W, v0 + (0.44 - k * 0.085) * H), 'civic', null, { keep: true });
+    addBuilding(place(shH(Math.min(70 * s, W * 0.30), Math.min(13 * s, H * 0.06)), u0 + 0.28 * W, v0 + (0.44 - k * 0.085) * H), 'civic', null, { keep: true });
   }
-  addBuilding(place(shL(Math.min(36 * s, W * 0.15), Math.min(26 * s, H * 0.11)), u0 + 0.86 * W, v0 + 0.18 * H), 'civic', null, { keep: true });
+  addBuilding(place(shL(Math.min(36 * s, W * 0.16), Math.min(24 * s, H * 0.10)), u0 + 0.88 * W, v0 + 0.58 * H), 'civic', null, { keep: true });
   // 运动场：草地 + 跑道
-  const fx = u0 + 0.68 * W, fy = v0 + 0.34 * H;
-  addGreen([[fx - 0.24 * W, fy - 0.14 * H], [fx + 0.24 * W, fy - 0.14 * H], [fx + 0.24 * W, fy + 0.14 * H], [fx - 0.24 * W, fy + 0.14 * H]], 'grass');
+  const fx = u0 + 0.70 * W, fy = v0 + 0.28 * H;
+  addGreen([[fx - 0.22 * W, fy - 0.12 * H], [fx + 0.22 * W, fy - 0.12 * H], [fx + 0.22 * W, fy + 0.12 * H], [fx - 0.22 * W, fy + 0.12 * H]], 'grass');
   const ring = [];
-  for (let k = 0; k < 25; k++) { const th = (TAU * k) / 25; ring.push([fx + Math.cos(th) * 0.26 * W, fy + Math.sin(th) * 0.16 * H]); }
+  for (let k = 0; k < 25; k++) { const th = (TAU * k) / 25; ring.push([fx + Math.cos(th) * 0.24 * W, fy + Math.sin(th) * 0.14 * H]); }
   ring.push(ring[0], ring[1]);
   addRoad(ring, 'path');
-  addRoad([[u0 + 8, v0 + 0.16 * H], [u0 + 0.72 * W, v0 + 0.16 * H]], 'path');
-  addPoi('college', C.cityShort + '大学', [u0 + 0.40 * W, v0 + 0.74 * H], 2);
-  addPoi('cafe', C.shopWord() + '咖啡', [u0 + 0.36 * W, v0 + 0.30 * H], 12);
+  addRoad([[u0 + 8, v0 + 0.10 * H], [u0 + 0.72 * W, v0 + 0.10 * H]], 'path');
+  addPoi('college', C.cityShort + '大学', [u0 + 0.42 * W, v0 + 0.82 * H], 2);
+  addPoi('cafe', C.shopWord() + '咖啡', [u0 + 0.30 * W, v0 + 0.32 * H], 12);
 }
 
 function buildHospital(rect) {
@@ -1054,15 +1126,18 @@ function buildHospital(rect) {
   });
   if (!b) return;
   setCur(b);
-  addBuilding(place(shH(Math.min(130 * s, W * 0.52), Math.min(42 * s, H * 0.20)), u0 + 0.50 * W, v0 + 0.78 * H), 'civic', null, { keep: true });
-  addBuilding(place(shL(Math.min(86 * s, W * 0.32), Math.min(50 * s, H * 0.22)), u0 + 0.24 * W, v0 + 0.46 * H), 'civic', null, { keep: true });
-  addBuilding(place(shNotch(Math.min(64 * s, W * 0.26), Math.min(40 * s, H * 0.18)), u0 + 0.76 * W, v0 + 0.38 * H), 'civic', null, { keep: true });
-  addBuilding(place(shH(Math.min(52 * s, W * 0.21), Math.min(13 * s, H * 0.06)), u0 + 0.82 * W, v0 + 0.62 * H), 'civic', null, { keep: true });
-  addBuilding(place(shH(Math.min(52 * s, W * 0.21), Math.min(13 * s, H * 0.06)), u0 + 0.82 * W, v0 + 0.52 * H), 'civic', null, { keep: true });
+  const obs = [];
+  const addHB = (pts) => { if (addBuilding(pts, 'civic', null, { keep: true })) obs.push(aabb(pts)); };
+  addHB(place(shH(Math.min(130 * s, W * 0.52), Math.min(42 * s, H * 0.20)), u0 + 0.50 * W, v0 + 0.78 * H));
+  addHB(place(shL(Math.min(86 * s, W * 0.32), Math.min(50 * s, H * 0.22)), u0 + 0.24 * W, v0 + 0.46 * H));
+  addHB(place(shNotch(Math.min(64 * s, W * 0.26), Math.min(40 * s, H * 0.18)), u0 + 0.76 * W, v0 + 0.38 * H));
+  addHB(place(shH(Math.min(52 * s, W * 0.21), Math.min(13 * s, H * 0.06)), u0 + 0.82 * W, v0 + 0.62 * H));
+  addHB(place(shH(Math.min(52 * s, W * 0.21), Math.min(13 * s, H * 0.06)), u0 + 0.82 * W, v0 + 0.52 * H));
   addGreen(shBlob(u0 + 0.52 * W, v0 + 0.2 * H, 0.1 * W, 0.07 * H, 14, 0.2), 'grass');
   addGreen(shBlob(u0 + 0.12 * W, v0 + 0.2 * H, 0.07 * W, 0.06 * H, 14, 0.2), 'grass');
-  addRoad([[u0 + 8, v0 + 0.12 * H], [u1 - 8, v0 + 0.12 * H]], 'service');
-  addRoad([[u0 + 8, v0 + 0.12 * H], [u0 + 0.18 * W, v0 + 0.34 * H], [u0 + 0.42 * W, v0 + 0.56 * H]], 'path');
+  addRoad([[u0 + 8, v0 + 0.12 * H], [u0 + 0.18 * W, v0 + 0.16 * H]], 'service');
+  // 2026-12-31：院内步道原先直接穿过 L 形住院楼，改为按建筑 AABB 剪开（楼里那截不画）
+  addPathAvoiding([[u0 + 8, v0 + 0.12 * H], [u0 + 0.18 * W, v0 + 0.34 * H], [u0 + 0.42 * W, v0 + 0.56 * H]], obs);
   addPoi('hospital', C.cityShort + '区人民医院', [u0 + 0.50 * W, v0 + 0.78 * H], 1);
   addPoi('pharmacy', C.cityShort + '区人民医院门诊药房', [u0 + 0.24 * W, v0 + 0.48 * H], 7);
 }
@@ -1401,7 +1476,10 @@ export function generateModernCity(input = {}) {
   const supers = [];
   for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
     const u0 = uLines[i], u1 = uLines[i + 1], v0 = vLines[j], v1 = vLines[j + 1];
-    supers.push({ i, j, rect: [u0, v0, u1, v1], cx: (u0 + u1) / 2, cy: (v0 + v1) / 2, ring: Math.hypot((u0 + u1) / 2, (v0 + v1) / 2) / F, special: null });
+    // 2026-12-31：专属超街坊原先直接拿网格单元（路中心线）当场地，pad ≤8m < 干道半宽（8.8m）
+    // → 场地/地标楼压进周边道路。这里先按四条边界路的半宽再内缩 1m，和普通街坊 innerBase 同口径。
+    const inner = [u0 + ROAD_HALF[UCls[i]] + 1.0, v0 + ROAD_HALF[VCls[j]] + 1.0, u1 - ROAD_HALF[UCls[i + 1]] - 1.0, v1 - ROAD_HALF[VCls[j + 1]] - 1.0];
+    supers.push({ i, j, rect: [u0, v0, u1, v1], inner, cx: (u0 + u1) / 2, cy: (v0 + v1) / 2, ring: Math.hypot((u0 + u1) / 2, (v0 + v1) / 2) / F, special: null });
   }
   const DEFS = [['park', 0.20], ['civic', 0.30], ['mall', 0.38], ['university', 0.46], ['hospital', 0.42], ['industrial', 0.56], ['park2', 0.60], ['station', 0.50], ['stadium', 0.62], ['tv', 0.36]];
   const budget = clamp(supers.length - Math.max(2, Math.round(supers.length * 0.45)), 3, DEFS.length);
@@ -1423,16 +1501,16 @@ export function generateModernCity(input = {}) {
   // 先建专属，再建普通（保证 hasIndustrialBlock 先确定）
   for (const sp of supers) {
     if (!sp.special) continue;
-    if (sp.special === 'park') buildPark(sp.rect, false);
-    else if (sp.special === 'park2') buildPark(sp.rect, true);
-    else if (sp.special === 'civic') buildCivic(sp.rect);
-    else if (sp.special === 'mall') buildMall(sp.rect);
-    else if (sp.special === 'university') buildUniversity(sp.rect);
-    else if (sp.special === 'hospital') buildHospital(sp.rect);
-    else if (sp.special === 'industrial') { buildIndustrial(sp.rect); C.hasIndustrialBlock = true; }
-    else if (sp.special === 'station') buildStation(sp.rect);
-    else if (sp.special === 'stadium') buildStadium(sp.rect);
-    else if (sp.special === 'tv') buildTvTower(sp.rect);
+    if (sp.special === 'park') buildPark(sp.inner, false);
+    else if (sp.special === 'park2') buildPark(sp.inner, true);
+    else if (sp.special === 'civic') buildCivic(sp.inner);
+    else if (sp.special === 'mall') buildMall(sp.inner);
+    else if (sp.special === 'university') buildUniversity(sp.inner);
+    else if (sp.special === 'hospital') buildHospital(sp.inner);
+    else if (sp.special === 'industrial') { buildIndustrial(sp.inner); C.hasIndustrialBlock = true; }
+    else if (sp.special === 'station') buildStation(sp.inner);
+    else if (sp.special === 'stadium') buildStadium(sp.inner);
+    else if (sp.special === 'tv') buildTvTower(sp.inner);
   }
   for (const sp of supers) {
     if (sp.special) continue;
