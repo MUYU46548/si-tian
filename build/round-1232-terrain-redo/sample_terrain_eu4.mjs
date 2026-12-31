@@ -209,6 +209,19 @@ for (let i = 0; i < h.length; i++) hLand[i] = Math.max(h[i] || 0, seaLevel);
 const SMOOTH_PASSES = Number(process.env.TERRAIN_SMOOTH ?? 1);
 const hSm = SMOOTH_PASSES > 0 ? smoothGrid(hLand, cols, rows, SMOOTH_PASSES) : hLand;
 const hSm2 = RESTRAINED ? smoothGrid(hLand, cols, rows, 3) : null;   // 大坡面（宏观明暗用）
+const hSmPeak = RESTRAINED ? smoothGrid(hLand, cols, rows, 8) : null; // 高峰软化（21:23 三角山）
+// 湖泊掩膜（21:23 用户：“湖泊就是湖泊，别再给我一堆里海，没让区分时令湖”）：
+//   从 hm.lakes 的格集求值（不按海面/咸水/季节分类）；湖泊用单一平色，不退化成海面浅滩。
+const lakeCell = new Float32Array(cols * rows);
+if (Array.isArray(hm.lakes)) {
+  for (const lk of hm.lakes) {
+    for (const ci of (lk.cells || [])) {
+      const ii = ci | 0;
+      if (ii >= 0 && ii < cols * rows) lakeCell[ii] = 1;
+    }
+  }
+}
+const LAKE_COL = [82, 118, 140];
 
 function gridFrac(wx, wy) {
   let fc = (wx - ox) / spacing - 0.5;
@@ -491,7 +504,10 @@ function renderAfter() {
         //     只进大坡面高度场（影响明暗），不改颜色、不绑气候。高海拔另做压缩（见 T → tC）。
         const low = 1 - smooth((t - 0.10) / 0.35);
         const hill = fbm(wx / 32, wy / 32, 211, 3) + 0.45 * fbm(wx / 13, wy / 13, 223, 2);
-        HfM[idx] = bicubicH(wx, wy, hSm2) + low * 1.9 * hill;
+        // 高峰软化（21:23）：t>0.45 逐渐混入更强平滑的坡面（8 遍），削掉尖三角/尖峰
+        const hiW = smooth((t - 0.45) / 0.35);
+        const hM = lerp(bicubicH(wx, wy, hSm2), bicubicH(wx, wy, hSmPeak), hiW);
+        HfM[idx] = hM + low * 1.9 * hill;
       } else {
         HfM[idx] = Hf[idx];
       }
@@ -542,8 +558,12 @@ function renderAfter() {
       const wx = ox + (sx + 0.5) / ppu;
       const seaC = RESTRAINED ? restrainedSeaColor(seaTc[idx]) : terrainSeaColor(seaTc[idx]);
       const landAlpha = landAlphaArr[idx];
+      const lakeA = smooth(clamp01((bilinearCell(wx, wy, lakeCell) - 0.25) / 0.5));
       if (landAlpha <= 0) {
-        rgba[p] = seaC[0] | 0; rgba[p + 1] = seaC[1] | 0; rgba[p + 2] = seaC[2] | 0; rgba[p + 3] = 255;
+        const c0 = lerp(seaC[0], LAKE_COL[0], lakeA);
+        const c1 = lerp(seaC[1], LAKE_COL[1], lakeA);
+        const c2 = lerp(seaC[2], LAKE_COL[2], lakeA);
+        rgba[p] = c0 | 0; rgba[p + 1] = c1 | 0; rgba[p + 2] = c2 | 0; rgba[p + 3] = 255;
         continue;
       }
       const t = T[idx];
@@ -620,6 +640,9 @@ function renderAfter() {
         lit = clamp(lit, 0.48, 1.32);
       }
       let r = base[0] * texMul * lit, gg = base[1] * texMul * lit, bb = base[2] * texMul * lit;
+      if (lakeA > 0) {
+        r = lerp(r, LAKE_COL[0], lakeA); gg = lerp(gg, LAKE_COL[1], lakeA); bb = lerp(bb, LAKE_COL[2], lakeA);
+      }
       if (landAlpha < 1) {
         r = lerp(seaC[0], r, landAlpha); gg = lerp(seaC[1], gg, landAlpha); bb = lerp(seaC[2], bb, landAlpha);
       }
