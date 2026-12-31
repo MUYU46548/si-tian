@@ -3867,6 +3867,41 @@ export function generateProtoCity(input = {}) {
       pts: TP(c.pts),
     });
   });
+  // 2026-12-31 修“桥压桥”（用户确认它们不是立交桥，是生成副作用）：
+  // 路网交叉点落在水面上时两条路各切一段桥 → 两座桥在同一水面相交；或斜切江面的主干桥与跨江配对桥相交。
+  // 处理：按道路等级从高到低贪心保留桥；会与已保留桥相交的桥直接丢掉（路面在水面下本就不可见，丢掉桥后
+  // 该路视觉上自然止于岸边，不会再出现水面上的 X 形叠桥）。配对桥优先级最低，冲突时先让路给真正的过水桥。
+  {
+    const rank = { arterial: 0, highway: 1, main: 2, river: 3, outer: 4, lane: 5 };
+    const bRank = (b) => (b.kind === 'pair' ? 9 : (rank[b.grade] ?? 5));
+    const bPts = (b) => (b.kind === 'pair' ? [b.a, b.b] : b.pts);
+    const segHit = (p1, p2, p3, p4) => {
+      const rx = p2[0] - p1[0], ry = p2[1] - p1[1], sx = p4[0] - p3[0], sy = p4[1] - p3[1];
+      const den = rx * sy - ry * sx;
+      if (Math.abs(den) < 1e-9) return false;
+      const t = ((p3[0] - p1[0]) * sy - (p3[1] - p1[1]) * sx) / den;
+      const u = ((p3[0] - p1[0]) * ry - (p3[1] - p1[1]) * rx) / den;
+      return t > 0.02 && t < 0.98 && u > 0.02 && u < 0.98;
+    };
+    const bridgesCross = (A, B) => {
+      const pa = bPts(A), pb = bPts(B);
+      if (!Array.isArray(pa) || !Array.isArray(pb)) return false;
+      for (let i = 0; i + 1 < pa.length; i++) {
+        for (let j = 0; j + 1 < pb.length; j++) {
+          if (segHit(pa[i], pa[i + 1], pb[j], pb[j + 1])) return true;
+        }
+      }
+      return false;
+    };
+    const sorted = bridges.slice().sort((x, y) => (bRank(x) - bRank(y)) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+    const kept = [];
+    for (const b of sorted) {
+      if (kept.some((k) => bridgesCross(b, k))) continue;
+      kept.push(b);
+    }
+    bridges.length = 0;
+    for (const b of kept) bridges.push(b);
+  }
 
   // 宫城（原型 buildPalaceAxis：与地标同款 plan 词汇；宫城内街区只铺底 + plan 压上）
   const PAL = city.palace;
