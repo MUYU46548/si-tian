@@ -2,9 +2,7 @@
   <div class="interior-container">
     <div class="map-header">
       <div class="header-left">
-        <div class="header-title-row">
-          <Button variant="ghost" size="xs" class="back-btn" @click="store.backToArea()" title="返回区域地图">← 返回</Button>
-          <h2>{{ buildingNode?.name }} — 建筑内部</h2>
+        <AppBreadcrumb>
           <!-- A21：整栋占地（世界平面尺寸）。读节点上的派生字段，指纹对不上时现算 -->
           <span v-if="buildingFootprintText" class="building-size" data-testid="building-footprint"
                 :title="`整栋建筑的外接尺寸（含墙厚）与屋顶盖住的面积：${buildingFootprintText}`">
@@ -24,7 +22,7 @@
               >{{ b.displayName || b.name }}</div>
             </div>
           </div>
-        </div>
+        </AppBreadcrumb>
         <p class="hint">
           <span v-if="!editMode">
             点击家具选中 · 拖拽移动 · 滚动缩放 · 拖拽空白处平移 ·
@@ -620,6 +618,7 @@ import { canvasFont } from '../utils/mapTextStyles';
 import { drawIconOrEmoji } from '../utils/canvasIcon';
 import Icon from './Icon.vue';
 import { Button } from './ui/button';
+import AppBreadcrumb from './AppBreadcrumb.vue';
 import { ref, computed, watch, reactive, onMounted, onUnmounted } from 'vue';
 import { useGeodataStore } from '../store/geodata';
 // 单一写闸门（2026-09-21 补齐）：只读态下“进入编辑模式”也要拦 —— 内部视图的楼层/家具改动

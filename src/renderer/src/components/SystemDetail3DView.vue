@@ -2,10 +2,7 @@
   <div class="system-detail-3d-container">
     <div class="map-header">
       <div class="header-left">
-        <div class="header-title-row">
-          <Button variant="ghost" size="xs" class="back-btn" @click="$emit('back')" title="返回星域地图">← 返回</Button>
-          <h2>{{ system?.displayName || system?.name || '未知恒星系' }} — 恒星系</h2>
-        </div>
+        <AppBreadcrumb />
         <p class="hint">
           <span>拖拽旋转 · 滚轮缩放（0.5x–6x） · 点行星看卡片 / 进入行星地图 · P 暂停公转</span>
         </p>
@@ -115,6 +112,7 @@
  */
 import Icon from './Icon.vue';
 import { Button } from './ui/button';
+import AppBreadcrumb from './AppBreadcrumb.vue';
 import { ref, computed, defineAsyncComponent, nextTick, watch } from 'vue';
 import { useGeodataStore } from '../store/geodata';
 import {

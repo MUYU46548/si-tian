@@ -2,10 +2,7 @@
   <div class="planet-map-container" @mousedown="handlePanelHeaderDrag">
     <div class="map-header">
       <div class="header-left">
-        <div class="header-title-row">
-          <Button variant="ghost" size="xs" class="back-btn" @click="$emit('back')" title="返回域内恒星系总览">← 返回</Button>
-          <h2>{{ planet?.name }} — 行星地图</h2>
-        </div>
+        <AppBreadcrumb />
         <p class="hint">
           <template v-if="!editMode">
             点击地形块选中 · 点击地点查看详情 · 双击在 Obsidian 打开 · 滚动缩放 · 拖拽平移 · <a href="#" @click.prevent="enterEditMode">编辑地图</a>
@@ -1083,6 +1080,7 @@
 import { targetMatches, targetClosest } from '../utils/eventTarget';
 import Icon from './Icon.vue';
 import { Button } from './ui/button';
+import AppBreadcrumb from './AppBreadcrumb.vue';
 import { ref, computed, watch, reactive, onMounted, onUnmounted, nextTick } from 'vue';
 import { useGeodataStore } from '../store/geodata';
 // 单一写闸门：转正会新建 .md → 属落盘写，只读态必须拦（Phase 2.4 接线）

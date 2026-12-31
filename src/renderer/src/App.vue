@@ -1,5 +1,5 @@
 <template>
-  <div class="app-layout" :class="`theme-${currentTheme}`">
+  <div class="app-layout" :class="[`theme-${currentTheme}`, `level-${levelMove}`]">
     <ShowroomShell v-if="showroomDevActive && ShowroomShell" />
     <template v-else>
     <!-- 顶部栏常驻（2026-10-21 模块壳第二轮）：卡片墙打开时也保留 ——
@@ -33,131 +33,6 @@
                 title="简易模式：四步画出第一张图（随时可切回完整模式）"
                 @click="openSimpleMode">简易模式</Button>
         <span class="toolbar-divider"></span>
-        <nav class="level-indicator">
-          <!-- 世界（下拉选择） -->
-          <div class="breadcrumb-item">
-            <Button variant="ghost" size="xs" 
-              :class="{ active: store.viewLevel === 'world' }" 
-              @click="store.backToWorld()"
-            >世界</Button>
-            <span class="dropdown-arrow" @click.stop="toggleDropdown('world')">▾</span>
-            <div v-if="dropdowns.world" class="dropdown-menu" @click.stop>
-              <div 
-                v-for="w in store.worlds" 
-                :key="w.id" 
-                :class="{ current: w.id === store.currentWorld?.id }"
-                @click="store.selectWorld(w); dropdowns.world = false"
-              >{{ w.displayName || w.name }}</div>
-            </div>
-          </div>
-          
-          <!-- 星域（世界名） -->
-          <template v-if="store.currentWorld">
-            <span class="separator">›</span>
-            <div class="breadcrumb-item">
-              <Button variant="ghost" size="xs" 
-                :class="{ active: store.viewLevel === 'domain' }"
-                @click="store.backToDomain()"
-              >{{ store.currentWorld?.displayName || store.currentWorld?.name }}</Button>
-              <span class="dropdown-arrow" @click.stop="toggleDropdown('domain')">▾</span>
-              <div v-if="dropdowns.domain" class="dropdown-menu" @click.stop>
-                <div 
-                  v-for="d in store.currentWorldDomains" 
-                  :key="d.id" 
-                  :class="{ current: d.id === store.currentDomain?.id }"
-                  @click="jumpToDomain(d)"
-                >{{ d.displayName || d.name }}</div>
-              </div>
-            </div>
-          </template>
-          
-          <!-- 恒星系（域名） -->
-          <template v-if="store.currentDomain && (store.viewLevel === 'system_detail' || store.viewLevel === 'planet' || store.viewLevel === 'area' || store.viewLevel === 'interior')">
-            <span class="separator">›</span>
-            <div class="breadcrumb-item">
-              <Button variant="ghost" size="xs" 
-                @click="handleBreadcrumbDomain"
-                :title="store.viewLevel === 'planet' ? '返回星域地图' : ''"
-              >{{ store.currentDomain?.displayName || store.currentDomain?.name }}</Button>
-              <span class="dropdown-arrow" @click.stop="toggleDropdown('system')">▾</span>
-              <div v-if="dropdowns.system" class="dropdown-menu" @click.stop>
-                <div 
-                  v-for="g in store.currentDomainGalaxies" 
-                  :key="g.id" 
-                  :class="{ current: g.id === store.currentSystem?.id }"
-                  @click="store.selectSystem(g); dropdowns.system = false"
-                >{{ g.displayName || g.name }}</div>
-              </div>
-            </div>
-          </template>
-          
-          <!-- 恒星系（单系地图，B4） -->
-          <template v-if="store.currentSystem && (store.viewLevel === 'system_detail' || store.viewLevel === 'planet' || store.viewLevel === 'area' || store.viewLevel === 'interior')">
-            <span class="separator">›</span>
-            <div class="breadcrumb-item">
-              <Button variant="ghost" size="xs" 
-                :class="{ active: store.viewLevel === 'system_detail' }"
-                @click="handleBreadcrumbSystem"
-                :title="store.viewLevel !== 'system_detail' ? '返回该恒星系地图' : ''"
-              >{{ store.currentSystem?.displayName || store.currentSystem?.name }}</Button>
-              <span class="dropdown-arrow" @click.stop="toggleDropdown('systemDetail')">▾</span>
-              <div v-if="dropdowns.systemDetail" class="dropdown-menu" @click.stop>
-                <div 
-                  v-for="g in store.currentDomainGalaxies" 
-                  :key="g.id" 
-                  :class="{ current: g.id === store.currentSystem?.id }"
-                  @click="store.selectSystem(g); dropdowns.systemDetail = false"
-                >{{ g.displayName || g.name }}</div>
-              </div>
-            </div>
-          </template>
-          
-          <!-- 行星 -->
-          <template v-if="store.currentPlanet">
-            <span class="separator">›</span>
-            <div class="breadcrumb-item">
-              <Button variant="ghost" size="xs" 
-                :class="{ active: store.viewLevel === 'planet' }"
-                @click="store.backToPlanet"
-              >{{ store.currentPlanet?.displayName || store.currentPlanet?.name }}</Button>
-              <span class="dropdown-arrow" @click.stop="toggleDropdown('planet')">▾</span>
-              <div v-if="dropdowns.planet" class="dropdown-menu" @click.stop>
-                <div 
-                  v-for="p in store.currentSystemPlanets" 
-                  :key="p.id" 
-                  :class="{ current: p.id === store.currentPlanet?.id }"
-                  @click="store.selectPlanet(p); dropdowns.planet = false"
-                >{{ p.displayName || p.name }}</div>
-              </div>
-            </div>
-          </template>
-          
-          <!-- 区域 -->
-          <template v-if="store.currentArea">
-            <span class="separator">›</span>
-            <div class="breadcrumb-item">
-              <Button variant="ghost" size="xs" 
-                :class="{ active: store.viewLevel === 'area' }"
-                @click="store.backToArea"
-              >{{ store.currentArea?.displayName || store.currentArea?.name }}</Button>
-              <span class="dropdown-arrow" @click.stop="toggleDropdown('area')">▾</span>
-              <div v-if="dropdowns.area" class="dropdown-menu" @click.stop>
-                <div 
-                  v-for="a in store.currentPlanetPlaces" 
-                  :key="a.id" 
-                  :class="{ current: a.id === store.currentArea?.id }"
-                  @click="store.selectArea(a); dropdowns.area = false"
-                >{{ a.displayName || a.name }}</div>
-              </div>
-            </div>
-          </template>
-          
-          <!-- 建筑 -->
-          <template v-if="store.currentBuilding">
-            <span class="separator">›</span>
-            <Button variant="ghost" size="xs" class="active">{{ store.currentBuilding?.displayName || store.currentBuilding?.name }}</Button>
-          </template>
-        </nav>
         <span class="toolbar-divider"></span>
         <Button variant="ghost" size="xs" @click="store.undo" :disabled="!store.canUndo" :title="undoTooltip">↶</Button>
         <Button variant="ghost" size="xs" @click="store.redo" :disabled="!store.canRedo" title="重做 (Ctrl+Y)">↷</Button>
@@ -470,7 +345,6 @@
 </template>
 
 <script setup>
-import { targetMatches } from './utils/eventTarget';
 import { iconSvg } from './utils/iconSvg';
 // 星系/星域视图的布局 + 凸包 + 配色 + 航道色：**与画布共用唯一实现**
 // （§bug 导出与画布不同源，2026-10-18 第十二修：原先 App.vue 自带第二套 convexHull / 配色 / 星云）
@@ -481,7 +355,7 @@ import {
 // 🔴 画布（GalaxyMap.vue）与本导出**调同一份** —— 任何一边自己再画一套，就又回到
 //    “导出的图和屏幕上的不是一回事”（§bug 导出与画布不同源）那条老病。
 import { paintGalaxySky, paintGalaxyNebulas, skySeedFor } from './galaxy/sky';
-import { paintDomainBorders } from './galaxy/domainPaint';
+import { paintFactionTerritories, factionLabelBoxes } from './galaxy/domainPaint';
 import { paintStar, paintDomainMarker, starTypeBySystemMap } from './galaxy/starArt';
 import { paintStarIcons } from './galaxy/starIcons';
 import { FLEET_KINDS } from './store/geodataModules/spaceEditing';
@@ -493,7 +367,7 @@ import { openVault } from './utils/vault';
 import { importFromVault, restoreLastProject, renameEntityInProject } from './store/canvasBridge';
 // B8（2026-09-24）：导入地图配置也要进 undo 栈 —— 数据修改一律放 redo 回调内（项目 undo 纪律）
 import { execute } from './store/undo';
-import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue';
+import { ref, computed, watch, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue';
 import { useGeodataStore, jsonSafeReplacer } from './store/geodata';
 // 单一写闸门：清缓存等落盘写统一过 guardWrite（只读态拒绝）
 import { guardWrite, isReadOnly, writeModeReason as readOnlyReason, READONLY_BADGE, lastRejection } from './store/writeGate';
@@ -807,32 +681,15 @@ function handleDisclaimerDecline() {
   window.close();   // 浏览器回退（没有主进程时只能关标签页）
 }
 
-// 面包屑下拉菜单状态
-const dropdowns = reactive({
-  world: false,
-  domain: false,
-  system: false,
-  systemDetail: false,
-  planet: false,
-  area: false,
+// ===== 层级转场（2026-12-31 统一外壳）：下钻放大淡入 / 返回缩小淡入 =====
+// 页面组件由 v-if 重新挂载，CSS 动画落在 .main-content > * 上；这里只负责给方向。
+const LEVEL_DEPTH = { world: 0, domain: 1, system_detail: 2, planet: 3, area: 4, interior: 5 };
+const levelMove = ref('in');
+watch(() => store.viewLevel, (next, prev) => {
+  const dn = LEVEL_DEPTH[next] ?? 0;
+  const dp = LEVEL_DEPTH[prev] ?? 0;
+  levelMove.value = dn > dp ? 'forward' : dn < dp ? 'back' : 'in';
 });
-
-function toggleDropdown(level) {
-  Object.keys(dropdowns).forEach(key => {
-    if (key !== level) dropdowns[key] = false;
-  });
-  dropdowns[level] = !dropdowns[level];
-}
-
-function handleClickOutside(e) {
-  // 🔴 `e.target` 不保证是元素（合成/程序化派发时是 window/document）→ 走防御式判定，
-  //    否则点一下就 `TypeError: e.target.closest is not a function`（2026-11-24 闸门抓到）
-  if (!targetMatches(e.target, '.breadcrumb-item')) {
-    Object.keys(dropdowns).forEach(key => {
-      dropdowns[key] = false;
-    });
-  }
-}
 
 // ===== 面板互斥（P0-2）：图层面板接入全局面板注册表 =====
 function toggleLayersPanel() {
@@ -916,28 +773,6 @@ async function doImportFromVault() {
   }
   statusText.value = (res && res.error) || '导入知识库内容失败';
   statusKind.value = 'err';
-}
-
-// 面包屑点击星域：单系地图/行星地图/区域地图/建筑内部 → 返回星域地图（domain 视图）
-// 2026-12-26：域内 2D（system 层）已删 → 回的是 GalaxyMap 的星域图
-function handleBreadcrumbDomain() {
-  if (store.viewLevel === 'system_detail' || store.viewLevel === 'planet' || store.viewLevel === 'area' || store.viewLevel === 'interior') {
-    store.backToDomain();
-  }
-}
-
-// 面包屑的星域下拉：选一个星域 = 回星域地图并聚焦它（域内 2D 已删 → 不再有“域内总览”这一屏）
-function jumpToDomain(d) {
-  store.selectDomain(d);
-  dropdowns.domain = false;
-  nextTick(() => window.dispatchEvent(new CustomEvent('sitian:focus-node', { detail: d })));
-}
-
-// 面包屑点击恒星系：行星地图/区域地图/建筑内部 → 返回该恒星系单系地图
-function handleBreadcrumbSystem() {
-  if (store.viewLevel !== 'system_detail' && store.currentSystem) {
-    store.selectSystem(store.currentSystem);
-  }
 }
 
 // 行星地图返回：来自单系视图（currentSystem 存在）→ 回该系；否则回域总览
@@ -1129,8 +964,9 @@ async function handleExportFullPNG() {
   //    ② 没有 coordinate 的节点被整块跳过（导出图缺节点）；③ 势力配色与画布不是同一种算法。
   //    ⚠️ 更深的层（planet / city / town / location）**不在星系视图的布局里**，
   //       仍按它们自己的 `coordinate` 画（这一条写进交接文档，不装作"全都同源了"）。
+  const palette = (store.currentWorld && store.currentWorld.factionPalette) || {};
   const domainNodes = layoutDomains(store.currentWorldDomains, {});
-  const galaxyNodes = layoutGalaxies(store.galaxies, domainNodes, {});
+  const galaxyNodes = layoutGalaxies(store.galaxies, domainNodes, { factionPalette: palette });
   const galaxyById = new Map(galaxyNodes.map(g => [g.id, g]));
   const domainById = new Map(domainNodes.map(d => [d.id, d]));
 
@@ -1176,16 +1012,18 @@ async function handleExportFullPNG() {
   // 1. 背景：**与画布同一份资产**（星云 / 尘埃带 / 三层星场 / 暗角，`galaxy/sky.js`）
   //    🔴 2026-11-01：旧实现是“径向渐变 + 6 团固定星云 + 300 个取模点”——
   //       与画布那片天不是一回事（§bug 导出与画布不同源）。现在两边都调 `paintGalaxySky`。
+  // 种子必须与画布同源（按世界 id 派生），否则“导出预览”和画布上天不一样 —— 同源红线。
+  const skySeed = skySeedFor(store.currentWorld && store.currentWorld.id);
   if (isDark) {
-    // 种子必须与画布同源（按世界 id 派生），否则“导出预览”和画布上天不一样 —— 同源红线。
     // 2026-12-26：银河盘按共享 `frame` 画（与画布同一份 `paintGalaxySky`）
-    const skySeed = skySeedFor(store.currentWorld && store.currentWorld.id);
+    // 2026-12-30 V5：背景盘随生成器形态（与画布同取 genParams.shape / arms）
+    const gp = (store.currentWorld && store.currentWorld.genParams) || {};
     paintGalaxySky(ctx, { x: minX, y: minY, w: width, h: height }, {
       seed: skySeed,
       frame,
+      shape: gp.shape,
+      arms: gp.arms,
     });
-    // 星云层（G4）：与画布同源（同 seed / 同 frame / 同 paintGalaxyNebulas）
-    paintGalaxyNebulas(ctx, { x: minX, y: minY, w: width, h: height }, { seed: skySeed, frame });
   } else {
     const bg = ctx.createLinearGradient(0, minY, 0, maxY);
     bg.addColorStop(0, '#f8fafc');
@@ -1193,19 +1031,22 @@ async function handleExportFullPNG() {
     ctx.fillStyle = bg;
     ctx.fillRect(minX, minY, width, height);
   }
-  // 3. 势力边界：**与画布同一份**（`galaxy/domainPaint.js#paintDomainBorders`，2026-11-02 起）
-  //    旧实现是导出这边自己写一段“填充 + 单描边 + 名字”，与画布的三段描边**从来就不一致**
-  //    （`test_117` 守的就是这件事）。现在形状来自同一个所有权场，画法也同一份。
-  paintDomainBorders(ctx, factionBorders({
-    domainNodes, galaxyNodes, overrides: store.domainBorderOverrides,
-  }), {
+  // 3. 势力版图（2026-12-31 重做）：**与画布势力视图同一份**（`galaxy/domainPaint.js#paintFactionTerritories`）
+  //    按星系 faction 归属聚合的半透明亮块 + 粗边界带 + 势力名；无主星系不进任何势力 → 无色块。
+  const exportFactions = factionBorders({
+    galaxyNodes, domainNodes, factionPalette: palette,
+  });
+  paintFactionTerritories(ctx, exportFactions, {
     exportMode: true,
     uiScale,
     isDark,
-    // 2026-12-26：导出是全图（远景口径）→ 细亮边 + 徽标 + 白色小字；中景厚软带留给画布中景
     lod: 0,
     labelAlpha: 1,
   });
+  // 3.5 星云层（G4，V5 起改在领土填充之后）：与画布同源（同 seed / 同 frame / 同 paintGalaxyNebulas）
+  if (isDark) {
+    paintGalaxyNebulas(ctx, { x: minX, y: minY, w: width, h: height }, { seed: skySeed, frame });
+  }
   
   // 4. 航道（分类型颜色 + 辉光，跨域虚线）：颜色走共享 `hyperlaneColor`（**4 类**，含用户建的）
   //    2026-11-02：全图导出等效于“中景”，与画布共用同一份稀疏化（`sparsifyHyperlanes`）——
@@ -1320,10 +1161,12 @@ async function handleExportFullPNG() {
     paintDomainMarker(ctx, { ...d, x: p.x, y: p.y }, { exportMode: true, uiScale });
   }
   // 星系名（星域名已在边界那段画过；这里只画星系的，避免同名两套口径）
+  // 2026-12-31：与画布同一份避让 —— 势力名先占位，星名不得压势力名（字号口径同 exportMode/uiScale）。
+  const exportAvoid = factionLabelBoxes(exportFactions, { exportMode: true, uiScale });
   const exportLabels = cullStarLabels(
     collectStarLabels(starEntries, { scale: 1 }),
     ctx,
-    { fontPx: Math.round(11 * uiScale) },
+    { fontPx: Math.round(11 * uiScale), avoid: exportAvoid },
   );
   paintStarLabels(ctx, exportLabels, { scale: 1, fontPx: Math.round(11 * uiScale), isDark });
   tmpCanvas.toBlob(async (blob) => {
@@ -2218,7 +2061,6 @@ onMounted(async () => {
   if (window.sitianAPI?.backupSitianCache) {
     window.sitianAPI.backupSitianCache().catch(() => {});
   }
-  document.addEventListener('click', handleClickOutside);
 
   // 退出前落盘（数据安全承诺）：主进程在真正 quit 前会等这里回执（2.5s 超时则直接放行）。
   // 画布未落盘的编辑（含还在防抖窗口里的行星地图/剧本）与 dirty 的项目文件都在这里写完。
@@ -2286,7 +2128,6 @@ onUnmounted(() => {
   if (perfUpdateTimer) clearInterval(perfUpdateTimer);
   window.removeEventListener('sitian:panel-open', closeAppPanels);
   window.removeEventListener('sitian:open-project-panel', handleOpenProjectPanel);
-  document.removeEventListener('click', handleClickOutside);
   window.removeEventListener('beforeunload', handleBeforeUnload);
 });
 
@@ -2543,13 +2384,31 @@ async function clearCoordinateCache() {
   overflow: hidden;
 }
 
-/* 视图切换进入动画（P2-3）：v-if 重新挂载时淡入 + 轻微上移，一次触发不影响交互 */
+/* 层级转场（2026-12-31 统一外壳）：v-if 重新挂载时淡入 + 缩放；下钻放大 / 返回缩小 */
 .main-content > * {
-  animation: view-fade-in 0.28s ease-out;
+  transform-origin: 50% 46%;
+  animation: view-zoom-forward 0.24s cubic-bezier(0.2, 0.75, 0.25, 1);
+}
+.app-layout.level-back .main-content > * {
+  animation-name: view-zoom-back;
+}
+.app-layout.level-in .main-content > * {
+  animation-name: view-fade-in;
+}
+@keyframes view-zoom-forward {
+  from { opacity: 0; transform: scale(1.028); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes view-zoom-back {
+  from { opacity: 0; transform: scale(0.976); }
+  to { opacity: 1; transform: scale(1); }
 }
 @keyframes view-fade-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: scale(0.992); }
+  to { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .main-content > * { animation: none; }
 }
 
 /* 2026-12-19 进历史剧本的读取等待（data-testid=scenario-loading）：点击后立刻有可见反馈 */
@@ -2817,106 +2676,6 @@ async function clearCoordinateCache() {
 }
 .toolbar-actions .simple-mode-open:hover {
   background: color-mix(in srgb, var(--ui-primary) 24%, transparent);
-}
-
-.level-indicator {
-  display: flex;
-  flex-wrap: wrap; /* 深层级放不下时整段换行，而不是把按钮文字压成竖排 */
-  gap: 2px 6px;
-  align-items: center;
-  font-size: 13px;
-  position: relative;
-}
-
-.level-indicator button {
-  box-sizing: border-box;
-  height: auto;
-  min-height: 28px;
-  background: none;
-  border: none;
-  color: var(--ui-muted-foreground);
-  cursor: pointer;
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 160px;
-  min-width: 0;
-}
-
-.level-indicator button:hover {
-  color: var(--ui-primary);
-  background: var(--ui-secondary);
-}
-
-.level-indicator button.active {
-  color: var(--ui-primary);
-  background: var(--ui-row-explicit);
-  max-width: none; /* 当前层名称完整显示，由非当前层收缩让位 */
-}
-
-.separator {
-  color: var(--ui-border-soft);
-  font-size: 15px;
-}
-
-/* 面包屑下拉菜单 */
-.breadcrumb-item {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  position: relative;
-}
-
-.dropdown-arrow {
-  font-size: 12px;
-  color: var(--ui-muted-foreground);
-  cursor: pointer;
-  padding: 2px 4px;
-  border-radius: var(--radius-sm);
-  opacity: 0.5;
-  transition: opacity 0.1s ease;
-}
-
-.dropdown-arrow:hover {
-  opacity: 1;
-  color: var(--ui-primary);
-}
-
-.dropdown-menu {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  min-width: 180px;
-  max-height: 300px;
-  overflow-y: auto;
-  background: var(--ui-popover);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
-  z-index: 1000;
-  margin-top: 4px;
-  padding: 4px 0;
-}
-
-.dropdown-menu div {
-  padding: 8px 12px;
-  cursor: pointer;
-  font-size: 13px;
-  color: var(--ui-muted-foreground);
-  transition: background 0.1s ease;
-}
-
-.dropdown-menu div:hover {
-  background: var(--ui-accent);
-  color: var(--ui-foreground);
-}
-
-.dropdown-menu div.current {
-  color: var(--ui-primary);
-  background: var(--ui-row-explicit);
-  font-weight: 600;
 }
 
 .status {

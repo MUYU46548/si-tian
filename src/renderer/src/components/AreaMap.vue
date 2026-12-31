@@ -2,10 +2,7 @@
   <div class="area-map-container">
     <div class="map-header">
       <div class="header-left">
-        <div class="header-title-row">
-          <Button variant="ghost" size="xs" class="back-btn" @click="store.backToPlanet()" title="返回行星地图">← 返回</Button>
-          <h2>{{ areaNode?.name }} — 区域地图</h2>
-        </div>
+        <AppBreadcrumb />
         <p class="hint">
           <span v-if="!editMode">
             点击节点查看详情 · 双击进入子视图 · 滚动缩放 · 拖拽空白处平移 ·
@@ -494,6 +491,7 @@ import { drawIconOrEmoji } from '../utils/canvasIcon';
 import { nodeIdFromNoteResult } from '../utils/normalizeId';
 import Icon from './Icon.vue';
 import { Button } from './ui/button';
+import AppBreadcrumb from './AppBreadcrumb.vue';
 import { ref, computed, watch, reactive, onMounted, onUnmounted } from 'vue';
 import { useGeodataStore } from '../store/geodata';
 // 单一写闸门：转正会新建 .md → 属落盘写，只读态必须拦（Phase 2.4 接线）
