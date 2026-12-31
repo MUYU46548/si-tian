@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>古城 Bright 隔离原型 · 20261231</title>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<style>
+  html, body { margin: 0; height: 100%; font: 13px/1.4 system-ui, "Microsoft YaHei", sans-serif; background: #e9e6df; color: #2b2b2b; }
+  #bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #f7f4ee; border-bottom: 1px solid #d5cfc2; }
+  #bar button { padding: 5px 14px; border: 1px solid #c9c2b2; border-radius: 6px; background: #fffdf8; cursor: pointer; font-size: 13px; }
+  #bar button.active { background: #3f5b76; color: #fff; border-color: #3f5b76; font-weight: 700; }
+  #meta { margin-left: auto; color: #6b6252; font-size: 12px; max-width: 640px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #stage { position: relative; width: 1400px; height: 950px; margin: 8px; overflow: hidden; background: #f8f4f0; }
+  #mapWrap { position: absolute; inset: 0; }
+  #c2d { position: absolute; inset: 0; width: 1400px; height: 950px; }
+  #stage.tab-old #mapWrap { display: none; }
+  #err { position: absolute; left: 8px; bottom: 8px; z-index: 30; color: #a33; background: #fff8; padding: 2px 8px; display: none; }
+</style>
+</head>
+<body>
+  <div id="bar">
+    <button data-tab="modern">现代城样板</button>
+    <button data-tab="old">古城旧手绘（改前）</button>
+    <button data-tab="new">古城新原型（改后）</button>
+    <span id="meta"></span>
+  </div>
+  <div id="stage">
+    <div id="mapWrap"></div>
+    <canvas id="c2d"></canvas>
+    <div id="err"></div>
+  </div>
+  <script src="vendor/maplibre-gl.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

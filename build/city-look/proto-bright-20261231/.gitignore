@@ -1,0 +1,5 @@
+# 调试留档体积过大（合计约 6.5GB），只留盘不入 git；机检数字已汇总进 root-cause.md
+out/proto-*/
+out/repro-*/
+out/bisect-*/
+__pycache__/

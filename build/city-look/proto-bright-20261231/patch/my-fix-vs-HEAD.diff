@@ -1,0 +1,55 @@
+--- ../../../src/renderer/src/utils/cityAncientMap.js	2026-12-31 11:30:42.945508000 +0800
++++ src/cityAncientMap.js	2026-12-31 16:37:48.663470500 +0800
+@@ -96,18 +96,34 @@
+ };
+ 
+ // ── GeoJSON 小工具 ──
++// 2026-12-31 隔离原型加固 A（黑裂缝根因二）：生成器偶发输出连续重复顶点（aurelia·520 实测 road 7 / wall 4 /
++// 路名线 2 处；lanxi·520 实测 14 处）。零长度段在部分 WebGL 通道会三角化出 NaN 顶点。统一去重 + 剔除非有限坐标。
+ const fc = (features = []) => ({ type: 'FeatureCollection', features });
+ const feat = (geometry, properties = {}) => ({ type: 'Feature', geometry, properties });
+ const toLL = (p) => docToLngLat(p[0], p[1]);
++function dedupeLL(coords) {
++  const out = [];
++  for (let i = 0; i < coords.length; i++) {
++    const c = coords[i];
++    if (!Array.isArray(c) || !Number.isFinite(c[0]) || !Number.isFinite(c[1])) continue;
++    const n = out.length;
++    if (n && out[n - 1][0] === c[0] && out[n - 1][1] === c[1]) continue;
++    out.push(c);
++  }
++  return out;
++}
+ function ringOf(poly) {
+   if (!Array.isArray(poly) || poly.length < 3) return null;
+-  const out = poly.map(toLL);
++  const out = dedupeLL(poly.map(toLL));
++  if (out.length > 1 && out[0][0] === out[out.length - 1][0] && out[0][1] === out[out.length - 1][1]) out.pop();
++  if (out.length < 3) return null;
+   out.push(out[0]);
+   return out;
+ }
+ function lineOf(pts) {
+   if (!Array.isArray(pts) || pts.length < 2) return null;
+-  return pts.map(toLL);
++  const out = dedupeLL(pts.map(toLL));
++  return out.length >= 2 ? out : null;
+ }
+ function polyFeat(poly, props = {}) {
+   const r = ringOf(poly);
+@@ -486,10 +502,13 @@
+   });
+ 
+   // 水系（压在路上：水 → 墙 → 桥）
+-  push({ id: 'anc-water', type: 'fill', source: 'anc-water', paint: { 'fill-color': ['get', 'c'], 'fill-outline-color': ANC.waterEdge } });
++  // 2026-12-31 黑裂缝根因一修复：anc-water 源同时装水面 Polygon 与支流 LineString（cityAncientMap.js:232-235
++  // 把细溪改成了单线），fill 层不做 geometry 过滤时 MapLibre 会把折线链当多边形环三角化，
++  // 生成横跨全图的纯黑楔形（aurelia·520 视口 8728 黑像素；literal 色或剔线后即消失）。只收 Polygon。
++  push({ id: 'anc-water', type: 'fill', source: 'anc-water', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': ['get', 'c'], 'fill-outline-color': ANC.waterEdge } });
+   push({ id: 'anc-water-outline', type: 'line', source: 'anc-water', filter: ['==', ['geometry-type'], 'Polygon'], layout: { 'line-join': 'round' }, paint: { 'line-color': ANC.waterEdge, 'line-width': metersToPxExpr(0.95 * S) } });
+   push({ id: 'anc-water-stream', type: 'line', source: 'anc-water', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ANC.water, 'line-width': metersToPxExpr(2.0 * S) } });
+-  push({ id: 'anc-water-land', type: 'fill', source: 'anc-water-land', paint: { 'fill-color': ['get', 'c'], 'fill-outline-color': ANC.waterEdge } });
++  push({ id: 'anc-water-land', type: 'fill', source: 'anc-water-land', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': ['get', 'c'], 'fill-outline-color': ANC.waterEdge } });
+   const wallObj = doc && doc.layers && doc.layers.walls && doc.layers.walls[0];
+   if (wallObj && Array.isArray(wallObj.moat) && wallObj.moat.length) {
+     const mp = ANC.moat[wallObj.moatKind || 'water'] || ANC.moat.water;

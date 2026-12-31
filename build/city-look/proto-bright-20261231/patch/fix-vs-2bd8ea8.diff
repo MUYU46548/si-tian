@@ -1,0 +1,17 @@
+diff --git a/src/renderer/src/utils/cityAncientMap.js b/src/renderer/src/utils/cityAncientMap.js
+index 32fb3fa..db7fbd1 100644
+--- a/src/renderer/src/utils/cityAncientMap.js
++++ b/src/renderer/src/utils/cityAncientMap.js
+@@ -486,10 +486,10 @@ export function buildAncientStyle(doc, loc) {
+   });
+ 
+   // 水系（压在路上：水 → 墙 → 桥）
+-  push({ id: 'anc-water', type: 'fill', source: 'anc-water', paint: { 'fill-color': ['get', 'c'], 'fill-outline-color': ANC.waterEdge } });
++  push({ id: 'anc-water', type: 'fill', source: 'anc-water', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': ['get', 'c'], 'fill-outline-color': ANC.waterEdge } });
+   push({ id: 'anc-water-outline', type: 'line', source: 'anc-water', filter: ['==', ['geometry-type'], 'Polygon'], layout: { 'line-join': 'round' }, paint: { 'line-color': ANC.waterEdge, 'line-width': metersToPxExpr(0.95 * S) } });
+   push({ id: 'anc-water-stream', type: 'line', source: 'anc-water', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ANC.water, 'line-width': metersToPxExpr(2.0 * S) } });
+-  push({ id: 'anc-water-land', type: 'fill', source: 'anc-water-land', paint: { 'fill-color': ['get', 'c'], 'fill-outline-color': ANC.waterEdge } });
++  push({ id: 'anc-water-land', type: 'fill', source: 'anc-water-land', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': ['get', 'c'], 'fill-outline-color': ANC.waterEdge } });
+   const wallObj = doc && doc.layers && doc.layers.walls && doc.layers.walls[0];
+   if (wallObj && Array.isArray(wallObj.moat) && wallObj.moat.length) {
+     const mp = ANC.moat[wallObj.moatKind || 'water'] || ANC.moat.water;

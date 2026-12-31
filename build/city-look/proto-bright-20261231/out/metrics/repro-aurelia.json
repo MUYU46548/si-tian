@@ -1,0 +1,56 @@
+{
+ "new.full.viewport": {
+  "pureBlack": 35,
+  "allLt25": 116,
+  "nearBlackLum16": 91,
+  "w": 1400,
+  "h": 1010
+ },
+ "new.full.bake": {
+  "pureBlack": 0,
+  "allLt25": 0,
+  "nearBlackLum16": 0,
+  "w": 1400,
+  "h": 950
+ },
+ "new.z1": {
+  "pureBlack": 35,
+  "allLt25": 116,
+  "nearBlackLum16": 91,
+  "w": 1400,
+  "h": 1010
+ },
+ "new.z2": {
+  "pureBlack": 35,
+  "allLt25": 116,
+  "nearBlackLum16": 91,
+  "w": 1400,
+  "h": 1010
+ },
+ "new.z3": {
+  "pureBlack": 35,
+  "allLt25": 116,
+  "nearBlackLum16": 91,
+  "w": 1400,
+  "h": 1010
+ },
+ "new.z4": {
+  "pureBlack": 35,
+  "allLt25": 116,
+  "nearBlackLum16": 91,
+  "w": 1400,
+  "h": 1010
+ },
+ "_baseZoom": 15.824932032288787,
+ "_params": {
+  "seed": "aurelia",
+  "extent": 520.0,
+  "roadsep": 60,
+  "pop": 1,
+  "era": "stone",
+  "srcset": "base",
+  "anc": "",
+  "tabs": "new",
+  "tag": "repro-aurelia"
+ }
+}

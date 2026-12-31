@@ -1,0 +1,58 @@
+{
+ "new.full.viewport": {
+  "pureBlack": 8728,
+  "allLt25": 8867,
+  "nearBlackLum16": 8839,
+  "w": 1400,
+  "h": 950
+ },
+ "new.full.bake": {
+  "pureBlack": 8728,
+  "allLt25": 8867,
+  "nearBlackLum16": 8839,
+  "w": 1400,
+  "h": 950
+ },
+ "new.z1": {
+  "pureBlack": 17153,
+  "allLt25": 17267,
+  "nearBlackLum16": 17234,
+  "w": 1400,
+  "h": 950
+ },
+ "new.z2": {
+  "pureBlack": 13464,
+  "allLt25": 13571,
+  "nearBlackLum16": 13536,
+  "w": 1400,
+  "h": 950
+ },
+ "new.z3": {
+  "pureBlack": 38206,
+  "allLt25": 38388,
+  "nearBlackLum16": 38348,
+  "w": 1400,
+  "h": 950
+ },
+ "new.z4": {
+  "pureBlack": 16911,
+  "allLt25": 17049,
+  "nearBlackLum16": 17014,
+  "w": 1400,
+  "h": 950
+ },
+ "_baseZoom": 15.824932032288787,
+ "_params": {
+  "seed": "aurelia",
+  "extent": 520.0,
+  "roadsep": 60,
+  "pop": 1,
+  "era": "stone",
+  "srcset": "work",
+  "anc": "",
+  "tabs": "new",
+  "tag": "bisect-headstyle",
+  "gl": "swiftshader",
+  "dpr": 1
+ }
+}

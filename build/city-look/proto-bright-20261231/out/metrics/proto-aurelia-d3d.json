@@ -1,0 +1,58 @@
+{
+ "new.full.viewport": {
+  "pureBlack": 0,
+  "allLt25": 0,
+  "nearBlackLum16": 0,
+  "w": 1400,
+  "h": 950
+ },
+ "new.full.bake": {
+  "pureBlack": 0,
+  "allLt25": 0,
+  "nearBlackLum16": 0,
+  "w": 1400,
+  "h": 950
+ },
+ "new.z1": {
+  "pureBlack": 0,
+  "allLt25": 0,
+  "nearBlackLum16": 0,
+  "w": 1400,
+  "h": 950
+ },
+ "new.z2": {
+  "pureBlack": 0,
+  "allLt25": 0,
+  "nearBlackLum16": 0,
+  "w": 1400,
+  "h": 950
+ },
+ "new.z3": {
+  "pureBlack": 0,
+  "allLt25": 0,
+  "nearBlackLum16": 0,
+  "w": 1400,
+  "h": 950
+ },
+ "new.z4": {
+  "pureBlack": 0,
+  "allLt25": 0,
+  "nearBlackLum16": 0,
+  "w": 1400,
+  "h": 950
+ },
+ "_baseZoom": 15.824932032288787,
+ "_params": {
+  "seed": "aurelia",
+  "extent": 520.0,
+  "roadsep": 60,
+  "pop": 1,
+  "era": "stone",
+  "srcset": "work",
+  "anc": "",
+  "tabs": "new",
+  "tag": "proto-aurelia-d3d",
+  "gl": "d3d11",
+  "dpr": 1
+ }
+}
