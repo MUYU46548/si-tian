@@ -140,6 +140,20 @@ async function main() {
     return `${AM.ANCIENT_SOURCE_IDS.length} 源 setData · z0 px/m=${c.toExponential(3)}`;
   });
 
+  check('保观感渲染栈：古城底图 = MapLibre 图片源（旧 Canvas2D 手绘烘焙），四角坐标对应画幅', () => {
+    const style = AM.buildAncientImageStyle(stone, { href: 'http://localhost:5180/', protocol: 'http:' }, 'data:image/png;base64,AAAA');
+    const src = style.sources['anc-base'];
+    assert(src && src.type === 'image', 'anc-base 应为 image 源');
+    assert(src.url === 'data:image/png;base64,AAAA', 'url 未透传');
+    assert(Array.isArray(src.coordinates) && src.coordinates.length === 4, '图片源应有 4 个角点');
+    const [tl, tr, br, bl] = src.coordinates;
+    assert(tr[0] > tl[0] && br[1] < tr[1] && Math.abs(bl[0] - tl[0]) < 1e-9 && Math.abs(br[0] - tr[0]) < 1e-9, '角点顺序应为 左上/右上/右下/左下');
+    assert(style.layers.some((l) => l.id === 'anc-base' && l.type === 'raster' && l.source === 'anc-base'), '缺 raster 图层');
+    const corners = AM.ancientBaseCorners(stone);
+    assert(corners.length === 4 && corners[0][1] > corners[2][1], 'ancientBaseCorners 上下颠倒');
+    return 'image source + raster 层 + 4 角点';
+  });
+
   console.log('');
   for (const r of results) console.log((r.ok ? '  ok   ' : '  FAIL ') + r.name + (r.detail ? '  — ' + r.detail : ''));
   const passed = results.filter((r) => r.ok).length;

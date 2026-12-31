@@ -13,7 +13,7 @@
  *   anc-landmark-compounds（地标院落主屋）· anc-landmarks / anc-labels / anc-street-labels / anc-poi-labels / anc-pois
  */
 import { lotRoofRect, buildRoofCorridor, clipRoofOfRoads } from './cityParcels.js';
-import { CITY_DOC_PALETTE } from './cityDocRender.js';
+import { CITY_DOC_PALETTE, cityDocBg } from './cityDocRender.js';
 import { fontBase, docToLngLat } from './cityModernMap.js';
 import { drawCanvasIcon } from './canvasIcon.js';
 
@@ -392,6 +392,32 @@ function roadWidthsM(S) {
     out[g] = { w: spec.w * S * b, case: spec.case * S * b };
   }
   return out;
+}
+
+/** 古城底图（旧 Canvas2D 手绘观感）作为 MapLibre 图片源的地理四角：[左上, 右上, 右下, 左下] */
+export function ancientBaseCorners(doc) {
+  const fw = (doc && doc.frame && doc.frame.w) || 600;
+  const fh = (doc && doc.frame && doc.frame.h) || 600;
+  return [docToLngLat(-fw / 2, fh / 2), docToLngLat(fw / 2, fh / 2), docToLngLat(fw / 2, -fh / 2), docToLngLat(-fw / 2, -fh / 2)];
+}
+
+/**
+ * 古城“保观感”渲染栈（2026-12-31 修）：
+ * 试过纯矢量重画 → 屋脊/树点/田垄/晕渲/院落细节全丢，用户判“极大倒退”。
+ * 现在古城底图改走 MapLibre 图片源（image source）：底图位图由原 cityDocRender 手绘画法烘焙（观感 100% 保留），
+ * 相机缩放/平移/导出全由 MapLibre 统一接管（和现代城同一套栈）；POI/文字/编辑叠加仍在 Canvas2D 上层。
+ */
+export function buildAncientImageStyle(doc, loc, imageUrl) {
+  return {
+    version: 8,
+    sources: {
+      'anc-base': { type: 'image', url: imageUrl, coordinates: ancientBaseCorners(doc) },
+    },
+    layers: [
+      { id: 'anc-bg', type: 'background', paint: { 'background-color': cityDocBg(doc) } },
+      { id: 'anc-base', type: 'raster', source: 'anc-base', paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear', 'raster-opacity': 1 } },
+    ],
+  };
 }
 
 /** 古城 MapLibre 样式（含全部 anc-* 源；空源先建好，load 后 updateAncientSources 灌数据） */
