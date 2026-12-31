@@ -460,7 +460,7 @@ function renderAfter() {
       }
       if (wsum > 1e-6) { rr /= wsum; gg /= wsum; bb /= wsum; rough /= wsum; }
       matCol[idx * 3] = rr; matCol[idx * 3 + 1] = gg; matCol[idx * 3 + 2] = bb;
-      matRough[idx] = rough;
+      matRough[idx] = RESTRAINED ? 0.7 : rough;   // 克制版纹理粗糙度也不绑气候（常数）
       // 微起伏（按材质粗糙度加权；很少量，只给法线一点颗粒，不是"斑点噪声"）
       const wxw = wx + 2.2 * fbm(wx / 22, wy / 22, 3, 2);
       const wyw = wy + 2.2 * fbm(wx / 22 + 11.7, wy / 22 - 5.1, 5, 2);
@@ -513,14 +513,15 @@ function renderAfter() {
       let base = [matCol[idx * 3], matCol[idx * 3 + 1], matCol[idx * 3 + 2]];
       if (RESTRAINED) {
         // 克制版（2026-12-31 用户：“更克制，只要看起来有点山脉和盆地的样子”）：
-        //   底色 = 分层设色色带（50%，改前那套亲切色）+ 群系材质淡彩（50%，降饱和 35%）
-        //   并封顶 208 / 封底 96 —— 不出现白帽、不出现写实的黑褐色块。
+        //   ⚠️ 20:36 用户：“边缘的雪地有点怪（地形图不该直接绑气候吧？）”
+        //   → 地形层底色**只用海拔分层设色（HYPSO_LAND）**，不再混 biome/climate；
+        //     群系/气候只在专题图（biome/koppen）里出现。只有 h 的旧档也能用。
+        //   雪/冰不再着色；高海拔只做浅岩褐（按海拔/坡度），封顶 208 / 封底 96。
         const hq = HYPSO_LAND[landBandIndex(t)];
-        const lum = 0.299 * base[0] + 0.587 * base[1] + 0.114 * base[2];
         base = [
-          clamp(lerp(lerp(base[0], lum, 0.35), hq[0], 0.50), 96, 208),
-          clamp(lerp(lerp(base[1], lum, 0.35), hq[1], 0.50), 96, 208),
-          clamp(lerp(lerp(base[2], lum, 0.35), hq[2], 0.50), 96, 208),
+          clamp(hq[0], 96, 208),
+          clamp(hq[1], 96, 208),
+          clamp(hq[2], 96, 208),
         ];
       }
       // 高山 → 岩；雪线以上 → 雪；陡坡 → 岩（EU4 的 terrain 类别同样按海拔/坡度分层）
