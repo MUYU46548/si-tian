@@ -12,7 +12,7 @@
  *   anc-walls / anc-wall-points（城墙、城门、敌台、水门、瓮城、林荫环、残墙虚线）
  *   anc-landmark-compounds（地标院落主屋）· anc-landmarks / anc-labels / anc-street-labels / anc-poi-labels / anc-pois
  */
-import { lotRoofRect, buildRoofCorridor, clipRoofOfRoads } from './cityParcels.js';
+import { lotRoofRect } from './cityParcels.js';
 import { CITY_DOC_PALETTE } from './cityDocRender.js';
 import { fontBase, docToLngLat } from './cityModernMap.js';
 import { drawCanvasIcon } from './canvasIcon.js';
@@ -62,7 +62,7 @@ const ANC = {
     // Bright 道路语言：primary/secondary 淡黄 (#fea) + 橙边 (#e9ac77)，minor 白 + 灰边 (#cfcdca)
     arterial: { w: 4.0, case: 5.8, fill: '#fea', edge: '#e9ac77' },
     main: { w: 2.8, case: 4.0, fill: '#fea', edge: '#e9ac77' },
-    lane: { w: 1.15, case: 1.9, fill: '#ffffff', edge: '#cfcdca' },
+    lane: { w: 1.15, case: 0, fill: '#ffffff', edge: '#cfcdca' },
     river: { w: 2.2, case: 3.2, fill: '#ffffff', edge: '#cfcdca' },
     outer: { w: 1.7, case: 2.7, fill: '#ffffff', edge: '#cfcdca' },
     highway: { w: 3.6, case: 5.3, fill: '#fea', edge: '#e9ac77' },
@@ -189,16 +189,9 @@ export function ancientSourcesFromDoc(doc) {
     }
   }
 
-  // ── 屋顶：parcel → lotRoofRect → 路廊裁剪 ──
-  let corridor = null;
-  if (Array.isArray(L.roads) && L.roads.length) {
-    const widths = {};
-    for (const [g, spec] of Object.entries(ANC.road)) {
-      const b = ROAD_BOOST[g] || 1;
-      widths[g] = { w: spec.w * S * b, case: spec.case * S * b };
-    }
-    try { corridor = buildRoofCorridor(L.roads, widths, 24, 2.5 * S); } catch (e) { corridor = null; }
-  }
+  // ── 屋顶：parcel → lotRoofRect（直接出完整屋顶，不裁剪）──
+  // 2026-12-31 修“房子被啃成残缺框”：屋顶不再做路廊布尔裁剪（裁一次就少 9 栋/把边角削成多边形缺口），
+  // 生成时 lotRoofRect 已按 0.8–0.9 退距留缝，直接出完整屋顶；道路只小幅加宽，不会再啃进楼体。
   const estateBlockIds = new Set();
   for (const b of L.blocks || []) {
     if (!b || !b.estate || !b.estatePlan) continue;
@@ -217,11 +210,7 @@ export function ancientSourcesFromDoc(doc) {
     if (blk && estateBlockIds.has(blk.id)) continue;   // 大院街区屋顶已由 estatePlan 出
     const dens = blk && Number.isFinite(blk.dens) ? blk.dens : 0.6;
     const gap = (dens > 0.62 ? 0.7 : dens > 0.32 ? 0.8 : 0.9) * S;
-    let roof = lotRoofRect(p.poly, gap);
-    if (!roof || roof.length < 3) continue;
-    if (corridor) {
-      try { roof = clipRoofOfRoads(roof, corridor, 8 * S * S); } catch (e) { /* ignore */ }
-    }
+    const roof = lotRoofRect(p.poly, gap);
     if (!roof || roof.length < 3) continue;
     const isCourt = p.court && (p.courtGreen !== undefined ? p.courtGreen : false);
     const c = isCourt ? ANC.roofCourt : ANC.roof[0];
@@ -238,16 +227,12 @@ export function ancientSourcesFromDoc(doc) {
     const f = ring ? polyFeat(ring, { c: ANC.water }) : null;
     if (f) q['anc-water'].push(f);
   }
+  // 支流（0.6→2.8m 的细溪）：不再做成带宽边线的多边形（188 个折点会把细流画成一条蓝色蠕虫趴在主江/护城河上），
+  // 改成 Bright waterway 同款细线（同水色、无描边、圆头圆角）
   for (const t of (L.water && L.water.tributaries) || []) {
     if (!t || !Array.isArray(t.pts) || t.pts.length < 2) continue;
-    const n = t.pts.length;
-    const ws = t.pts.map((_, i) => {
-      const k = i / Math.max(1, n - 1);
-      return (Number(t.w0) || 1.2 * S) + ((Number(t.w1) || 6 * S) - (Number(t.w0) || 1.2 * S)) * k;
-    });
-    const ring = bandPolygon(t.pts, ws);
-    const f = ring ? polyFeat(ring, { c: ANC.water }) : null;
-    if (f) q['anc-water'].push(f);
+    const lf = lineFeat(t.pts, { kind: 'stream' });
+    if (lf) q['anc-water'].push(lf);
   }
   for (const lk of (L.water && L.water.lakes) || []) {
     if (!lk || !Array.isArray(lk.poly)) continue;
@@ -304,7 +289,8 @@ export function ancientSourcesFromDoc(doc) {
       const lf = lineFeat([b.a, b.b], { kind: 'pair' });
       if (lf) q['anc-bridges'].push(lf);
     } else if (b.kind === 'cross' && Array.isArray(b.pts) && b.pts.length >= 2) {
-      const lf = lineFeat(b.pts, { kind: 'cross', grade: b.grade || 'lane' });
+      // 2026-12-31 修“桥是蛇行”：过水桥一律取首尾两点拉直（原 pts 是沿路密采样，弯路上会画成波浪线）
+      const lf = lineFeat([b.pts[0], b.pts[b.pts.length - 1]], { kind: 'cross', grade: b.grade || 'lane' });
       if (lf) q['anc-bridges'].push(lf);
     }
   }
@@ -367,12 +353,24 @@ export function ancientSourcesFromDoc(doc) {
     }
   }
 
-  // ── 地标：院落主屋 + 地标点 ──
+  // ── 地标：院落主屋（只画“整块都是它自己”的院落；像市集这种院里还有 114 间摊位房屋的，不能再盖大矩形把房子全抹掉）+ 地标点 ──
+  const parcelBlockIds = new Set((L.parcels || []).map((p) => p && p.blockId).filter(Boolean));
+  const inPoly = (p, poly) => {
+    let c = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[i], b = poly[j];
+      if (((a[1] > p[1]) !== (b[1] > p[1])) && (p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0])) c = !c;
+    }
+    return c;
+  };
   for (const lm of L.landmarks || []) {
     if (!lm || !Number.isFinite(lm.x)) continue;
     if (lm.compound && Number(lm.w) > 0 && Number(lm.d) > 0) {
-      const f = polyFeat(rotRect(lm.x, lm.y, lm.w, lm.d, lm.ang || 0), { c: '#d5d0c9', kind: lm.kind || 'other' });
-      if (f) q['anc-landmark-compounds'].push(f);
+      const blk = (L.blocks || []).find((b) => b && b.poly && inPoly([lm.x, lm.y], b.poly));
+      if (!(blk && parcelBlockIds.has(blk.id))) {
+        const f = polyFeat(rotRect(lm.x, lm.y, lm.w, lm.d, lm.ang || 0), { c: '#d5d0c9', kind: lm.kind || 'other' });
+        if (f) q['anc-landmark-compounds'].push(f);
+      }
     }
     q['anc-landmarks'].push(feat({ type: 'Point', coordinates: toLL([lm.x, lm.y]) }, {
       kind: lm.kind || 'other', name: lm.name || '', landmark: true,
@@ -424,8 +422,9 @@ export function metersToPxExpr(meters) {
   return ['interpolate', ['exponential', 2], ['zoom'], 0, m * PX_PER_M_Z0, 24, m * PX_PER_M_Z0 * 16777216];
 }
 
-// 2026-12-31 观感：MapLibre 里纯矢量线比 Canvas2D 细，按等级整体放大一档（对齐 Bright 的道路层级感）
-const ROAD_BOOST = { outer: 1.7, lane: 1.7, river: 1.8, main: 2.0, highway: 2.2, arterial: 2.4 };
+// 2026-12-31：完全不再加宽（任何加宽都会盖掉紧邻道路、按原路宽退距生成的屋顶边角 —— 用户判“房子全毁”）
+// 层级靠 Bright 的配色与原有宽度差（arterial 4/5.8 > main 2.8/4 > lane 1.15/0）区分
+const ROAD_BOOST = { outer: 1.0, lane: 1.0, river: 1.0, main: 1.0, highway: 1.0, arterial: 1.0 };
 function roadWidthsM(S) {
   const out = {};
   for (const [g, spec] of Object.entries(ANC.road)) {
@@ -489,6 +488,7 @@ export function buildAncientStyle(doc, loc) {
   // 水系（压在路上：水 → 墙 → 桥）
   push({ id: 'anc-water', type: 'fill', source: 'anc-water', paint: { 'fill-color': ['get', 'c'], 'fill-outline-color': ANC.waterEdge } });
   push({ id: 'anc-water-outline', type: 'line', source: 'anc-water', filter: ['==', ['geometry-type'], 'Polygon'], layout: { 'line-join': 'round' }, paint: { 'line-color': ANC.waterEdge, 'line-width': metersToPxExpr(0.95 * S) } });
+  push({ id: 'anc-water-stream', type: 'line', source: 'anc-water', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ANC.water, 'line-width': metersToPxExpr(2.0 * S) } });
   push({ id: 'anc-water-land', type: 'fill', source: 'anc-water-land', paint: { 'fill-color': ['get', 'c'], 'fill-outline-color': ANC.waterEdge } });
   const wallObj = doc && doc.layers && doc.layers.walls && doc.layers.walls[0];
   if (wallObj && Array.isArray(wallObj.moat) && wallObj.moat.length) {
@@ -525,10 +525,12 @@ export function buildAncientStyle(doc, loc) {
     if (!spec) continue;
     const b = ROAD_BOOST[g] || 1;
     const flt = ['all', ['==', ['get', 'kind'], 'cross'], ['==', ['get', 'grade'], g]];
+    // 2026-12-31 修“桥是蛇行”：过水桥原先用圆头 + 加宽，短桥（中位 6m）被画成一条条鼓起的圆虫；
+    // 现在桥面宽度/路缘和它接的那条路完全同宽、端头用平口（butt），视觉上就是“路直接跨过水”。
     if (spec.case) {
-      push({ id: 'anc-bridge-cross-' + g + '-case', type: 'line', source: 'anc-bridges', filter: flt, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': spec.edge, 'line-width': metersToPxExpr((spec.case + 0.5) * S * b) } });
+      push({ id: 'anc-bridge-cross-' + g + '-case', type: 'line', source: 'anc-bridges', filter: flt, layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': spec.edge, 'line-width': metersToPxExpr(spec.case * S * b) } });
     }
-    push({ id: 'anc-bridge-cross-' + g, type: 'line', source: 'anc-bridges', filter: flt, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': spec.fill, 'line-width': metersToPxExpr((spec.w + 0.2) * S * b) } });
+    push({ id: 'anc-bridge-cross-' + g, type: 'line', source: 'anc-bridges', filter: flt, layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': spec.fill, 'line-width': metersToPxExpr(spec.w * S * b) } });
   }
 
   // POI 圆标：白边彩圆 + 白色小图标，用 symbol 层出（自带避让）
@@ -631,7 +633,7 @@ export function applyAncientVisibility(map, vis) {
       else if (id.startsWith('anc-country') || id.startsWith('anc-suburb')) show = vis.country !== false;
       else if (id === 'anc-blocks' || id === 'anc-yards') show = vis.blocks !== false;
       else if (id.startsWith('anc-parcels')) show = vis.parcels !== false;
-      else if (id === 'anc-water' || id === 'anc-water-outline' || id === 'anc-water-land' || id.startsWith('anc-moat')) show = vis.water !== false;
+      else if (id === 'anc-water' || id === 'anc-water-outline' || id === 'anc-water-stream' || id === 'anc-water-land' || id.startsWith('anc-moat')) show = vis.water !== false;
       else if (id.startsWith('anc-road')) show = vis.roads !== false;
       else if (id.startsWith('anc-bridge')) show = vis.bridges !== false;
       else if (id.startsWith('anc-wall')) show = vis.walls !== false;
