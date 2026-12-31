@@ -5638,7 +5638,7 @@ export function createScenarioEditingModule(ctx) {
       seed,
       landRatio: genParam(opts, 'landRatio'),
       provinceCount,
-      seaPocketFill: genParam(opts, 'seaPocketFill'),
+      fillInlandSeas: genParam(opts, 'fillInlandSeas'),
       relief: genParam(opts, 'relief'),
       coreAmp: genParam(opts, 'coreAmp'),
       detailAmp: genParam(opts, 'detailAmp'),

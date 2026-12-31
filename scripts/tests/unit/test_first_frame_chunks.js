@@ -34,6 +34,7 @@ const fixExt = (src) => src
 
 const COPY = [
   'scenario/layers/provinces.js',
+  'scenario/layers/lakes.js',
   'scenario/polityBorders.js',
   'scenario/landUnion.js',
   'scenario/landMaskCache.js',

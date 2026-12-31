@@ -139,7 +139,9 @@ const read = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
     const off = run({ density: 0 });
     assert(off.burgs.length === 0 && off.stats.total === 0, 'density=0 仍生成了聚落');
     const d2 = run({ density: 2 });
-    assert(d2.stats.targetTowns === res.stats.targetTowns * 2, `density=2 目标数没翻倍：${d2.stats.targetTowns} vs ${res.stats.targetTowns}`);
+    // targetTowns = round(landCells / 300 * density)：两次 round 的 ±1 舍入差不是「没翻倍」
+    const t1 = res.stats.targetTowns, t2 = d2.stats.targetTowns;
+    assert(Math.abs(t2 - t1 * 2) <= 1, `density=2 目标数没翻倍：${t2} vs ${t1}（允许 ±1 舍入）`);
     assert(d2.burgs.length >= res.burgs.length, 'density=2 聚落反而更少');
     const far = run({ spacingMul: 20 });
     assert(far.burgs.length <= res.burgs.length, 'spacingMul 增大但聚落变多');

@@ -22,6 +22,7 @@ import { detectBasinLakes, classifyLakesByClimate } from '../lakes';
 import { deriveCultureLayers } from '../cultureDerive';
 import { buildPopThemes } from './popThemes.js';
 import { computeProvinceAttributes } from './provinceAttributes.js';
+import { lakeBoundaryRings } from './lakeRings.js';
 
 /** 环面积绝对值（海区环排序用：外环最大，其余是岛屿/飞地洞） */
 function ringAbsArea(ring) {
@@ -170,6 +171,11 @@ export function buildScenarioPayload(o) {
   const lakeClimate = classifyLakesByClimate(rawLakes, derived.precipitation, {
     temp: derived.temperature,
   });
+  // 2026-12-31（用户：“湖面是湖面”）：气候分类只用于盐湖/淡水标记，**不再丢湖**——
+  // 省生成已按 terrain.lake 抠掉湖格；若这里把湖丢掉，那些格就变成无主的画布海色洞。
+  // rawLakes 全部保留（climate 只把留下的湖标 saline）；湖面几何由 lakeBoundaryRings 给出。
+  const climateByCells = new Map(lakeClimate.lakes.map((l) => [l.cells, l]));
+  const lakesForMap = rawLakes.map((l) => climateByCells.get(l.cells) || l);
   // ── Pop/专题（2026-12-24）：土壤 / 流域 / 农业潜力 / 宜居度 + 人口承载 ──────────
   // 与气候、湖同一笔产出（手册 A5–A8）；数据层落盘到 heightmap，渲染层按同一份数组取色。
   // 生成路径有 terrain/cells（坡度、河流、湖、flowTo 最完整），重算路径只给 heightmap。
@@ -179,7 +185,7 @@ export function buildScenarioPayload(o) {
     prec: derived.precipitation,
     moisture: derived.moisture,
     biome: derived.biome,
-    lakes: lakeClimate.lakes,
+    lakes: lakesForMap,
     latitudeSpanDeg: climate.latitudeSpanDeg,
     seed: Number.isFinite(o.seed) ? o.seed : 7,
   });
@@ -238,7 +244,14 @@ export function buildScenarioPayload(o) {
     climateSpec: { latitudeSpanDeg: climate.latitudeSpanDeg },
   };
   // 分类后的湖只在**有条目**时才写这个键：空了就与“没有湖”同形状（老载荷不因此多一个空数组）
-  if (lakeClimate.lakes.length) heightmap.lakes = lakeClimate.lakes;
+  // 每个湖附 `rings`（Voronoi 格边界接环）供矢量湖面 + 湖岸线绘制；旧项目没有此字段，
+  // 仍走旧栅格渲染（不迁移）。
+  if (lakesForMap.length) {
+    heightmap.lakes = lakesForMap.map((lk) => {
+      const rings = lakeBoundaryRings(cells, lk);
+      return rings.length ? { ...lk, rings } : lk;
+    });
+  }
   // 每省的文化/宗教摘要（省份属性面板与“按文化分组建势力”都读这几个字段）
   for (const prov of outTerrain) {
     const pc = culture.provinceCulture[prov.id];

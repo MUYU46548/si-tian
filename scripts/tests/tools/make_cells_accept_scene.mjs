@@ -70,10 +70,10 @@ const SEA_STRAIGHT = (() => {
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? n : 1.25;
 })();
-// 2026-12-31（问卷 1231-海区小碎片）：封闭小水坑填平阈值，默认取 genDefaults.seaPocketFill；
-// `--sea-pocket-fill 0` = 关（对照旧口径 / 看被填前的小碎片）。
-const SEA_POCKET_FILL = (() => {
-  const v = arg('sea-pocket-fill', '');
+// 2026-12-31（用户：内陆海区不保留）：默认取 genDefaults.fillInlandSeas；
+// `--fill-inland-seas 0` = 保留旧口径的内陆海（仅对照）。
+const FILL_INLAND_SEAS = (() => {
+  const v = arg('fill-inland-seas', '');
   if (v === '') return null;
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? n : null;
@@ -169,7 +169,7 @@ async function main() {
   const terrain = buildTerrain(cells, {
     seed: SEED, landRatio: LAND, mapScope: MAP_SCOPE,
     provinceCount: PROVINCES,
-    seaPocketFill: SEA_POCKET_FILL == null ? CELLS_GEN_DEFAULTS.seaPocketFill : SEA_POCKET_FILL,
+    fillInlandSeas: FILL_INLAND_SEAS == null ? CELLS_GEN_DEFAULTS.fillInlandSeas : FILL_INLAND_SEAS,
     ...(Number.isFinite(EDGE_WOBBLE) ? { edgeWobble: EDGE_WOBBLE } : {}),
     ...(Number.isFinite(POLAR_BAND) ? { polarFragBand: POLAR_BAND } : {}),
     ...(Number.isFinite(POLAR_AMP) ? { polarFragAmp: POLAR_AMP } : {}),
@@ -429,7 +429,7 @@ async function main() {
       spacing: SPACING,
       seaBorderStraight: SEA_STRAIGHT,
       seaZoneArea: SEA_AREA,
-      seaPocketFill: SEA_POCKET_FILL == null ? CELLS_GEN_DEFAULTS.seaPocketFill : SEA_POCKET_FILL,
+      fillInlandSeas: FILL_INLAND_SEAS == null ? CELLS_GEN_DEFAULTS.fillInlandSeas : FILL_INLAND_SEAS,
       // 有意偏离产品默认：2.5M 格 + 噪声 → 环点 8.0M → JSON 超 V8 字符串上限（>512MB）
       genDefaultsBorderNoise: CELLS_GEN_DEFAULTS.borderNoise,
       borderNoiseOverridden: NOISE_AMP === 0 && NOISE_ARG === '',

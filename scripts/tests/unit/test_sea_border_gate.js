@@ -170,6 +170,9 @@ async function main() {
   fs.writeFileSync(path.join(tmp, 'scenarioPalette.js'),
     fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'utils', 'scenarioPalette.js'), 'utf8')
       .replace(/'\.\/colorMix'/g, "'./colorMix.js'"));
+  // 2026-12-31：省填色层在省填色之后画矢量湖面（`./lakes.js`）—— lake 层本身无依赖，直接摊平过来。
+  fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'scenario', 'layers', 'lakes.js'),
+    path.join(tmp, 'lakes.js'));
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));
   const P = await import(pathToFileURL(path.join(tmp, 'provinces.js')).href);
   const PAL = await import(pathToFileURL(path.join(tmp, 'scenarioPalette.js')).href);

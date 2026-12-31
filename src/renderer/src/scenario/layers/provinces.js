@@ -24,6 +24,7 @@ import { provinceRings, ringPointsForRender } from '../../utils/provinceShape.js
 import { pickProvinceBorderEdges } from '../../utils/provinceBorderEdges.js';
 import { extendChainEndsToCoast, extendChainEndsToCoastSteps } from '../../utils/borderChainToCoast.js';
 import { SEA_ZONE_BORDER_COLOR } from '../../utils/scenarioPalette.js';
+import { drawLakeSurfaces } from './lakes.js';
 
 // 2026-12-22：首帧同色描边的离屏蒙版缓存（原因见 paintProvinceBodies 第二遍注释）
 // 复用同一张画布，尺寸跟主画布一致；只存“同色描边 + 陆地并集蒙版”的中间结果。
@@ -394,6 +395,9 @@ export function drawProvincesLayer(c, view, opts = {}) {
       }
     }
   }
+  // 2026-12-31（用户：“湖面是湖面”）：在省填色之后画矢量湖面 + 湖岸线（新生成带
+  // heightmap.lakes[].rings；旧项目无 rings 则跳过，仍走高度图旧渲染）。
+  if (fills) drawLakeSurfaces(c, view);
   c.restore();
 }
 
