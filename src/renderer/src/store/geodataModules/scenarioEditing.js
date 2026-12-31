@@ -5637,6 +5637,8 @@ export function createScenarioEditingModule(ctx) {
     const terrain = buildTerrain(cells, {
       seed,
       landRatio: genParam(opts, 'landRatio'),
+      provinceCount,
+      seaPocketFill: genParam(opts, 'seaPocketFill'),
       relief: genParam(opts, 'relief'),
       coreAmp: genParam(opts, 'coreAmp'),
       detailAmp: genParam(opts, 'detailAmp'),

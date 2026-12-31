@@ -106,6 +106,10 @@ export const CELLS_GEN_DEFAULTS = Object.freeze({
   // 2026-12-21（用户：“EU4 中是非常平直的多边形”）：海-海分界的直线化容差 = spacing × 该值
   // （链级 RDP；0 = 不简化，保留格边碎齿）。只作用于海—海内部界，海岸链不动。
   seaBorderStraight: 1.25,
+  // 2026-12-31（问卷 1231-海区小碎片 S1=A；用户“别搞坏湖泊和河流”）：被陆地完全包住、
+  // ≤3 格、面积 < 平均陆地省面积 × 该值的水坑在生成时填成陆地；0 = 关。
+  // 放在水文（填洼/湖/坡度/汇流/河）全算完之后填：lake/river/flux 逐格不变。
+  seaPocketFill: 0.1,
 
   // ── 势力与配色 ─────────────────────────────────────────────────────────
   strengthBias: 1,            // 1 = 加权生长（少数大国 + 大量小国）；0 = 等速
@@ -196,6 +200,7 @@ export const GEN_PARAM_META = [
   // 海洋
   { key: 'seaZoneArea', group: '海洋', label: '海区面积倍数', min: 0, max: 20, step: 1, hint: '每个海区约等于几个陆地省的面积；0 = 不生成海区' },
   { key: 'seaBorderStraight', group: '海洋', label: '海界拉直容差', min: 0, max: 5, step: 0.05, hint: '0 = 不简化；只作用海-海内部界，海岸链不动' },
+  { key: 'seaPocketFill', group: '海洋', label: '水坑填平阈值', min: 0, max: 1, step: 0.01, hint: '占平均陆地省面积：把 ≤3 格的封闭小水坑填成陆地；0 = 关（不填）' },
   // 势力与配色
   { key: 'strengthBias', group: '势力配色', label: '势力生长偏置', min: 0, max: 1, step: 0.05, hint: '1 = 加权生长（少数大国+大量小国）；0 = 等速' },
   { key: 'unowned', group: '势力配色', label: '无主比例', basic: true },

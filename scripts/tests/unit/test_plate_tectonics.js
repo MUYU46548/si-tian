@@ -122,10 +122,11 @@ async function main() {
     let landDiff = 0;
     for (let i = 0; i < cells.count; i++) if (b0.land[i] !== b2.land[i]) landDiff++;
     assert(landDiff > 0, 'plateBias 改了但海岸线一格没变');
-    // 陆地格数仍由 landRatio 的分位阈值守恒
-    const n0 = b0.stats.landCells, n2 = b2.stats.landCells;
-    assert(n0 === n2, `陆地格数变了：${n0} → ${n2}（偏置不该改陆地占比）`);
-    return `landContFrac ${f0.toFixed(3)} → ${f2.toFixed(3)}；海岸改 ${landDiff} 格；陆地 ${n0}`;
+    // 陆地格数仍由 landRatio 的分位阈值守恒（2026-12-31：填平封闭小水坑是阈值之后另一道工序，
+    // 它加进 landCells 的格数随地形拓扑而变 —— 扣掉它再比阈值守恒，p5 才守的仍是“偏置不改占比”）
+    const n0 = b0.stats.landCells - b0.stats.pocketCellsFilled, n2 = b2.stats.landCells - b2.stats.pocketCellsFilled;
+    assert(n0 === n2, `陆地格数变了：${n0} → ${n2}（偏置不该改陆地占比；已扣掉水坑填平）`);
+    return `landContFrac ${f0.toFixed(3)} → ${f2.toFixed(3)}；海岸改 ${landDiff} 格；阈值陆地 ${n0}（水坑填平 ${b0.stats.pocketCellsFilled}/${b2.stats.pocketCellsFilled} 格另计）`;
   });
 
   check('p6 裂谷/边界扭曲参数可调；plateCount 夹到 ≥3', () => {

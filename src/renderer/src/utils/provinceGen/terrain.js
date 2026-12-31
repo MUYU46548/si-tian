@@ -33,6 +33,8 @@ export const SEA_LEVEL = 20;
  * @param {number} [o.landRatio=0.35] 目标陆地占比（按分位数命中，不靠平移）
  * @param {number} [o.relief=1] 陆地起伏强度（1 = 100 标尺拉满）
  * @param {number} [o.riverFlux=20] 河源阈值（归一化汇流量）
+ * @param {number} [o.provinceCount] 陆地省数（算平均省面积用；缺省按 12 格/省估）
+ * @param {number} [o.seaPocketFill=0.1] 封闭小水坑填平阈值（占平均陆地省面积；只填 ≤3 格；0 = 关）
  * @returns {{h:Float32Array, filled:Float32Array, land:Uint8Array, slope:Float32Array,
  *   flux:Float64Array, fluxUnits:Float32Array, flowTo:Int32Array, lake:Uint8Array, river:Uint8Array,
  *   seaLevel:number, stats:object}}
@@ -386,6 +388,71 @@ export function buildTerrain(cells, o = {}) {
     }
   }
 
+  // ── 8b. 封闭小水坑填平（2026-12-31；问卷 1231-海区小碎片 S1=A）──────────────
+  // 陆地掩膜按分位阈值 + 噪声取“陆”时会留下 1–2 格封闭水坑；seaZones 会把它们各自补成
+  // 一个 inland 海区（用户项目实测 cellsea_62 北港 39.6 / cellsea_63 南澜 61.2 世界单位²，
+  // 下一档 1660）。用户拍板：**面积 < 平均陆地省面积 × seaPocketFill 且 ≤3 格**的封闭
+  // （不贴图幅边）水坑填成陆地；seaPocketFill 默认 0.1（0 = 关）。
+  // 🔴 必须在第 8 步（河流标记）之后再做——实测 `build/round-1231-seapocket/exp_hydrology.json`：
+  //   填洼前填 → 凭空多出 5~67 个新湖、流向改 12~111 格；填洼后/湖区前填 → 新增 1~4 个河格。
+  //   放在水文全算完后：lake / river / flux 逐格一个不变（用户 12-31：“别搞坏湖泊和河流”），
+  //   只改水坑格自己的 land / h / filled / flowTo（抬到最低邻格排水面上方 0.4 → 不积水、接回排水路）。
+  const pocketFillFrac = Math.max(0, genParam(o, 'seaPocketFill'));
+  let pocketCellsFilled = 0;
+  if (pocketFillFrac > 0) {
+    let landAreaSum = 0;
+    let landCellN = 0;
+    for (let i = 0; i < n; i++) if (land[i] === 1) { landAreaSum += cells.area[i] || 1; landCellN++; }
+    // 平均陆地省面积：与 seaZones 同一把尺（缺 provinceCount 时按 12 格/省估）
+    const provEst = Number(o.provinceCount) > 0 ? Number(o.provinceCount) : Math.max(1, Math.round(landCellN / 12));
+    const maxPocketArea = landCellN > 0 ? (landAreaSum / provEst) * pocketFillFrac : 0;
+    if (maxPocketArea > 0) {
+      const seen = new Uint8Array(n);
+      for (let s = 0; s < n; s++) {
+        if (land[s] === 1 || seen[s]) continue;
+        const comp = [s];
+        seen[s] = 1;
+        let touchesBorder = false;
+        let area = 0;
+        for (let q = 0; q < comp.length; q++) {
+          const c = comp[q];
+          area += cells.area[c] || 1;
+          const cx = px(c);
+          const cy = py(c);
+          if (cx < spacing * 1.5 || cy < spacing * 1.5 || cx > width - spacing * 1.5 || cy > height - spacing * 1.5) touchesBorder = true;
+          const nb = cells.neighbors[c];
+          for (let k = 0; k < nb.length; k++) {
+            const j = nb[k];
+            if (land[j] !== 1 && !seen[j]) { seen[j] = 1; comp.push(j); }
+          }
+        }
+        if (touchesBorder || comp.length > 3 || !(area < maxPocketArea)) continue;
+        for (const c of comp) {
+          let low = Infinity;
+          let lowJ = -1;
+          const nb = cells.neighbors[c];
+          for (let k = 0; k < nb.length; k++) {
+            const j = nb[k];
+            if (land[j] !== 1) continue;
+            if (filled[j] < low) { low = filled[j]; lowJ = j; }
+          }
+          land[c] = 1;
+          lake[c] = 0;
+          river[c] = 0;
+          if (lowJ >= 0) {
+            h[c] = Math.max(SEA_LEVEL + 0.5, low + 0.4);
+            filled[c] = h[c];
+            flowTo[c] = lowJ;
+          } else {
+            h[c] = Math.max(SEA_LEVEL + 0.5, h[c]);
+            filled[c] = Math.max(filled[c], h[c]);
+          }
+          pocketCellsFilled++;
+        }
+      }
+    }
+  }
+
   let landCells = 0;
   for (let i = 0; i < n; i++) landCells += land[i];
   let maxFluxUnits = 0;
@@ -413,6 +480,7 @@ export function buildTerrain(cells, o = {}) {
       landRatio: landCells / n,
       lakeCells,
       riverCells,
+      pocketCellsFilled,
       maxFluxUnits,
       ...(coupled ? {
         coupledErosion: {
