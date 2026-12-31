@@ -485,7 +485,16 @@ function renderAfter() {
       const d2 = fbm(wxw / 2.8, wyw / 2.8, 37, 2);
       const reliefAmp = (0.35 + 0.55 * rough) * (0.35 + 0.65 * t);
       Hf[idx] = hb + ((RESTRAINED ? 0.35 : 0.65) * d1 + (RESTRAINED ? 0.10 : 0.22) * d2) * reliefAmp;
-      HfM[idx] = RESTRAINED ? bicubicH(wx, wy, hSm2) : Hf[idx];
+      if (RESTRAINED) {
+        // 2026-12-31 21:10 用户：“高的山太高，有种刻意的高。平原太平，看不见丘陵。”
+        //   → 低地（t<0.1，过渡到 0.45）叠一层宽缓丘陵（确定性 fbm，波长 ~13–32 世界单位），
+        //     只进大坡面高度场（影响明暗），不改颜色、不绑气候。高海拔另做压缩（见 T → tC）。
+        const low = 1 - smooth((t - 0.10) / 0.35);
+        const hill = fbm(wx / 32, wy / 32, 211, 3) + 0.45 * fbm(wx / 13, wy / 13, 223, 2);
+        HfM[idx] = bicubicH(wx, wy, hSm2) + low * 1.9 * hill;
+      } else {
+        HfM[idx] = Hf[idx];
+      }
     }
   }
   // 第二遍：逐像素梯度/法线
@@ -538,12 +547,14 @@ function renderAfter() {
         continue;
       }
       const t = T[idx];
+      // 高海拔压缩（2026-12-31 21:10）：t 上限从 1 压到 ~0.77 → 色带不走到深褐、山不“刻意高”
+      const tC = t / (1 + 0.30 * t);
       const rough = matRough[idx];
       let base = [matCol[idx * 3], matCol[idx * 3 + 1], matCol[idx * 3 + 2]];
       if (RESTRAINED) {
         // 克制版（2026-12-31）：底色只用海拔分层设色（不绑 biome/climate）；20:57 画图打磨：
         //   硬分带 → 连续软过渡（sampleRamp），但色相仍取 HYPSO_LAND 那套亲切色。
-        const hq = sampleRamp(HYPSO_LAND, t);
+        const hq = sampleRamp(HYPSO_LAND, tC);
         base = [
           clamp(hq[0], 96, 208),
           clamp(hq[1], 96, 208),
@@ -562,7 +573,7 @@ function renderAfter() {
         if (ridge > 0) base = [lerp(base[0], 188, 0.22 * ridge), lerp(base[1], 182, 0.22 * ridge), lerp(base[2], 168, 0.22 * ridge)];
       }
       // 高山 → 岩；雪线以上 → 雪；陡坡 → 岩（EU4 的 terrain 类别同样按海拔/坡度分层）
-      const rockHigh = RESTRAINED ? smooth((t - 0.88) / 0.10) * 0.25 : smooth((t - 0.74) / 0.20) * 0.80;
+      const rockHigh = RESTRAINED ? smooth((tC - 0.66) / 0.10) * 0.22 : smooth((t - 0.74) / 0.20) * 0.80;
       const snow = RESTRAINED ? 0 : smooth((t - 0.93) / 0.07) * 0.78;
       const slopeN = Math.hypot(gxs[idx], gys[idx]) / Math.max(1e-6, p80);
       const rock = RESTRAINED
@@ -591,7 +602,8 @@ function renderAfter() {
         const ll = Math.hypot(lx, ly, 1);
         const lm1 = Math.max(0, (lx * L1[0] + ly * L1[1] + L1[2]) / ll);
         const lm2 = Math.max(0, (lx * L2[0] + ly * L2[1] + L2[2]) / ll);
-        lit = 1 + 0.27 * (lm1 - 0.629) + 0.06 * (lm2 - 0.501) + 0.09 * (lam1 - 0.629);
+        const hiDamp = 1 - 0.30 * t;   // 山越高明暗越收（不“刻意高”）
+        lit = 1 + hiDamp * (0.27 * (lm1 - 0.629) + 0.06 * (lm2 - 0.501) + 0.09 * (lam1 - 0.629));
         lit *= 0.99 + 0.02 * t;
         if (sx > 0 && sx < OUT_W - 1 && sy > 0 && sy < OUT_H - 1) {
           const lapM = HfM[idx - 1] + HfM[idx + 1] + HfM[idx - OUT_W] + HfM[idx + OUT_W] - 4 * HfM[idx];

@@ -1,0 +1,78 @@
+{
+  "route": "问卷 1231-sitian-terrain-route · R1=B（EU4 路线 2D）/ R2=A（边界放开）",
+  "data": "build/accept-scene/scene-cells.sitian",
+  "coastMode": "vector",
+  "heightmap": {
+    "cellsX": 2000,
+    "cellsY": 1250,
+    "spacing": 24,
+    "cells": 2500000,
+    "channels": [
+      "shoreline",
+      "mapScope",
+      "temp",
+      "prec",
+      "biome",
+      "culture",
+      "religion",
+      "cultures",
+      "religions",
+      "soil",
+      "soilFertility",
+      "river",
+      "basin",
+      "basinCount",
+      "basinInfo",
+      "agri",
+      "habitability",
+      "popCapacity",
+      "koppen",
+      "veg",
+      "climateSpec",
+      "lakes",
+      "provinceOf"
+    ]
+  },
+  "output": {
+    "w": 1280,
+    "h": 800,
+    "pxPerWorldUnit": 0.0267,
+    "zoom": "fit"
+  },
+  "landHeight": {
+    "p2": 21.81999969482422,
+    "p98": 81.22000122070312,
+    "seaLevel": 20
+  },
+  "smoothPasses": 1,
+  "biomeHist": {
+    "0": 1350000,
+    "1": 1,
+    "2": 23975,
+    "3": 81050,
+    "4": 137237,
+    "5": 133231,
+    "6": 177457,
+    "7": 10326,
+    "8": 6685,
+    "9": 20738,
+    "10": 196059,
+    "11": 47477,
+    "12": 11713,
+    "13": 130499,
+    "14": 168983,
+    "15": 4569
+  },
+  "before": {
+    "hf": 2.7,
+    "samples": 116717,
+    "ms": 1046
+  },
+  "after": {
+    "hf": 3.6,
+    "samples": 116717,
+    "ms": 4893,
+    "normalK": 29.45,
+    "slopeP80": 0.0136
+  }
+}

@@ -11,7 +11,7 @@
   - 输出：`<tag>-before-fit.png`（现 height 档口径复刻：HYPSO 7 档 + 6 单位等高线 + 海水收敛）、`<tag>-after-fit.png`（候选）、`<tag>-landmask-fit.png`、`metrics-<tag>.json`。
 - `sample_terrain.mjs` —— 早期两版样机（v1 沙盘/沙泥、v2 塑料捏捏；已弃方向，留对比）。
 - `measure_hf.py` —— 陆地高频能量（与 `build/look-eu4-probe/compare_ref.py` 同一 PIL 公式；只算陆地；用法 `python measure_hf.py <图.png> [掩膜.png]`）。
-- PNG：`scene-*`（验收夹具 `scene-cells.sitian` 2000×1250，绑 biome 的克制度版）、`sample72*`（72 省 400×250 / 800×500，同上）、`scene2-*` / `sample72c-*`（20:36：地形层不绑气候——底色只用 HYPSO 海拔分层设色）、**`scene3-*` / `sample72d-*`（20:57 画图打磨：连续软过渡色带 + 多尺度明暗（大坡面主光 ±0.27 / 细沟 ±0.09）+ 曲率谷绿/脊浅岩（只从 h 算，不绑气候）+ 平海去光晕 + 湖用平色）**、`eu4-*`（bench p3000 失败对照）、`after-fit/before-fit/after-fit-v1-sandbox`（早期示例世界 196×122）、`crop-*`/`ref-eu4-land-crop.png`。
+- PNG：`scene-*`（验收夹具 `scene-cells.sitian` 2000×1250，绑 biome 的克制度版）、`sample72*`（72 省 400×250 / 800×500，同上）、`scene2-*` / `sample72c-*`（20:36：地形层不绑气候——底色只用 HYPSO 海拔分层设色）、`scene3-*` / `sample72d-*`（20:57 画图打磨：连续软过渡色带 + 多尺度明暗（大坡面主光 ±0.27 / 细沟 ±0.09）+ 曲率谷绿/脊浅岩 + 平海去光晕 + 湖用平色）、**`scene4-*` / `sample72e-*`（21:10 用户“高的山太高，刻意的高；平原太平看不见丘陵”：高海拔压缩 `tC=t/(1+0.30t)`（上限 1→0.77）+ 高海拔明暗衰减 `1−0.30t` + 低地叠宽缓丘陵 fbm（波长 13–32 世界单位，只进大坡面高度场，不绑气候））**、`eu4-*`（bench p3000 失败对照）、`after-fit/before-fit/after-fit-v1-sandbox`（早期示例世界 196×122）、`crop-*`/`ref-eu4-land-crop.png`。
 - `metrics-*.json`、`*-baseline.json`。
 - `.sitian` 试验数据（`sample-72-hires.sitian` / `sample-72-hires2.sitian` / `test-200.sitian`）**不在库里**，按下面命令重生成。
 
@@ -47,14 +47,15 @@ python build/round-1232-terrain-redo/measure_hf.py \
 
 | 数据 / 口径 | 改前 HF | 克制版 HF | 夸张版 HF |
 |---|---|---|---|
-| `scene-cells.sitian`（2000×1250，biome 16 类） | 3.24 | 2.13（绑 biome）/ 1.81（去气候 scene2）/ **2.03（画图打磨 scene3）** | 6.86 |
-| `sample-72-hires2.sitian`（800×500，72 省） | 3.17 | 0.96（绑 biome）/ 0.69（去气候 sample72c）/ **0.84（画图打磨 sample72d）** | — |
+| `scene-cells.sitian`（2000×1250，biome 16 类） | 3.24 | 2.13（绑 biome）/ 1.81（去气候 scene2）/ 2.03（画图打磨 scene3）/ **3.99（丘陵+高山压缩 scene4）** | 6.86 |
+| `sample-72-hires2.sitian`（800×500，72 省） | 3.17 | 0.96（绑 biome）/ 0.69（去气候 sample72c）/ 0.84（画图打磨 sample72d）/ **0.88（scene4 同口径 sample72e）** | — |
 | `sample-72-hires.sitian`（400×250，太粗） | — | 0.63 | — |
 | `sample/示例世界.sitian`（196×122） | 2.18 | — | — |
 | bench p3000 512×302（196×122 最近邻 + 均匀合成地形点） | — | 失败对照（条纹/噪点） | — |
 
 - **克制版**（偏动漫感，用户确认）：法线 `K=0.40/p80`；光照 `1+0.26(lam1−0.629)+0.08(lam2−0.501)` 夹 0.84–1.14；谷地 AO ±0.035；**地形层底色只用 `HYPSO_LAND` 海拔分层设色（不绑气候/biome；20:36 用户“地形图不该直接绑气候吧？”）**、封顶 208/封底 96；无雪；岩石仅高海拔/陡坡少量（海拔/坡度限定）；纹理粗糙度常数；微纹理约夸张版 1/4。`TERRAIN_MODE=vivid` 才会混 biome（夸张版）。
 - **画图打磨（20:57，用户 20:45：“图本身画得挺丑…是画图的毛病”）**：① 明暗改多尺度——大坡面（h 再高斯 3 遍）做主光 `±0.27`，细沟只留 `±0.09`；② 底色硬分带改 `sampleRamp` 连续软过渡（色相仍是 HYPSO）；③ 非气候地貌色：曲率正→谷底偏绿、曲率负→脊线偏浅岩（只从 h 算）；④ 岩石按坡度（陡坡→浅岩褐 [160,152,140]）+ 高海拔少量；⑤ 海面改 `restrainedSeaColor`（很窄近岸色 → 平海 `#24455f`，去掉宽亮光晕）；⑥ 湖/内陆水用平海色（不再浅蓝光晕）。`scene3` HF 2.03 / `sample72d` HF 0.84。
+- **画图打磨二（21:10，用户：“高的山太高，有种刻意的高。平原太平，看不见丘陵。另外好像目前还没发现负数海拔的盆地”）**：① `tC = t/(1+0.30t)` 压缩高海拔（上限 1→0.77，色带不走到深褐）+ 高海拔明暗衰减 `1−0.30t` + 岩石阈值改 `tC>0.66`；② 低地（t<0.1→0.45）叠宽缓丘陵 `fbm(wx/32,wy/32,211,3)+0.45*fbm(wx/13,wy/13,223,2)` × 1.9 高度单位，只进大坡面高度场（改变明暗，不改颜色、不绑气候）；③ **负数海拔盆地：数据层空缺**——`buildTerrain` 的陆地高程 `h = seaLevel + t^curve*80（t≥0）`，海面是 20，陆地永远 ≥20；要要低于海平面的内陆盆地需生成器新增“内流洼地”参数（保留 land 掩膜，h 允许 <seaLevel），渲染端再加“低于海平面”色带（盐滩/浅洼），留数据层下一轮。
 - **夸张版**：`TERRAIN_MODE=vivid`（存档 `scene-after-fit-v1-eu4.png` / `metrics-scene-v1-eu4.json`），用户判“夸张/绒布玩具”。
 - **extraRings 修复**（用户 20:25 报“山被挖掉留下水洞”）：`terrain` 的省除主环 `points` 还有 `extraRings`（飞地）；只画主环 → 陆地高度点 6.3% 没被省覆盖；算上 `extraRings` → 0.96%。**任何按省多边形做陆地/海岸掩膜的地方都必须带 `extraRings`。**
 
