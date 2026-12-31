@@ -36,7 +36,7 @@
     </div>
 
     <div ref="stageRef" class="cc-stage">
-      <!-- 现代城底图：MapLibre GL（Bright 改写样式，纯虚构 GeoJSON 源）；古城时隐藏 -->
+      <!-- 城市底图：MapLibre GL（现代城 Bright / 古城纸面制图；2026-12-31 起古城四档也走这一层） -->
       <div ref="mapWrapRef" class="cc-map-wrap" data-testid="city-modern-map" v-show="mapActive"></div>
       <canvas ref="canvas" class="cc-canvas" data-testid="city-canvas-el"
               @wheel.prevent="onWheel" @pointerdown="onPointerDown" @pointermove="onPointerMove"
@@ -133,8 +133,9 @@
           <Button variant="ghost" size="xs" class="cc-btn" data-testid="city-gen-cancel" @click="setMode('browse')">收起</Button>
         </div>
         <div class="cc-note">
-          现代城底图用 MapLibre GL 渲染（Bright 改写样式，纯虚构生成器出数据：路网 / 街坊裁切 / 建筑肌理 / 河道绿带 / POI 与片区标注，不含真实 OSM 数据）。
-          生成的底稿自动含路名、地标、POI 与地名标注（全景按屏幕空间避让，放大后逐步露出）。
+          城市底图统一用 MapLibre GL 渲染：现代城走 Bright 改写样式（纯虚构生成器出数据，不含真实 OSM 数据）；
+          古城四档（砖石 / 土城 / 残城 / 开城）走纸面制图矢量样式（沿用原制图色板与图层）。
+          生成的底稿自动含路名、地标、POI 与地名标注（按 MapLibre 避让出字，放大后逐步露出）。
         </div>
       </aside>
 
@@ -346,6 +347,9 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   buildModernStyle, cameraForView, updateModernSources, addModernMapIcons, applyModernVisibility,
 } from '../utils/cityModernMap';
+import {
+  buildAncientStyle, updateAncientSources, addAncientMapIcons, applyAncientVisibility,
+} from '../utils/cityAncientMap';
 import { OFMP_STYLE_LABELS } from '../utils/ofmpStyles';
 import {
   normalizeLocks, setLock, isLayerLocked, isObjectLocked, isBlockLocked, locksCount, mergeRegenerated,
@@ -547,7 +551,8 @@ function ensureTerrain() {
   return cv;
 }
 function rebuildBase(pxOverride) {
-  if (!doc.value || isModernDoc(doc.value)) { baseCache = null; return; }
+  // 2026-12-31：古城也走 MapLibre 底图了；只有底图不可用（mapActive=false 表示加载失败兜底）时才烘 Canvas2D 基帧
+  if (!doc.value || mapActive.value) { baseCache = null; return; }
   const t0 = performance.now();
   try {
     const pxPerM = pxOverride || (baseCache && baseCache.pxPerM) || lowResPx();
@@ -573,7 +578,7 @@ function scheduleHighRes() {
   if (highResTimer) clearTimeout(highResTimer);
   highResTimer = window.setTimeout(() => {
     highResTimer = 0;
-    if (!doc.value || isModernDoc(doc.value)) return;
+    if (!doc.value || mapActive.value) return;
     const target = highResPx();
     if (!baseCache || baseCache.pxPerM < target - 0.05) {
       rebuildBase(target);
@@ -688,16 +693,17 @@ function renderNow() {
   const w = cvs.width / dpr, h = cvs.height / dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  const modern = isModernDoc(doc.value);
-  if (modern) syncModernCamera();
+  // 2026-12-31：现代城与古城都走 MapLibre 底图；底图没起来时退回 Canvas2D 烘焙兜底
+  const mapBacked = !!(mapActive.value && modernMap && modernMapLoaded && doc.value);
+  if (mapBacked) syncModernCamera();
   else drawStageBase(ctx, w, h);
-  // 装饰层（POI 圆标 / 路名 / 地名 / 锁定 / 冲突 / 选中 / 拖拽 ghost / 工具预览）
+  // 装饰层（锁定 / 冲突 / 选中 / 拖拽 ghost / 工具预览；底图由 MapLibre 出时 POI/路名也归它）
   ctx.save();
   ctx.setTransform(dpr * view.k, 0, 0, -dpr * view.k, dpr * view.ox, dpr * view.oy);
   paintCityDecor(ctx, doc.value, {
     pxPerM: view.k, layers: layerOpts(), selection: selected.value, activeVertex: activeVertex.value,
     showLocks: mode.value === 'edit' || lockSummary.value.total > 0, showConflicts: true,
-    mapBase: modern,
+    mapBase: mapBacked,
   });
   if (mode.value === 'edit') { drawGhost(ctx); drawToolPreview(ctx); }
   ctx.restore();
@@ -710,22 +716,17 @@ function requestRender() {
 }
 function bump(mutated = false) {
   docRev.value += 1;
-  if (isModernDoc(doc.value)) {
-    // 现代城：MapLibre 底图跟着文档源更新（不再烘 Canvas2D 底图）
-    mapActive.value = true;
-    if (modernMap && modernMapLoaded) {
-      try {
-        updateModernSources(modernMap, doc.value);
-        applyModernVisibility(modernMap, vis);
-        syncModernCamera();
-      } catch (e) { /* ignore */ }
-    }
-    nextTick(() => { ensureModernMap(); });
-  } else {
-    mapActive.value = false;
-    // 编辑后的重烘一律用低清底图（约 800px，百毫秒级，保证点击提交不卡）；放大到高倍再在空闲时补高清
-    if (mutated) rebuildBase(lowResPx());
+  // 2026-12-31：古城/现代城都走 MapLibre 底图（同一套源同步口径）；底图不可用时才回退 Canvas2D 烘焙
+  mapActive.value = true;
+  if (modernMap && modernMapLoaded && doc.value && modernMapEra === docEraKind(doc.value)) {
+    try {
+      syncMapSources(modernMap, doc.value);
+      syncMapVisibility(modernMap);
+      syncModernCamera();
+    } catch (e) { /* ignore */ }
   }
+  nextTick(() => { ensureMap(); });
+  if (mutated && !(modernMap && modernMapLoaded)) rebuildBase(lowResPx());
   requestRender();
 }
 
@@ -1417,9 +1418,9 @@ function toggleLayerLock(key) {
   requestRender();
 }
 function onLayerVisibility() {
-  if (isModernDoc(doc.value)) {
-    if (modernMap && modernMapLoaded) { try { applyModernVisibility(modernMap, vis); } catch (e) { /* ignore */ } }
-  } else rebuildBase();
+  if (modernMap && modernMapLoaded) {
+    try { syncMapVisibility(modernMap, vis); } catch (e) { /* ignore */ }
+  } else if (!mapActive.value) rebuildBase();
   requestRender();
 }
 function layerCount(l) {
@@ -1435,12 +1436,10 @@ function layerCount(l) {
 async function buildExportDataUrl() {
   const d = doc.value;
   if (!d) return null;
-  if (isModernDoc(d)) {
-    try {
-      const url = await buildModernExportDataUrl(d);
-      if (url) return url;
-    } catch (e) { /* MapLibre 取图失败时退回 Canvas2D 烘焙，不让导出整个不可用 */ }
-  }
+  try {
+    const url = await buildMapExportDataUrl(d);
+    if (url) return url;
+  } catch (e) { /* MapLibre 取图失败时退回 Canvas2D 烘焙，不让导出整个不可用 */ }
   const baked = bakeCityBaseLayer(d, {
     pxPerM: Math.max(2, Math.min(4, 1800 / Math.max(100, d.frame.w))),
     layers: layerOpts(), decorate: true, showLocks: false, showConflicts: true,
@@ -1668,8 +1667,8 @@ const renderer = {
   lastFrameMs: () => frameMs,
 };
 
-// ===== 现代城 MapLibre 底图（纯虚构数据 → Bright 改写样式）=====
-// 双层结构：MapLibre 负责底图（建筑/路网/绿地/水系/Bright 图标与文字），
+// ===== 城市 MapLibre 底图（现代城 Bright / 古城纸面制图；2026-12-31 古城四档也迁进同一渲染栈）=====
+// 双层结构：MapLibre 负责底图（建筑/路网/水系/城墙/图标与文字），
 // 上层 Canvas2D 透明画布负责选中框 / 顶点手柄 / 草稿 / 拖拽 ghost / 锁定与冲突标记。
 // 所有指针交互仍由本组件的 canvas 接管，再把 view（k/ox/oy）同步成 MapLibre 相机。
 let maplibreLib = null;
@@ -1677,8 +1676,14 @@ let maplibreLoading = null;
 let modernMap = null;
 let modernMapLoaded = false;
 let modernMapBusy = false;
+let modernMapEra = null;          // 'modern' | 'ancient'：当前地图实例是哪套样式
 
 function isModernDoc(d) { return !!(d && d.params && d.params.era === 'modern'); }
+function docEraKind(d) { return isModernDoc(d) ? 'modern' : 'ancient'; }
+function mapStyleFor(d) { return isModernDoc(d) ? buildModernStyle(d) : buildAncientStyle(d); }
+function syncMapSources(map, d) { if (isModernDoc(d)) updateModernSources(map, d); else updateAncientSources(map, d); }
+function syncMapIcons(map, d) { if (isModernDoc(d)) addModernMapIcons(map); else addAncientMapIcons(map, d); }
+function syncMapVisibility(map) { if (doc.value && isModernDoc(doc.value)) applyModernVisibility(map, vis); else applyAncientVisibility(map, vis); }
 
 function ensureMapLibre() {
   if (maplibreLib) return Promise.resolve(maplibreLib);
@@ -1710,7 +1715,7 @@ function modernMapOptions(container, style, cam) {
 }
 
 function syncModernCamera() {
-  if (!modernMap || !doc.value || !isModernDoc(doc.value)) return;
+  if (!modernMap || !doc.value) return;
   const cvs = canvas.value;
   if (!cvs) return;
   const w = cvs.clientWidth || 1, h = cvs.clientHeight || 1;
@@ -1718,17 +1723,21 @@ function syncModernCamera() {
   try { modernMap.jumpTo({ center: cam.center, zoom: cam.zoom, bearing: 0, pitch: 0 }); } catch (e) { /* 地图实例未就绪 */ }
 }
 
-async function ensureModernMap() {
-  if (!doc.value || !isModernDoc(doc.value)) { mapActive.value = false; return; }
+async function ensureMap() {
+  const d0 = doc.value;
+  if (!d0) { mapActive.value = false; return; }
   mapActive.value = true;
   if (!mapWrapRef.value) return;
+  const kind = docEraKind(d0);
+  // 时代切换（现代 ↔ 古城四档）→ 换样式/换源：销毁旧实例重建
+  if (modernMap && modernMapEra !== kind) destroyModernMap();
   if (modernMap) {
     try { modernMap.resize(); } catch (e) { /* ignore */ }
-    if (modernMapLoaded) {
+    if (modernMapLoaded && doc.value) {
       try {
-        updateModernSources(modernMap, doc.value);
-        addModernMapIcons(modernMap);
-        applyModernVisibility(modernMap, vis);
+        syncMapSources(modernMap, doc.value);
+        syncMapIcons(modernMap, doc.value);
+        syncMapVisibility(modernMap);
       } catch (e) { /* ignore */ }
     }
     syncModernCamera();
@@ -1738,31 +1747,35 @@ async function ensureModernMap() {
   modernMapBusy = true;
   try {
     const maplibregl = await ensureMapLibre();
-    if (modernMap || !doc.value || !isModernDoc(doc.value) || !mapWrapRef.value) {
-      mapActive.value = isModernDoc(doc.value);
-      return;
-    }
+    const d = doc.value;
+    if (modernMap || !d || !mapWrapRef.value) return;
     await nextTick();
     const cvs = canvas.value;
     const w = Math.max(1, (cvs && cvs.clientWidth) || 1), h = Math.max(1, (cvs && cvs.clientHeight) || 1);
-    const cam = cameraForView(doc.value, { k: view.k, ox: view.ox, oy: view.oy }, w, h);
-    const map = new maplibregl.Map(modernMapOptions(mapWrapRef.value, buildModernStyle(doc.value), cam));
+    const cam = cameraForView(d, { k: view.k, ox: view.ox, oy: view.oy }, w, h);
+    const map = new maplibregl.Map(modernMapOptions(mapWrapRef.value, mapStyleFor(d), cam));
     modernMap = map;
+    modernMapEra = docEraKind(d);
     modernMapLoaded = false;
     map.on('load', () => {
       if (modernMap !== map) return;
       modernMapLoaded = true;
       try {
-        if (doc.value && isModernDoc(doc.value)) updateModernSources(map, doc.value);
-        addModernMapIcons(map);
-        applyModernVisibility(map, vis);
+        if (doc.value) syncMapSources(map, doc.value);
+        if (doc.value) syncMapIcons(map, doc.value);
+        syncMapVisibility(map);
         map.resize();
       } catch (e) { /* ignore */ }
       syncModernCamera();
+      requestRender();
     });
     map.on('error', () => { /* 单个资源/图标缺失只告警，不打断画布 */ });
   } catch (e) {
-    setMsg(`现代城底图初始化失败：${(e && e.message) || e}`, true);
+    // MapLibre 起不来：退回 Canvas2D 烘焙（古城老路径仍在；现代城会退化为无底图只画叠加层）
+    mapActive.value = false;
+    setMsg(`城市底图初始化失败：${(e && e.message) || e}`, true);
+    try { rebuildBase(lowResPx()); } catch (e2) { /* ignore */ }
+    requestRender();
   } finally {
     modernMapBusy = false;
   }
@@ -1772,10 +1785,11 @@ function destroyModernMap() {
   if (modernMap) { try { modernMap.remove(); } catch (e) { /* ignore */ } }
   modernMap = null;
   modernMapLoaded = false;
+  modernMapEra = null;
 }
 
-/** 现代城整城导出：离屏建一张同款 MapLibre 地图，适配全城后取 canvas */
-async function buildModernExportDataUrl(d) {
+/** 整城导出（现代城 Bright / 古城纸面制图共用）：离屏建一张同款 MapLibre 地图，适配全城后取 canvas */
+async function buildMapExportDataUrl(d) {
   const maplibregl = await ensureMapLibre();
   const W = 1600;
   const H = Math.max(2, Math.round((W * d.frame.h) / d.frame.w));
@@ -1786,13 +1800,16 @@ async function buildModernExportDataUrl(d) {
   try {
     const v = fitCityDocView(d, W, H, 28);
     const cam = cameraForView(d, v, W, H);
-    tmp = new maplibregl.Map(modernMapOptions(host, buildModernStyle(d), cam));
+    tmp = new maplibregl.Map(modernMapOptions(host, mapStyleFor(d), cam));
     await new Promise((resolve) => {
       let finished = false;
       const finish = () => { if (!finished) { finished = true; clearTimeout(timer); resolve(); } };
       const timer = setTimeout(finish, 8000);
       tmp.once('load', () => {
-        try { addModernMapIcons(tmp); } catch (e) { /* ignore */ }
+        try {
+          if (isModernDoc(d)) addModernMapIcons(tmp);
+          else { updateAncientSources(tmp, d); addAncientMapIcons(tmp, d); }
+        } catch (e) { /* ignore */ }
         try {
           tmp.once('idle', finish);
           tmp.triggerRepaint();
@@ -1835,9 +1852,11 @@ defineExpose({
   genForm, lastExport, lastGenerateMs, baseBakeMs: () => baseBakeMs, lastFrameMs: () => frameMs,
   buildExportDataUrl, exportPng, rebuildBase, loadCity,
   modernMapInfo: () => {
+    const era = modernMapEra || (doc.value ? docEraKind(doc.value) : null);
     const info = {
       active: mapActive.value, loaded: modernMapLoaded,
       ready: !!(modernMap && modernMap.loaded && modernMap.loaded()),
+      era,
       center: modernMap ? modernMap.getCenter().toArray() : null,
       zoom: modernMap ? modernMap.getZoom() : null,
       poiVisible: null, buildingCount: null, roadVisible: null,
@@ -1845,11 +1864,12 @@ defineExpose({
     if (modernMap && modernMapLoaded) {
       try {
         const layers = modernMap.getStyle().layers || [];
-        const poiL = layers.find((l) => l.source === 'src-poi');
-        const roadL = layers.find((l) => l.source === 'src-transportation');
+        const modern = era === 'modern';
+        const poiL = layers.find((l) => l.source === (modern ? 'src-poi' : 'anc-pois'));
+        const roadL = layers.find((l) => l.source === (modern ? 'src-transportation' : 'anc-roads'));
         if (poiL) info.poiVisible = modernMap.getLayoutProperty(poiL.id, 'visibility') !== 'none';
         if (roadL) info.roadVisible = modernMap.getLayoutProperty(roadL.id, 'visibility') !== 'none';
-        const src = modernMap.getSource('src-building');
+        const src = modernMap.getSource(modern ? 'src-building' : 'anc-parcels');
         const data = src && (src._data || (src.serialize && src.serialize().data));
         if (data && data.features) info.buildingCount = data.features.length;
       } catch (e) { /* ignore */ }
