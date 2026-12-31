@@ -2,7 +2,7 @@
 
 > 状态：路线已由问卷 `1231-sitian-terrain-route` 拍板 —— **R1=B**（EU4 路线：高清高度 + 地形类别材质 + 法线光照，先 2D）、**R2=A**（数据层 + 材质/法线/3D 网格都放开）。
 > 克制版（偏动漫感、颜色方案）已获用户 2026-12-31 20:12 确认；口号：“只要看起来有点山脉和盆地的样子”。
-> 本目录是**原型/样图/试验数据**，不改产品源码；大的 `.sitian` 样例不入库（可重生成，见下）。
+> 本目录是**原型/样图/试验数据**；本轮另外动了**产品数据层**（`provinceGen/terrain.js`、`genDefaults.js`、`scenario.js`、`scenarioEditing.js`，见文末“数据层改动”）。大的 `.sitian` 样例不入库（可重生成，见下）。
 
 ## 文件
 
@@ -11,9 +11,9 @@
   - 输出：`<tag>-before-fit.png`（现 height 档口径复刻：HYPSO 7 档 + 6 单位等高线 + 海水收敛）、`<tag>-after-fit.png`（候选）、`<tag>-landmask-fit.png`、`metrics-<tag>.json`。
 - `sample_terrain.mjs` —— 早期两版样机（v1 沙盘/沙泥、v2 塑料捏捏；已弃方向，留对比）。
 - `measure_hf.py` —— 陆地高频能量（与 `build/look-eu4-probe/compare_ref.py` 同一 PIL 公式；只算陆地；用法 `python measure_hf.py <图.png> [掩膜.png]`）。
-- PNG：`scene-*`（验收夹具 `scene-cells.sitian` 2000×1250，绑 biome 的克制度版）、`sample72*`（72 省 400×250 / 800×500，同上）、`scene2-*` / `sample72c-*`（20:36：地形层不绑气候——底色只用 HYPSO 海拔分层设色）、`scene3-*` / `sample72d-*`（20:57 画图打磨：连续软过渡色带 + 多尺度明暗（大坡面主光 ±0.27 / 细沟 ±0.09）+ 曲率谷绿/脊浅岩 + 平海去光晕 + 湖用平色）、`scene4-*` / `sample72e-*`（21:10：高海拔压缩 `tC=t/(1+0.30t)` + 高海拔明暗衰减 `1−0.30t` + 低地宽缓丘陵 fbm）、**`scene5-*` / `sample72f-*`（21:23 用户“左上角三角形山还是忍俊不禁；别再搞一堆里海，湖泊就是湖泊，没让区分时令湖”：① 高峰软化——高海拔（t>0.45→0.8）混入 8 遍高斯坡面；② 按 `hm.lakes` 的格集平涂单一湖色 `LAKE_COL=[82,118,140]`（不按海面/咸淡/季节分类、不退成浅滩光晕））**、`eu4-*`（bench p3000 失败对照）、`after-fit/before-fit/after-fit-v1-sandbox`（早期示例世界 196×122）、`crop-*`/`ref-eu4-land-crop.png`。
+- PNG：`scene-*`（验收夹具 `scene-cells.sitian` 2000×1250，绑 biome 的克制度版）、`sample72*`（72 省 400×250 / 800×500，同上）、`scene2-*` / `sample72c-*`（20:36：地形层不绑气候——底色只用 HYPSO 海拔分层设色）、`scene3-*` / `sample72d-*`（20:57 画图打磨：连续软过渡色带 + 多尺度明暗（大坡面主光 ±0.27 / 细沟 ±0.09）+ 曲率谷绿/脊浅岩 + 平海去光晕 + 湖用平色）、`scene4-*` / `sample72e-*`（21:10：高海拔压缩 `tC=t/(1+0.30t)` + 高海拔明暗衰减 `1−0.30t` + 低地宽缓丘陵 fbm）、`scene5-*` / `sample72f-*`（21:23：高峰软化 + 湖平色 `LAKE_COL=[82,118,140]`）、**`sample72g/h/i-*`（21:4x 数据层新数据：平滑封顶 + 负海拔盆地；g=hires4（旧 100 仍在）、h=hires5（153 格小盆）、i=hires6（911 格大盆））与 `map3000*`（3000 省大地图，i->map3000b）**、`eu4-*`（bench p3000 失败对照）、`after-fit/before-fit/after-fit-v1-sandbox`（早期示例世界 196×122）、`crop-*`/`ref-eu4-land-crop.png`。
 - `metrics-*.json`、`*-baseline.json`。
-- `.sitian` 试验数据（`sample-72-hires.sitian` / `sample-72-hires2.sitian` / `test-200.sitian`）**不在库里**，按下面命令重生成。
+- `.sitian` 试验数据（`sample-72-hires*.sitian` / `map-3000*.sitian` / `test-200.sitian`）**不在库里**，按下面命令重生成。
 
 ## 重生成命令
 
@@ -28,9 +28,25 @@ node scripts/tests/tools/make_cells_accept_scene.mjs --provinces 72 --polities 1
   --w 1600 --h 1000 --spacing 2 --seed 7 \
   --out build/round-1232-terrain-redo/sample-72-hires2.sitian
 
+# 72 省高分 + 新数据层（平滑封顶 + 负海拔盆地 depth=8；800×500，40.9MB / 47s）
+node scripts/tests/tools/make_cells_accept_scene.mjs --provinces 72 --polities 12 \
+  --w 1600 --h 1000 --spacing 2 --seed 7 --inland-basin-depth 8 \
+  --out build/round-1232-terrain-redo/sample-72-hires6.sitian
+
+# 3000 省大地图（1200×750 = 900k 格；3569 省 / 137.2MB / 182s）
+node scripts/tests/tools/make_cells_accept_scene.mjs --provinces 3000 --polities 300 \
+  --w 48000 --h 30000 --spacing 40 --seed 7 --inland-basin-depth 8 \
+  --out build/round-1232-terrain-redo/map-3000b.sitian
+
 # 渲染 72 省克制版（800×500 数据）
 TERRAIN_PROJECT=build/round-1232-terrain-redo/sample-72-hires2.sitian TERRAIN_TAG=sample72b \
   node --max-old-space-size=4096 build/round-1232-terrain-redo/sample_terrain_eu4.mjs
+
+# 渲染新数据层（小图 / 3000 省图）
+TERRAIN_PROJECT=build/round-1232-terrain-redo/sample-72-hires6.sitian TERRAIN_TAG=sample72i \
+  node --max-old-space-size=4096 build/round-1232-terrain-redo/sample_terrain_eu4.mjs
+TERRAIN_PROJECT=build/round-1232-terrain-redo/map-3000b.sitian TERRAIN_TAG=map3000b \
+  node --max-old-space-size=8192 build/round-1232-terrain-redo/sample_terrain_eu4.mjs
 
 # 渲染 scene-cells 克制版（2000×1250 数据）
 TERRAIN_PROJECT=build/accept-scene/scene-cells.sitian TERRAIN_TAG=scene \
@@ -50,6 +66,8 @@ python build/round-1232-terrain-redo/measure_hf.py \
 | `scene-cells.sitian`（2000×1250，biome 16 类） | 3.24 | 2.13（绑 biome）/ 1.81（scene2）/ 2.03（scene3）/ 3.99（scene4）/ **3.95（高峰软化+湖色 scene5）** | 6.86 |
 | `sample-72-hires2.sitian`（800×500，72 省） | 3.17 | 0.96（绑 biome）/ 0.69（sample72c）/ 0.84（sample72d）/ 0.88（sample72e）/ **0.92（sample72f）** | — |
 | `sample-72-hires.sitian`（400×250，太粗） | — | 0.63 | — |
+| `sample-72-hires6.sitian`（800×500，新数据层：封顶 99.5 + 负海拔盆地 911 格） | 3.16 | **0.96（sample72i）** | — |
+| `map-3000b.sitian`（1200×750，3000 省，新数据层：盆地 2120 格） | 3.19 | **3.65（map3000b）** | — |
 | `sample/示例世界.sitian`（196×122） | 2.18 | — | — |
 | bench p3000 512×302（196×122 最近邻 + 均匀合成地形点） | — | 失败对照（条纹/噪点） | — |
 
@@ -60,10 +78,23 @@ python build/round-1232-terrain-redo/measure_hf.py \
 - **夸张版**：`TERRAIN_MODE=vivid`（存档 `scene-after-fit-v1-eu4.png` / `metrics-scene-v1-eu4.json`），用户判“夸张/绒布玩具”。
 - **extraRings 修复**（用户 20:25 报“山被挖掉留下水洞”）：`terrain` 的省除主环 `points` 还有 `extraRings`（飞地）；只画主环 → 陆地高度点 6.3% 没被省覆盖；算上 `extraRings` → 0.96%。**任何按省多边形做陆地/海岸掩膜的地方都必须带 `extraRings`。**
 
+## 数据层改动（2026-12-31 21:30–21:55）
+
+- **高度平滑封顶**（`provinceGen/terrain.js#softHeightCeiling`）：旧 `clamp(hh,20,100)` 把 hh>100 的格硬切成 100 的平顶高原 → 三角山（旧 scene-cells 实测 4053 格 = 100）。改成 `92..本图最高点` 线性压到 `92..99.5`；耦合侵蚀层内部 `maxEAllowed=100−SEA_LEVEL` 会重新抬回 100（实测 sample-72-hires4 仍有 306 格），所以在耦合侵蚀后再压一次。新图 `max h = 99.50`、`==100` 的格 = 0。
+- **负海拔内流盆地**（新参数 `inlandBasinDepth`，0..12，默认 0 = 关、旧输出不变；`GEN_PARAM_META` 海洋组有控件、`scenarioEditing` 透传、CLI `--inland-basin-depth`）：
+  - 只在**远离海岸的内陆低地**挑一处（海岸 BFS 距离 ≥ 最大 60%）造碗形洼地：盆底 `20−depth`，边缘回海面；`r = 0.03×min(cellsX,cellsY)`（800×500→15 格 / 1200×750→22 格）。
+  - 只改“真实地形”`h`；`land` 掩膜保持陆地、`lake` 不动、`filled/flowTo/river/slope` 逐格不变（有单测）。
+  - `scenario.js`：派生（气候/群系/文化/人口）时把盆底高度临时夹回 `seaLevel+1`（否则 `h<20` 会被当成海洋 → biome=ocean）；落盘 `heightmap.h` 仍保留负海拔；新增 `heightmap.depression` 掩膜（只在开参数时出现）。
+  - 实测：`sample-72-hires6` 盆地 911 格、`map-3000b` 2120 格，盆底 12；`biome` 不是 ocean。
+- **里海 / 湖泊**：`genDefaults.fillInlandSeas = 1`（2026-12-31 早先改）已经保证新图不造 `seaKind='inland'` 海区：`sample-72-hires6` / `map-3000b` 实测 `seaZones inland = 0`；湖泊只来自 `hm.lakes`（8 / 11 个，最大 341 / 717 格），渲染端平色湖、不区分咸淡/时令（`saline` 字段仍在数据里，但只给专题用）。
+- **样机**：`cellLand` 格级陆地掩膜（vector 模式按陆地多边形栅格化、含 `extraRings`；height 模式用 `h≥20` + `depression`）；陆侧高度不再 `max(h,20)`（旧写法会抹平盆底）。低于海平面的陆格用浅灰沙色带（`[216,211,182]→[198,198,170]`，从海面起 1.2 高度单位平滑过渡），只在 `h` 与海面差上着色，不绑气候。
+- **单测**：新增 `scripts/tests/unit/test_inland_basins.js`（b1 封顶、b2 不动水文、b3 盆地/depth=0、b4 盆底 biome≠ocean、b5 确定性）；`test_coupled_erosion` c1 的 h 锚点随有意改动更新（103470749 → 3310692069）；已跑 15 个 terrain 相关单测全绿。
+- **留待产品接线**：旧 `heightmapRaster.js` 的 height 档仍以 `h<20` 判海（有盆地的世界在旧 height 档会把盆底画成海色）；新地形模块用陆地多边形掩膜不受影响。若用户在旧档也要看到盆地，需后续把 `depression` 通道接进 `heightmapRaster`。
+
 ## 已知问题 / 下一步
 
 1. ~~20:36 边缘雪地（绑气候）~~ → 已改（`scene2`/`sample72c`）；20:45 用户：“方向对，图本身画得挺丑，不够自然不像真实地形…是画图的毛病。非气候的地表变化真的能实现？会不会太难了？” → 已答：能从 h(+河流) 算坡度/坡向/曲率/汇流（非气候），不难；20:57 已出画图打磨版 `scene3`/`sample72d`（多尺度明暗 + 连续色带 + 曲率谷/脊 + 平海去光晕），待用户看。
-2. 数据层定档：小图 600×375/800×500 的体积/细节权衡（800×500 38MB 偏大）；3000 省高分辨率大地图未生成。
+2. ~~数据层定档~~：小图 800×500（40.9MB/47s）、3000 省图 1200×750（137.2MB/182s，3569 省）已生成；`scene-cells` 验收夹具仍是旧数据（4053 格=100、有 inland 海区），如需矩阵用旧夹具要重生成/换用新图（待用户拍板）。
 3. 产品接线：新材质/法线纯模块（克制 preset）→ `ScenarioMap.vue` 地形档；相关单测 + 性能闸（sample/p3000 不劣于 v20261229a）；4096 烘太重则 `spec_propose` 升 WebGL2/worker；不碰 PlanetMap、专题 9 档、人文两档、城市、星系。
 4. 矩阵（小图 + 3000 省；适屏/110/314%；有主/无主/多时代 + 选中/播放/切片点）→ 政治档淡明暗 → 收口 → 真实项目 → 打包。
 

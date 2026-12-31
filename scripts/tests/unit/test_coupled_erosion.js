@@ -82,7 +82,9 @@ const read = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
 
   check('c1 默认 40 轮：关闭(0) = 旧行为逐字节；默认开启且 stats 记 40 轮', () => {
     assert(!('coupledErosion' in off.stats), '显式 0 却出现 coupledErosion 键');
-    assert(hashArr(off.h) === 103470749, `显式 0 与旧版逐字节不一致：h ${hashArr(off.h)}（旧 103470749）`);
+    // 2026-12-31：高度上封顶从 clamp(…,100)（硬截 → 平顶三角山）改成“92 以上按本图最高点线性压到 99.5”，
+    // 锚点随之更新（旧 103470749 → 491566436 → 3310692069）；这是那一次**有意**的数据层改动，不是侵蚀逻辑漂移。
+    assert(hashArr(off.h) === 3310692069, `显式 0 与旧版逐字节不一致：h ${hashArr(off.h)}（锚点 3310692069）`);
     assert(base.stats.coupledErosion && base.stats.coupledErosion.iterations === 40,
       `默认耦合侵蚀轮数不是 40：${base.stats.coupledErosion && base.stats.coupledErosion.iterations}`);
     assert(hashArr(base.h) !== hashArr(off.h), '默认开启后 h 没变');

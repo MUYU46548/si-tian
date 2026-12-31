@@ -203,13 +203,6 @@ function smoothGrid(src, C, R, passes = 1) {
   }
   return cur;
 }
-// 陆侧高度把海格钳到海平面（否则 bicubic 在海岸采到海深 → 陡崖 + 暗边）
-const hLand = new Float32Array(h.length);
-for (let i = 0; i < h.length; i++) hLand[i] = Math.max(h[i] || 0, seaLevel);
-const SMOOTH_PASSES = Number(process.env.TERRAIN_SMOOTH ?? 1);
-const hSm = SMOOTH_PASSES > 0 ? smoothGrid(hLand, cols, rows, SMOOTH_PASSES) : hLand;
-const hSm2 = RESTRAINED ? smoothGrid(hLand, cols, rows, 3) : null;   // 大坡面（宏观明暗用）
-const hSmPeak = RESTRAINED ? smoothGrid(hLand, cols, rows, 8) : null; // 高峰软化（21:23 三角山）
 // 湖泊掩膜（21:23 用户：“湖泊就是湖泊，别再给我一堆里海，没让区分时令湖”）：
 //   从 hm.lakes 的格集求值（不按海面/咸水/季节分类）；湖泊用单一平色，不退化成海面浅滩。
 const lakeCell = new Float32Array(cols * rows);
@@ -379,6 +372,10 @@ function rasterLandAlpha(polys, minX, minY, w, hgt, ppuOut, ss = 2) {
 const COAST_MODE = process.env.TERRAIN_COAST || (projFile.includes('bench-p3000') ? 'height' : 'vector');
 const landMask = new Uint8Array(nPix);
 let landAlphaArr;
+// 格级陆地掩膜（2026-12-31 负海拔盆地）：陆侧高度只把**海格**钳到海平面，陆格保留原始 h
+//   （包括低于海平面的盆底）。旧写法 `hLand = max(h, seaLevel)` 会把盆底抹平 → 看不到盆地。
+//   vector 模式按同一份陆地多边形栅格化到格级；height 模式用 h 阈值 + depression 通道。
+let cellLand = null;
 if (COAST_MODE === 'vector') {
   const landPolys = (baseMap.terrain || []).filter((f) => f && f.kind !== 'sea');
   // ⚠️ 2026-12-31 实测：省除了主环 `points` 还有 `extraRings`（飞地/分离陆块；72 省样本 8 省 12 环）。
@@ -392,6 +389,9 @@ if (COAST_MODE === 'vector') {
     }
   }
   landAlphaArr = rasterLandAlpha(landRings, ox, oy, OUT_W, OUT_H, ppu, 2);
+  const cellAlpha = rasterLandAlpha(landRings, ox, oy, cols, rows, 1 / spacing, 1);
+  cellLand = new Uint8Array(cols * rows);
+  for (let i = 0; i < cellLand.length; i++) cellLand[i] = cellAlpha[i] > 0.5 ? 1 : 0;
 } else {
   const hSmMask = smoothGrid(h, cols, rows);
   landAlphaArr = new Float32Array(nPix);
@@ -403,8 +403,17 @@ if (COAST_MODE === 'vector') {
       landAlphaArr[idx] = smooth((hbl - seaLevel + 0.35) / 1.1);
     }
   }
+  cellLand = new Uint8Array(cols * rows);
+  const dep = hm.depression;
+  for (let i = 0; i < cellLand.length; i++) cellLand[i] = ((h[i] || 0) >= seaLevel || (dep && dep[i])) ? 1 : 0;
 }
 for (let i = 0; i < nPix; i++) landMask[i] = landAlphaArr[i] > 0.5 ? 1 : 0;
+const hLand = new Float32Array(h.length);
+for (let i = 0; i < h.length; i++) hLand[i] = cellLand[i] ? (h[i] || 0) : seaLevel;
+const SMOOTH_PASSES = Number(process.env.TERRAIN_SMOOTH ?? 1);
+const hSm = SMOOTH_PASSES > 0 ? smoothGrid(hLand, cols, rows, SMOOTH_PASSES) : hLand;
+const hSm2 = RESTRAINED ? smoothGrid(hLand, cols, rows, 3) : null;   // 大坡面（宏观明暗用）
+const hSmPeak = RESTRAINED ? smoothGrid(hLand, cols, rows, 8) : null; // 高峰软化（21:23 三角山）
 
 // ── BEFORE：现 height 档口径复刻（HYPSO 7 档 + 双线性 + 等高线 + 海深收敛）──
 function renderBefore() {
@@ -463,6 +472,7 @@ function renderAfter() {
   const Hf = new Float32Array(nPix);
   const HfM = new Float32Array(nPix);
   const T = new Float32Array(nPix);
+  const LOWER = new Float32Array(nPix);   // 低于海平面的深度（世界单位；0 = 不低于海面）
   const seaTc = new Float32Array(nPix);
   const matRough = new Float32Array(nPix);
   const matCol = new Float32Array(nPix * 3);
@@ -477,6 +487,7 @@ function renderAfter() {
       const hb = bicubicH(wx, wy, hSm);
       const t = clamp01((hb - spanLo) / Math.max(1e-6, spanHi - spanLo));
       T[idx] = t;
+      LOWER[idx] = hb < seaLevel ? seaLevel - hb : 0;
       // 材质（cell 级 biome 色 → 双线性）
       const f = gridFrac(wx, wy);
       const idxs = [f.r0 * cols + f.c0, f.r0 * cols + f.c1, f.r1 * cols + f.c0, f.r1 * cols + f.c1];
@@ -574,7 +585,18 @@ function renderAfter() {
       if (RESTRAINED) {
         // 克制版（2026-12-31）：底色只用海拔分层设色（不绑 biome/climate）；20:57 画图打磨：
         //   硬分带 → 连续软过渡（sampleRamp），但色相仍取 HYPSO_LAND 那套亲切色。
-        const hq = sampleRamp(HYPSO_LAND, tC);
+        // 21:45 负海拔盆地：低于海平面的陆格用“浅盐洼”色带（不绑气候，只看 h 与海面的差）。
+        //   22:0x 改：不再纯白（像雪），改浅灰沙色 [216,211,182] → 盆底 [198,198,170]，且从海面起
+        //   1.2 个高度单位内平滑过渡（不出现硬边白块）。
+        const depth = LOWER[idx];
+        const baseQ = sampleRamp(HYPSO_LAND, tC);
+        let hq = baseQ;
+        if (depth > 0) {
+          const d = clamp01(depth / 8);
+          const a = smooth(clamp01(depth / 1.2));
+          const salt = [lerp(216, 198, d), lerp(211, 198, d), lerp(182, 170, d)];
+          hq = [lerp(baseQ[0], salt[0], a), lerp(baseQ[1], salt[1], a), lerp(baseQ[2], salt[2], a)];
+        }
         base = [
           clamp(hq[0], 96, 208),
           clamp(hq[1], 96, 208),
@@ -695,6 +717,16 @@ writePng(path.join(HERE, `${TAG}-landmask-fit.png`), maskRgba, OUT_W, OUT_H);
 
 const biomeHist = {};
 if (biome) for (let i = 0; i < biome.length; i++) biomeHist[biome[i]] = (biomeHist[biome[i]] || 0) + 1;
+// 负海拔盆地读数（2026-12-31）：depression 通道 + 原始 h 的最低值
+const basinInfo = { cells: 0, minHeight: null };
+if (Array.isArray(hm.depression)) {
+  for (let i = 0; i < hm.depression.length; i++) {
+    if (!hm.depression[i]) continue;
+    basinInfo.cells++;
+    const hv = h[i] || 0;
+    if (basinInfo.minHeight === null || hv < basinInfo.minHeight) basinInfo.minHeight = hv;
+  }
+}
 const metrics = {
   route: '问卷 1231-sitian-terrain-route · R1=B（EU4 路线 2D）/ R2=A（边界放开）',
   data: path.relative(ROOT, projFile).replace(/\\/g, '/'),
@@ -702,6 +734,7 @@ const metrics = {
   heightmap: { cellsX: cols, cellsY: rows, spacing: Number(spacing.toFixed(4)), cells: cols * rows, channels: Object.keys(hm).filter((k) => !['h', 'grid'].includes(k)) },
   output: { w: OUT_W, h: OUT_H, pxPerWorldUnit: Number(ppu.toFixed(4)), zoom: 'fit' },
   landHeight: { p2: spanLo, p98: spanHi, seaLevel },
+  inlandBasin: basinInfo,
   smoothPasses: SMOOTH_PASSES,
   biomeHist,
   before: { hf: Number(hfBefore.hf.toFixed(2)), samples: hfBefore.samples, ms: tBefore },

@@ -150,11 +150,23 @@ export function buildScenarioPayload(o) {
   //     （`generateCellsProvinces` 里那行传参早就写好了，只是一直拿到 undefined）。
   // 现在把这三样在同一份地形上算出来（唯一实现 = `utils/heightMath.js`，与 Voronoi 那条路同一个函数），
   // 湖则复用 `utils/lakes.js`（判定 + 气候分档同一份，别在这里另写一套）。
-  const climate = buildClimateInputs(terrain.h, grid, {
+  // 2026-12-31：负海拔内流盆地（terrain.depression）—— 原始 h 低于海平面，但它在 land 掩膜里是
+  // 陆地（省份照常覆盖）。气候/群系/文化/人口这些派生层都按“h < SEA_LEVEL = 海”判陆海，
+  // 所以派生时把盆地格的高度临时夹回海平面之上（+1），否则盆底会被判成海洋（biome=ocean）。
+  // 落盘的 `heightmap.h` 仍是原始（带负海拔）那份。
+  const basinMask = terrain.depression || null;
+  let climateH = terrain.h;
+  if (basinMask) {
+    climateH = Float32Array.from(terrain.h);
+    for (let i = 0; i < climateH.length; i++) {
+      if (basinMask[i]) climateH[i] = Math.max(climateH[i], terrain.seaLevel + 1);
+    }
+  }
+  const climate = buildClimateInputs(climateH, grid, {
     latitudeSpanDeg: Number.isFinite(o.latitudeSpanDeg) ? o.latitudeSpanDeg : undefined,
   });
   const derived = deriveLayers(
-    terrain.h,
+    climateH,
     grid.points,
     climate.lat ? (_pt, i) => climate.lat[i] : null,
     climate.ocean ? (_pt, i) => climate.ocean[i] : null,
@@ -180,7 +192,7 @@ export function buildScenarioPayload(o) {
   // 与气候、湖同一笔产出（手册 A5–A8）；数据层落盘到 heightmap，渲染层按同一份数组取色。
   // 生成路径有 terrain/cells（坡度、河流、湖、flowTo 最完整），重算路径只给 heightmap。
   const pop = buildPopThemes({
-    cells, terrain,
+    cells, terrain: basinMask ? { ...terrain, h: climateH } : terrain,
     temp: derived.temperature,
     prec: derived.precipitation,
     moisture: derived.moisture,
@@ -196,7 +208,7 @@ export function buildScenarioPayload(o) {
   // 这里把它接在生成链路里：逐格通道 + 元数据 + 每省的文化/宗教摘要，一次算完。
   const culture = deriveCultureLayers({
     grid,
-    h: terrain.h,
+    h: climateH,
     seaLevel: terrain.seaLevel,
     terrain: outTerrain,
     params: {
@@ -230,6 +242,8 @@ export function buildScenarioPayload(o) {
     soilFertility: plain(pop.soilFertility),
     // 河流掩膜随高度图落盘：重算派生时冲积土/农业/宜居仍能读到同一条河（不然重算一次河全“消失”）
     river: plain(terrain.river),
+    // 2026-12-31：负海拔内流盆地掩膜（只有开了 inlandBasinDepth 才有这个键）：1 = 低于海平面的陆格
+    ...(basinMask ? { depression: plain(basinMask) } : {}),
     basin: plain(pop.basin),
     basinCount: pop.basinCount,
     basinInfo: pop.basinInfo,

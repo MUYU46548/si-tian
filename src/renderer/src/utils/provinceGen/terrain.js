@@ -25,6 +25,21 @@ import { detectBasinLakes } from '../lakes.js';
 /** 海平面（与司天既有高度标尺一致：0..100，海平面 20） */
 export const SEA_LEVEL = 20;
 
+/** 高度上封顶：高段线性压缩、只到 99.5（2026-12-31，用户：“左上角那个三角形山还是忍俊不禁”） */
+// 旧版 `h[i] = clamp(hh, SEA_LEVEL, 100)` 把 hh>100 的整片格硬切成 100 的平顶高原 →
+// 峰顶形状像一个三角形（scene-cells 实测 4053 格卡在 100）。改成**按本图实际最高点做线性压缩**：
+// 92 以下原样，92..maxRaw 线性映射到 92..99.5。为什么不用 `u/(1+u)` 渐近 100：渐近线附近
+// 一堆 99.99x 被 store 的 `Math.round(h*100)/100` 抬回 100.00，实测仍有 335 格卡 100（sample-72-hires3）。
+const HEIGHT_TOP = 99.5;
+const HEIGHT_KNEE = 92;
+export function softHeightCeiling(v, maxRaw = HEIGHT_KNEE + 1) {
+  const x = Math.max(SEA_LEVEL, Number(v) || 0);
+  if (x <= HEIGHT_KNEE) return x;
+  const hi = Math.max(HEIGHT_KNEE + 1e-6, Number(maxRaw) || 0);
+  const u = Math.min(1, (x - HEIGHT_KNEE) / (hi - HEIGHT_KNEE));
+  return HEIGHT_KNEE + (HEIGHT_TOP - HEIGHT_KNEE) * u;
+}
+
 /**
  * 在 cells 上生成地形骨架。
  *
@@ -222,6 +237,7 @@ export function buildTerrain(cells, o = {}) {
   //   · 按 `maskArr`（大陆核）加权：越靠内陆越强，海岸线与飞地不会突然冒出尖山。
   const h = new Float32Array(n);
   const land = new Uint8Array(n);
+  let maxRawH = SEA_LEVEL;
   const span = Math.max(1e-6, maxScore - thr);
   const seaSpan = Math.max(1e-6, thr - minScore);
   for (let i = 0; i < n; i++) {
@@ -238,7 +254,9 @@ export function buildTerrain(cells, o = {}) {
         hh += plates.uplift[i] * plateMountains * PLATE_UPLIFT_SCALE;
         hh -= plates.rift[i] * plateRifts * PLATE_RIFT_SCALE;
       }
-      h[i] = clamp(hh, SEA_LEVEL, 100);
+      const hv = Math.max(SEA_LEVEL, hh);
+      h[i] = hv;
+      if (hv > maxRawH) maxRawH = hv;
       land[i] = 1;
     } else {
       // 2026-12-19（用户：“海上淡色和深色又是什么？看着怪”）：海格高度统一成 12（= SEA_LEVEL-8，
@@ -247,6 +265,12 @@ export function buildTerrain(cells, o = {}) {
       // 海深（浅海贴岸、深海在外），与旧项目同一条干净的大陆架。
       h[i] = SEA_LEVEL - 8;
       land[i] = 0;
+    }
+  }
+  // 峰顶软压缩（见 softHeightCeiling 注释）：按本图实际最高点把 92..maxRaw 映射到 92..99.5
+  if (maxRawH > HEIGHT_KNEE) {
+    for (let i = 0; i < n; i++) {
+      if (land[i] === 1 && h[i] > HEIGHT_KNEE) h[i] = softHeightCeiling(h[i], maxRawH);
     }
   }
 
@@ -270,6 +294,13 @@ export function buildTerrain(cells, o = {}) {
       diffusion: upliftErosionDiffusion,
       uplift: plates ? plates.uplift : null,
     });
+    // 2026-12-31：耦合侵蚀内部 `maxEAllowed = 100 − SEA_LEVEL` 会把峰顶抬/压回 100（round 后是 100.00
+    //   平顶，实测 sample-72-hires4 仍有 306 格 = 100）→ 再按本图最高点压一次，保证软封顶不被侵蚀层破坏。
+    let maxC = SEA_LEVEL;
+    for (let i = 0; i < n; i++) if (land[i] === 1 && h[i] > maxC) maxC = h[i];
+    if (maxC > HEIGHT_KNEE) {
+      for (let i = 0; i < n; i++) if (land[i] === 1 && h[i] > HEIGHT_KNEE) h[i] = softHeightCeiling(h[i], maxC);
+    }
   }
 
   // ── 3.5 河成侵蚀（可选；2026-12-23 P2 接入 cells）────────────────────────────
@@ -290,7 +321,7 @@ export function buildTerrain(cells, o = {}) {
     erosion = erodeTerrain(hm, { seaLevel: SEA_LEVEL, iterations: erodeIterations, strength: erodeStrength });
     for (let i = 0; i < n; i++) {
       if (land[i] !== 1) continue;
-      h[i] = clamp(hm.h[i], SEA_LEVEL, 100);
+      h[i] = clamp(hm.h[i], SEA_LEVEL, HEIGHT_TOP);
     }
   }
 
@@ -463,6 +494,81 @@ export function buildTerrain(cells, o = {}) {
     }
   }
 
+  // ── 8c. 内陆洼地：低于海平面的内流盆地（可选；2026-12-31 用户：“还没发现负数海拔的盆地”）──
+  // 口径：只在**远离海岸的内陆低地**挑一处，把盆底 h 压到海平面以下（海面 20 → 盆底 20−depth）。
+  //   · land 掩膜保持陆地（省照常覆盖）、lake 不动（否则会被当成湖抠掉）；
+  //   · filled / flowTo / river / slope 一个都不动（水文仍按排水面算；这里改的是“真实地形” h）；
+  //   · 默认 inlandBasinDepth=0 → 这段不执行，旧输出逐字节不变。
+  const inlandBasinDepth = Math.max(0, Math.min(12, Math.round(genParam(o, 'inlandBasinDepth') || 0)));
+  const depression = new Uint8Array(n);
+  let depressionCells = 0;
+  let depressionMin = SEA_LEVEL;
+  if (inlandBasinDepth > 0) {
+    // 海岸距离：海格（land=0）与贴图幅边的陆格记为 0，沿 cells 邻居 BFS 求“离海多少格”
+    const dist = new Int32Array(n).fill(-1);
+    const q = new Int32Array(n);
+    let qh = 0, qt = 0;
+    for (let i = 0; i < n; i++) {
+      const x = px(i), y = py(i);
+      const edge = x < spacing * 1.5 || y < spacing * 1.5 || x > width - spacing * 1.5 || y > height - spacing * 1.5;
+      if (land[i] === 0 || edge) { dist[i] = 0; q[qt++] = i; }
+    }
+    while (qh < qt) {
+      const c = q[qh++];
+      const nb = cells.neighbors[c];
+      for (let k = 0; k < nb.length; k++) {
+        const j = nb[k];
+        if (dist[j] !== -1) continue;
+        if (land[j] !== 1) { dist[j] = 0; q[qt++] = j; continue; }
+        dist[j] = dist[c] + 1;
+        q[qt++] = j;
+      }
+    }
+    let maxDist = 0;
+    for (let i = 0; i < n; i++) if (land[i] === 1 && dist[i] > maxDist) maxDist = dist[i];
+    // 候选：内陆（离海岸 ≥ 最大距离的 60%）且非湖的陆格；取 h 最低处（同分取下标小 → 确定性）
+    const minDist = Math.max(2, Math.floor(maxDist * 0.6));
+    let center = -1, bestH = Infinity;
+    for (let i = 0; i < n; i++) {
+      if (land[i] !== 1 || lake[i] === 1 || dist[i] < minDist) continue;
+      if (h[i] < bestH) { bestH = h[i]; center = i; }
+    }
+    if (center >= 0) {
+      // 盆地范围：以 center 为心沿陆格（跳过湖）BFS 半径 r 格；r 随图幅大小取
+      // （2026-12-31 实测：0.012 时 800×500 图只有 6 格半径、153 格，3 遍平滑后看不出“盆”；
+      //   改 0.03 → 15 格（小图）/ 22 格（3000 省图），洼地读得出）
+      const r = Math.max(2, Math.min(32, Math.round(Math.min(cells.cellsX, cells.cellsY) * 0.03)));
+      const region = [];
+      const seen = new Uint8Array(n);
+      const dc = new Int32Array(n).fill(-1);
+      region.push(center);
+      seen[center] = 1;
+      dc[center] = 0;
+      for (let qi = 0; qi < region.length; qi++) {
+        const c = region[qi];
+        if (dc[c] >= r) continue;
+        const nb = cells.neighbors[c];
+        for (let k = 0; k < nb.length; k++) {
+          const j = nb[k];
+          if (seen[j] || land[j] !== 1 || lake[j] === 1) continue;
+          seen[j] = 1;
+          dc[j] = dc[c] + 1;
+          region.push(j);
+        }
+      }
+      // 碗形：中心最深（20−depth），边缘回到海面附近；只往下压，不抬山
+      for (const c of region) {
+        const u = Math.min(1, dc[c] / (r + 1));
+        const floor = SEA_LEVEL - inlandBasinDepth * (1 - u * u);
+        const low = Math.round(Math.min(h[c], floor) * 100) / 100;
+        h[c] = low;
+        depression[c] = 1;
+        depressionCells++;
+        if (low < depressionMin) depressionMin = low;
+      }
+    }
+  }
+
   let landCells = 0;
   for (let i = 0; i < n; i++) landCells += land[i];
   let maxFluxUnits = 0;
@@ -484,6 +590,7 @@ export function buildTerrain(cells, o = {}) {
     flowTo,
     lake,
     river,
+    ...(inlandBasinDepth > 0 ? { depression } : {}),
     seaLevel: SEA_LEVEL,
     stats: {
       landCells,
@@ -494,6 +601,7 @@ export function buildTerrain(cells, o = {}) {
       pocketCellsFilled,
       inlandSeaCellsFilled: pocketCellsFilled,
       maxFluxUnits,
+      ...(inlandBasinDepth > 0 ? { inlandBasin: { depth: inlandBasinDepth, cells: depressionCells, minHeight: depressionMin } } : {}),
       ...(coupled ? {
         coupledErosion: {
           iterations: coupled.iterations,

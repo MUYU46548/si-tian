@@ -111,6 +111,11 @@ export const CELLS_GEN_DEFAULTS = Object.freeze({
   // 放在水文（填洼/湖/坡度/汇流/河）全算完之后填：lake/river/flux 逐格不变。
   // 1 = 填（默认）；0 = 保留旧口径的内陆海（仅调试/对照用）。
   fillInlandSeas: 1,
+  // 2026-12-31（用户：“高的山太高…平原太平…另外好像目前还没发现负数海拔的盆地”）：
+  // 内陆洼地深度（>0）：在远离海岸的内陆低地造一个**低于海平面**的内流盆地
+  // （海面 20 → 盆底 20−深度；形如碗，边缘回到海面）。land 掩膜保持陆地、lake 不变，
+  // h 是“真实地形”可以低于海面；filled/river/slope 仍按排水面算。0 = 关（旧输出逐字节不变）。
+  inlandBasinDepth: 0,
 
   // ── 势力与配色 ─────────────────────────────────────────────────────────
   strengthBias: 1,            // 1 = 加权生长（少数大国 + 大量小国）；0 = 等速
@@ -202,6 +207,7 @@ export const GEN_PARAM_META = [
   { key: 'seaZoneArea', group: '海洋', label: '海区面积倍数', min: 0, max: 20, step: 1, hint: '每个海区约等于几个陆地省的面积；0 = 不生成海区' },
   { key: 'seaBorderStraight', group: '海洋', label: '海界拉直容差', min: 0, max: 5, step: 0.05, hint: '0 = 不简化；只作用海-海内部界，海岸链不动' },
   { key: 'fillInlandSeas', group: '海洋', label: '填平内陆海', min: 0, max: 1, step: 1, hint: '1 = 不与图幅外海连通的内陆水域全部填成陆地（默认；不再生成 inland 海区）；0 = 保留旧口径（仅对照）' },
+  { key: 'inlandBasinDepth', group: '海洋', label: '内陆洼地深度', min: 0, max: 12, step: 1, hint: '>0 = 在内陆低地造一个低于海平面的内流盆地（海面 20 → 盆底 20−深度，碗形边缘回海面）；0 = 关（默认）' },
   // 势力与配色
   { key: 'strengthBias', group: '势力配色', label: '势力生长偏置', min: 0, max: 1, step: 0.05, hint: '1 = 加权生长（少数大国+大量小国）；0 = 等速' },
   { key: 'unowned', group: '势力配色', label: '无主比例', basic: true },
