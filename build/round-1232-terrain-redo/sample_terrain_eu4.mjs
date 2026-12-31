@@ -133,6 +133,21 @@ function terrainSeaColor(u) {
   const a = sampleStops(TERRAIN_SEA_STOPS, t);
   return [lerp(a[0], FLAT_SEA[0], deep), lerp(a[1], FLAT_SEA[1], deep), lerp(a[2], FLAT_SEA[2], deep)];
 }
+// 色带连续插值（画图打磨：硬分带 → 软过渡）
+function sampleRamp(list, t) {
+  const u = clamp01(t);
+  if (u <= 0) return list[0];
+  if (u >= 1) return list[list.length - 1];
+  const f = u * (list.length - 1), i = Math.floor(f), k = f - i;
+  const a = list[i], b = list[i + 1] || a;
+  return [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
+}
+// 克制版海面（2026-12-31 画图打磨）：去掉宽亮光晕，只留很窄一圈近岸色，其余平海
+const NEAR_SEA = [78, 118, 148];
+function restrainedSeaColor(u) {
+  const deep = smooth(clamp01(clamp01(u) / 0.20));
+  return [lerp(NEAR_SEA[0], FLAT_SEA[0], deep), lerp(NEAR_SEA[1], FLAT_SEA[1], deep), lerp(NEAR_SEA[2], FLAT_SEA[2], deep)];
+}
 function landBandIndex(t) {
   const v = clamp01(t);
   let idx = 0;
@@ -193,6 +208,7 @@ const hLand = new Float32Array(h.length);
 for (let i = 0; i < h.length; i++) hLand[i] = Math.max(h[i] || 0, seaLevel);
 const SMOOTH_PASSES = Number(process.env.TERRAIN_SMOOTH ?? 1);
 const hSm = SMOOTH_PASSES > 0 ? smoothGrid(hLand, cols, rows, SMOOTH_PASSES) : hLand;
+const hSm2 = RESTRAINED ? smoothGrid(hLand, cols, rows, 3) : null;   // 大坡面（宏观明暗用）
 
 function gridFrac(wx, wy) {
   let fc = (wx - ox) / spacing - 0.5;
@@ -432,6 +448,7 @@ function renderBefore() {
 function renderAfter() {
   const rgba = new Uint8Array(nPix * 4);
   const Hf = new Float32Array(nPix);
+  const HfM = new Float32Array(nPix);
   const T = new Float32Array(nPix);
   const seaTc = new Float32Array(nPix);
   const matRough = new Float32Array(nPix);
@@ -468,11 +485,14 @@ function renderAfter() {
       const d2 = fbm(wxw / 2.8, wyw / 2.8, 37, 2);
       const reliefAmp = (0.35 + 0.55 * rough) * (0.35 + 0.65 * t);
       Hf[idx] = hb + ((RESTRAINED ? 0.35 : 0.65) * d1 + (RESTRAINED ? 0.10 : 0.22) * d2) * reliefAmp;
+      HfM[idx] = RESTRAINED ? bicubicH(wx, wy, hSm2) : Hf[idx];
     }
   }
   // 第二遍：逐像素梯度/法线
   const gxs = new Float32Array(nPix), gys = new Float32Array(nPix);
+  const gxM = new Float32Array(nPix), gyM = new Float32Array(nPix);
   const slopes = [];
+  const slopesM = [];
   for (let sy = 0; sy < OUT_H; sy++) for (let sx = 0; sx < OUT_W; sx++) {
     const idx = sy * OUT_W + sx;
     if (!landMask[idx]) continue;
@@ -484,10 +504,19 @@ function renderAfter() {
     const dy = yd !== yu ? (Hf[yd] - Hf[yu]) / ((yd - yu) / ppu) : 0;
     gxs[idx] = dx; gys[idx] = dy;
     slopes.push(Math.hypot(dx, dy));
+    if (RESTRAINED) {
+      const md = (arr, a, b) => (b !== a ? (arr[b] - arr[a]) / ((b - a) / ppu) : 0);
+      gxM[idx] = md(HfM, xl, xr);
+      gyM[idx] = md(HfM, yu, yd);
+      slopesM.push(Math.hypot(gxM[idx], gyM[idx]));
+    }
   }
   slopes.sort((a, b) => a - b);
   const p80 = slopes[Math.floor(slopes.length * 0.8)] || 0.2;
   const K = (RESTRAINED ? 0.40 : 0.66) / Math.max(1e-6, p80);
+  slopesM.sort((a, b) => a - b);
+  const p80M = slopesM[Math.floor(slopesM.length * 0.8)] || 0.2;
+  const KM = 0.55 / Math.max(1e-6, p80M);
   // 主光 NW + 补光 SE（EU4 地形是"亮"的：不靠把一半压黑来出立体）
   const L1 = [-0.55, -0.55, 0.63], L2 = [0.55, 0.55, 0.45];
   const n1 = Math.hypot(...L1), n2 = Math.hypot(...L2);
@@ -502,7 +531,7 @@ function renderAfter() {
       const idx = sy * OUT_W + sx;
       const p = idx * 4;
       const wx = ox + (sx + 0.5) / ppu;
-      const seaC = terrainSeaColor(seaTc[idx]);
+      const seaC = RESTRAINED ? restrainedSeaColor(seaTc[idx]) : terrainSeaColor(seaTc[idx]);
       const landAlpha = landAlphaArr[idx];
       if (landAlpha <= 0) {
         rgba[p] = seaC[0] | 0; rgba[p + 1] = seaC[1] | 0; rgba[p + 2] = seaC[2] | 0; rgba[p + 3] = 255;
@@ -512,24 +541,34 @@ function renderAfter() {
       const rough = matRough[idx];
       let base = [matCol[idx * 3], matCol[idx * 3 + 1], matCol[idx * 3 + 2]];
       if (RESTRAINED) {
-        // 克制版（2026-12-31 用户：“更克制，只要看起来有点山脉和盆地的样子”）：
-        //   ⚠️ 20:36 用户：“边缘的雪地有点怪（地形图不该直接绑气候吧？）”
-        //   → 地形层底色**只用海拔分层设色（HYPSO_LAND）**，不再混 biome/climate；
-        //     群系/气候只在专题图（biome/koppen）里出现。只有 h 的旧档也能用。
-        //   雪/冰不再着色；高海拔只做浅岩褐（按海拔/坡度），封顶 208 / 封底 96。
-        const hq = HYPSO_LAND[landBandIndex(t)];
+        // 克制版（2026-12-31）：底色只用海拔分层设色（不绑 biome/climate）；20:57 画图打磨：
+        //   硬分带 → 连续软过渡（sampleRamp），但色相仍取 HYPSO_LAND 那套亲切色。
+        const hq = sampleRamp(HYPSO_LAND, t);
         base = [
           clamp(hq[0], 96, 208),
           clamp(hq[1], 96, 208),
           clamp(hq[2], 96, 208),
         ];
       }
+      // 非气候地貌色（画图打磨，只从 h 算）：曲率符号 → 谷绿 / 脊浅岩
+      let cN = 0;
+      if (sx > 0 && sx < OUT_W - 1 && sy > 0 && sy < OUT_H - 1) {
+        const lapM = HfM[idx - 1] + HfM[idx + 1] + HfM[idx - OUT_W] + HfM[idx + OUT_W] - 4 * HfM[idx];
+        cN = clamp(lapM * 0.10, -1, 1);
+      }
+      if (RESTRAINED) {
+        const valley = Math.max(0, cN), ridge = Math.max(0, -cN);
+        if (valley > 0) base = [lerp(base[0], 138, 0.18 * valley), lerp(base[1], 166, 0.18 * valley), lerp(base[2], 116, 0.18 * valley)];
+        if (ridge > 0) base = [lerp(base[0], 188, 0.22 * ridge), lerp(base[1], 182, 0.22 * ridge), lerp(base[2], 168, 0.22 * ridge)];
+      }
       // 高山 → 岩；雪线以上 → 雪；陡坡 → 岩（EU4 的 terrain 类别同样按海拔/坡度分层）
-      const rockHigh = RESTRAINED ? smooth((t - 0.86) / 0.12) * 0.32 : smooth((t - 0.74) / 0.20) * 0.80;
+      const rockHigh = RESTRAINED ? smooth((t - 0.88) / 0.10) * 0.25 : smooth((t - 0.74) / 0.20) * 0.80;
       const snow = RESTRAINED ? 0 : smooth((t - 0.93) / 0.07) * 0.78;
       const slopeN = Math.hypot(gxs[idx], gys[idx]) / Math.max(1e-6, p80);
-      const rock = Math.min(1, rockHigh + (RESTRAINED ? 0.12 : 0.40) * smooth((slopeN - (RESTRAINED ? 1.6 : 1.15)) / (RESTRAINED ? 1.2 : 1.0)));
-      const rockCol = RESTRAINED ? [166, 158, 145] : ROCK;
+      const rock = RESTRAINED
+        ? Math.min(0.7, rockHigh + 0.42 * smooth((slopeN - 1.30) / 1.1) + 0.12 * Math.max(0, -cN))
+        : Math.min(1, rockHigh + 0.40 * smooth((slopeN - 1.15) / 1.0));
+      const rockCol = RESTRAINED ? [160, 152, 140] : ROCK;
       const snowCol = RESTRAINED ? [232, 235, 238] : SNOW;
       if (rock > 0) base = [lerp(base[0], rockCol[0], rock), lerp(base[1], rockCol[1], rock), lerp(base[2], rockCol[2], rock)];
       if (snow > 0) base = [lerp(base[0], snowCol[0], snow), lerp(base[1], snowCol[1], snow), lerp(base[2], snowCol[2], snow)];
@@ -547,13 +586,18 @@ function renderAfter() {
       const lam2 = Math.max(0, (nx * L2[0] + ny * L2[1] + nz * L2[2]) / nl);
       let lit;
       if (RESTRAINED) {
-        lit = 1 + 0.26 * (lam1 - 0.629) + 0.08 * (lam2 - 0.501);   // 主明暗只 ±0.16
+        // 多尺度明暗（画图打磨）：大坡面做主光（±0.27），细沟只留弱一层（±0.09）
+        const lx = -gxM[idx] * KM, ly = -gyM[idx] * KM;
+        const ll = Math.hypot(lx, ly, 1);
+        const lm1 = Math.max(0, (lx * L1[0] + ly * L1[1] + L1[2]) / ll);
+        const lm2 = Math.max(0, (lx * L2[0] + ly * L2[1] + L2[2]) / ll);
+        lit = 1 + 0.27 * (lm1 - 0.629) + 0.06 * (lm2 - 0.501) + 0.09 * (lam1 - 0.629);
         lit *= 0.99 + 0.02 * t;
         if (sx > 0 && sx < OUT_W - 1 && sy > 0 && sy < OUT_H - 1) {
-          const lap = Hf[idx - 1] + Hf[idx + 1] + Hf[idx - OUT_W] + Hf[idx + OUT_W] - 4 * Hf[idx];
-          lit *= 1 + clamp(lap * 0.025, -0.035, 0.025);
+          const lapM = HfM[idx - 1] + HfM[idx + 1] + HfM[idx - OUT_W] + HfM[idx + OUT_W] - 4 * HfM[idx];
+          lit *= 1 + clamp(lapM * 0.03, -0.04, 0.03);
         }
-        lit = clamp(lit, 0.84, 1.14);
+        lit = clamp(lit, 0.80, 1.18);
       } else {
         lit = (0.34 + 0.72 * lam1 + 0.12 * lam2) / flat;
         lit *= 0.96 + 0.10 * t;
