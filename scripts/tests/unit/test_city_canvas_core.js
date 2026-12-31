@@ -288,11 +288,11 @@ async function main() {
     return `${Math.round(rawBytes / 1024)} KB → ${Math.round(compactBytes / 1024)} KB（-${Math.round((1 - compactBytes / rawBytes) * 100)}%）`;
   });
 
-  check('projectSchema：1.0.0 旧项目迁移到 1.1.0 自动补 cities；cities 透传且坏条目被清', () => {
-    assert(PS.PROJECT_VERSION === '1.1.0', 'PROJECT_VERSION 应为 1.1.0');
+  check('projectSchema：1.0.0 旧项目迁移到当前版本自动补 cities；cities 透传且坏条目被清', () => {
+    assert(PS.PROJECT_VERSION === '1.2.0', 'PROJECT_VERSION 应为 1.2.0（2026-12-31 星系势力归属下沉）');
     const old = { version: '1.0.0', meta: { id: 'm', name: '旧项目' }, entities: {}, hyperlanes: [], scenarios: { version: 2, baseMaps: {}, scenarios: {} }, maps: {}, snapshots: [] };
     const mig = PS.migrateProject(old);
-    assert(mig.ok && mig.project.version === '1.1.0', '迁移失败：' + (mig.problems || []).join('; '));
+    assert(mig.ok && mig.project.version === PS.PROJECT_VERSION, '迁移失败：' + (mig.problems || []).join('; '));
     assert(mig.project.cities && typeof mig.project.cities === 'object', '迁移后应有 cities 空表');
     const raw = PS.createEmptyProject({ name: '带城' });
     raw.cities = { c1: { params: { seed: 'a', extent: 300, era: 'stone', roadSep: 60, pop: 1, style: 'auto' }, doc: null }, bad: 'nope', c2: { params: 5, doc: [] } };
@@ -301,7 +301,7 @@ async function main() {
     assert(v.project.cities.c1 && v.project.cities.c1.params.seed === 'a', '合法城市记录应透传');
     assert(!v.project.cities.bad, '坏记录应丢弃');
     assert(v.project.cities.c2 && v.project.cities.c2.params === undefined && v.project.cities.c2.doc === undefined, '坏字段应清掉但保留记录');
-    return '1.0.0 → 1.1.0 迁移 + cities 校验透传通过';
+    return '1.0.0 → ' + PS.PROJECT_VERSION + ' 迁移 + cities 校验透传通过';
   });
 
   const pass = results.filter((r) => r.ok).length;
