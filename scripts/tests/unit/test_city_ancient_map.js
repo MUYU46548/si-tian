@@ -140,18 +140,23 @@ async function main() {
     return `${AM.ANCIENT_SOURCE_IDS.length} 源 setData · z0 px/m=${c.toExponential(3)}`;
   });
 
-  check('保观感渲染栈：古城底图 = MapLibre 图片源（旧 Canvas2D 手绘烘焙），四角坐标对应画幅', () => {
-    const style = AM.buildAncientImageStyle(stone, { href: 'http://localhost:5180/', protocol: 'http:' }, 'data:image/png;base64,AAAA');
-    const src = style.sources['anc-base'];
-    assert(src && src.type === 'image', 'anc-base 应为 image 源');
-    assert(src.url === 'data:image/png;base64,AAAA', 'url 未透传');
-    assert(Array.isArray(src.coordinates) && src.coordinates.length === 4, '图片源应有 4 个角点');
-    const [tl, tr, br, bl] = src.coordinates;
-    assert(tr[0] > tl[0] && br[1] < tr[1] && Math.abs(bl[0] - tl[0]) < 1e-9 && Math.abs(br[0] - tr[0]) < 1e-9, '角点顺序应为 左上/右上/右下/左下');
-    assert(style.layers.some((l) => l.id === 'anc-base' && l.type === 'raster' && l.source === 'anc-base'), '缺 raster 图层');
-    const corners = AM.ancientBaseCorners(stone);
-    assert(corners.length === 4 && corners[0][1] > corners[2][1], 'ancientBaseCorners 上下颠倒');
-    return 'image source + raster 层 + 4 角点';
+  check('观感口径（2026-12-31 矢量干净版）：无做旧纹理/投影、无位图源；道路有主次宽度层级', () => {
+    const style = AM.buildAncientStyle(stone, { href: 'http://localhost:5180/', protocol: 'http:' });
+    const ids = style.layers.map((l) => l.id);
+    assert(!ids.includes('anc-parcels-pattern') && !ids.includes('anc-parcels-shadow'), '发霉感的纹理/投影层应已移除');
+    assert(!Object.values(style.sources).some((s) => s.type === 'image' || s.type === 'raster'), '古城应为纯矢量 GeoJSON 源，不再用位图源');
+    const bg = style.layers.find((l) => l.id === 'anc-bg').paint['background-color'];
+    assert(bg === '#f8f4f0', '底色应与现代城 Bright 同底（#f8f4f0）：' + bg);
+    const wm = (id) => {
+      const l = style.layers.find((x) => x.id === id);
+      const ex = l && l.paint['line-width'];
+      assert(Array.isArray(ex) && ex[4] > 0, id + ' 缺宽度表达式');
+      return ex[4]; // zoom=0 时的米·系数，同比可比较
+    };
+    assert(wm('anc-road-arterial') > wm('anc-road-main') && wm('anc-road-main') > wm('anc-road-lane'), '道路宽度应主干 > 主街 > 巷');
+    assert(wm('anc-road-arterial-case') > wm('anc-road-arterial'), '主干应带路缘 casing');
+    assert(ids.includes('anc-bridge-pair-fill') && ids.includes('anc-bridge-cross-arterial'), '桥图层应齐全');
+    return '纯矢量 · 无投影/hatch · 道路层级 ' + ['arterial', 'main', 'lane'].map((g) => wm('anc-road-' + g).toExponential(2)).join(' / ');
   });
 
   console.log('');
