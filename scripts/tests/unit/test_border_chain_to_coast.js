@@ -70,15 +70,27 @@ async function main() {
   ]);
 
   check('① 到岸收口：沿渲染环补到海岸边就停（末点是海岸顶点）', () => {
-    // 一条只有共享边的链：两端都在内陆（相邻两省漂移后判不出共边的那一段没画）
-    const chains = [{ pts: [p(2, 0), p(2, 2)] }];
-    const res = extendChainEndsToCoast(chains, { rings, rawRings, rawIndex });
+    // 2026-12-31 修法：walk 之前先判“这一步要走的边”是不是海岸；是岸停在当前顶点，不描进海岸。
+    // A 的边：海岸 / 与B共边 (2,0)-(2,1) / 与B共边 (2,1)-(2,2) / 海岸 (2,2)-(0,2) / 海岸 (0,2)-(0,0)
+    const A5 = [p(0, 0), p(2, 0), p(2, 1), p(2, 2), p(0, 2)];
+    const rings5 = [[A5.slice()], []];
+    const rawRings5 = [[A5.slice()], []];
+    const rawIndex5 = mkRaw([
+      { a: p(0, 0), b: p(2, 0), provs: [0] },
+      { a: p(2, 0), b: p(2, 1), provs: [0, 1] },
+      { a: p(2, 1), b: p(2, 2), provs: [0, 1] },
+      { a: p(2, 2), b: p(0, 2), provs: [0] },
+      { a: p(0, 2), b: p(0, 0), provs: [0] },
+    ]);
+    // 只有共享边的链，端点 (2,1) 内陆；往 (2,2) 走一步到岸，不应跨过 (2,2)-(0,2) 那条海岸边
+    const chains = [{ pts: [p(2, 0), p(2, 1)] }];
+    const res = extendChainEndsToCoast(chains, { rings: rings5, rawRings: rawRings5, rawIndex: rawIndex5 });
     assert(res.addedPoints > 0, '一个点都没补 —— 到岸收口没生效');
     const pts = res.chains[0].pts;
-    // 往 (2,2) 那端走，环的下一站是 (0,2) → 那是海岸边，应该在这里收
     const end = pts[pts.length - 1];
-    assert(Math.abs(end.x - 0) < 1e-9 && Math.abs(end.y - 2) < 1e-9,
-      `收口末点应为海岸顶点 (0,2)，实际 (${end.x}, ${end.y})`);
+    assert(Math.abs(end.x - 2) < 1e-9 && Math.abs(end.y - 2) < 1e-9,
+      `收口末点应为海岸顶点 (2,2)，实际 (${end.x}, ${end.y})`);
+    assert(pts.length === 3, `应从 2 点补到 3 点（只补 (2,2)），实际 ${pts.length} 点`);
     assert(res.coastStops >= 1, `应有至少一次“到岸”停靠，实际 coastStops=${res.coastStops}`);
     return `补 ${res.addedPoints} 点，到岸 ${res.coastStops}`;
   });
@@ -129,6 +141,32 @@ async function main() {
     assert(pts.length >= 2 && pts.length <= 2 + A.length, `补点数量必须有界（≤ 环长），实际 ${pts.length}`);
     assert(res.coastStops === 0, '整圈无海岸边时不该报“到岸”');
     return `补 ${res.addedPoints} 点，未误报到岸`;
+  });
+
+  check('⑥ 陆↔海共边也算岸（2026-12-31 卡 656f0a73）：传 isLand 时到岸收口，不沿环走进海', () => {
+    // A 的环：三条边与海区共边（provs=[0,2]，lands=1），两条边与 B 共享（provs=[0,1]，lands=2）。
+    // 旧口径只看 provs.length===1 → 认不出陆↔海共边是岸 → 链端沿环继续走并越进海侧。
+    const A5 = [p(0, 0), p(2, 0), p(2, 1), p(2, 2), p(0, 2)];
+    const rawSea = mkRaw([
+      { a: p(0, 0), b: p(2, 0), provs: [0, 2] },
+      { a: p(2, 0), b: p(2, 1), provs: [0, 1] },
+      { a: p(2, 1), b: p(2, 2), provs: [0, 1] },
+      { a: p(2, 2), b: p(0, 2), provs: [0, 2] },
+      { a: p(0, 2), b: p(0, 0), provs: [0, 2] },
+    ]);
+    const chains = [{ pts: [p(2, 0), p(2, 1)] }];
+    const ctx = { rings: [[A5.slice()], []], rawRings: [[A5.slice()], []], rawIndex: rawSea };
+    const oldWay = extendChainEndsToCoast(chains, ctx);                    // 不传 isLand = 旧口径
+    const newWay = extendChainEndsToCoast(chains, { ...ctx, isLand: new Uint8Array([1, 1, 0]) });
+    assert(oldWay.coastStops === 0, `旧口径不该把 provs=2 认成岸，实际 coastStops=${oldWay.coastStops}`);
+    assert(oldWay.addedPoints === 0, `旧口径认不出岸 → 不该补点，实际 ${oldWay.addedPoints}`);
+    assert(newWay.coastStops === 1, `传 isLand 时应到岸 1 次，实际 coastStops=${newWay.coastStops}`);
+    assert(newWay.addedPoints === 1, `只补 1 点到 (2,2)，实际 ${newWay.addedPoints}`);
+    const pts = newWay.chains[0].pts;
+    const tail = pts[pts.length - 1];
+    assert(Math.abs(tail.x - 2) < 1e-9 && Math.abs(tail.y - 2) < 1e-9,
+      `应在 (2,2) 收口，实际 (${tail.x}, ${tail.y})`);
+    return `isLand：补 1 点到岸 / 旧口径 0 到岸`;
   });
 
   check('⑤ 源码闸门：省界层真的接上了收口（不是写完没人调）', () => {

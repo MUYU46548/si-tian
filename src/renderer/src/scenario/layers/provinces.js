@@ -1207,8 +1207,12 @@ export function* sharedProvinceBorderPathSteps(terrain, skipSea) {
     }
     yield* prepareEdgeIndexSteps(terrain);
     const chainsList = yield* buildPolityBorderChainsSteps(edges);
+    // 2026-12-31（卡 656f0a73 #10-13）：到岸判据要按“陆地省”算（陆↔海共边也算岸），
+    // 否则省界链越过接岸点继续沿环走进海里 → 海上半截边界线。逐省一个字节，只传引用。
+    const isLand = new Uint8Array(terrain.length);
+    for (let pi = 0; pi < terrain.length; pi++) isLand[pi] = terrain[pi] && terrain[pi].kind !== 'sea' ? 1 : 0;
     const extended = yield* extendChainEndsToCoastSteps(chainsList, {
-      rings, rawRings, rawIndex: edgeIndexFor(terrain),
+      rings, rawRings, rawIndex: edgeIndexFor(terrain), isLand,
     });
     ext = extended.extendedEnds;
     yield 'provinceBorders.extend';

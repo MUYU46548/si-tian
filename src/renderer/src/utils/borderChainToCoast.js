@@ -16,10 +16,16 @@
 //
 // ── 处置（只补画，不动几何 / 不动平滑 / 不动填充）───────────────────────────
 // 对每条共边链的**开链端点**：沿它所属省的**渲染环**往前走，遇到下面任一条件就收：
-//   ① 走到「原始共边索引里的海岸边」（`provs.length === 1`）= 到岸收口；
+//   ① 走到“原始共边索引里的海岸边”= 到岸收口；
 //   ② 走到另一条省界链已有的顶点（`networkKeys`）= 接到现有网络，不再重复描。
 // 走的是**填色用的同一串渲染顶点** → 补出来的线必然贴在填色边上；判到岸用的是
 // **原始共边索引**（原始格点逐位相同，拓扑准）→ 不受平滑漂移影响。
+//
+// 2026-12-31（卡 `656f0a73` #10-13）：判岸口径改“共边里**恰好一个陆地省**”——
+// 旧口径 `provs.length === 1` 在有海区的图里会把“陆地省 ↔ 海区”共边（provs 2 家）当成
+// 不是岸，省界链于是越过接岸点继续沿环走进海里，画成海上半截边界线（旧图 638 个延伸端里
+// 59 个这样）。`ctx.isLand` 由省界层传入（按 terrain 的 kind 算）；不传时退回旧口径（无海区
+// 的图/旧调用方/单测语义不变）。
 //
 // ⚠️ 不在这里做「按距离焊接」：实测那样只能盖住 45% 的断头，而且会把窄省
 //    （<0.5 世界单位）的边界误并。这一层的判据只有一条：**走到岸 / 接到网就停**。
@@ -91,6 +97,18 @@ export function* extendChainEndsToCoastSteps(chains, ctx) {
   const q = Number(ctx && ctx.quint) > 0 ? Number(ctx.quint) : 1e-2;
   const maxWorld = Number(ctx && ctx.maxWorld) > 0 ? Number(ctx.maxWorld) : 120;
   const maxFraction = Number(ctx && ctx.maxFraction) > 0 ? Number(ctx.maxFraction) : 0.34;
+  // 2026-12-31：到岸判据。有 isLand（每省是否陆地）时 = 共边里恰好一个陆地省（陆↔海 或 单陆省边）；
+  // 不传时沿用旧口径 provs.length === 1（无海区图 / 旧调用方 / 单测）。
+  const isLand = ctx && ctx.isLand;
+  const isCoastMeta = (meta) => {
+    if (!meta || !Array.isArray(meta.provs) || !meta.provs.length) return false;
+    if (isLand && typeof isLand.length === 'number') {
+      let lands = 0;
+      for (let k = 0; k < meta.provs.length; k++) if (isLand[meta.provs[k]]) lands++;
+      return lands === 1;
+    }
+    return meta.provs.length === 1;
+  };
   const empty = { chains: list.map((c) => ({ pts: (c && c.pts) || [], extStart: 0, extEnd: 0 })),
     extendedEnds: 0, addedPoints: 0, coastStops: 0, weldStops: 0 };
   if (!list.length || !rawIndex.size) return empty;
@@ -200,27 +218,28 @@ export function* extendChainEndsToCoastSteps(chains, ctx) {
       const capSteps = Math.min(n - 1, Math.max(8, Math.floor(n * maxFraction)));
       const add = [];
       let walked = 0, stopKind = 0;
+      const metaOfArc = (arc) => (typeof rawIndex.lookupEdge === 'function'
+        ? rawIndex.lookupEdge(arc.a, arc.b)
+        : (rawIndex.get(`${keyOf(arc.a, 1e-3)}~${keyOf(arc.b, 1e-3)}`) ||
+           rawIndex.get(`${keyOf(arc.b, 1e-3)}~${keyOf(arc.a, 1e-3)}`)));
+      let cur = ring[hit.i] || end;
       for (let step = 1; step <= capSteps; step++) {
         const idx = ((hit.i + dir * step) % n + n) % n;
         const p = ring[idx];
-        walked += (step === 1) ? dist(p, end) : dist(p, ring[((hit.i + dir * (step - 1)) % n + n) % n]);
+        // 2026-12-31：先看“这一步要走的边”是不是海岸 —— 用边中点找最近的原始弧。
+        // 原先拿顶点 p 查：顶点上两条相邻弧距离都是 0，常挑到上一条内陆边 → 判不出岸，
+        // 省界链就沿着海岸一直画下去（海上半截边界线）。是岸就停在当前顶点、不走进海里。
+        const mid = { x: (cur.x + p.x) / 2, y: (cur.y + p.y) / 2 };
+        const arc = grid.at(mid);
+        if (arc && isCoastMeta(metaOfArc(arc))) { stopKind = 1; break; }
+        walked += dist(p, cur);
         if (walked > maxWorld) break;
         add.push(p);
+        cur = p;
         const pk = keyOf(p, q);
         const pxq = Math.round(p.x / q), pyq = Math.round(p.y / q);
         // ① 接到已有省界网络（另一条链的顶点）= 收口，不再重复描
         if (netHas(pxq, pyq) && !own.has(pk)) { stopKind = 2; break; }
-        // ② 到海岸（原始拓扑判定）
-        const arc = grid.at(p);
-        if (arc) {
-          // 2026-12-16：`edgeIndexFor` 的索引改数字键后带 `lookupEdge(a, b)`；
-          // 手搓的字符串键 Map（单测 / 旧调用方）继续走原来的拼接键。
-          const meta = typeof rawIndex.lookupEdge === 'function'
-            ? rawIndex.lookupEdge(arc.a, arc.b)
-            : (rawIndex.get(`${keyOf(arc.a, 1e-3)}~${keyOf(arc.b, 1e-3)}`) ||
-               rawIndex.get(`${keyOf(arc.b, 1e-3)}~${keyOf(arc.a, 1e-3)}`));
-          if (meta && Array.isArray(meta.provs) && meta.provs.length === 1) { stopKind = 1; break; }
-        }
       }
       if (!stopKind || !add.length) continue;
       if (dist(add[add.length - 1], end) < 1e-3) continue;   // 原地打转，宁可不补

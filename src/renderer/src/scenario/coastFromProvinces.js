@@ -4,8 +4,9 @@
 // 而省界 / 国界走 `renderEdgeIndexFor` 的渲染环 —— 两套几何。放大后海岸带与省界不是
 // 同一条曲线；更关键的是：**改海岸省的顶点，海岸不会跟着动**（编辑态与渲染态脱钩）。
 //
-// 口径（2026-12-10，卡 `96478fc8` 的 P2）：
-//   · 海岸 = 共边索引里「至少一侧是陆地省、至少一侧是海省」的那些边；
+// 口径（2026-12-10，卡 `96478fc8` 的 P2；**2026-12-31 卡 `656f0a73` 重定海岸边选择**）：
+//   · 海岸 = 共边索引里“**恰好一个陆地省**参与”的边（陆地并集边界）；未与海区环精确匹配上的
+//     候选只在距海区环 ≤ 0.4×中位海岸边长的漂移容差内才算海岸（详见 `buildLandSeaCoastEdges`）；
 //   · 端点来自 `ringPointsForRender`（与填色 / 省界 / 国界同一份渲染环），不在这里二次平滑；
 //   · 接链复用 `buildPolityBorderPolylines`（国界同一条接链口径；闭合环会得到首尾同点的链）。
 //   · 没有海省 / 没有陆地 → 返回空数组，调用方回落到原口径（landFeatures → 高度场等值线）。
@@ -26,10 +27,20 @@ export function hasSeaProvinces(provinces) {
 }
 
 /**
- * 陆地省 ↔ 海省的共边（与省界同一份 `renderEdgeIndexFor` / 渲染环）。
+ * 海岸边（2026-12-31 重定口径，卡 `656f0a73` 用户批注 #10-13）。
  *
- * 为什么只认「两侧都有主」的边：只属于一个省的边是底图外框，不是海岸线；
- * 陆地 ↔ 陆地是省界，海 ↔ 海是海界，都不是海岸。
+ * 旧口径只认“陆↔海共边”：两侧顶点必须落在同一个 1e-3 量化格。但陆地省与海区在生成时是
+ * **两次独立建环**（`scenarioEditing.js` 陆地省用 `provinces.labels` 一笔、`buildSeaZoneGeometry`
+ * 海区用 `sea` 另一笔），同一条接岸链在两次平滑里端点不同 → 接岸处顶点漂 0.004~4 世界单位
+ * （旧图实测 1160 条陆地边界边配不上海区）→ 只认出上一半海岸（549/1709 条，334 个断头）→
+ * 浅海带 + 海岸线半截（用户 #13“沿海淡色描边不连续”）。
+ *
+ * 新口径 = **陆地单源**：`provs` 里恰好一个陆地省的边 = 陆地并集边界（陆地省环本身是单源，
+ * 与海区环配不配得上都成立）。未与海区共边匹配上的候选再分两种：
+ *   ① 漂移的海岸（海区环就在旁边，只差平滑端点）→ 距海区环 ≤ 0.4×中位海岸边长，算海岸；
+ *   ② 湖岸 / 图幅边 / 未覆盖格的边（邻的不是海区）→ 实测距海区 ≥48 单位，不算海岸。
+ * 旧图（`测试地图-20261222`）读数：恰好一个陆地省的边 1709 条（其中 1335 条真海岸入选、374 条
+ * 湖岸/图幅/未覆盖格被容差剔除），入选边全部顶点度 2（旧口径 549 条 / d1=334）；玉台小岛 21/21。
  *
  * @param {Array} provinces `baseMap.terrain`（**原始数组**，不是响应式代理）
  * @returns {Array<{a:{x:number,y:number}, b:{x:number,y:number}, provs:number[]}>}
@@ -41,20 +52,135 @@ export function buildLandSeaCoastEdges(provinces) {
   const index = renderEdgeIndexFor(list);
   const sea = new Uint8Array(list.length);
   for (let i = 0; i < list.length; i++) sea[i] = list[i] && list[i].kind === 'sea' ? 1 : 0;
+
   const out = [];
+  const unmatched = [];
+  const matchedLens = [];
+  const allLens = [];
   for (const e of index.values()) {
-    if (!e || !Array.isArray(e.provs) || e.provs.length < 2) continue;
-    let land = false;
-    let water = false;
-    for (const i of e.provs) {
-      if (sea[i]) water = true;
-      else land = true;
-      if (land && water) break;
+    if (!e || !e.a || !e.b) continue;
+    const provs = Array.isArray(e.provs) ? e.provs : [];
+    let landCount = 0;
+    let seaCount = 0;
+    for (let k = 0; k < provs.length; k++) {
+      if (sea[provs[k]]) seaCount++; else landCount++;
     }
-    if (!land || !water) continue;
-    out.push(e);
+    if (landCount !== 1) continue;                 // 陆↔陆 / 纯海 / 多陆地省共边：不是海岸
+    allLens.push(Math.hypot(e.a.x - e.b.x, e.a.y - e.b.y));
+    if (seaCount > 0) {
+      out.push(e);                                 // 与海区共边精确匹配上了
+      matchedLens.push(Math.hypot(e.a.x - e.b.x, e.a.y - e.b.y));
+    } else {
+      unmatched.push(e);
+    }
+  }
+  if (!unmatched.length) return out;
+  // 容差按边长定：实测漂移 ≤0.28×中位边长（旧图 1.5/8.3、验收图 4/14.5），取 0.4 倍；
+  // 全部候选都没配上海区时（少数夹具）退回全部陆地边界边长的中位。
+  const med = medianNumber(matchedLens.length ? matchedLens : allLens);
+  const tol = Math.max(0.5, 0.4 * (med > 0 ? med : 1));
+  const grid = buildSeaSegmentGrid(list, sea, tol);
+  for (const e of unmatched) {
+    const mx = (e.a.x + e.b.x) / 2;
+    const my = (e.a.y + e.b.y) / 2;
+    if (nearestSeaDistance(grid, mx, my, tol) <= tol) out.push(e);
   }
   return out;
+}
+
+function medianNumber(arr) {
+  if (!arr || !arr.length) return 0;
+  const s = arr.slice().sort((a, b) => a - b);
+  return s[s.length >> 1];
+}
+
+/** 海区环线段的空间网格（只给“陆地单源”海岸的漂移容差匹配用）。
+ *  格距取 4×tol：线段按 supercover 只撒进它真正穿过的格子（大图海区边界常是 2000+ 单位的长直线，
+ *  按 bbox 扩 tol 铺格会把几千格一次撒满 —— 12-31 实测验收场景 scene-cells 4s 级变 1s 内）。 */
+function buildSeaSegmentGrid(list, sea, tol) {
+  const cell = Math.max(4 * tol, 1e-6);
+  const grid = new Map();
+  const segs = [];
+  const put = (gx, gy, idx) => {
+    const k = gx + '|' + gy;
+    let arr = grid.get(k);
+    if (!arr) { arr = []; grid.set(k, arr); }
+    if (arr[arr.length - 1] !== idx) arr.push(idx);
+  };
+  // supercover：线段穿过的每个格子都收（过角时两邻格都收）
+  const cover = (ax, ay, bx, by, idx) => {
+    let gx = Math.floor(ax / cell), gy = Math.floor(ay / cell);
+    const ex = Math.floor(bx / cell), ey = Math.floor(by / cell);
+    put(gx, gy, idx);
+    if (gx === ex && gy === ey) return;
+    const dx = bx - ax, dy = by - ay;
+    const adx = Math.abs(dx), ady = Math.abs(dy);
+    const sx = dx > 0 ? 1 : (dx < 0 ? -1 : 0);
+    const sy = dy > 0 ? 1 : (dy < 0 ? -1 : 0);
+    const tDeltaX = adx > 0 ? cell / adx : Infinity;
+    const tDeltaY = ady > 0 ? cell / ady : Infinity;
+    let tMaxX = adx > 0 ? ((sx > 0 ? (gx + 1) * cell - ax : ax - gx * cell) / adx) : Infinity;
+    let tMaxY = ady > 0 ? ((sy > 0 ? (gy + 1) * cell - ay : ay - gy * cell) / ady) : Infinity;
+    const maxSteps = Math.abs(ex - gx) + Math.abs(ey - gy) + 4;
+    for (let s = 0; s < maxSteps && (gx !== ex || gy !== ey); s++) {
+      if (tMaxX < tMaxY - 1e-12) { gx += sx; tMaxX += tDeltaX; put(gx, gy, idx); }
+      else if (tMaxY < tMaxX - 1e-12) { gy += sy; tMaxY += tDeltaY; put(gx, gy, idx); }
+      else {
+        if (sx !== 0) put(gx + sx, gy, idx);
+        if (sy !== 0) put(gx, gy + sy, idx);
+        gx += sx; gy += sy;
+        tMaxX += tDeltaX; tMaxY += tDeltaY;
+        put(gx, gy, idx);
+      }
+    }
+    put(ex, ey, idx);
+  };
+  // 环点可能是 {x,y}（生成器产品形态）或 [x,y]（旧导入/单测夹具）：两种都认
+  const xOf = (p) => Number(Array.isArray(p) ? p[0] : (p && p.x));
+  const yOf = (p) => Number(Array.isArray(p) ? p[1] : (p && p.y));
+  for (let i = 0; i < list.length; i++) {
+    if (!sea[i]) continue;
+    const prov = list[i];
+    const rings = [prov.points, ...((prov.extraRings || []).map((r) => r && r.points))];
+    for (const ring of rings) {
+      if (!ring || ring.length < 2) continue;
+      for (let k = 0; k < ring.length; k++) {
+        const a = ring[k], b = ring[(k + 1) % ring.length];
+        const ax = xOf(a), ay = yOf(a), bx = xOf(b), by = yOf(b);
+        if (!Number.isFinite(ax) || !Number.isFinite(ay) || !Number.isFinite(bx) || !Number.isFinite(by)) continue;
+        const idx = segs.length;
+        segs.push(ax, ay, bx, by);
+        cover(ax, ay, bx, by, idx);
+      }
+    }
+  }
+  return { grid, segs, cell, tol };
+}
+
+/** 点 → 海区环线段的最近距离（> tol 时提前收手，返回 Infinity） */
+function nearestSeaDistance(gridInfo, x, y, tol) {
+  const { grid, segs, cell } = gridInfo;
+  let best = Infinity;
+  const x0 = Math.floor((x - tol) / cell), x1 = Math.floor((x + tol) / cell);
+  const y0 = Math.floor((y - tol) / cell), y1 = Math.floor((y + tol) / cell);
+  for (let gx = x0; gx <= x1; gx++) {
+    for (let gy = y0; gy <= y1; gy++) {
+      const arr = grid.get(gx + '|' + gy);
+      if (!arr) continue;
+      for (let q = 0; q < arr.length; q++) {
+        const o = arr[q];                     // put() 存的是 segs 里的起点偏移（= 段号 × 4）
+        const ax = segs[o], ay = segs[o + 1], bx = segs[o + 2], by = segs[o + 3];
+        const dx = bx - ax, dy = by - ay;
+        const l2 = dx * dx + dy * dy;
+        let t = l2 > 0 ? ((x - ax) * dx + (y - ay) * dy) / l2 : 0;
+        t = t < 0 ? 0 : (t > 1 ? 1 : t);
+        const d = Math.hypot(x - (ax + dx * t), y - (ay + dy * t));
+        if (d < best) best = d;
+        if (best <= tol) return best;
+      }
+    }
+  }
+  return best;
 }
 
 /**

@@ -155,12 +155,15 @@ async function main() {
   check('c7 反例：改陆地一个顶点 → 原共边不再重合，海岸跟着少一条', () => {
     const t = quadTerrain();
     const before = buildLandSeaCoastEdges(t).length;
+    // 2026-12-31 新口径：海岸 = 恰好一个陆地省参与 + 海区漂移容差（≤0.4×中位边长）。
+    // 把 A 换成一个远离海区的小三角 → A 自己的边离海区远（不算海岸），A-C 那条也不再是 B 的海岸，
+    // 只剩 B-D 一条（仍证明“改几何 → 海岸跟着变，不是缓存死值”）。
     const moved = {
-      id: 'a', kind: 'land', points: [[0, 0], [10, 0], [10, 10], [0, 12]],   // (0,10) → (0,12)
+      id: 'a', kind: 'land', points: [[0, 0], [1, 0], [1, 1]],
     };
     const after = buildLandSeaCoastEdges([moved, t[1], t[2], t[3]]).length;
     assert(before === 2, `改前应有 2 条岸边，实际 ${before}`);
-    assert(after === 1, `改后 A-C 不再共边，应只剩 1 条（B-D），实际 ${after}`);
+    assert(after === 1, `改后 A 的边离海区远，应只剩 B-D 的 1 条，实际 ${after}`);
     return `改前 ${before} → 改后 ${after}`;
   });
 
@@ -215,6 +218,38 @@ async function main() {
     const same = mergeCoastLines([loop, B]);
     assert(same.length === 2, `闭环不该被拆/接，实际 ${same.length} 条`);
     return `90°→1 / 180°→2 / 闭环→2`;
+  });
+
+  check('c11 漂移海岸（2026-12-31 卡 656f0a73）：海区环与陆地省环顶点漂 1.5 仍认整圈海岸', () => {
+    // 岛 0..10；海区环外圈 -1.5..11.5 → 顶点与岛环差 1.5 世界单位（1e-3 量化对不上）。
+    // 旧口径（只认陆↔海共边）会认成 0 条 → 浅海带/海岸线半截；新口径按“陆地单源 + 漂移容差”认全。
+    const drifted = [
+      { id: 'island', kind: 'land', points: [[0, 0], [10, 0], [10, 10], [0, 10]] },
+      { id: 'sea', kind: 'sea', points: [[-1.5, -1.5], [11.5, -1.5], [11.5, 11.5], [-1.5, 11.5]] },
+    ];
+    const edges = buildLandSeaCoastEdges(drifted);
+    assert(edges.length === 4, `漂 1.5 的岛应仍有 4 条海岸边，实际 ${edges.length}`);
+    const lines = buildLandSeaCoastLines(drifted);
+    assert(lines.length === 1, `应接成 1 条闭合链，实际 ${lines.length}`);
+    assert(lines[0].length === 5, `闭合链应有 5 点，实际 ${lines[0].length}`);
+    return '4 边 / 1 条闭合链（旧口径 0 边）';
+  });
+
+  check('c12 湖岸/未覆盖格类：离海区远的单陆省环不算海岸', () => {
+    // 陆地省带到边一个内洞环（extraRings，像湖岸/未覆盖格）；洞环离海区 21.5 单位 → 不是海岸。
+    const land = {
+      id: 'land', kind: 'land',
+      points: [[0, 0], [50, 0], [50, 50], [0, 50]],
+      extraRings: [{ points: [[20, 20], [30, 20], [30, 30], [20, 30]] }],
+    };
+    const sea = { id: 'sea', kind: 'sea', points: [[-1.5, -1.5], [51.5, -1.5], [51.5, 51.5], [-1.5, 51.5]] };
+    const edges = buildLandSeaCoastEdges([land, sea]);
+    assert(edges.length === 4, `应只认陆地省外圈 4 条边（洞环不算），实际 ${edges.length}`);
+    for (const e of edges) {
+      const mx = (e.a.x + e.b.x) / 2, my = (e.a.y + e.b.y) / 2;
+      assert(!(mx > 15 && mx < 35 && my > 15 && my < 35), `洞环边混进了海岸：中点 (${mx},${my})`);
+    }
+    return '4 边（洞环 0 条）';
   });
 
   const bad = results.filter((r) => !r.ok);
