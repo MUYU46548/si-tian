@@ -37,6 +37,7 @@ python bisect_layers.py bisect-aurelia "seed=aurelia&extent=520&srcset=work" "no
 - `out/long-aurelia.png`、`out/long-lanxi.png`：每种子 5 行×3 栏对照长图（每格下方带机检读数）；`*-preview.png` 为缩小预览；`out/singles-*/` 为单张原图；`out/repro-*`、`out/bisect-*`、`out/realdevice/` 为复现与真机留档。
   - 入 git 的内容：`out/long-*`、`out/singles-*/`、`out/wt4f6e/`、`out/realdevice/`、`out/metrics/`（各调试目录机检数字 JSON 的汇总归档）；`out/proto-*`、`out/repro-*`、`out/bisect-*` 的原始 PNG 合计约 6.5GB，被本目录 `.gitignore` 排除，可用上面的 `shoot.py` / `bisect_layers.py` 命令重跑复现。
 - `patch/`：修复 patch（相对 HEAD / 相对 2bd8ea8 / 相对 4f6e1c5 三种口径）。
+  - 合入优先用 `patch/my-fix-vs-HEAD.git.diff`（git 格式，从仓根 `git apply` 即可；由仓库 HEAD 版与 `src/cityAncientMap.js` 修复版直接导出，落盘轮已在仓根 `git apply --check` 验证干净可打）；`my-fix-vs-HEAD.diff` 为原始留档（相对路径头，`-p1` 直接打会找不到文件）。
 - `root-cause.md`：黑裂缝根因结论（已复现、定位到行、双粒子修复验证）。
 
 ## 结论速览
