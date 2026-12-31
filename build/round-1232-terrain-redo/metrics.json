@@ -1,0 +1,39 @@
+{
+  "data": "sample/示例世界.sitian",
+  "heightmap": {
+    "cellsX": 196,
+    "cellsY": 122,
+    "spacing": 8.165,
+    "cells": 23912,
+    "channels": [
+      "shoreline"
+    ]
+  },
+  "output": {
+    "w": 1280,
+    "h": 797,
+    "pxPerWorldUnit": 0.7998,
+    "zoom": "fit"
+  },
+  "landHeight": {
+    "p2": 20.248,
+    "p98": 87.878,
+    "seaLevel": 20
+  },
+  "before": {
+    "hf": 1.81,
+    "samples": 101111,
+    "ms": 118
+  },
+  "after": {
+    "hf": 1.6,
+    "samples": 102304,
+    "ms": 1812,
+    "normalK": 2.6001,
+    "slopeP80": 0.2385
+  },
+  "target": {
+    "note": "EU4 实测陆地高频能量 3.13~8.34（1444 欧洲 7.14）；司天 2026-12-11 实测 3.2；目标 >= 6.5",
+    "goal": 6.5
+  }
+}

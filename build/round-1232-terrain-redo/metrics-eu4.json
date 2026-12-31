@@ -1,0 +1,58 @@
+{
+  "route": "问卷 1231-sitian-terrain-route · R1=B（EU4 路线 2D）/ R2=A（边界放开）",
+  "data": "build/eu4-scale/bench-p3000-g512.sitian",
+  "heightmap": {
+    "cellsX": 512,
+    "cellsY": 302,
+    "spacing": 3.0774,
+    "cells": 154624,
+    "channels": [
+      "synthesized",
+      "cellCount",
+      "landCells",
+      "lakes",
+      "effectiveCellSize",
+      "maxInlandCells",
+      "structure",
+      "handEdits",
+      "genSeed",
+      "temp",
+      "prec",
+      "biome",
+      "climateSpec"
+    ]
+  },
+  "output": {
+    "w": 1280,
+    "h": 755,
+    "pxPerWorldUnit": 0.8124,
+    "zoom": "fit"
+  },
+  "landHeight": {
+    "p2": 20.84,
+    "p98": 70.44,
+    "seaLevel": 20
+  },
+  "smoothPasses": 1,
+  "biomeHist": {
+    "0": 13900,
+    "4": 4103,
+    "6": 1032,
+    "7": 383,
+    "9": 1319,
+    "10": 1263,
+    "11": 2
+  },
+  "before": {
+    "hf": 1.6,
+    "samples": 84322,
+    "ms": 391
+  },
+  "after": {
+    "hf": 2.32,
+    "samples": 84322,
+    "ms": 2764,
+    "normalK": 1.8523,
+    "slopeP80": 0.3563
+  }
+}

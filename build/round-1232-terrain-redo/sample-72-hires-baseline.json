@@ -1,0 +1,77 @@
+{
+  "scene": "accept_cells",
+  "seed": 7,
+  "world": {
+    "w": 1600,
+    "h": 1000,
+    "spacing": 4
+  },
+  "grid": {
+    "w": 400,
+    "h": 250,
+    "cells": 100000
+  },
+  "provinces": {
+    "total": 97,
+    "land": 82,
+    "requested": 72,
+    "grew": 82,
+    "cellsPerProvince": 1219.5,
+    "rings": 107,
+    "preSmoothed": 107
+  },
+  "seaZones": {
+    "total": 15,
+    "coastal": 13,
+    "inland": 0,
+    "open": 2,
+    "zoneArea": 6
+  },
+  "genParams": {
+    "borderSmooth": 2,
+    "borderNoise": 0,
+    "rdpEps": 1.5,
+    "spacing": 4,
+    "seaBorderStraight": 1.25,
+    "seaZoneArea": 6,
+    "fillInlandSeas": 1,
+    "genDefaultsBorderNoise": 0.16,
+    "borderNoiseOverridden": true
+  },
+  "mapScope": {
+    "mode": "global",
+    "edgeWobble": null,
+    "polarFragBand": null,
+    "polarFragAmp": null
+  },
+  "polities": {
+    "total": 9,
+    "requested": 12,
+    "big": 6,
+    "bigSizes": [
+      19,
+      19,
+      16,
+      13,
+      4,
+      2
+    ],
+    "smallMedian": 1
+  },
+  "colors": {
+    "used": 9,
+    "sameColorAdjacent": 0
+  },
+  "unowned": {
+    "target": 6,
+    "actual": 6,
+    "polities": 5,
+    "centroid": {
+      "x": 800.3,
+      "y": 425.4
+    }
+  },
+  "contentSha256": "f96a32c653048cece141a97199eec03b4531e0042b2825ec5e98eb4a35f65341",
+  "bytes": 11062617,
+  "ms": 4398
+}
