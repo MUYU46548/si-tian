@@ -1020,6 +1020,7 @@ import { drawBackgroundLayer, drawBiomeLegendLayer, SEA_FLAT_CSS } from '../scen
 import { renderProfiler, createFrameProbe, profRun, profStart, profEnd } from '../scenario/renderProfile';
 import { rasterProgressiveOpts, setRasterRefineHandler, bakeWidthFor } from '../scenario/rasterRefine';
 import { reliefRasterForBaseMap, warmReliefForBaseMap, setReliefCacheSink, countryShadeRasterFor } from '../scenario/reliefRasterSlot';
+import { buildScenarioBaseRaster, terrainLayerMaskKey } from '../scenario/terrainLayerRaster';
 import { reliefPatchPass } from '../scenario/viewBake';
 import { attachProvinceFillBitmap } from '../scenario/provinceFillBake';   // 规模刀 2：省色块整幅位图
 import { ensureStrokeBaseFrame, strokeBaseTooLarge, strokeBaseKeyOf, strokeStaticKeyOf } from '../scenario/strokeBaseFrame';
@@ -3513,14 +3514,14 @@ function buildCellRaster(kind) {
   // 只对"读地形的档"生效（`buildHeightmapRaster` 内部自己判，专题图档不会加阴影）。
   // `landAsSea`（2026-10-27）：剧本画布的“陆海底色”只当海面纸 —— 陆地由省份多边形负责，
   // 否则省份平滑后的海岸会漏出一圈块状浅米色（B1“白一块”）。
-  return buildHeightmapRaster(hm, kind, {
+  return (kind === 'height' ? buildScenarioBaseRaster : buildHeightmapRaster)(hm, kind, {
     bakeWidth: bakeWidthFor(hm, cameraScale.value),   // 按缩放定宽度（1024…4096），不为看不见的细节让风扇满转
     shade: terrainShade.value ? terrainShadeStrength.value
       : ((kind === 'satellite' || kind === 'terrain') ? 1 : 0),
     landAsSea: kind === 'landsea',
     // 地形图层（2026-12-09）：海面**向画布底色收敛**，否则栅格包围盒边缘会露出一圈矩形海色框
     // （框内近白浅海 / 框外平海对撞）。只在“地形类图层”上开 —— 专题图（气温/降水）与政治档零变化。
-    seaConverge: isTerrainLayer(kind),
+    seaConverge: isTerrainLayer(kind), baseMap: baseMap.value,
     // 等高线（2026-11-03 第 6 刀）：只在“读地形”的两档（高度 / 浮雕）画 ——
     // 目视判据：`drill_scenario_pixels.py --raster height --tag terrain-on`（第 6 刀新加的开关）。
     // 对照图：`build/pixel-baseline/terrain-off.png`（纯色块，糊且脏）vs `terrain-on.png`。
@@ -3540,7 +3541,7 @@ function getRaster(kind) {  // 🔴 键里必须含**高度图对象引用**（2
   // ⚠️ 通道档的键还要含调色板指纹（改一条文化的颜色不换 hm 对象 → 否则贴的还是旧色）
   const palKey = paletteCacheKey(layerPaletteFor(hm, kind));
   const key = baseMapKey.value + '|' + kind + '|sh' + (terrainShade.value ? terrainShadeStrength.value : 0)
-    + '|bw' + bakeWidthFor(hm, cameraScale.value) + palKey;
+    + '|bw' + bakeWidthFor(hm, cameraScale.value) + palKey + (kind === 'height' ? '|lm' + terrainLayerMaskKey(baseMap.value) : '');
   const hit = rasterCache.get(key);
   if (hit && hit.hm === hm) return hit.raster;
   const built = buildCellRaster(kind);

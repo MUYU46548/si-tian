@@ -160,7 +160,9 @@ async function main() {
         stroke(p) { strokes.push(p && p.ops ? JSON.stringify(p.ops) : String(p)); } };
     };
     const mkView = (terrain) => ({
-      baseMap: { terrain }, rasterLayer: 'height', altStraight: false, rawTerrain: () => terrain,
+      // 2027-01-01：地形档（height）按用户 21:25 反馈不画省界（省界层提前 return）——
+      // 这条用例的判据是“省界共边路径的分段预热与同步一致”，所以用仍画省界的政治档。
+      baseMap: { terrain }, rasterLayer: 'landsea', altStraight: false, rawTerrain: () => terrain,
       rawProvOf: (p) => p, provincePathFor: () => null, px: (v) => v, cameraScale: 1,
       PROVINCE_BORDER_COLOR: '#7b5b3f', PROVINCE_BORDER_PX: 0.9,
       selectedProvince: null, multiSelect: new Set(), mergeProvId: null, mapWorldSize: () => ({ w: 30, h: 20 }),

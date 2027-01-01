@@ -103,3 +103,31 @@ export function reliefLandRings(baseMap) {
   }
   return rings.length ? rings : null;
 }
+
+// ── 掩膜指纹（2027-01-01；缓存键用，不是内容哈希）───────────────────────────────
+// 为什么按“数组引用 id”而不是内容哈希：本仓写口一律整体替换数组（`{...m, terrain: next}`），
+// 换数组即换内容 —— 与 `provinceEditing.js#terrainShape` 同一条纪律，且不扫全量点。
+// 地形档的新渲染（`scenario/terrainLayerRaster.js`）海岸掩膜取自这些环；地形/省界一改
+// 掩膜就变，缓存键必须跟着变（否则“改了省界，地形档海岸不动”，而且静默）。
+const RING_REF_IDS = new WeakMap();
+let ringRefSeq = 0;
+function ringRefId(arr) {
+  if (!arr || typeof arr !== 'object') return 0;
+  let id = RING_REF_IDS.get(arr);
+  if (!id) { id = ++ringRefSeq; RING_REF_IDS.set(arr, id); }
+  return id;
+}
+
+/**
+ * 陆地掩膜来源的**缓存指纹**：来源（provinces / features / none）+ 环数组引用 id + 省数。
+ * 同一份底图（数组引用不变）恒等；写口替换数组后必变。
+ * @param {object} baseMap
+ * @returns {string}
+ */
+export function reliefLandRingsKey(baseMap) {
+  const src = reliefMaskSource(baseMap);
+  const terrain = baseMap && baseMap.terrain;
+  const feats = baseMap && baseMap.landFeatures;
+  const n = Array.isArray(terrain) ? terrain.length : 0;
+  return `${src}:${ringRefId(terrain)}:${ringRefId(feats)}:${n}`;
+}

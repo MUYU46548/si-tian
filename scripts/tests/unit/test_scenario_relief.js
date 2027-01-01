@@ -200,6 +200,26 @@ async function main() {
     return 'alpha=1';
   });
 
+  // 2027-01-01（用户 21:25：“加上这些黑线丑爆了，如果没用省份界线还能勉强看下去”）：
+  // 地形档不画省界 —— 未填色路径不再整圈描 BORDER_COLOR、省界共边层早退、预热也免了。
+  // 只动 height；专题/色带/影像照旧（对照项必须仍描边，否则是顺手一起关了）。
+  check('c15 地形档（height）不画省界：整圈描边 0 次、省界层早退、预热 0 yield；其它栅格档照旧', () => {
+    const ctx = makeCtx();
+    P.drawProvincesLayer(ctx, provView({ rasterLayer: 'height' }), { fills: false });
+    const strokes = ctx.calls.filter(c => c.name === 'stroke');
+    assert(strokes.length === 0, `height 档仍描了 ${strokes.length} 次省界（黑线没去掉）`);
+    assert(!ctx.calls.some(c => c.name === 'fill'), 'height 档不该填省色');
+    const ctx2 = makeCtx();
+    P.drawProvincesLayer(ctx2, provView({ rasterLayer: 'temp' }), { fills: false });
+    assert(ctx2.calls.some(c => c.name === 'stroke'), '对照：temp 档（专题）的省界不该被一起关掉');
+    const ctx3 = makeCtx();
+    P.drawProvinceBordersLayer(ctx3, provView({ rasterLayer: 'height', rawTerrain: () => [{ id: 'p1' }] }));
+    assert(ctx3.calls.length === 0, `height 档省界共边层仍画了 ${ctx3.calls.length} 次`);
+    const prep = P.prepareProvinceBorderSteps(provView({ rasterLayer: 'height' })).next();
+    assert(prep.done === true, 'height 档省界预热仍在跑（应直接 return）');
+    return 'height：描边 0 / 省界层 0 / 预热 done；temp 对照仍描';
+  });
+
   check('c6 三级线宽：国界 1.7 > 海岸线 1.2 > 省界 0.9；近岸带 6px（按参考图实测）', () => {
     const widths = [];
     const view = {

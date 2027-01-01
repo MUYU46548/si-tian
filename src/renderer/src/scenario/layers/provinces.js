@@ -157,7 +157,7 @@ export function paintProvinceBodies(c, view, terrain, fills = true, opts = {}) {
       // 2026-12-19（用户 12-19 问：“奇怪的穿插虚线又是什么？”）：海省不再画任何省界/虚线。
       // 海面由高度/海深栅格负责；政治档的海区线由 `sharedSeaZoneBorderPath` 单独画（只在 landsea 档）。
       // 旧口径的非 landsea 虚线海界在 cells 世界的 66 个海区上就是满屏斜穿虚线。
-    } else if (!fills) {
+    } else if (!fills && !provinceBordersHiddenForView(view)) {
       // 不填色时，省界**必须**自己画出来（否则“没有省份”和“有省份”看起来一样）
       c.globalAlpha = alpha0;
       c.strokeStyle = view.BORDER_COLOR;
@@ -1044,8 +1044,20 @@ export function provinceBorderWeightFor(terrain, scale) {
   return { faint: 3, alpha: 0.22, widthScale: 0.62, avgPx };
 }
 
+/**
+ * 2027-01-01（用户 21:25：“加上这些黑线丑爆了，如果没用省份界线还能勉强看下去”）：
+ * **地形档（height）不画省界** —— 省界是政治档的层级；地形图要读地形，两遍描边都跳过。
+ * 只动 `height`：政治档 / 其它栅格档（专题、色带、影像）照旧，不顺手一起关。
+ * 选中 / 编辑高亮走 `drawProvinceSelectionLayer`、海岸与湖岸走 coast / lakes 层，都不受影响。
+ */
+export function provinceBordersHiddenForView(view) {
+  return !!(view && view.rasterLayer === 'height');
+}
+
 export function drawProvinceBordersLayer(c, view) {
   if (!view.baseMap || !view.baseMap.terrain) return;
+  // 2027-01-01：地形档不画省界（见 provinceBordersHiddenForView）
+  if (provinceBordersHiddenForView(view)) return;
   const terrain = view.rawTerrain();
   // 2026-12-19：**所有档**都不画海省边界。政治档的海区线由 `sharedSeaZoneBorderPath` 单独画；
   // 高度/气候/群系/CULTURE 等栅格档的海面由栅格与海深负责。旧口径只在 landsea 档跳过，
@@ -1263,6 +1275,7 @@ function sharedProvinceBorderPath(terrain, skipSea) {
  */
 export function* prepareProvinceBorderSteps(view) {
   if (!view || !view.baseMap || !view.baseMap.terrain) return;
+  if (provinceBordersHiddenForView(view)) return;      // 地形档不画省界，预热也免了
   const terrain = typeof view.rawTerrain === 'function' ? view.rawTerrain() : view.baseMap.terrain;
   if (!Array.isArray(terrain) || !terrain.length) return;
   if (view.altStraight) return;
