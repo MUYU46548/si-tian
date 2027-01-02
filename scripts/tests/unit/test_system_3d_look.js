@@ -100,7 +100,7 @@ check('t6 甲·夜幕版：场景色表单源 SYS3D_THEME（只有夜幕一份�
 
 check('t7 双态壳 + 轻卡 / 空态 / fps 默认隐藏 / 标签避让 / 部队标记图标', () => {
   assert(/data-testid="sys3d-viewcard"/.test(src3d), '缺观景轻卡（sys3d-viewcard）');
-  assert(/v-if="picked && editing && !picked\.sprite"[\s\S]{0,120}?data-testid="sys3d-card"/.test(src3d), '编辑卡只在编辑态出现');
+  assert(/v-if="picked && editing && !picked\.sprite[^"]*"[\s\S]{0,120}?data-testid="sys3d-card"/.test(src3d), '编辑卡只在编辑态出现（恒星除外）');
   assert(/data-testid="sys3d-empty"/.test(src3d), '缺空态文案');
   assert(/v-show="showFps"/.test(src3d), 'FPS 徽标不是默认隐藏（v-show=showFps）');
   assert(/function layoutLabels\(/.test(src3d), '缺标签避让 layoutLabels');
@@ -123,7 +123,7 @@ check('t8 比例重做：行星/卫星/空间站视觉半径 ×sizeExag(1.55)，
   return 'ok';
 });
 
-check('t9 铭牌牌匾：势力色（factionPalette 解析口）+ 左色条 + 盾徽 + 无竖针 + 恒星纯文字', () => {
+check('t9 铭牌牌匾：势力色（factionPalette 解析口）+ 左色条 + 盾徽 + 无竖针 + 恒星牌匾', () => {
   // 势力归属解析在 SystemDetail3DView：system.faction → factionPalette（与星图同一解析口）
   assert(/import \{ resolveFactionColor \} from '\.\.\/utils\/galaxyLayout\.js'/.test(src2d), 'SystemDetail3DView 没接 resolveFactionColor');
   assert(/props\.system\?\.faction/.test(src2d) && /factionPalette/.test(src2d), '没从星系节点 faction + 世界 factionPalette 取色');
@@ -133,13 +133,14 @@ check('t9 铭牌牌匾：势力色（factionPalette 解析口）+ 左色条 + �
   assert(/const NEUTRAL_ACCENT = '#c8a35a'/.test(src3d), '缺无主中性铜 NEUTRAL_ACCENT');
   assert(/function labelAccent\(opts\)[\s\S]{0,220}?props\.spec && props\.spec\.faction && props\.spec\.faction\.color/.test(src3d),
     'labelAccent 没读 spec.faction.color');
-  assert(/className = 'sys3d-bar'/.test(src3d) && /sys3d-emblem-\$\{o\.shape \|\|/.test(src3d), 'addLabel 没建左色条 + 徽记');
+  assert(/className = 'sys3d-bar'/.test(src3d) && /sys3d-emblem-\$\{shape\}/.test(src3d), 'addLabel 没建左色条 + 徽记');
   assert(/shape: 'crest'/.test(src3d), '行星徽记不是盾徽 crest');
   assert(/sys3d-emblem-crest i \{ clip-path: polygon/.test(raw3d), 'CSS 缺盾徽裁切');
   assert(/sys3d-label::before/.test(raw3d) === false, '旧版牌顶小竖针 ::before 还留着');
-  // 恒星名：图五式纯文字（addLabel 对 star 不建色条/徽记；CSS 无底板）
-  assert(/if \(kind !== 'star'\) \{[\s\S]{0,320}?sys3d-bar/.test(src3d), 'star 标签不该建色条/徽记');
-  assert(/\.sys3d-label-star \{[\s\S]{0,220}?background: none;/.test(raw3d), '恒星名不是无底板纯文字');
+  // 恒星牌匾（2027-01-02 改：旧图五式纯文字在亮光晕上看不见 → 同款牌匾 + 太阳星芒徽记）
+  assert(/shape: 'sun'/.test(src3d), '恒星牌匾缺太阳星芒徽记 shape sun');
+  assert(/\.sys3d-emblem-sun i \{ clip-path: polygon/.test(raw3d), 'CSS 缺太阳星芒徽记裁切');
+  assert(/\.sys3d-label-star \{[\s\S]{0,260}?height: 25px;/.test(raw3d), '恒星牌匾不是 25px 高的牌匾');
   // 牌匾定位不能把 flex 布局打掉（2027-01-02 探针：display='block' 会让左色条塌成 0 宽）
   assert(!/el\.style\.display = 'block'/.test(src3d), "layoutLabels 还在写 display='block'（会把牌匾 flex 打掉）");
   // 亮色主题铭牌继续用夜幕深牌（--ui-space-* 两主题同值，用户 2027-01-01 拍板）
@@ -162,6 +163,26 @@ check('t10 第 3 步交互收口：近景显类别/归属、悬停高亮、选�
   assert(/\.sys3d-label\.near \.sub, \.sys3d-label\.near \.fac/.test(raw3d), '近景副行（类别/归属）CSS 缺');
   assert(/\.sys3d-label\.sel \{[\s\S]{0,120}?height: 25px;/.test(raw3d), '选中牌没放大（sel 高度 25px）');
   assert(/\.sys3d-label\.hov \{/.test(raw3d), '缺悬停高亮 CSS');
+  return 'ok';
+});
+
+check('t11 恒星能点：恒星进拾取清单 + 恒星信息卡 + 双星/三星伴星牌匾与拾取', () => {
+  // 主恒星：进 pickables、有牌匾（太阳徽记）、卡片显示光谱/特殊类型
+  assert(/const starBody = \{[\s\S]{0,260}?pickables\.push\(\{ mesh: star, mat: starMat, body: starBody/.test(src3d),
+    '主恒星没进拾取清单（点不到）');
+  assert(/addLabel\(starBody\.name, star, 'star', 0, starBody, \{ shape: 'sun' \}\)/.test(src3d),
+    '恒星牌匾没建 / 没挂到 starBody');
+  assert(/starTypeLabel\(p\.starType\)/.test(src3d) && /p\.kind === 'star'/.test(src3d), '恒星信息卡缺类型文案');
+  assert(/p\.kind !== 'star'/.test(src3d), '恒星不该给“进入行星地图”按钮');
+  assert(/picked\.kind === 'star'/.test(src3d) && /picked\.kind !== 'star'/.test(src3d),
+    '恒星卡片 / 行星编辑卡没区分（编辑态点恒星不能出行星编辑卡）');
+  assert(/starId:\s*systemBodies\.value\.primaryStar\?\.id/.test(src2d) && /starType:\s*systemBodies\.value\.primaryStar\?\.starType/.test(src2d),
+    'spec3d 没带 starId / starType');
+  // 双星 / 三星：伴星（最多 2 颗 = 合计三星）也进拾取清单、有恒星牌匾、用同款颗粒材质
+  assert(/pickables\.push\(\{ mesh: cMesh, mat: cMat, body: cBody/.test(src3d), '伴星没进拾取清单');
+  assert(/addLabel\(c\.name, cMesh, 'star', 1, cBody, \{ shape: 'sun' \}\)/.test(src3d), '伴星缺恒星牌匾');
+  assert(/makeStarMaterial\(c\.tint\)/.test(src3d), '伴星没用恒星颗粒材质');
+  assert(/starType:\s*c\?\.starType/.test(srcScene) && /starType:\s*s\.starType \|\| ''/.test(src2d), '伴星 starType 没从节点带进 spec');
   return 'ok';
 });
 

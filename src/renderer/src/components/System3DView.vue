@@ -19,9 +19,9 @@
       <div>进入编辑态，点“＋天体”放第一颗行星</div>
     </div>
 
-    <!-- 观景轻卡（非编辑态单击天体）：色点 + 名字 + 类别 + 进入 / 关闭 -->
+    <!-- 观景轻卡（非编辑态单击天体；恒星任何态都只出这张信息卡——恒星不进行星编辑卡） -->
     <div
-      v-if="picked && !editing"
+      v-if="picked && (!editing || picked.kind === 'star')"
       ref="viewCardEl"
       class="sys3d-viewcard"
       data-testid="sys3d-viewcard"
@@ -47,7 +47,7 @@
 
     <!-- E1/E2（2026-10-29）：点中一颗行星 → 小卡片（改类型 / 下钻到行星地图）。
          2026-12-31 双态壳：编辑态才出这张编辑卡（含类别 / 配色 / 设为卫星 / 删除）。 -->
-    <div v-if="picked && editing && !picked.sprite" ref="bodyCardEl" class="sys3d-card" data-testid="sys3d-card"
+    <div v-if="picked && editing && !picked.sprite && picked.kind !== 'star'" ref="bodyCardEl" class="sys3d-card" data-testid="sys3d-card"
          @pointerdown.stop @pointerup.stop>
       <div class="sys3d-card-head">
         <span class="sys3d-vc-dot" :style="{ background: pickedDot }"></span>
@@ -175,7 +175,7 @@ import {
   hashString, hexAlpha, paletteForClass, planetClassLabel,
 } from '../utils/planetArt.js';
 import { SYS3D_QUALITY, SYS3D_GEOM, SYS3D_THEME, nextQualityLevel } from '../utils/system3dScene.js';
-import { ORBIT_PERSPECTIVE } from '../composables/systemOrbit';
+import { ORBIT_PERSPECTIVE, STAR_TYPES } from '../composables/systemOrbit';
 import { loadPresets, savePreset } from '../utils/planetPalettes.js';
 // 自定义类别是**项目数据**（写进 .sitian）—— 卡片的“存为类别 / 删除”直接走 store 的写口，
 // 不经父组件转手：那两条写要立刻拿到“成功/被拒”的回执（还有天体的类别不许删），
@@ -350,11 +350,23 @@ function onDblClick(e) {
 // ===== 观景轻卡 / 编辑卡（C 古观星台 2026-12-31）=====
 const canDrillPicked = computed(() => {
   const p = picked.value;
-  return !!p && !p.sprite && p.kind !== 'fleet' && p.kind !== 'marker';
+  // 恒星只出信息卡（没有行星地图可进）；行星 / 空间站才给“进入行星地图”
+  return !!p && !p.sprite && p.kind !== 'fleet' && p.kind !== 'marker' && p.kind !== 'star';
 });
+/** 恒星类型人话（STAR_TYPES 与节点属性面板的光谱类型下拉同一张表） */
+function starTypeLabel(key) {
+  const t = STAR_TYPES.find((x) => x.key === key);
+  return t ? t.label : '';
+}
 const pickedKindLabel = computed(() => {
   const p = picked.value;
   if (!p) return '';
+  if (p.kind === 'star') {
+    const lab = starTypeLabel(p.starType);
+    if (!lab) return '恒星 · 未定光谱型';
+    // 黑洞 / 中子星本身已经是“特殊天体”文案，不再加“恒星 ·”前缀
+    return (p.starType === 'BH' || p.starType === 'NS') ? lab : `恒星 · ${lab}`;
+  }
   if (p.kind === 'station') return '空间站';
   if (p.kind === 'fleet') return p.fleetKind ? `部队 · ${p.fleetKind}` : '部队';
   if (p.kind === 'marker') return p.markerType || '太空标记';
@@ -363,6 +375,7 @@ const pickedKindLabel = computed(() => {
 const pickedDot = computed(() => {
   const p = picked.value;
   if (!p) return '#888888';
+  if (p.kind === 'star') return (props.spec && props.spec.star && props.spec.star.tint) || '#ffd2a1';
   if (p.kind === 'fleet') return '#8fb6ff';
   if (p.kind === 'marker') return p.markerColor || '#d8a45f';
   const eff = paletteForClass(p.classId || 'continental', p.palette);
@@ -472,6 +485,11 @@ function onContextMenu(e) {
   const localY = e.clientY - rect.top;
   const hit = pickAtEvent(e);
   if (hit) {
+    // 恒星不在 3D 里做删除 / 设为卫星（右键菜单是行星/空间站的编辑动作；恒星类型去左侧节点面板改）
+    if (hit.body.kind === 'star') {
+      status.value = '恒星：点它看类型；改光谱类型 / 黑洞 / 中子星在左侧节点面板';
+      return;
+    }
     emit('contextmenu-body', {
       id: hit.body.id, name: hit.body.name || '', kind: hit.body.kind || 'planet',
       x: localX, y: localY, clientX: e.clientX, clientY: e.clientY,
@@ -1414,8 +1432,18 @@ function buildScene() {
   coronaMat.userData.baseOpacity = CORONA_OPACITY;
   coronaMats.push(coronaMat);
 
-  // 恒星名（图五：居中白字 + 阴影，无底板）——全系最高层，最先落位、其余铭牌避让它
-  addLabel(spec.star.bodyName || spec.star.name, star, 'star', 0, { size: spec.star.radius });
+  // 恒星名（2027-01-02 补：恒星牌匾）——旧版图五式纯文字贴在亮光晕里几乎看不见
+  // （用户 2027-01-02 反馈“恒星本身为什么没有标签”），改成与行星同款牌匾 + 太阳星芒徽记；
+  // 优先级 0，最先落位、其余铭牌避让它。恒星本体也进拾取清单（点它出恒星信息卡）。
+  const starBody = {
+    id: spec.star.id || '__star__',
+    name: spec.star.bodyName || spec.star.name,
+    kind: 'star',
+    starType: spec.star.starType || '',
+    size: spec.star.radius,
+  };
+  pickables.push({ mesh: star, mat: starMat, body: starBody, atmoMat: null });
+  addLabel(starBody.name, star, 'star', 0, starBody, { shape: 'sun' });
 
   // 临边昏暗叠层（sprite 版）2026-11-25 **已删**：那是个贴在恒星前面的平面，
   // 恒星转到屏幕边缘时暗边圈和球对不上；现在由 makeStarMaterial 在球面上算。
@@ -1429,9 +1457,11 @@ function buildScene() {
     const holder = new THREE.Object3D();
     holder.position.set(c.orbit, 0, 0);
     pivot.add(holder);
-    const cGeo = new THREE.SphereGeometry(c.radius, 20, 14);
-    const cMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(c.tint) });
-    holder.add(new THREE.Mesh(track(cGeo), track(cMat)));
+    const cGeo = new THREE.SphereGeometry(c.radius, 28, 20);
+    // 伴星用与主星同一套颗粒着色器（旧版 MeshBasic 是一颗平涂彩球），同样有光晕
+    const cMat = makeStarMaterial(c.tint);
+    const cMesh = new THREE.Mesh(track(cGeo), track(cMat));
+    holder.add(cMesh);
     const cGlow = new THREE.Sprite(track(new THREE.SpriteMaterial({
       map: track(makeGlowTexture(c.tint)),
       blending: THREE.AdditiveBlending,
@@ -1444,6 +1474,10 @@ function buildScene() {
     // 伴星也参与照明（强度低一档：主星仍是主光源，否则行星暗面会"两面都亮"）
     holder.add(new THREE.PointLight(new THREE.Color(c.tint), 0.8, 0, 1.4));
     starPivots.push({ pivot, speed: c.speed });
+    // 双星 / 三星：伴星也进拾取清单 + 有自己的恒星牌匾（旧版只有主星有名字）
+    const cBody = { id: c.id, name: c.name, kind: 'star', starType: c.starType || '', size: c.radius };
+    pickables.push({ mesh: cMesh, mat: cMat, body: cBody, atmoMat: null });
+    addLabel(c.name, cMesh, 'star', 1, cBody, { shape: 'sun' });
   }
 
   // ── 观星刻度网格（C 古观星台）：同心环 6 圈 + 12 辐条，压在轨道面里、很淡 ──
@@ -1837,8 +1871,8 @@ function labelAccent(opts) {
 /**
  * 为一个天体 / 太空实体建牌匾（左缘势力色条 + 徽记 + 名称 + 选中才显的类别副标）：
  *   · kind: 'star' | 'planet' | 'station' | 'moon' | 'fleet' | 'marker'
- *   · star：图五式纯文字（无底板、无徽记，只有字 + 阴影）
- *   · opts.shape: 'crest'（天体势力徽记）| 'flag'（部队）| 'diamond'（太空标记）
+ *   · star：恒星牌匾（2027-01-02 改回有底板的牌匾 + 太阳星芒徽记；旧图五式纯文字在亮光晕上几乎看不见）
+ *   · opts.shape: 'sun'（恒星）| 'crest'（天体势力徽记）| 'flag'（部队）| 'diamond'（太空标记）
  *   · opts.sub 有值时生成 `.sub` 副标（只在选中时显示：`.sys3d-label.sel .sub`）
  */
 function addLabel(text, mesh, kind, pri, body, opts) {
@@ -1847,12 +1881,13 @@ function addLabel(text, mesh, kind, pri, body, opts) {
   el.className = `sys3d-label sys3d-label-${kind}`;
   if (body && body.id) el.dataset.bodyId = body.id;   // 验收探针用：牌 ↔ 天体 id 一一对应
   el.style.setProperty('--sys3d-accent', labelAccent(o));
-  if (kind !== 'star') {
+  {
     const bar = document.createElement('span');
     bar.className = 'sys3d-bar';
     el.appendChild(bar);
     const emblem = document.createElement('span');
-    emblem.className = `sys3d-emblem sys3d-emblem-${o.shape || (kind === 'marker' ? 'diamond' : 'crest')}`;
+    const shape = o.shape || (kind === 'marker' ? 'diamond' : kind === 'star' ? 'sun' : 'crest');
+    emblem.className = `sys3d-emblem sys3d-emblem-${shape}`;
     const chip = document.createElement('i');
     emblem.appendChild(chip);
     el.appendChild(emblem);
@@ -1874,7 +1909,7 @@ function addLabel(text, mesh, kind, pri, body, opts) {
     fac.textContent = o.fac;
     el.appendChild(fac);
   }
-  if (props.spec && props.spec.faction && props.spec.faction.name && kind !== 'star') {
+  if (props.spec && props.spec.faction && props.spec.faction.name) {
     el.title = props.spec.faction.name;   // 悬停看归属（观景态无侵入）
   }
   host.value.appendChild(el);
@@ -2599,6 +2634,7 @@ defineExpose({
 .sys3d-emblem i { display: block; width: 100%; height: 100%; background: var(--sys3d-accent, var(--ui-primary)); }
 /* 势力徽记 = 六角盾（crest） */
 .sys3d-emblem-crest i { clip-path: polygon(50% 0, 96% 16%, 86% 70%, 50% 100%, 14% 70%, 4% 16%); }
+.sys3d-emblem-sun i { clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); }
 .sys3d-emblem-diamond i { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
 .sys3d-emblem-flag i { clip-path: polygon(0 0, 100% 30%, 0 64%, 0 100%, 22% 100%, 22% 0); }
 .sys3d-name {
@@ -2641,23 +2677,19 @@ defineExpose({
   box-shadow: 0 0 10px color-mix(in srgb, var(--sys3d-accent, var(--ui-primary)) 45%, transparent),
     0 1px 4px color-mix(in srgb, var(--ui-space-bg) 80%, transparent);
 }
-/* 恒星名：图五式纯文字（无底板 / 无徽记，只有字 + 阴影） */
+/* 恒星牌匾（2027-01-02 改：与行星同款牌匾 + 太阳星芒徽记，比行星牌大一号衬线字；
+ * 旧版图五式纯文字贴在亮光晕上几乎看不见 → 用户反馈“恒星本身为什么没有标签”） */
 .sys3d-label-star {
-  height: auto;
-  background: none;
-  border: none;
-  box-shadow: none;
-  overflow: visible;
+  height: 25px;
+  border-color: color-mix(in srgb, var(--ui-space-plate-line) 75%, var(--sys3d-accent, var(--ui-primary)) 25%);
+  background: var(--ui-space-plate);
   font-family: var(--ui-font-serif);
   font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.30em;
-  text-indent: 0.30em;
-  text-shadow: 0 1px 2px color-mix(in srgb, var(--ui-space-bg) 95%, transparent),
-    0 0 10px color-mix(in srgb, var(--ui-space-bg) 85%, transparent),
-    0 0 20px color-mix(in srgb, var(--ui-primary) 22%, transparent);
+  letter-spacing: 0.12em;
 }
-.sys3d-label-star .sys3d-name { padding: 0; letter-spacing: inherit; }
+.sys3d-label-star .sys3d-name { padding: 0 10px 0 0; font-weight: 600; letter-spacing: inherit; }
+.sys3d-label-star .sys3d-emblem { width: 12px; height: 12px; }
+.sys3d-label-star.sel { height: 27px; font-size: 15px; }
 /* 卫星：弱化小牌（小一号、半透明底、无左色条） */
 .sys3d-label-moon {
   height: 18px;

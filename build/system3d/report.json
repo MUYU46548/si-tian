@@ -11,6 +11,11 @@
       "detail": "hover=曜川星 期望=曜川星 移开已清=True"
     },
     {
+      "id": "S",
+      "ok": true,
+      "detail": "牌匾='曜川星系' 色条=True 太阳徽记=True 信息卡=曜川星系恒星 · 未定光谱型关闭 行星地图按钮=False 关闭已清=True"
+    },
+    {
       "id": "A2",
       "ok": true,
       "detail": "moonAtmospheres=1 moons=1"
@@ -28,22 +33,22 @@
     {
       "id": "B",
       "ok": true,
-      "detail": "halo_on=43.76 halo_off=32.03 gain=11.73 (>= 6.0)"
+      "detail": "halo_on=37.69 halo_off=25.86 gain=11.83 (>= 6.0)"
     },
     {
       "id": "C",
       "ok": true,
-      "detail": "hot=64243 环内占比=0.996 (>= 0.90) 轮廓外最大差=0.0 (<= 3)"
+      "detail": "hot=63905 环内占比=0.996 (>= 0.90) 轮廓外最大差=0.0 (<= 3)"
     },
     {
       "id": "E",
       "ok": true,
-      "detail": "card_ok=True recolor_px=116928 (>=200) before=#3a7a6a"
+      "detail": "card_ok=True recolor_px=122875 (>=200) before=#3a7a6a"
     },
     {
       "id": "D",
       "ok": true,
-      "detail": "corona mean_diff=9.71 (>= 1.5) cv_diff=0.196 (>= 0.05)"
+      "detail": "corona mean_diff=9.73 (>= 1.5) cv_diff=0.205 (>= 0.05)"
     }
   ],
   "shots": [
@@ -59,25 +64,25 @@
   ],
   "pixels": {
     "r": 224.92,
-    "halo_on": 43.76,
-    "halo_off": 32.03,
-    "gain": 11.73,
-    "hot": 64243,
-    "hot_in_rim": 64011,
-    "rim_fraction": 0.9963887116106035,
+    "halo_on": 37.69,
+    "halo_off": 25.86,
+    "gain": 11.83,
+    "hot": 63905,
+    "hot_in_rim": 63673,
+    "rim_fraction": 0.9963696111415382,
     "max_diff_outside": 0.0
   },
   "corona": {
     "r": 58.32,
-    "mean_diff": 9.71,
-    "cv_diff": 0.196
+    "mean_diff": 9.73,
+    "cv_diff": 0.205
   },
   "stats": {
     "geometries": 22,
     "textures": 12,
     "memoryAtDispose": null,
     "disposed": 62,
-    "frames": 454,
+    "frames": 410,
     "labels": 5,
     "error": "",
     "atmospheres": 3,

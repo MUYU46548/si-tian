@@ -421,6 +421,52 @@ def main():
         })
         print(f"   H 悬停高亮：{'✅' if ok_h else '❌'}（hover={hov_txt or '无'} 期望={hv.get('id')}）")
 
+        # ── 判据 S（2027-01-02）：恒星能点 + 恒星牌匾 ─────────────────
+        # 恒星牌匾：.sys3d-label-star 可见（带左色条 + 太阳徽记 + 名字），不是旧的隐形纯文字。
+        # 恒星点选：点恒星本体中心 → 出恒星信息卡（viewcard），卡里有“恒星 / 黑洞 …”类型文案；
+        #           关闭后卡片消失。恒星不该出现“进入行星地图”按钮。
+        stlab = cdp.eval("""(() => {
+          const e = document.querySelector('.sys3d-label-star');
+          if (!e) return JSON.stringify({ fails: ['没有恒星牌匾'] });
+          const r = e.getBoundingClientRect();
+          return JSON.stringify({ fails: [], text: e.textContent, w: Math.round(r.width), h: Math.round(r.height),
+            bar: !!e.querySelector('.sys3d-bar'), sun: !!e.querySelector('.sys3d-emblem-sun') });
+        })()""")
+        ok_s = False
+        sdet = ''
+        try:
+            sl = json.loads(stlab) if isinstance(stlab, str) else {'fails': ['恒星牌匾求值为空']}
+        except Exception:
+            sl = {'fails': ['恒星牌匾 JSON 解析失败']}
+        if not sl.get('fails'):
+            srect2 = jget(cdp, _s3d("const r = ex.starScreenRect(); return JSON.stringify({ fails: [], x: r.pageCx, y: r.pageCy });"), desc='取恒星屏幕中心')
+            if not srect2.get('fails'):
+                for ev in ('mouseMoved', 'mousePressed', 'mouseReleased'):
+                    cdp.send('Input.dispatchMouseEvent', {'type': ev, 'x': srect2['x'], 'y': srect2['y'], 'button': 'left', 'clickCount': 1})
+                time.sleep(0.35)
+                card = cdp.eval("""(() => {
+                  const c = document.querySelector('[data-testid="sys3d-viewcard"]');
+                  const drill = document.querySelector('[data-testid="sys3d-view-drill"]');
+                  return JSON.stringify({ card: !!c, text: c ? c.textContent : '', drill: !!drill });
+                })()""")
+                try:
+                    cd = json.loads(card) if isinstance(card, str) else {}
+                except Exception:
+                    cd = {}
+                # 关闭卡片（× 按钮）+ 鼠标移开（清掉悬停态，避免把 .hov 带进后面的 A/B 对照）
+                cdp.eval("(() => { const b = document.querySelector('.sys3d-vc-close'); if (b) b.click(); return 1; })()")
+                cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': 8, 'y': 300})
+                time.sleep(0.2)
+                closed = cdp.eval("(() => { return document.querySelector('[data-testid=\"sys3d-viewcard\"]') ? 0 : 1; })()")
+                ok_s = (bool(cd.get('card')) and ('恒星' in (cd.get('text') or '') or '黑洞' in (cd.get('text') or '') or '中子星' in (cd.get('text') or ''))
+                        and not cd.get('drill') and bool(sl.get('bar')) and bool(sl.get('sun')) and closed == 1)
+                sdet = (f"牌匾='{sl.get('text')}' 色条={sl.get('bar')} 太阳徽记={sl.get('sun')} "
+                        f"信息卡={cd.get('text') or '无'} 行星地图按钮={cd.get('drill')} 关闭已清={closed == 1}")
+        else:
+            sdet = str(sl.get('fails'))
+        report['checks'].append({'id': 'S', 'ok': ok_s, 'detail': sdet})
+        print(f"   S 恒星牌匾 + 恒星能点：{'✅' if ok_s else '❌'}（{sdet}）")
+
         # ── 判据 A2/A3：卫星大气与云层（2026-11-25 第二轮）──────────────
         moon_atmo = stats.get('moonAtmospheres')
         moon_n = stats.get('moons')

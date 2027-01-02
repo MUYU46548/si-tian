@@ -298,6 +298,8 @@ export function buildSystem3dScene(input = {}) {
   const companions = companionInput.slice(0, 2).map((c, i) => ({
     id: c?.id || `companion-${i}`,
     name: c?.displayName || c?.name || `伴星${i + 1}`,
+    // 伴星光谱型（双星 / 三星：伴星也有自己的牌匾与信息卡，黑洞 / 中子星判别用同一张 STAR_TYPES）
+    starType: c?.starType || '',
     tint: (typeof c?.tint === 'string' && c.tint[0] === '#') ? c.tint : '#cfd8e3',
     radius: SYS3D_GEOM.starRadius * (0.46 - i * 0.1),
     orbit: SYS3D_GEOM.starRadius * (2.1 + i * 1.0),
@@ -309,9 +311,12 @@ export function buildSystem3dScene(input = {}) {
   return {
     star: {
       name: input.starName || '恒星',
-      // 恒星本体名（主恒星节点自己的名字，如“曜川主星”）—— 画在恒星下的图五式纯文字用它；
+      // 恒星本体名（主恒星节点自己的名字，如“曜川主星”）—— 画在恒星下的恒星牌匾用它；
       // `name` 是星系名（底部横幅“XX 恒星系”用），两者不是一回事，别混用。
       bodyName: (typeof input.starBodyName === 'string' && input.starBodyName.trim()) || input.starName || '恒星',
+      // 主恒星节点 id + 光谱型（2027-01-02：恒星可点 → 卡片显示类型；同时供按 id 回查节点）
+      id: input.starId || '__star__',
+      starType: input.starType || '',
       tint: starTint,
       radius: SYS3D_GEOM.starRadius,
     },

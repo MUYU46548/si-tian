@@ -331,12 +331,15 @@ const spec3d = computed(() => ({
   ...buildSystem3dScene({
     starName: props.system?.displayName || props.system?.name || starName.value || '恒星',
     starBodyName: starName.value || '',
+    starId: systemBodies.value.primaryStar?.id || '',
+    starType: systemBodies.value.primaryStar?.starType || '',
     starTint: getStarColor(systemBodies.value.primaryStar?.starType).mid,
     planets: planetLayouts.value.filter((p) => !p.isMoon),
     moons: systemBodies.value.moons,
     companions: systemBodies.value.binaryStars.map((s) => ({
       id: s.id,
       name: s.displayName || s.name,
+      starType: s.starType || '',
       tint: getStarColor(s.starType).mid,
     })),
     factionName: systemFaction.value.name,
@@ -351,8 +354,11 @@ const spec3d = computed(() => ({
 const specSig = computed(() => {
   const sp = spec3d.value;
   const bodiesSig = (sp.bodies || []).map(b => `${b.id}:${Number(b.orbit).toFixed(2)}:${b.moons.length}`).join('|');
+  // 2027-01-02：恒星（主星 / 伴星）的类型 / 名字 / 数量变了也要重建 —— 恒星类型可点卡显示、双星/三星牌匾与颜色
+  const starSig = `${sp.star?.id || ''}:${sp.star?.starType || ''}:${sp.star?.bodyName || ''}`;
+  const compSig = (sp.companions || []).map(c => `${c.id}:${c.starType || ''}:${c.name || ''}`).join(',');
   // 势力归属变了（换势力 / 改色）铭牌要跟着重画 → 把势力名与色塞进结构签名
-  return `${bodiesSig}#${sp.faction?.name || ''}:${sp.faction?.color || ''}`;
+  return `${bodiesSig}#${starSig}#${compSig}#${sp.faction?.name || ''}:${sp.faction?.color || ''}`;
 });
 watch(specSig, () => { rebuild3d(); });
 
