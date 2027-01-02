@@ -26,6 +26,18 @@ import { extendChainEndsToCoast, extendChainEndsToCoastSteps } from '../../utils
 import { SEA_ZONE_BORDER_COLOR } from '../../utils/scenarioPalette.js';
 import { drawLakeSurfaces } from './lakes.js';
 
+/** 政治档“无主露真地形”（2027-01-02，问卷 1232-sitian-terrain-landscape S1=A）：
+ *  landsea 档 + 非导出 + 开关开 → 无主省份跳过国色填充/同色描边，露出底下垫的地形栅格（EU4 口径）。
+ *  开关由 ScenarioMap 的 view.unownedReveal 注入（层里不新增渲染模块 import，单测临时拷贝不用加文件）。 */
+function unownedTerrainPass(view) {
+  return !!(view && view.unownedReveal && !view.forExport);
+}
+/** 省份当前有主？ownerKeyOf 缺失（旧桩）按“有主”处理，绝不误删填色 */
+function provinceOwned(view, prov) {
+  if (!view || typeof view.ownerKeyOf !== 'function') return true;
+  try { return !!view.ownerKeyOf(prov); } catch (e) { return true; }
+}
+
 // 2026-12-22：首帧同色描边的离屏蒙版缓存（原因见 paintProvinceBodies 第二遍注释）
 // 复用同一张画布，尺寸跟主画布一致；只存“同色描边 + 陆地并集蒙版”的中间结果。
 let _provStrokeScratch = null;
@@ -40,6 +52,7 @@ function drawProvinceStrokesMasked(c, view, terrain, union, wash, pxSame) {
   if (sc.width !== cw || sc.height !== ch) { sc.width = cw; sc.height = ch; }
   const sg = sc.getContext('2d');
   if (!sg) return false;
+  const unownedReveal = unownedTerrainPass(view);
   sg.setTransform(1, 0, 0, 1, 0, 0);
   sg.clearRect(0, 0, cw, ch);
   const m = c.getTransform();
@@ -49,6 +62,7 @@ function drawProvinceStrokesMasked(c, view, terrain, union, wash, pxSame) {
   for (let i = 0; i < terrain.length; i++) {
     const rp = view.rawProvOf(terrain[i]);
     if (rp.kind === 'sea') continue;
+    if (unownedReveal && !provinceOwned(view, terrain[i])) continue;
     const fillCol = view.getProvinceColor(rp);
     if (!isOpaqueColor(fillCol)) continue;
     const path = view.provincePathFor(rp, view.altStraight);
@@ -129,6 +143,8 @@ export function paintProvinceBodies(c, view, terrain, fills = true, opts = {}) {
   //    宽度直接等于“边界变粗发黑”的量。HEAD 的 12-02 交点表已经把缝压到亚像素，
   //    所以这里保留 1.6（相邻两省各 0.8px），只靠“第二遍”保证它不被后画的填色切掉。
   const pxSame = view.px(1.6), pxNoFill = view.px(0.9);
+  // 政治档无主露真地形（问卷 1232 S1=A）：无主省份跳过填色/同色描边 → 底下的地形栅格露出来
+  const unownedReveal = unownedTerrainPass(view);
   // 2026-12-03（「省份边界像针扎」）：同色缝描边也走 miter → 每个尖角往外扎 1.6px 的刺。
   // 圆角接头后缝照样盖住、尖刺消失（`build/regen-terrain/crop-saw.png` 6× 对照）。
   c.lineJoin = 'round';
@@ -142,7 +158,7 @@ export function paintProvinceBodies(c, view, terrain, fills = true, opts = {}) {
     // 政治档的海面由 `landsea` 栅格画**深度色带**；海域省再盖 SEA_FILL 会把青绿浅滩压成深蓝。
     // 2026-12-19：海省一律由栅格/高度/海深负责，`paintProvinceBodies` 不填不描海省（见下）。
     const seaFromRaster = rp.kind === 'sea';
-    if (fills && !seaFromRaster) {
+    if (fills && !seaFromRaster && (!unownedReveal || provinceOwned(view, terrain[i]))) {
       // 地形浮雕底打开时用 politicalWash 让山体阴影/地形色从政治色下面透出来 ——
       // 这是“像 EU4”的构图比例（一屏 65% 地形 + 25% 政治 + 10% 线字）里最关键的一层。
       c.globalAlpha = wash;
@@ -186,6 +202,7 @@ export function paintProvinceBodies(c, view, terrain, fills = true, opts = {}) {
       for (let i = 0; i < terrain.length; i++) {
         const rp = view.rawProvOf(terrain[i]);
         if (rp.kind === 'sea') continue;
+        if (unownedReveal && !provinceOwned(view, terrain[i])) continue;
         const fillCol = view.getProvinceColor(rp);
         if (!isOpaqueColor(fillCol)) continue;
         const path = view.provincePathFor(rp, view.altStraight);

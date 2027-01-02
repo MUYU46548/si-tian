@@ -40,7 +40,8 @@ export const LAYER_MODES = Object.freeze([
     name: '政治',
     short: '政治',
     group: '归属',
-    title: '政治 —— 省份与势力的色块（国色实色、省界与国界分层）。地形起伏要切到“地形”',
+    title: '政治 —— 省份与势力的色块（国色实色、省界与国界分层）；无主省份直接露出地形。'
+      + '想看纯地形（不染势力色）请切到“地形”',
     needsHeight: false,
   },
   {

@@ -220,6 +220,29 @@ async function main() {
     return 'height：描边 0 / 省界层 0 / 预热 done；temp 对照仍描';
   });
 
+  check('c16 政治档无主露地形（问卷 1232 S1=A）：unownedReveal 时无主省不填色；有主省照旧；关开关/导出不生效', () => {
+    const terrain = [{ id: 'own' }, { id: 'none' }];
+    const base = {
+      unownedReveal: true,
+      rawTerrain: () => terrain,
+      rawProvOf: (p) => ({ id: p.id, kind: 'land' }),
+      getProvinceColor: (p) => (p.id === 'own' ? '#ff0000' : '#d8d2c2'),
+      ownerKeyOf: (p) => (p.id === 'own' ? 'P1' : ''),
+    };
+    const ctx = makeCtx();
+    P.drawProvincesLayer(ctx, provView(base), { fills: true });
+    const fills = ctx.calls.filter(c => c.name === 'fill');
+    assert(fills.length === 1, `unownedReveal 时应只填有主省 1 次，实测 ${fills.length}`);
+    assert(fills[0].fillStyle === '#ff0000', '填的不是有主省的国色');
+    const ctx2 = makeCtx();
+    P.drawProvincesLayer(ctx2, provView(Object.assign({}, base, { unownedReveal: false })), { fills: true });
+    assert(ctx2.calls.filter(c => c.name === 'fill').length === 2, 'unownedReveal=false 应两省都填（旧口径）');
+    const ctx3 = makeCtx();
+    P.drawProvincesLayer(ctx3, provView(Object.assign({}, base, { forExport: true })), { fills: true });
+    assert(ctx3.calls.filter(c => c.name === 'fill').length === 2, '导出（forExport）不该跳无主省填色（无底图栅格可露）');
+    return 'reveal on: 填 1（只 owned）；off/导出: 填 2';
+  });
+
   check('c6 三级线宽：国界 1.7 > 海岸线 1.2 > 省界 0.9；近岸带 6px（按参考图实测）', () => {
     const widths = [];
     const view = {

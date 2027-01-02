@@ -54,6 +54,28 @@ const LIGHT_1 = norm3([-0.55, -0.55, 0.63]);
 const LIGHT_2 = norm3([0.55, 0.55, 0.45]);
 function norm3(v) { const l = Math.hypot(v[0], v[1], v[2]); return [v[0] / l, v[1] / l, v[2] / l]; }
 
+// 2027-01-02（问卷 `1232-sitian-terrain-lighting` S1=A / S2=C）：光方向保持固定西北不动；
+// 背光面从“硬钳制”改成“软钳制”——旧口径 `max(0,dot)` + `clamp(lit,lo,hi)` 让陡背光坡
+// 到下限后一片同暗、失去梯度；新口径 dot 用软底、lit 用 tanh 软夹，越过边界平滑减速、
+// 背光面仍暗但保留渐变。排障口 `window.__SITIAN_LIGHT_SOFT__`：0 = 旧硬夹（同机位 A/B）；
+// 正数 = 软钳制柔度（默认 0.12；上限 0.6）。
+const LIGHT_SOFT_DEFAULT = 0.12;
+export function lightSoftW() {
+  const o = (typeof window !== 'undefined' && window) ? window.__SITIAN_LIGHT_SOFT__ : undefined;
+  if (o === undefined || o === null || o === '') return LIGHT_SOFT_DEFAULT;
+  const n = Number(o);
+  if (!Number.isFinite(n) || n < 0) return LIGHT_SOFT_DEFAULT;
+  return Math.min(0.6, n);
+}
+/** 软底：d≥0 时近似 d，d→负时平滑趋近 0（替代 `max(0,d)` 的折点） */
+const softDot = (d, k) => 0.5 * (d + Math.hypot(d, k));
+/** 软夹：区间内原样，越过 lo/hi 用 tanh 平滑减速（保留梯度，不再一刀切平） */
+function lightSoftClamp(x, lo, hi, w) {
+  if (x < lo) return lo - w * Math.tanh((lo - x) / w);
+  if (x > hi) return hi + w * Math.tanh((x - hi) / w);
+  return x;
+}
+
 /**
  * 克制版海面：近岸窄带 `NEAR_SEA` → 迅速收敛到平海 `FLAT_SEA_RGB`（与画布底色同值）。
  * 不按离岸远近平带（等高线交给矢量等深线层），避免“栅格包围盒边缘露出一圈矩形海色框”。
@@ -338,6 +360,12 @@ function getGridPrep(hm, opts) {
   }
 
   const prep = { cols, rows, spacing, ox, oy, seaLevel, rings, cellLand, maskH, hSm, hSm2, hSmPeak, lo, hi, spanInv, seaT, lakeCell };
+  // 2027-01-02（WebGL 逐像素后显形的问题）：细坡/微纹理噪声的波长是**世界单位**（7.5 / 2.8 / 5 / 1.9），
+  // 老烘焙在低 ppu 时它们是亚像素（被平均掉）；改成逐像素后它们在任何缩放下都画出来 ——
+  // 3000 省图（格距 40 世界）整片平原被 2–5 像素的“绒毛”盖住（数据里根本没有这个细节）。
+  // 口径：只有**数据撑得住**的噪声才画 —— 格距 ≥ 2 世界（sample72/示例重做后）保留 100%；
+  // 格距越大衰减越狠（3000 图 40 → 0.05，只留大坡面明暗）。CPU 与 GL 共用这一个系数。
+  prep.detail = clamp(2.0 / Math.max(0.1, spacing), 0.05, 1);
   if (per.size > 4) per.clear();
   per.set(cacheKey, prep);
   return prep;
@@ -404,6 +432,10 @@ function createTerrainJob(prep, rect, cw, ch, opts) {
   const { cols } = prep;
   const seaLevel = prep.seaLevel;
   const lo = prep.lo, hi = prep.hi, spanInv = prep.spanInv;
+  // 2027-01-02（问卷 1232-sitian-terrain-landscape S1=A）：政治档无主地块要露真地形（EU4 口径），
+  // 这时地形栅格垫在国色块下面；政治档的海面仍是“平涂”（12-02 口径），不要近岸浅带 →
+  // `flatSea` 让海/无陆地像素一律 = FLAT_SEA（与画布底色 / 政治平海同值），陆地照常出地形。
+  const flatSea = !!(opts && opts.flatSea);
   const shade = opts && Number.isFinite(opts.shade) && opts.shade > 0 ? opts.shade : 0;
   const lightGain = 1 + 0.7 * shade;
   // 2027-01-01 第 2 刀（先量再改，refs/MANIFEST §九/§十 同口径）：
@@ -413,6 +445,14 @@ function createTerrainJob(prep, rect, cw, ch, opts) {
   //   tC 压缩仍保留；起伏明暗不该在山顶被压掉），细坡层 0.09→0.05（只保留弱一层，不做颗粒噪声）。
   const litLo = Math.max(0.68, 0.72 - 0.05 * shade);
   const litHi = Math.min(1.32, 1.28 + 0.05 * shade);
+
+  // 2027-01-02 软钳制（S2=C）：lightSoftW()===0 → 旧硬夹（A/B 对照）；>0 → 软底 dot + tanh 软夹 lit
+  const softW = lightSoftW();
+  const softK = 0.08;
+  const hardDot = (d) => (d > 0 ? d : 0);
+  const dotFn = softW > 0 ? (d) => softDot(d, softK) : hardDot;
+  const base1 = dotFn(LIGHT_1[2]), base2 = dotFn(LIGHT_2[2]);
+  const clampLit = softW > 0 ? (x) => lightSoftClamp(x, litLo, litHi, softW) : (x) => clamp(x, litLo, litHi);
 
   const L = buildLattice(prep, rect, cw, ch);
   const ppu = L.ppu;
@@ -448,6 +488,7 @@ function createTerrainJob(prep, rect, cw, ch, opts) {
   const rgba = new Uint8ClampedArray(nPix * 4);
 
   const { hSm, hSm2, hSmPeak, seaT, lakeCell } = prep;
+  const detail = prep.detail == null ? 1 : prep.detail;   // 数据撑得住的细噪声比例（见 getGridPrep）
   const seaCol = [0, 0, 0];
 
   let state = 0;   // 0 p1 / 1 p2 / 2 p3 / 3 done
@@ -481,13 +522,13 @@ function createTerrainJob(prep, rect, cw, ch, opts) {
       const wyw = wy + 2.2 * fbm(wx / 22 + 11.7, wy / 22 - 5.1, 5, 2);
       const d1 = fbm(wxw / 7.5, wyw / 7.5, 23, 3);
       const d2 = fbm(wxw / 2.8, wyw / 2.8, 37, 2);
-      Hf[idx] = ha + (0.35 * d1 + 0.10 * d2) * reliefAmp;
+      Hf[idx] = ha + detail * (0.35 * d1 + 0.10 * d2) * reliefAmp;
       // 低地宽缓丘陵（只进大坡面高度场；21:10“平原太平，看不见丘陵”）
       const low = 1 - smooth((t - 0.10) / 0.35);
       const hill = fbm(wx / 32, wy / 32, 211, 3) + 0.45 * fbm(wx / 13, wy / 13, 223, 2);
       // 高峰软化（21:23“左上角三角形山”）：高阶平滑混入
       const hiW = smooth((t - 0.45) / 0.35);
-      HfM[idx] = hb2 + (hp - hb2) * hiW + low * 1.9 * hill;
+      HfM[idx] = hb2 + (hp - hb2) * hiW + detail * low * 1.9 * hill;
     }
   }
 
@@ -501,9 +542,15 @@ function createTerrainJob(prep, rect, cw, ch, opts) {
       const yu = sy > 0 && landMask[idx - cw] ? idx - cw : idx;
       const yd = sy < ch - 1 && landMask[idx + cw] ? idx + cw : idx;
       gx[idx] = xr !== xl ? (Hf[xr] - Hf[xl]) / ((xr - xl) / ppu) : 0;
-      gy[idx] = yd !== yu ? (Hf[yd] - Hf[yu]) / ((yd - yu) / ppu) : 0;
+      // 🔴 2027-01-02（GL 对照查出）：纵向梯度除数必须是**行差**，不是索引差。
+      //   旧写法 `(yd - yu) / ppu`：yd-yu 是 2×cw（索引差）= 1200，不是 2 —— gy 被除掉了 cw 倍
+      //   （600 宽时纵向坡度只剩 1/600，等于只有东西向坡在打光、南北向坡不亮不暗）。
+      //   实测 p80 0.2227（应 0.3406，×1.53）；改这里后 CPU 与 GL 同口径。
+      const rowSpan = (yd - yu) / cw;
+      const gyDen = rowSpan / ppu;
+      gy[idx] = yd !== yu ? (Hf[yd] - Hf[yu]) / gyDen : 0;
       gxM[idx] = xr !== xl ? (HfM[xr] - HfM[xl]) / ((xr - xl) / ppu) : 0;
-      gyM[idx] = yd !== yu ? (HfM[yd] - HfM[yu]) / ((yd - yu) / ppu) : 0;
+      gyM[idx] = yd !== yu ? (HfM[yd] - HfM[yu]) / gyDen : 0;
     }
   }
 
@@ -540,17 +587,20 @@ function createTerrainJob(prep, rect, cw, ch, opts) {
       const idx = base + sx;
       const p = idx * 4;
       const wx = L.colWX[sx];
-      // 海色（近岸窄带 → 平海）
-      let seaU = 0;
-      if (seaT) {
-        const r0 = L.rowR0[sy] * cols, r1 = L.rowR1[sy] * cols, tr = L.rowTr[sy];
-        const c0 = L.colC0[sx], c1 = L.colC1[sx], tc = L.colTc[sx];
-        const top = seaT[r0 + c0] + (seaT[r0 + c1] - seaT[r0 + c0]) * tc;
-        const bot = seaT[r1 + c0] + (seaT[r1 + c1] - seaT[r1 + c0]) * tc;
-        seaU = top + (bot - top) * tr;
+      // 海色（近岸窄带 → 平海）；政治档垫图（flatSea）= 一律平海，不画近岸浅带
+      let seaR = FLAT_SEA[0], seaG = FLAT_SEA[1], seaB = FLAT_SEA[2];
+      if (!flatSea) {
+        let seaU = 0;
+        if (seaT) {
+          const r0 = L.rowR0[sy] * cols, r1 = L.rowR1[sy] * cols, tr = L.rowTr[sy];
+          const c0 = L.colC0[sx], c1 = L.colC1[sx], tc = L.colTc[sx];
+          const top = seaT[r0 + c0] + (seaT[r0 + c1] - seaT[r0 + c0]) * tc;
+          const bot = seaT[r1 + c0] + (seaT[r1 + c1] - seaT[r1 + c0]) * tc;
+          seaU = top + (bot - top) * tr;
+        }
+        terrainReliefSeaInto(seaU, seaCol);
+        seaR = seaCol[0]; seaG = seaCol[1]; seaB = seaCol[2];
       }
-      terrainReliefSeaInto(seaU, seaCol);
-      const seaR = seaCol[0], seaG = seaCol[1], seaB = seaCol[2];
       let lakeA = 0;
       if (lakeCell) {
         const r0 = L.rowR0[sy] * cols, r1 = L.rowR1[sy] * cols, tr = L.rowTr[sy];
@@ -610,25 +660,25 @@ function createTerrainJob(prep, rect, cw, ch, opts) {
       const texA = fbm(wx / 5.0, wy / 5.0, 101, 3);
       const texB = fbm(wx / 1.9, wy / 1.9, 131, 2);
       const ridged = (1 - Math.abs(fbm(wx / 3.2, wy / 3.2, 151, 2))) - 0.35;
-      const texMul = 1 + (0.04 * texA + 0.02 * texB) * 0.7 + 0.02 * rock * ridged;
+      const texMul = 1 + detail * ((0.04 * texA + 0.02 * texB) * 0.7 + 0.02 * rock * ridged);
       // 多尺度法线光照（大坡面主光 + 细坡弱层）
       const nx = -gx[idx] * K, ny = -gy[idx] * K;
       const nl = Math.hypot(nx, ny, 1);
-      const lam1 = Math.max(0, (nx * LIGHT_1[0] + ny * LIGHT_1[1] + LIGHT_1[2]) / nl);
+      const lam1 = dotFn((nx * LIGHT_1[0] + ny * LIGHT_1[1] + LIGHT_1[2]) / nl);
       const lx = -gxM[idx] * KM, ly = -gyM[idx] * KM;
       const ll = Math.hypot(lx, ly, 1);
-      const lm1 = Math.max(0, (lx * LIGHT_1[0] + ly * LIGHT_1[1] + LIGHT_1[2]) / ll);
-      const lm2 = Math.max(0, (lx * LIGHT_2[0] + ly * LIGHT_2[1] + LIGHT_2[2]) / ll);
+      const lm1 = dotFn((lx * LIGHT_1[0] + ly * LIGHT_1[1] + LIGHT_1[2]) / ll);
+      const lm2 = dotFn((lx * LIGHT_2[0] + ly * LIGHT_2[1] + LIGHT_2[2]) / ll);
       // 起伏明暗按海拔分档（refs/MANIFEST §十：平地几乎不加地形、山地才夸张；§九：山地单国色块 MAD/p50 ≥0.083）：
       //   t≤0.15 → ×0.55（平原只留很淡的丘陵明暗），t≥0.60 → ×1.10（高原/山脊读得出走向）。
       // 不写成 hiDamp=1−0.30t 那种“越高越压”了 —— 那正是改前山地 MAD/p50 只有 0.0544 的原因之一。
       const altGain = 0.55 + 0.55 * smooth((t - 0.15) / 0.45);
-      let lit = 1 + altGain * (lightGain * (0.62 * (lm1 - 0.629) + 0.06 * (lm2 - 0.501) + 0.05 * (lam1 - 0.629)));
+      let lit = 1 + altGain * (lightGain * (0.62 * (lm1 - base1) + 0.06 * (lm2 - base2) + 0.05 * (lam1 - base1)));
       lit *= 0.99 + 0.02 * t;
       if (sx > 0 && sx < cw - 1 && sy > 0 && sy < ch - 1) {
         lit *= 1 + clamp(lapM * 0.03, -0.04, 0.03);
       }
-      lit = clamp(lit, litLo, litHi);
+      lit = clampLit(lit);
       let r = br * texMul * lit, g = bg * texMul * lit, b = bb * texMul * lit;
       if (lakeA > 0) {
         r = lerp(r, LAKE_RGB[0], lakeA); g = lerp(g, LAKE_RGB[1], lakeA); b = lerp(b, LAKE_RGB[2], lakeA);
@@ -677,6 +727,8 @@ function createTerrainJob(prep, rect, cw, ch, opts) {
     },
     rgba,
     landMask,
+    // 坡度归一化（2027-01-02：给 GL 对照/排障用；CPU 的 p80 与 GL 的 `terrainGLSlope` 同一口径）
+    get slope() { return { K, KM, p80, p80M }; },
     cw,
     ch,
     writeInto(data) { data.set(rgba); },
@@ -704,6 +756,7 @@ export function renderTerrainPixels(hm, opts) {
   return {
     rgba: job.rgba, w: cw, h: ch, minX: rect.minX, minY: rect.minY,
     worldW: rect.w, worldH: rect.h, ppu, landMask: job.landMask,
+    slope: job.slope,
   };
 }
 
@@ -789,4 +842,166 @@ export function buildTerrainRaster(hm, opts) {
   };
   if (schedule) schedule(tick); else finish();
   return { canvas, minX: rect.minX, minY: rect.minY, w: rect.w, h: rect.h };
+}
+
+// ── WebGL2 逐像素地形（2027-01-02，问卷 `1232-sitian-terrain-vector-render` S1=A）────────────
+// 下面这几个导出只给 `utils/terrainGL.js` 用：把 CPU 逐像素管线里“与分辨率无关的场”交给 GPU
+// （平滑高度场 / 陆地掩膜 / 坡度归一化），逐像素取色与光照在片元着色器里按**屏幕像素**算。
+// 共用同一份 `getGridPrep`（平滑 1/3/8 遍、海深、湖格口径都不另算），噪声也搬同一份
+// `hashBits / perlin / fbm`（GLSL 侧逐字复刻）——不新建第二套地形算法。
+
+/** 当前高度图 + 掩膜口径的“存储准备”对象（GL 侧只读它里面已算好的数组）。没有高度图 → null */
+export function terrainGLPrep(hm, opts) {
+  const prep = getGridPrep(hm, opts || {});
+  return prep || null;
+}
+
+/** 栅格输出矩形（与 CPU 烘焙同一个 `terrainRect`；GL 用它当世界裁切框，框外透明） */
+export function terrainGLRect(hm, opts) {
+  return terrainRect(hm, opts || {});
+}
+
+/** 取色/光照要用的常量（与 CPU 逐像素同一份来源，改一个两边同时变） */
+export function terrainGLPalette() {
+  return {
+    hypso: HYPSO_LAND.map(hexToRgb),
+    lake: LAKE_RGB.slice(),
+    rock: ROCK_RGB.slice(),
+    nearSea: NEAR_SEA.slice(),
+    flatSea: FLAT_SEA.slice(),
+    light1: LIGHT_1.slice(),
+    light2: LIGHT_2.slice(),
+  };
+}
+
+/** 梯度方向表（1024 个方向 × cos/sin；与 CPU `perlin` 同一份 `GRAD`）→ GL 侧上传成 RG32F 纹理 */
+export function terrainGLGrad() {
+  return GRAD;
+}
+
+/**
+ * 陆地掩膜纹理（有省并集环时）：按世界尺寸把环并集栅格化一次（2× 格数、夹 2048…4096 宽）。
+ * 着色器用它代替 CPU 的 `ringsAlpha`；没有环 → null（着色器改用 `maskH` 阈值口径）。
+ * 缓存在 prep 上（prep 按 环/海平面 口径缓存，环变了就是新 prep）。
+ */
+export function terrainGLMask(hm, opts) {
+  const prep = getGridPrep(hm, opts || {});
+  const rect = terrainRect(hm, opts || {});
+  if (!prep || !rect) return null;
+  if (!prep.rings) return null;
+  const key = `${prep.cols}x${prep.rows}|${rect.minX.toFixed(2)},${rect.minY.toFixed(2)},${rect.w.toFixed(2)},${rect.h.toFixed(2)}`;
+  if (prep.glMask && prep.glMask.key === key) return prep.glMask;
+  const w = Math.min(4096, Math.max(2048, prep.cols * 2));
+  const h = Math.max(1, Math.round(w * rect.h / Math.max(1, rect.w)));
+  const alpha = ringsAlpha(prep.rings, rect.minX, rect.minY, w, h, w / Math.max(1, rect.w), 1);
+  const data = new Uint8Array(w * h);
+  for (let i = 0; i < data.length; i++) data[i] = Math.round(clamp01(alpha[i]) * 255);
+  const m = { key, w, h, data, minX: rect.minX, minY: rect.minY, worldW: rect.w, worldH: rect.h };
+  prep.glMask = m;
+  return m;
+}
+
+// 逐点取三张平滑场（双三次）+ 同口径噪声 → CPU pass1 的 HB / Hf / HfM（p80 采样估计用）
+function cubicW(t) { const t2 = t * t, t3 = t2 * t; return [(-t + 2 * t2 - t3) / 2, (2 - 5 * t2 + 3 * t3) / 2, (t + 4 * t2 - 3 * t3) / 2, (-t2 + t3) / 2]; }
+function bicubicField(arr, prep, wx, wy) {
+  const { cols, rows, spacing, ox, oy } = prep;
+  const fx = (wx - ox) / spacing - 0.5, fy = (wy - oy) / spacing - 0.5;
+  const cx = Math.floor(fx), cy = Math.floor(fy);
+  const wxw = cubicW(fx - cx), wyw = cubicW(fy - cy);
+  let v = 0;
+  for (let j = 0; j < 4; j++) {
+    const yy = clamp(cy - 1 + j, 0, rows - 1) * cols;
+    let row = 0;
+    for (let i = 0; i < 4; i++) row += (arr[yy + clamp(cx - 1 + i, 0, cols - 1)] || 0) * wxw[i];
+    v += row * wyw[j];
+  }
+  return v;
+}
+function terrainFieldsAt(prep, wx, wy) {
+  const detail = prep.detail == null ? 1 : prep.detail;
+  const HB = bicubicField(prep.hSm, prep, wx, wy);
+  const hb2 = bicubicField(prep.hSm2, prep, wx, wy);
+  const hp = bicubicField(prep.hSmPeak, prep, wx, wy);
+  const t = clamp01((HB - prep.lo) * prep.spanInv);
+  const reliefAmp = 0.735 * (0.35 + 0.65 * t);
+  const wxw = wx + 2.2 * fbm(wx / 22, wy / 22, 3, 2);
+  const wyw = wy + 2.2 * fbm(wx / 22 + 11.7, wy / 22 - 5.1, 5, 2);
+  const d1 = fbm(wxw / 7.5, wyw / 7.5, 23, 3);
+  const d2 = fbm(wxw / 2.8, wyw / 2.8, 37, 2);
+  const Hf = HB + detail * (0.35 * d1 + 0.10 * d2) * reliefAmp;
+  const low = 1 - smooth((t - 0.10) / 0.35);
+  const hill = fbm(wx / 32, wy / 32, 211, 3) + 0.45 * fbm(wx / 13, wy / 13, 223, 2);
+  const hiW = smooth((t - 0.45) / 0.35);
+  const HfM = hb2 + (hp - hb2) * hiW + detail * low * 1.9 * hill;
+  return { HB, Hf, HfM };
+}
+
+/** 排障/单测用：任意世界点的三张场（HB/Hf/HfM）。与片元着色器 pass1 同一公式。 */
+export function terrainGLFieldsAt(hm, opts, wx, wy) {
+  const prep = getGridPrep(hm, opts || {});
+  if (!prep) return null;
+  return terrainFieldsAt(prep, wx, wy);
+}
+
+/**
+ * 坡度归一化（与 CPU `computeStats` 的 p80 同口径）：按当前“每世界单位多少像素” ppu，
+ * 在陆地上取 ~900 个确定性样点估 p80 → K = 0.40/p80、KM = 0.55/p80M。
+ * ppu 按 2^(1/8) 取档缓存（缩放连续变化时不重复算；只影响明暗幅度，与数据无关）。
+ */
+export function terrainGLSlope(hm, opts, ppu) {
+  const prep = getGridPrep(hm, opts || {});
+  if (!prep || !(ppu > 0)) return { K: 0.40 / 0.2, KM: 0.55 / 0.2, p80: 0.2, p80M: 0.2 };
+  const q = Math.pow(2, Math.round(Math.log2(ppu) * 8) / 8);
+  let cache = prep.glSlope;
+  if (!cache) cache = prep.glSlope = new Map();
+  const hit = cache.get(q);
+  if (hit) return hit;
+  // 2027-01-02（与 CPU 的 p80 对齐）：按 **栅格像素** 均匀采样（不是按格心稀疏采样 —— 格距 8 世界、
+  // 噪声周期 2.8 世界，按格心采样会和噪声拍频，实测验出 p80 0.34 vs CPU 0.22，明暗强了 1.5×）。
+  // 取 ~4000 个确定性样点：像素步长 stride、隔行按黄金比错位（破规则格与噪声的拍频）；
+  // 陆/海按最近格心的 cellLand 近似（与 CPU 的像素掩膜同源，差一圈海岸抗锯齿）。
+  const { cols, rows, spacing, ox, oy, cellLand } = prep;
+  const rect = terrainRect(hm, opts || {});
+  const pxW = Math.max(1, Math.round(rect.w * q));
+  const pxH = Math.max(1, Math.round(rect.h * q));
+  const stride = Math.max(1, Math.round(Math.sqrt((pxW * pxH) / 4000)));
+  const dx = 1 / q;
+  const slopes = [], slopesM = [];
+  let rowIdx = 0;
+  for (let sy = stride >> 1; sy < pxH; sy += stride, rowIdx++) {
+    const shift = Math.floor((rowIdx * 0.6180339887 % 1) * stride);
+    for (let sx0 = (stride >> 1) + shift; sx0 < pxW; sx0 += stride) {
+      const wx = rect.minX + (sx0 + 0.5) / q, wy = rect.minY + (sy + 0.5) / q;
+      // 陆/海判据必须与 CPU 的像素掩膜同口径：有环 → 格心 cellLand（环覆盖率）；没环 → maskH 双线性
+      // 过阈值（`smooth((v - sea + 0.35)/1.1) > 0.5`，与 `createTerrainJob` 的 landAlpha 逐字一致）。
+      let isLand;
+      if (!prep.rings && prep.maskH) {
+        const fx = (wx - ox) / spacing - 0.5, fy = (wy - oy) / spacing - 0.5;
+        const ix = clamp(Math.floor(fx), 0, cols - 1), iy = clamp(Math.floor(fy), 0, rows - 1);
+        const ix1 = Math.min(ix + 1, cols - 1), iy1 = Math.min(iy + 1, rows - 1);
+        const tx = clamp(fx - ix, 0, 1), ty = clamp(fy - iy, 0, 1);
+        const mh = prep.maskH;
+        const v0 = mh[iy * cols + ix] + (mh[iy * cols + ix1] - mh[iy * cols + ix]) * tx;
+        const v1 = mh[iy1 * cols + ix] + (mh[iy1 * cols + ix1] - mh[iy1 * cols + ix]) * tx;
+        isLand = smooth(clamp01((v0 + (v1 - v0) * ty - prep.seaLevel + 0.35) / 1.1)) > 0.5;
+      } else {
+        const ci = clamp(Math.round((wx - ox) / spacing - 0.5), 0, cols - 1);
+        const cj = clamp(Math.round((wy - oy) / spacing - 0.5), 0, rows - 1);
+        isLand = !!cellLand[cj * cols + ci];
+      }
+      if (!isLand) continue;
+      const l = terrainFieldsAt(prep, wx - dx, wy), r = terrainFieldsAt(prep, wx + dx, wy);
+      const u = terrainFieldsAt(prep, wx, wy - dx), d = terrainFieldsAt(prep, wx, wy + dx);
+      slopes.push(Math.hypot((r.Hf - l.Hf) / (2 * dx), (d.Hf - u.Hf) / (2 * dx)));
+      slopesM.push(Math.hypot((r.HfM - l.HfM) / (2 * dx), (d.HfM - u.HfM) / (2 * dx)));
+    }
+  }
+  slopes.sort((a, b) => a - b);
+  slopesM.sort((a, b) => a - b);
+  const p80 = slopes[Math.floor(slopes.length * 0.8)] || 0.2;
+  const p80M = slopesM[Math.floor(slopesM.length * 0.8)] || 0.2;
+  const out = { K: 0.40 / Math.max(1e-6, p80), KM: 0.55 / Math.max(1e-6, p80M), p80, p80M };
+  cache.set(q, out);
+  if (cache.size > 24) cache.delete(cache.keys().next().value);
+  return out;
 }

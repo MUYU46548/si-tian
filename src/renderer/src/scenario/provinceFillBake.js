@@ -116,9 +116,12 @@ export function provinceFillBitmap(view, terrain, paint) {
   const dateKey = view.date && typeof view.date === 'object'
     ? [view.date.y, view.date.m == null ? '' : view.date.m, view.date.d == null ? '' : view.date.d].join('-')
     : String(view.date == null ? '' : view.date);
+  // 2027-01-02（问卷 1232 S1=A）：政治档无主露真地形时，无主省不再填国色 → 位图内容跟着变，
+  // view.unownedReveal（ScenarioMap 注入的开关）进键（否则切开关命中旧位图 = “改了没反应”）。
   const key = [
     view.baseMapKey || '', refId(terrain), refId(tl.scenarios), k, dateKey,
-    view.diffMode || '', view.rasterLayer || '', view.mode || '',
+    view.diffMode || '', view.rasterLayer || '',
+    view.rasterLayer === 'landsea' ? (view.unownedReveal ? 'ut-on' : 'ut-off') : '', view.mode || '',
     view.politicalWash == null ? '' : String(view.politicalWash),
     view.showBiomes ? 'biomes' : '', refId(view.selectedScenario),   // 群系图层 / 时间轴不可用时的兜底取色
     refId(sc), refId(sc && sc.ownership), refId(sc && sc.polities),

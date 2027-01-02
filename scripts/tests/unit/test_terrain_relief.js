@@ -180,6 +180,29 @@ function assert(cond, msg) { if (!cond) throw new Error(msg); }
     return `${k1} → ${k3}`;
   });
 
+  check('r8 软钳制（问卷 1232 S2=C）：默认软 vs 硬(0) 有像素差、确定性、开关进缓存键', () => {
+    assert(typeof T.lightSoftW === 'function', '缺 lightSoftW 导出');
+    assert(Math.abs(T.lightSoftW() - 0.12) < 1e-9, `默认柔度应为 0.12，实测 ${T.lightSoftW()}`);
+    globalThis.window = { __SITIAN_LIGHT_SOFT__: 0 };
+    try { assert(T.lightSoftW() === 0, '排障口 0 没认成硬夹'); } finally { delete globalThis.window; }
+    globalThis.window = { __SITIAN_LIGHT_SOFT__: 0.3 };
+    try { assert(T.lightSoftW() === 0.3, '排障口 0.3 没认'); } finally { delete globalThis.window; }
+    const opts = { bakeWidth: 130, landRings: [ring], landKey: 'r8', shade: 0 };
+    let hard;
+    globalThis.window = { __SITIAN_LIGHT_SOFT__: 0 };
+    try { hard = renderTerrainPixels(hm, opts); } finally { delete globalThis.window; }
+    const soft1 = renderTerrainPixels(hm, opts);
+    const soft2 = renderTerrainPixels(hm, opts);
+    let diff = 0, sd = 0;
+    for (let i = 0; i < soft1.rgba.length; i += 4) {
+      if (soft1.rgba[i] !== soft2.rgba[i] || soft1.rgba[i + 1] !== soft2.rgba[i + 1] || soft1.rgba[i + 2] !== soft2.rgba[i + 2]) sd++;
+      if (soft1.rgba[i] !== hard.rgba[i] || soft1.rgba[i + 1] !== hard.rgba[i + 1] || soft1.rgba[i + 2] !== hard.rgba[i + 2]) diff++;
+    }
+    assert(sd === 0, `软钳制不确定（${sd} 像素两遍不同）`);
+    assert(diff > 0, '软钳制 vs 硬夹 0 像素差 —— 没接上');
+    return `软/硬差异 ${diff} 像素 · 两遍逐像素一致`;
+  });
+
   for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'} ${r.name}${r.detail ? ' — ' + r.detail : ''}`);
   const passed = results.filter((r) => r.ok).length;
   console.log(`\n=== 地形档新渲染 ${passed}/${results.length} 通过 ===`);

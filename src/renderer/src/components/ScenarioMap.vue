@@ -1020,7 +1020,7 @@ import { drawBackgroundLayer, drawBiomeLegendLayer, SEA_FLAT_CSS } from '../scen
 import { renderProfiler, createFrameProbe, profRun, profStart, profEnd } from '../scenario/renderProfile';
 import { rasterProgressiveOpts, setRasterRefineHandler, bakeWidthFor } from '../scenario/rasterRefine';
 import { reliefRasterForBaseMap, warmReliefForBaseMap, setReliefCacheSink, countryShadeRasterFor } from '../scenario/reliefRasterSlot';
-import { buildScenarioBaseRaster, terrainLayerMaskKey } from '../scenario/terrainLayerRaster';
+import { buildScenarioBaseRaster, terrainLayerMaskKey, useScenarioBaseRaster, unownedTerrainEnabled, drawScenarioBaseGL } from '../scenario/terrainLayerRaster';
 import { reliefPatchPass } from '../scenario/viewBake';
 import { attachProvinceFillBitmap } from '../scenario/provinceFillBake';   // 规模刀 2：省色块整幅位图
 import { ensureStrokeBaseFrame, strokeBaseTooLarge, strokeBaseKeyOf, strokeStaticKeyOf } from '../scenario/strokeBaseFrame';
@@ -3514,7 +3514,7 @@ function buildCellRaster(kind) {
   // 只对"读地形的档"生效（`buildHeightmapRaster` 内部自己判，专题图档不会加阴影）。
   // `landAsSea`（2026-10-27）：剧本画布的“陆海底色”只当海面纸 —— 陆地由省份多边形负责，
   // 否则省份平滑后的海岸会漏出一圈块状浅米色（B1“白一块”）。
-  return (kind === 'height' ? buildScenarioBaseRaster : buildHeightmapRaster)(hm, kind, {
+  return (useScenarioBaseRaster(kind) ? buildScenarioBaseRaster : buildHeightmapRaster)(hm, kind, {
     bakeWidth: bakeWidthFor(hm, cameraScale.value),   // 按缩放定宽度（1024…4096），不为看不见的细节让风扇满转
     shade: terrainShade.value ? terrainShadeStrength.value
       : ((kind === 'satellite' || kind === 'terrain') ? 1 : 0),
@@ -3541,7 +3541,7 @@ function getRaster(kind) {  // 🔴 键里必须含**高度图对象引用**（2
   // ⚠️ 通道档的键还要含调色板指纹（改一条文化的颜色不换 hm 对象 → 否则贴的还是旧色）
   const palKey = paletteCacheKey(layerPaletteFor(hm, kind));
   const key = baseMapKey.value + '|' + kind + '|sh' + (terrainShade.value ? terrainShadeStrength.value : 0)
-    + '|bw' + bakeWidthFor(hm, cameraScale.value) + palKey + (kind === 'height' ? '|lm' + terrainLayerMaskKey(baseMap.value) : '');
+    + '|bw' + bakeWidthFor(hm, cameraScale.value) + palKey + ((kind === 'height' || kind === 'landsea') ? '|lm' + terrainLayerMaskKey(baseMap.value) : '');
   const hit = rasterCache.get(key);
   if (hit && hit.hm === hm) return hit.raster;
   const built = buildCellRaster(kind);
@@ -3550,8 +3550,8 @@ function getRaster(kind) {  // 🔴 键里必须含**高度图对象引用**（2
 }
 
 function drawRasterLayer(c, kind, alpha) {
-  const r = getRaster(kind);
-  if (!r) return;
+  if (alpha >= 1 && drawScenarioBaseGL(c, kind, { hm: baseMapKey.value ? store.getHeightmapFor(baseMapKey.value) : null, baseMap: baseMap.value, shade: terrainShade.value ? terrainShadeStrength.value : 0, camX: cameraX.value, camY: cameraY.value, camScale: cameraScale.value, dpr: canvasDpr, bw: canvas.value ? canvas.value.width : 0, bh: canvas.value ? canvas.value.height : 0 })) return; // 2027-01-02（问卷 1232-sitian-terrain-vector-render S1=A）：地形档/政治档无主露地形走 WebGL2 逐像素（屏幕像素 1:1）→ 放大不糊；拿不到 GL 才回旧烘焙
+  const r = getRaster(kind); if (!r) return;
   c.save();
   c.globalAlpha = alpha;
   // 平滑档（RASTER_SMOOTH，2026-10-09 反“拼豆”）：源画布是格级分辨率，靠插值放大成渐变。
@@ -4126,7 +4126,7 @@ function buildLayerView(opts) {
     cameraScale: cameraScale.value,
     baseMap: baseMap.value,
     terrain: rawTerrain(),
-    rasterLayer: rasterLayer.value,
+    rasterLayer: rasterLayer.value, unownedReveal: rasterLayer.value === 'landsea' && !(opts && opts.snapshot) && unownedTerrainEnabled(),
     // 地形浮雕底 + 政治水洗（2026-11-03）：有高度图才开，没有就退回旧口径（不透明填色）
     showRelief: relief,
     reliefRaster: getReliefRaster,
