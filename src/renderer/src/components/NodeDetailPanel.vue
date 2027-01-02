@@ -617,7 +617,7 @@ import { PLACE_TYPE_LAYERS, placeTypeOptions } from '../utils/placeTypes';
 const isPlaceNode = computed(() => !!node.value && PLACE_TYPE_LAYERS.includes(node.value.layer));
 const isStarNode = computed(() => node.value?.layer === 'star');
 
-// 恒星光谱类型（与 systemOrbit.js 共用，B1）
+// 恒星光谱类型（与 systemOrbit.js 的 STAR_TYPES 共用一份口径，B1；2027-01-02 补全白矮/红巨/褐矮/脉冲星）
 const starTypes = [
   { value: 'O', label: 'O型（蓝星）' },
   { value: 'B', label: 'B型（蓝白星）' },
@@ -626,8 +626,12 @@ const starTypes = [
   { value: 'G', label: 'G型（黄星）' },
   { value: 'K', label: 'K型（橙星）' },
   { value: 'M', label: 'M型（红星）' },
-  { value: 'BH', label: '黑洞（特殊天体）' },
+  { value: 'WD', label: '白矮星' },
+  { value: 'RG', label: '红巨星' },
+  { value: 'BD', label: '褐矮星' },
   { value: 'NS', label: '中子星（特殊天体）' },
+  { value: 'PSR', label: '脉冲星（特殊天体）' },
+  { value: 'BH', label: '黑洞（特殊天体）' },
 ];
 
 // 航道类型选项

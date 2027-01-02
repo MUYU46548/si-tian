@@ -429,3 +429,19 @@
 - 2027-01-02 二改（恒星可点 + 双星/三星基础，源起用户问“恒星本身为什么没有标签？恒星能点吗？”）：主恒星进 `pickables`（点它出恒星信息卡：`STAR_TYPES` 人话类型；编辑态也不出行星编辑卡、不给“进入行星地图”、3D 右键不弹删除/设为卫星）；伴星（`parentStar` 子恒星，最多取 2 颗 = 合计三星）也进拾取清单 + 恒星牌匾，改用同款颗粒材质（旧为 MeshBasic 平涂彩球）；`spec.star.id/starType`、伴星 `starType` 随 spec 带入，`specSig` 纳入恒星/伴星字段；v3 数据层已有 `starType`（O..M / BH / NS）与星图黑洞/中子星图标，3D 尚无黑洞吸积盘/中子星束与多星质心轨道，且没有新增伴星的 UI 入口（后续项）。
 - 验收：`test_system_3d_look.js` 11/11（t11 恒星可点 + 恒星牌匾 + 伴星牌匾/拾取）、`test_system3d_scene.js` 28/28、`test_ui_base_20261227.js` 15/15（牌匾样式 0 hex / 0 rgb / 仅 12·13·15·20px 字号 / 0 旧变量前缀）、`test_undefined_identifiers` 9/9、`test_quote_marks` 4/4（另有一处 docs 非归档为并行城市线文件，不属本轮）；`drill_system3d_look.py` 11/11（S 恒星牌匾 + 恒星能点：牌匾带色条/太阳徽记、点恒星出信息卡、无行星地图按钮、关闭已清；H 悬停高亮；含 B/C 大气反向探针、E 拾色器、D 日冕；labelLayout shown 4/5、overlaps 0、clipped 0）；CDP `test_163_system_3d` ✅；`npm run build` ✓。
 - 口径改动（写明）：`drill_system3d_look.py` 的差异定位裁切盒 2.0R→1.75R（行星放大后 2R 会碰到顶栏状态提示，把 App 外壳变化误判成“轮廓外变了”；校验上限 1.6R 不变），并等顶栏“被拒绝”提示自动消失后再拍 A/B 对。
+
+**2027-01-02 恒星类型补全（用户：“后续要把所有天体类型都做完，甚至预留 DIY 功能让用户可以手搓奇幻天体”）**
+
+- 先调研同类产品（用户新偏好：先调研世界同类怎么做、不接受凭经验推导）：
+  * Universe Sandbox：对象大类（恒星/行星/卫星/小天体/黑洞/星系星云）+ 每类统一属性面板（运动/温度/组成/视觉/表面）；视觉参数可定制（光球色、大气色/透明度、云量、自发光颜色亮度），“自定义预设”官方列为待做方向；.ubox 对象文件可导入。
+  * SpaceEngine：全部天体类型（星系/星云/星团/恒星/行星/卫星/彗星/小行星/黑洞/中子星）；脚本化参数（Planet Class Tera、Surface/Clouds/Atmosphere/Aurora/Rings/AccretionDisk/CometTail/Corona 分块）；多星系统；Kerr 黑洞 + 吸积盘/喷流；官方 modding 支持自建行星/恒星系/星系。
+  * Celestia：三套目录——.stc 星表（恒星/双星/聚星/黑洞/中子星；`Barycenter` 质心 + `OrbitBarycenter`，同质心可无限挂星）、.ssc 太阳系目录（Class planet/moon/dwarfplanet/minormoon/asteroid/comet/spacecraft）、.dsc 深空（Nebula/Globular/OpenCluster/Galaxy）；光谱类型含 O~M、褐矮 L/T、白矮 DA/DB、中子星 Q、黑洞 X，巨星后缀 II~VI。
+  * Stellaris：数据驱动 `planet_classes`（star = yes、entity、atmosphere_color/intensity/width、chance_of_ring、planet_size/moon_size）与 `star_classes`（单/双/三/四星组合，含黑洞、中子星、脉冲星、褐矮星、红巨星）；双星行星分 P-Type（绕质心）/S-Type（绕单星）。
+  * 归纳（本仓采用）：类型数据一张表（内部 id + 显示名 + 视觉参数）→ 渲染层只按表分派；类型定义进项目文件即可让自定义类型随项目共享（DIY 的地基）；黑洞/中子星等特殊天体用专门几何/着色器而不是只换颜色。
+- 本轮落地（恒星家族先做完）：
+  * `STAR_TYPES` 9→13 项：O/B/A/F/G/K/M + `WD` 白矮星 / `RG` 红巨星 / `BD` 褐矮星 / `NS` 中子星 / `PSR` 脉冲星 / `BH` 黑洞（`STAR_COLORS`、NodeDetailPanel 下拉同步；星图/2D 星色自动吃新键）。
+  * `utils/system3dScene.js` 新增 `STAR_LOOKS`（radius / glow / core / halo / corona / coronaOpacity / light / disk / beams）+ `starLookFor()`：主星与伴星半径/光晕/光照统一按表分派（未知类型回落主序星 → DIY 自定义类型的扩展点）。
+  * 3D 专门观感：黑洞 = 纯黑视界 + 倾斜吸积盘（RingGeometry 1.35R~3.4R、0.65rad、内白热→橙→暗紫同心带贴图、自转）+ 光子环 + 淡紫晕（不建普通光晕/日冕）；脉冲星 = 小亮核 + 两向光束（加色 sprite 旋转）；中子星/白矮星/红巨星/褐矮星各自半径与光晕档位；伴星按自己的 starType 取同套观感（含 BH 伴星黑球 + 紫晕、伴星脉冲星光束）。
+  * 编辑入口：编辑态点恒星 → 恒星卡里出「类型」下拉（`sys3d-star-type`，13 项）→ 写节点 `starType`（`store.updateNode`，与左侧节点面板同一写口）；编辑工具条新增「＋伴星」（`system-add-companion`，layer='star' + `parentStar`=主星 id，最多 2 颗 = 合计三星，specSig 触发重建）。
+  * 验收：`test_system_3d_look.js` 12/12（新增 t12 类型表/观感表/黑洞吸积盘/脉冲星束/恒星卡改类型/＋伴星闸门）、`test_system3d_scene.js` 28/28、`test_ui_base_20261227.js` 15/15、`test_undefined_identifiers` 9/9、`test_quote_marks` 4/4；`drill_star_types.py` 3/3（同一主恒星依次切 G/RG/WD/BD/NS/PSR/BH 截图到 `build/star-types/star-<type>.png`：R 半径分档 RG>G>WD/NS、BH<G；L 中心亮度 G/NS>150、BH<70 黑视界；C 编辑态恒星卡 13 类型选项、不出行星卡）；`drill_system3d_look.py` 11/11；CDP `test_163_system_3d` ✅；`npm run build` ✓。
+- 未做（下一轮）：矮行星 / 小行星 / 彗星 / 星云 等非恒星天体类型；双星/三星 P 型质心轨道（当前行星仍绕主星）；DIY 自定义天体类型（把类型定义写进项目文件 `planetClasses` 同级的自定义表 + 星空/行星纹理参数化 + 创建/选择/删除 UI；本轮只把渲染改成表驱动作为地基）。

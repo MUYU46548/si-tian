@@ -79,6 +79,27 @@ export const SYS3D_THEME = {
   atmoGain: 0.66,                                       // 大气边缘光增益（C 口径）
 };
 
+/**
+ * 各类恒星的观感参数（2027-01-02 恒星类型补全；默认 = O~M 主序星口径）
+ *   glow/core/halo/corona：对 SYS3D_THEME.star 对应系数的倍数；coronaOpacity 为倍数；
+ *   light：恒星点光源强度倍数；beams：脉冲星双极光束；disk：黑洞吸积盘（单独走专用几何）。
+ * 统一一张表 → 以后 DIY 自定义恒星类型只需在同一张表里注册一项（渲染层不再写 if type === ...）。
+ */
+export const STAR_LOOKS = {
+  // radius = 视觉半径倍数（默认 1 = SYS3D_GEOM.starRadius 2.4；不是物理半径，只表达“一眼认得”）
+  WD: { radius: 0.45, glow: 0.55, core: 0.5, halo: 0.5, corona: 0.3, coronaOpacity: 0.3, light: 1.7 },
+  RG: { radius: 1.7, glow: 1.15, core: 1.05, halo: 1.2, corona: 1.15, coronaOpacity: 0.6, light: 2.2 },
+  BD: { radius: 0.55, glow: 0.4, core: 0.55, halo: 0.45, corona: 0.25, coronaOpacity: 0.25, light: 1.5 },
+  NS: { radius: 0.38, glow: 0.75, core: 0.55, halo: 0.55, corona: 0.4, coronaOpacity: 0.35, light: 1.9 },
+  PSR: { radius: 0.35, glow: 0.7, core: 0.5, halo: 0.5, corona: 0.35, coronaOpacity: 0.3, light: 1.9, beams: true },
+  BH: { radius: 0.72, glow: 0, core: 0, halo: 0, corona: 0, coronaOpacity: 0, light: 1.35, disk: true },
+};
+
+/** 按 starType 取观感表；未知类型（含以后 DIY 的自定义类型）走默认主序星口径 */
+export function starLookFor(starType) {
+  return STAR_LOOKS[starType] || { radius: 1, glow: 1, core: 1, halo: 1, corona: 1, coronaOpacity: 1, light: 1 };
+}
+
 /** 类别关键字表：按顺序匹配，先命中先赢（"气态巨行星"必须排在"巨行星"之前） */
 const CLASS_KEYWORDS = [
   [['气态', '气巨', 'gas'], 'gasGiant'],
@@ -301,7 +322,8 @@ export function buildSystem3dScene(input = {}) {
     // 伴星光谱型（双星 / 三星：伴星也有自己的牌匾与信息卡，黑洞 / 中子星判别用同一张 STAR_TYPES）
     starType: c?.starType || '',
     tint: (typeof c?.tint === 'string' && c.tint[0] === '#') ? c.tint : '#cfd8e3',
-    radius: SYS3D_GEOM.starRadius * (0.46 - i * 0.1),
+    // 伴星也按自己的恒星类型缩放（黑洞/中子星伴星不会和主序星一样大）
+    radius: SYS3D_GEOM.starRadius * (0.46 - i * 0.1) * starLookFor(c?.starType || '').radius,
     orbit: SYS3D_GEOM.starRadius * (2.1 + i * 1.0),
     speed: 0.34 / (1 + i * 0.45),
     phase: unit(`companion:${c?.id || i}`) * Math.PI * 2,
@@ -318,7 +340,8 @@ export function buildSystem3dScene(input = {}) {
       id: input.starId || '__star__',
       starType: input.starType || '',
       tint: starTint,
-      radius: SYS3D_GEOM.starRadius,
+      // 视觉半径按类型分档（2027-01-02）：白矮/中子/脉冲星小，红巨星大；黑洞稍小（吸积盘外扩）
+      radius: SYS3D_GEOM.starRadius * starLookFor(input.starType || '').radius,
     },
     // 势力归属（2027-01-02 · 第 1 步铭牌重做）：星系节点的 faction → 世界 factionPalette 解析出的颜色；
     // 空名 / 空色 = 无主（铭牌用中性铜）。DOM 铭牌与边框都只读这一份，不各自再解析一遍。

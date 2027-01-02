@@ -186,6 +186,38 @@ check('t11 恒星能点：恒星进拾取清单 + 恒星信息卡 + 双星/三�
   return 'ok';
 });
 
+check('t12 恒星类型补全：白矮/红巨/褐矮/中子星/脉冲星/黑洞 + 专用观感（吸积盘/光束）+ 恒星卡改类型 + ＋伴星', () => {
+  const ORBIT = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'composables', 'systemOrbit.js'), 'utf8');
+  for (const k of ['WD', 'RG', 'BD', 'NS', 'PSR', 'BH']) {
+    assert(new RegExp('\\b' + k + ': \\{ center:').test(ORBIT), `STAR_COLORS 缺 ${k}`);
+    assert(new RegExp("key: '" + k + "'").test(ORBIT), `STAR_TYPES 缺 ${k}`);
+  }
+  const detail = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'NodeDetailPanel.vue'), 'utf8');
+  for (const k of ['WD', 'RG', 'BD', 'PSR']) assert(new RegExp("value: '" + k + "'").test(detail), `NodeDetailPanel 光谱下拉缺 ${k}`);
+  // 观感表：一张表按 starType 分派（半径分档 / 黑洞吸积盘 / 脉冲星光束）
+  assert(/export const STAR_LOOKS = \{/.test(srcScene) && /export function starLookFor/.test(srcScene), 'system3dScene 缺 STAR_LOOKS / starLookFor');
+  assert(/WD: \{ radius: 0\.45/.test(srcScene) && /RG: \{ radius: 1\.7/.test(srcScene) && /BH: \{ radius: 0\.72/.test(srcScene),
+    'STAR_LOOKS 缺类型半径分档（WD 0.45 / RG 1.7 / BH 0.72）');
+  assert(/STAR_LOOKS[\s\S]{0,900}?BH: \{[^}]*disk: true/.test(srcScene), 'STAR_LOOKS 黑洞缺 disk: true');
+  assert(/PSR: \{[^}]*beams: true/.test(srcScene), 'STAR_LOOKS 脉冲星缺 beams: true');
+  assert(/starLookFor\(input\.starType \|\| ''\)\.radius/.test(srcScene), '主恒星半径没按 starLookFor().radius 缩放');
+  assert(/starLookFor\(c\?\.starType \|\| ''\)\.radius/.test(srcScene), '伴星半径没按 starLookFor().radius 缩放');
+  // 3D：黑洞专用几何、吸积盘贴图、脉冲星光束、图层自转
+  assert(/function makeAccretionDiskTexture\(/.test(src3d) && /makeAccretionDiskTexture\(\)/.test(src3d), '缺黑洞吸积盘贴图');
+  assert(/function makeBeamTexture\(/.test(src3d) && /starLook\.beams/.test(src3d), '缺脉冲星光束');
+  assert(/isBlackHole \? new THREE\.MeshBasicMaterial\(\{ color: 0x000000 \}\)/.test(src3d), '黑洞视界不是纯黑球');
+  assert(/spec\.star\.radius \* 1\.35, spec\.star\.radius \* 3\.4/.test(src3d), '缺黑洞吸积盘环几何');
+  assert(/for \(const m of beamMats\) m\.rotation \+= dt/.test(src3d) && /for \(const s of spinExtras\) s\.obj\.rotation\.z \+= dt/.test(src3d),
+    '脉冲星光束 / 吸积盘没有自转动画');
+  assert(/const starLook = starLookFor\(starType\)/.test(src3d) && /starLook\.glow/.test(src3d), '主恒星没用 STAR_LOOKS');
+  // 恒星卡改类型 + ＋伴星（编辑入口）
+  assert(/data-testid="sys3d-star-type"/.test(src3d) && /emit\('set-star-type'/.test(src3d), '恒星卡缺类型下拉 / 没发 set-star-type');
+  assert(/data-testid="system-add-companion"/.test(src2d) && /function addCompanion\(/.test(src2d), '编辑工具条缺 ＋伴星');
+  assert(/layer: 'star'[\s\S]{0,180}?parentStar: prim\.id/.test(src2d), '伴星节点缺 layer=star / parentStar');
+  assert(/@set-star-type="on3dSetStarType"/.test(src2d) && /function on3dSetStarType\(/.test(src2d), 'SystemDetail3DView 没接 set-star-type');
+  return 'ok';
+});
+
 const failed = results.filter(r => !r.ok);
 for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.name}${r.detail ? '  —— ' + r.detail : ''}`);
 console.log(`\n=== 单系 3D 观感 ${results.length - failed.length}/${results.length} 通过 ===`);

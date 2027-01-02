@@ -52,6 +52,13 @@
       <Button
         variant="ghost"
         size="xs"
+        data-testid="system-add-companion"
+        title="添加一颗伴星（双星 / 三星；同一恒星最多 2 颗伴星）"
+        @click="addCompanion"
+      >＋伴星</Button>
+      <Button
+        variant="ghost"
+        size="xs"
         data-testid="system-add-marker"
         title="在本系添加太空标记"
         @click="addMarkerDefault"
@@ -86,6 +93,7 @@
         @select-node="on3dSelectNode"
         @set-class="on3dSetClass"
         @set-colors="on3dSetColors"
+        @set-star-type="on3dSetStarType"
         @contextmenu-body="on3dContextBody"
         @contextmenu-space="on3dContextSpace"
         @orbit-drag="on3dOrbitDrag"
@@ -384,6 +392,39 @@ function on3dSetColors(payload) {
   if (!id || !colors || typeof colors !== 'object') return;
   store.updateNode(id, { planetColors: colors });
   emit('dirty', true);
+}
+/** 2027-01-02 恒星类型补全：3D 恒星卡里改光谱/特殊天体类型 → 写节点 starType（与左侧节点面板同一写口） */
+function on3dSetStarType(payload) {
+  const id = payload && payload.id;
+  const starType = payload && payload.starType;
+  if (!id || !starType) return;
+  const node = store.nodes.find(n => n.id === id);
+  if (!node || node.layer !== 'star') return;
+  store.updateNode(id, { starType });
+  emit('dirty', true);
+}
+/** 添加伴星（双星 / 三星）：同系 star 子节点 + parentStar 指向主星；最多 2 颗伴星（合计三星） */
+function addCompanion() {
+  if (!props.system) return null;
+  const prim = systemBodies.value.primaryStar;
+  if (!prim) return null;
+  const have = systemBodies.value.binaryStars.length;
+  if (have >= 2) return null;
+  const node = {
+    id: `star_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    name: `伴星${have + 1}`,
+    layer: 'star',
+    parentId: props.system.id,
+    parentStar: prim.id,
+    starType: have === 0 ? 'K' : 'M',
+    tags: ['新创建', '伴星'],
+    sourcePath: '',
+    coordinate: { ...sysBase() },
+    draft: true,
+  };
+  store.addNode(node);
+  emit('dirty', true);
+  return node;
 }
 
 // ===== 太空实体数据（B6 标记 / B7 部队卡片）=====

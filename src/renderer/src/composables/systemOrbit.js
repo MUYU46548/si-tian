@@ -82,12 +82,18 @@ export const STAR_COLORS = {
   G: { center: '#ffd2a1', mid: '#ff9933', outer: '#cc6600', glow: '#ff9933' },
   K: { center: '#ffcc6f', mid: '#ff7700', outer: '#cc4400', glow: '#ff7700' },
   M: { center: '#ff6666', mid: '#cc0000', outer: '#990000', glow: '#cc0000' },
-  // 特殊天体（G4）：不是光谱型，是稀有天体（黑洞吸积盘紫 / 中子星极亮青白）
+  // 2027-01-02 恒星类型补全（对齐 Stellaris / Celestia / SpaceEngine 的恒星家族）：
+  WD: { center: '#f4f8ff', mid: '#b9c8e6', outer: '#6f7fa6', glow: '#cfe0ff' },   // 白矮星（小、白蓝、亮）
+  RG: { center: '#ffdcae', mid: '#ff7a3c', outer: '#8a2a12', glow: '#ff6a2c' },   // 红巨星（大、橙红）
+  BD: { center: '#d9a07a', mid: '#7a3f36', outer: '#2a1512', glow: '#b56a4a' },   // 褐矮星（小、暗红褐）
+  // 特殊天体（G4）：不是光谱型，是稀有天体（黑洞吸积盘紫 / 中子星极亮青白 / 脉冲星青白）
   BH: { center: '#b388ff', mid: '#5b2ea6', outer: '#140a2a', glow: '#8b5cf6' },
   NS: { center: '#eafcff', mid: '#7fd8ff', outer: '#2f7fc4', glow: '#a5e9ff' },
+  PSR: { center: '#f4fdff', mid: '#9fe8ff', outer: '#2f7fc4', glow: '#7fdcff' },
 };
 
-// 光谱类型选项（用于编辑面板）
+// 光谱类型 / 特殊天体选项（编辑面板与恒星卡共用唯一来源）
+// （视觉半径 / 光晕倍数在 utils/system3dScene.js 的 STAR_LOOKS 里，按 starType 一处定义）
 export const STAR_TYPES = [
   { key: 'O', label: 'O型（蓝星）' },
   { key: 'B', label: 'B型（蓝白星）' },
@@ -96,8 +102,12 @@ export const STAR_TYPES = [
   { key: 'G', label: 'G型（黄星）' },
   { key: 'K', label: 'K型（橙星）' },
   { key: 'M', label: 'M型（红星）' },
-  { key: 'BH', label: '黑洞（特殊天体）' },
+  { key: 'WD', label: '白矮星' },
+  { key: 'RG', label: '红巨星' },
+  { key: 'BD', label: '褐矮星' },
   { key: 'NS', label: '中子星（特殊天体）' },
+  { key: 'PSR', label: '脉冲星（特殊天体）' },
+  { key: 'BH', label: '黑洞（特殊天体）' },
 ];
 
 export function getStarColor(starType) {

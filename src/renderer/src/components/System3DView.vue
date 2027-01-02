@@ -37,6 +37,13 @@
           <Icon name="x" :size="12" />
         </Button>
       </div>
+      <!-- 2027-01-02 恒星类型补全：编辑态点恒星 → 卡里直接改光谱/特殊天体类型（写回节点 starType，一条 undo） -->
+      <div v-if="editing && picked.kind === 'star' && starEditable" class="sys3d-vc-edit">
+        <span>类型</span>
+        <select data-testid="sys3d-star-type" :value="picked.starType || 'G'" @change="onStarTypeChange">
+          <option v-for="t in starTypeOptions" :key="t.key" :value="t.key">{{ t.label }}</option>
+        </select>
+      </div>
       <div class="sys3d-vc-actions">
         <Button v-if="canDrillPicked" variant="default" size="xs" class="sys3d-vc-go" data-testid="sys3d-view-drill" @click="onDrill">
           进入行星地图
@@ -174,7 +181,7 @@ import {
   PLANET_CLASSES, SeededRng, atmosphereForClass, customClassFromPalette, getCloudTexture, getPlanetTexture,
   hashString, hexAlpha, paletteForClass, planetClassLabel,
 } from '../utils/planetArt.js';
-import { SYS3D_QUALITY, SYS3D_GEOM, SYS3D_THEME, nextQualityLevel } from '../utils/system3dScene.js';
+import { SYS3D_QUALITY, SYS3D_GEOM, SYS3D_THEME, starLookFor, nextQualityLevel } from '../utils/system3dScene.js';
 import { ORBIT_PERSPECTIVE, STAR_TYPES } from '../composables/systemOrbit';
 import { loadPresets, savePreset } from '../utils/planetPalettes.js';
 // 自定义类别是**项目数据**（写进 .sitian）—— 卡片的“存为类别 / 删除”直接走 store 的写口，
@@ -199,7 +206,7 @@ const props = defineProps({
   spaceMarkers: { type: Array, default: () => [] },
 });
 const emit = defineEmits([
-  'close', 'select-node', 'set-class', 'set-colors', 'contextmenu-body', 'contextmenu-space', 'orbit-drag',
+  'close', 'select-node', 'set-class', 'set-colors', 'set-star-type', 'contextmenu-body', 'contextmenu-space', 'orbit-drag',
   'request-moon', 'request-delete', 'pause-change',
 ]);
 
@@ -354,9 +361,22 @@ const canDrillPicked = computed(() => {
   return !!p && !p.sprite && p.kind !== 'fleet' && p.kind !== 'marker' && p.kind !== 'star';
 });
 /** 恒星类型人话（STAR_TYPES 与节点属性面板的光谱类型下拉同一张表） */
+const starTypeOptions = STAR_TYPES;
 function starTypeLabel(key) {
   const t = STAR_TYPES.find((x) => x.key === key);
   return t ? t.label : '';
+}
+/** 编辑态恒星卡可改类型：只有 real 恒星节点（不是 fallback 的 __star__）才可写回 */
+const starEditable = computed(() => {
+  const p = picked.value;
+  return !!p && p.kind === 'star' && !!p.id && p.id !== '__star__';
+});
+function onStarTypeChange(e) {
+  const p = picked.value;
+  const starType = String((e && e.target && e.target.value) || '');
+  if (!p || p.kind !== 'star' || !p.id || p.id === '__star__' || !starType) return;
+  picked.value = { ...p, starType };
+  emit('set-star-type', { id: p.id, starType });
 }
 const pickedKindLabel = computed(() => {
   const p = picked.value;
@@ -746,6 +766,9 @@ let qualityAccumN = 0;
 let beltMesh = null;
 /** 恒星本体（第 2 步：颗粒表面随球体慢转，静止截图之外动起来也像在翻涌） */
 let starMesh = null;
+/** 2027-01-02 恒星类型补全：脉冲星光束材质（每帧转）与黑洞吸积盘等自转件 */
+const beamMats = [];
+const spinExtras = [];
 const qualityBadge = ref('');
 
 function applyQuality() {
@@ -1156,6 +1179,72 @@ function makeCoronaTexture(tint) {
 }
 
 /**
+ * 黑洞吸积盘贴图（2027-01-02 恒星类型补全）：环形平面 UV（RingGeometry 内径 0.64、外径 1.0）上的
+ * 同心热带 —— 内缘白热（最亮）→ 橙 → 外缘暗红紫，叠一点湍流条纹（确定性 seed）。
+ * 用加色混合贴在环面网格上；不是真的 Kerr 透镜，但“黑视界 + 发光盘 + 光子环”一眼可辨。
+ */
+function makeAccretionDiskTexture() {
+  const S = 256;
+  const half = S / 2;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const rng = new SeededRng(hashString('system3d:accretion'));
+  g.globalCompositeOperation = 'lighter';
+  g.lineCap = 'butt';
+  // RingGeometry 的 UV 是平面映射：环内径/外径 = uv 半径比例（1.35/3.4 ≈ 0.40）→ 纹理画 0.40~0.99
+  for (let i = 0; i < 96; i++) {
+    const t = i / 95;
+    const r0 = half * (0.40 + t * 0.59);
+    // 色温：内圈白热 → 橙 → 外缘暗红紫
+    const hue = t < 0.55 ? 46 - t * 44 : 302 - (t - 0.55) * 70;
+    const sat = 76 - t * 34;
+    const lum = 93 - t * 56;
+    const alpha = (0.16 + 0.46 * (1 - t) * (1 - t)) * (0.75 + rng.next() * 0.5);
+    g.strokeStyle = `hsla(${hue.toFixed(0)}, ${sat.toFixed(0)}%, ${lum.toFixed(0)}%, ${alpha.toFixed(3)})`;
+    g.lineWidth = half * (0.022 + rng.next() * 0.03);
+    g.beginPath();
+    g.arc(half, half, r0, 0, Math.PI * 2);
+    g.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.encoding = THREE.sRGBEncoding;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  return tex;
+}
+
+/** 脉冲星双极光束贴图（2027-01-02）：一根竖直的双向光锥（中心亮 → 两端透明），贴在加色 sprite 上。 */
+function makeBeamTexture(tint) {
+  const W = 64;
+  const H = 256;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d');
+  g.globalCompositeOperation = 'lighter';
+  const cx = W / 2;
+  const cy = H / 2;
+  for (const dir of [-1, 1]) {
+    const grad = g.createLinearGradient(0, cy, 0, cy + dir * (H / 2));
+    grad.addColorStop(0, hexAlpha(tint, 0.95));
+    grad.addColorStop(0.35, hexAlpha(tint, 0.38));
+    grad.addColorStop(1, hexAlpha(tint, 0));
+    g.fillStyle = grad;
+    g.beginPath();
+    g.moveTo(cx - 2.5, cy);
+    g.lineTo(cx + 2.5, cy);
+    g.lineTo(cx + 1.0, cy + dir * (H / 2));
+    g.lineTo(cx - 1.0, cy + dir * (H / 2));
+    g.closePath();
+    g.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.encoding = THREE.sRGBEncoding;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  return tex;
+}
+
+/**
  * 星云贴图（2026-11-25，用户：“背景空”）：一团软边、内部不均匀的色块。
  *
  * 抄的是星域 3D 原型（`scripts/proto/domain3d-proto.html`）那套 —— 那边已经为"深空感"
@@ -1368,7 +1457,13 @@ function buildScene() {
   controls.rotateSpeed = 0.6;
 
   scene.add(new THREE.AmbientLight(0x4a5578, 0.85));
-  const sunLight = new THREE.PointLight(new THREE.Color(spec.star.tint), 2.1, 0, 1.25);
+  // 2027-01-02 恒星类型补全：按 starType 分派外观（STAR_LOOKS 一张表；黑洞走专用几何）
+  const starType = spec.star.starType || '';
+  const starLook = starLookFor(starType);
+  const isBlackHole = starType === 'BH';
+  const sunLight = new THREE.PointLight(
+    new THREE.Color(isBlackHole ? '#ffb066' : spec.star.tint),
+    isBlackHole ? 1.5 : 2.1 * (starLook.light ?? 1), 0, 1.25);
   scene.add(sunLight);
 
   // 恒星：低模球 + 加色光晕（光晕不参与光照，纯观感）
@@ -1376,61 +1471,105 @@ function buildScene() {
   //    低段数时轮廓的多边形棱在加色光晕衬托下特别明显 —— 那正是"锯齿感"最集中的地方。
   const starGeo = new THREE.SphereGeometry(spec.star.radius, 48, 32);
   // 2026-11-25：平涂 MeshBasic → 自发光着色器（中间过曝、边缘压暗偏色）。见 makeStarMaterial。
-  const starMat = makeStarMaterial(spec.star.tint);
+  // 黑洞：视界用纯黑球（不发光、不画颗粒）；吸积盘/光子环/淡紫晕在下面单独建。
+  const starMat = isBlackHole ? new THREE.MeshBasicMaterial({ color: 0x000000 }) : makeStarMaterial(spec.star.tint);
   const star = new THREE.Mesh(track(starGeo), track(starMat));
   star.name = 'star';
   scene.add(star);
-  starMesh = star;
+  starMesh = isBlackHole ? null : star;
 
-  const glowMat = new THREE.SpriteMaterial({
-    map: track(makeGlowTexture(spec.star.tint)),
-    blending: THREE.AdditiveBlending,
-    transparent: true,
-    depthWrite: false,
-  });
-  const glow = new THREE.Sprite(track(glowMat));
-  glow.scale.setScalar(spec.star.radius * SYS3D_THEME.star.glow);
-  scene.add(glow);
-  // 内层亮核：平涂球面单看像一块橙色圆盘，叠一层小光晕才有"发光"的味道
-  const coreMat = new THREE.SpriteMaterial({
-    map: track(makeGlowTexture(spec.star.tint)),
-    blending: THREE.AdditiveBlending,
-    transparent: true,
-    depthWrite: false,
-    opacity: 0.85,
-  });
-  const core = new THREE.Sprite(track(coreMat));
-  core.scale.setScalar(spec.star.radius * SYS3D_THEME.star.core);
-  scene.add(core);
-  // 外层极淡宽晕（第 2 步：多层光晕）—— 把亮核 / 贴球光晕 / 日冕针包进一片暖雾里，边缘不生硬
-  const haloMat = new THREE.SpriteMaterial({
-    map: glowMat.map,
-    blending: THREE.AdditiveBlending,
-    transparent: true,
-    depthWrite: false,
-    opacity: SYS3D_THEME.star.haloOpacity,
-  });
-  const halo = new THREE.Sprite(track(haloMat));
-  halo.scale.setScalar(spec.star.radius * SYS3D_THEME.star.halo);
-  halo.renderOrder = -1;
-  scene.add(halo);
+  if (isBlackHole) {
+    // 黑洞（2027-01-02）：黑视界 + 倾斜吸积盘（内白热→橙→外暗紫）+ 光子环 + 极淡紫晕
+    const auraMat = new THREE.SpriteMaterial({
+      map: track(makeGlowTexture('#8b5cf6')),
+      blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.38,
+    });
+    const aura = new THREE.Sprite(track(auraMat));
+    aura.scale.setScalar(spec.star.radius * 5.2);
+    scene.add(aura);
+    const diskMat = new THREE.MeshBasicMaterial({
+      map: track(makeAccretionDiskTexture()), side: THREE.DoubleSide, transparent: true,
+      blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.96,
+    });
+    const disk = new THREE.Mesh(track(new THREE.RingGeometry(spec.star.radius * 1.35, spec.star.radius * 3.4, 128)), track(diskMat));
+    const diskTilt = new THREE.Object3D();
+    // 盘面法线与视线夹角约 62°（椭圆短轴/长轴 ≈ 0.47）——旧值 66° 仰角配默认机位几乎正侧视，
+    // 吸积盘缩成一条线看不见（2027-01-02 画册截图发现）
+    diskTilt.rotation.x = 0.65;
+    diskTilt.add(disk);
+    scene.add(diskTilt);
+    spinExtras.push({ obj: disk, speed: 0.22 });
+    const photonMat = new THREE.MeshBasicMaterial({
+      color: 0xffe4bb, transparent: true, opacity: 0.9, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    const photon = new THREE.Mesh(track(new THREE.RingGeometry(spec.star.radius * 1.09, spec.star.radius * 1.17, 96)), track(photonMat));
+    photon.renderOrder = 3;
+    scene.add(photon);
+  } else {
+    const glowMat = new THREE.SpriteMaterial({
+      map: track(makeGlowTexture(spec.star.tint)),
+      blending: THREE.AdditiveBlending,
+      transparent: true,
+      depthWrite: false,
+    });
+    const glow = new THREE.Sprite(track(glowMat));
+    glow.scale.setScalar(spec.star.radius * SYS3D_THEME.star.glow * (starLook.glow ?? 1));
+    scene.add(glow);
+    // 内层亮核：平涂球面单看像一块橙色圆盘，叠一层小光晕才有"发光"的味道
+    const coreMat = new THREE.SpriteMaterial({
+      map: track(makeGlowTexture(spec.star.tint)),
+      blending: THREE.AdditiveBlending,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.85,
+    });
+    const core = new THREE.Sprite(track(coreMat));
+    core.scale.setScalar(spec.star.radius * SYS3D_THEME.star.core * (starLook.core ?? 1));
+    scene.add(core);
+    // 外层极淡宽晕（第 2 步：多层光晕）—— 把亮核 / 贴球光晕 / 日冕针包进一片暖雾里，边缘不生硬
+    const haloMat = new THREE.SpriteMaterial({
+      map: glowMat.map,
+      blending: THREE.AdditiveBlending,
+      transparent: true,
+      depthWrite: false,
+      opacity: SYS3D_THEME.star.haloOpacity * (starLook.halo ?? 1),
+    });
+    const halo = new THREE.Sprite(track(haloMat));
+    halo.scale.setScalar(spec.star.radius * SYS3D_THEME.star.halo * (starLook.halo ?? 1));
+    halo.renderOrder = -1;
+    scene.add(halo);
 
-  // 日冕 / 耀斑（2026-11-25）：一张 32 根光针的加色贴图，比光晕大一圈、每帧慢转。
-  // 光晕给的是"过曝"，日冕给的是"毛边"—— 两者缺一个都像贴纸。
-  const CORONA_OPACITY = SYS3D_THEME.star.coronaOpacity;
-  const coronaMat = new THREE.SpriteMaterial({
-    map: track(makeCoronaTexture(spec.star.tint)),
-    blending: THREE.AdditiveBlending,
-    transparent: true,
-    depthWrite: false,
-    opacity: CORONA_OPACITY,
-  });
-  const corona = new THREE.Sprite(track(coronaMat));
-  corona.scale.setScalar(spec.star.radius * SYS3D_THEME.star.corona);
-  corona.renderOrder = 1;
-  scene.add(corona);
-  coronaMat.userData.baseOpacity = CORONA_OPACITY;
-  coronaMats.push(coronaMat);
+    // 日冕 / 耀斑（2026-11-25）：一张 32 根光针的加色贴图，比光晕大一圈、每帧慢转。
+    // 光晕给的是"过曝"，日冕给的是"毛边"—— 两者缺一个都像贴纸。
+    const CORONA_OPACITY = SYS3D_THEME.star.coronaOpacity * (starLook.coronaOpacity ?? 1);
+    if (CORONA_OPACITY > 0.001) {
+      const coronaMat = new THREE.SpriteMaterial({
+        map: track(makeCoronaTexture(spec.star.tint)),
+        blending: THREE.AdditiveBlending,
+        transparent: true,
+        depthWrite: false,
+        opacity: CORONA_OPACITY,
+      });
+      const corona = new THREE.Sprite(track(coronaMat));
+      corona.scale.setScalar(spec.star.radius * SYS3D_THEME.star.corona * (starLook.corona ?? 1));
+      corona.renderOrder = 1;
+      scene.add(corona);
+      coronaMat.userData.baseOpacity = CORONA_OPACITY;
+      coronaMats.push(coronaMat);
+    }
+    // 脉冲星：两道反向光束（加色 sprite，每帧绕屏幕旋转 → 灯塔扫过的感觉）
+    if (starLook.beams) {
+      const beamMat = new THREE.SpriteMaterial({
+        map: track(makeBeamTexture(spec.star.tint)),
+        blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.9,
+      });
+      const beam = new THREE.Sprite(track(beamMat));
+      beam.scale.set(spec.star.radius * 4.2, spec.star.radius * 15, 1);
+      scene.add(beam);
+      beamMats.push(beamMat);
+    }
+  }
 
   // 恒星名（2027-01-02 补：恒星牌匾）——旧版图五式纯文字贴在亮光晕里几乎看不见
   // （用户 2027-01-02 反馈“恒星本身为什么没有标签”），改成与行星同款牌匾 + 太阳星芒徽记；
@@ -1458,21 +1597,33 @@ function buildScene() {
     holder.position.set(c.orbit, 0, 0);
     pivot.add(holder);
     const cGeo = new THREE.SphereGeometry(c.radius, 28, 20);
-    // 伴星用与主星同一套颗粒着色器（旧版 MeshBasic 是一颗平涂彩球），同样有光晕
-    const cMat = makeStarMaterial(c.tint);
+    // 伴星用与主星同一套颗粒着色器（旧版 MeshBasic 是一颗平涂彩球），同样有光晕；按伴星自己的类型取观感
+    const cLook = starLookFor(c.starType || '');
+    const cIsBH = c.starType === 'BH';
+    const cMat = cIsBH ? new THREE.MeshBasicMaterial({ color: 0x000000 }) : makeStarMaterial(c.tint);
     const cMesh = new THREE.Mesh(track(cGeo), track(cMat));
     holder.add(cMesh);
     const cGlow = new THREE.Sprite(track(new THREE.SpriteMaterial({
-      map: track(makeGlowTexture(c.tint)),
+      map: track(makeGlowTexture(cIsBH ? '#8b5cf6' : c.tint)),
       blending: THREE.AdditiveBlending,
       transparent: true,
       depthWrite: false,
-      opacity: 0.9,
+      opacity: cIsBH ? 0.38 : 0.9,
     })));
-    cGlow.scale.setScalar(c.radius * 5.2);
+    cGlow.scale.setScalar(c.radius * (cIsBH ? 4.8 : 5.2 * (cLook.glow || 1)));
     holder.add(cGlow);
+    if (cLook.beams) {
+      const cbMat = new THREE.SpriteMaterial({
+        map: track(makeBeamTexture(c.tint)), blending: THREE.AdditiveBlending,
+        transparent: true, depthWrite: false, opacity: 0.85,
+      });
+      const cb = new THREE.Sprite(track(cbMat));
+      cb.scale.set(c.radius * 3.4, c.radius * 12, 1);
+      holder.add(cb);
+      beamMats.push(cbMat);
+    }
     // 伴星也参与照明（强度低一档：主星仍是主光源，否则行星暗面会"两面都亮"）
-    holder.add(new THREE.PointLight(new THREE.Color(c.tint), 0.8, 0, 1.4));
+    holder.add(new THREE.PointLight(new THREE.Color(cIsBH ? '#ffb066' : c.tint), 0.8 * (cLook.light || 1), 0, 1.4));
     starPivots.push({ pivot, speed: c.speed });
     // 双星 / 三星：伴星也进拾取清单 + 有自己的恒星牌匾（旧版只有主星有名字）
     const cBody = { id: c.id, name: c.name, kind: 'star', starType: c.starType || '', size: c.radius };
@@ -2055,6 +2206,8 @@ function animate() {
     }
     for (const s of starPivots) s.pivot.rotation.y += s.speed * dt;
     if (starMesh) starMesh.rotation.y += dt * 0.035;   // 恒星表面颗粒慢转（约 3 分钟一圈）
+    for (const m of beamMats) m.rotation += dt * 1.15;  // 脉冲星双极光束扫动
+    for (const s of spinExtras) s.obj.rotation.z += dt * s.speed;   // 黑洞吸积盘自转
     // 日冕慢转：静止的放射光针看着像贴纸，转起来才是"被风吹的光"（0.02 rad/s ≈ 5 分钟一圈）
     for (const m of coronaMats) m.rotation += dt * 0.02;
   }
@@ -2149,6 +2302,8 @@ function disposeAll() {
   atmoScale = 1;
   beltMesh = null;
   starMesh = null;
+  beamMats.length = 0;
+  spinExtras.length = 0;
   qualityLevel = 'high';
   qualityAvgMs = 0;
   qualityAccumMs = 0;
@@ -2555,6 +2710,13 @@ defineExpose({
 .sys3d-vc-close:hover { color: var(--ui-foreground); }
 .sys3d-vc-actions { display: flex; gap: 8px; margin-top: 10px; }
 .sys3d-vc-actions > * { flex: 1; justify-content: center; }
+.sys3d-vc-edit { display: flex; align-items: center; gap: 8px; margin-top: 9px; color: var(--ui-muted-foreground); }
+.sys3d-vc-edit select {
+  flex: 1;
+  background: var(--ui-field); color: var(--ui-foreground);
+  border: 1px solid var(--ui-input); border-radius: var(--radius-sm);
+  padding: 2px 6px; font-size: 12px;
+}
 
 /* E5（2026-10-29）：自动降档提示（只在真的降了才出现） */
 .sys3d-quality {

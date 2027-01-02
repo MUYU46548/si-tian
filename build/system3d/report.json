@@ -33,22 +33,22 @@
     {
       "id": "B",
       "ok": true,
-      "detail": "halo_on=37.69 halo_off=25.86 gain=11.83 (>= 6.0)"
+      "detail": "halo_on=37.77 halo_off=25.95 gain=11.82 (>= 6.0)"
     },
     {
       "id": "C",
       "ok": true,
-      "detail": "hot=63905 环内占比=0.996 (>= 0.90) 轮廓外最大差=0.0 (<= 3)"
+      "detail": "hot=63789 环内占比=0.996 (>= 0.90) 轮廓外最大差=0.0 (<= 3)"
     },
     {
       "id": "E",
       "ok": true,
-      "detail": "card_ok=True recolor_px=122875 (>=200) before=#3a7a6a"
+      "detail": "card_ok=True recolor_px=122256 (>=200) before=#3a7a6a"
     },
     {
       "id": "D",
       "ok": true,
-      "detail": "corona mean_diff=9.73 (>= 1.5) cv_diff=0.205 (>= 0.05)"
+      "detail": "corona mean_diff=9.64 (>= 1.5) cv_diff=0.212 (>= 0.05)"
     }
   ],
   "shots": [
@@ -64,25 +64,25 @@
   ],
   "pixels": {
     "r": 224.92,
-    "halo_on": 37.69,
-    "halo_off": 25.86,
-    "gain": 11.83,
-    "hot": 63905,
-    "hot_in_rim": 63673,
-    "rim_fraction": 0.9963696111415382,
+    "halo_on": 37.77,
+    "halo_off": 25.95,
+    "gain": 11.82,
+    "hot": 63789,
+    "hot_in_rim": 63557,
+    "rim_fraction": 0.9963630092962736,
     "max_diff_outside": 0.0
   },
   "corona": {
     "r": 58.32,
-    "mean_diff": 9.73,
-    "cv_diff": 0.205
+    "mean_diff": 9.64,
+    "cv_diff": 0.212
   },
   "stats": {
     "geometries": 22,
     "textures": 12,
     "memoryAtDispose": null,
     "disposed": 62,
-    "frames": 410,
+    "frames": 412,
     "labels": 5,
     "error": "",
     "atmospheres": 3,
