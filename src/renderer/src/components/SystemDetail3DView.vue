@@ -46,7 +46,7 @@
         variant="ghost"
         size="xs"
         data-testid="system-add-body"
-        title="在下一轨道槽添加天体（行星/卫星/空间站）"
+        title="在下一轨道槽添加天体（行星/卫星/空间站/矮行星/小行星/彗星/星云/星团）"
         @click="createBody"
       >＋天体</Button>
       <Button
@@ -94,6 +94,7 @@
         @set-class="on3dSetClass"
         @set-colors="on3dSetColors"
         @set-star-type="on3dSetStarType"
+        @set-form="on3dSetForm"
         @contextmenu-body="on3dContextBody"
         @contextmenu-space="on3dContextSpace"
         @orbit-drag="on3dOrbitDrag"
@@ -179,7 +180,7 @@ import { usePromptDialog } from '../composables/usePromptDialog';
 import PanelShell from './PanelShell.vue';
 import ContextMenu from './ContextMenu.vue';
 import { useContextMenu } from '../composables/useContextMenu';
-import { buildSystem3dScene, isStationNode, SYS3D_GEOM } from '../utils/system3dScene.js';
+import { buildSystem3dScene, bodyFormForNode, isStationNode, SYS3D_GEOM } from '../utils/system3dScene.js';
 import { resolveFactionColor } from '../utils/galaxyLayout.js';
 
 // 3D 组件异步加载（three 在 System3DView 挂载后才 await import，首屏不背）
@@ -236,11 +237,16 @@ function openMenuAt(clientX, clientY, items) {
   ctxMenu.open(items, { x: (clientX || 0) - rect.left, y: (clientY || 0) - rect.top }, wrapEl.value);
 }
 
-// ===== 添加天体类型（B3，从 SystemDetailView 原样搬） =====
+// ===== 添加天体类型（B3，从 SystemDetailView 原样搬；2027-01-02 补非恒星天体形态） =====
 const BODY_TYPES = [
   { key: 'planet', label: '行星', prefix: '新行星' },
   { key: 'moon', label: '卫星', prefix: '新卫星' },
   { key: 'station', label: '空间站', prefix: '新空间站' },
+  { key: 'dwarf', label: '矮行星', prefix: '新矮行星' },
+  { key: 'asteroid', label: '小行星', prefix: '新小行星' },
+  { key: 'comet', label: '彗星', prefix: '新彗星' },
+  { key: 'nebula', label: '星云', prefix: '新星云' },
+  { key: 'cluster', label: '星团', prefix: '新星团' },
 ];
 
 function sysBase() {
@@ -361,7 +367,8 @@ const spec3d = computed(() => ({
 // undo / redo 改了结构也会走到这里 —— 撤销“设为卫星 / 删除天体”后 3D 跟着回去。
 const specSig = computed(() => {
   const sp = spec3d.value;
-  const bodiesSig = (sp.bodies || []).map(b => `${b.id}:${Number(b.orbit).toFixed(2)}:${b.moons.length}`).join('|');
+  // 2027-01-02 非恒星天体：kind（形态）进结构签名 —— 改形态要重建（几何/材质/尺寸档全换）
+  const bodiesSig = (sp.bodies || []).map(b => `${b.id}:${b.kind}:${Number(b.orbit).toFixed(2)}:${b.moons.length}`).join('|');
   // 2027-01-02：恒星（主星 / 伴星）的类型 / 名字 / 数量变了也要重建 —— 恒星类型可点卡显示、双星/三星牌匾与颜色
   const starSig = `${sp.star?.id || ''}:${sp.star?.starType || ''}:${sp.star?.bodyName || ''}`;
   const compSig = (sp.companions || []).map(c => `${c.id}:${c.starType || ''}:${c.name || ''}`).join(',');
@@ -401,6 +408,16 @@ function on3dSetStarType(payload) {
   const node = store.nodes.find(n => n.id === id);
   if (!node || node.layer !== 'star') return;
   store.updateNode(id, { starType });
+  emit('dirty', true);
+}
+/** 2027-01-02 非恒星天体：编辑卡里改形态 → 写节点 bodyForm（specSig 含 kind → 重建场景） */
+function on3dSetForm(payload) {
+  const id = payload && payload.id;
+  const form = payload && payload.form;
+  if (!id || !form) return;
+  const node = store.nodes.find(n => n.id === id);
+  if (!node || node.layer !== 'planet') return;
+  store.updateNode(id, { bodyForm: form });
   emit('dirty', true);
 }
 /** 添加伴星（双星 / 三星）：同系 star 子节点 + parentStar 指向主星；最多 2 颗伴星（合计三星） */
@@ -494,11 +511,14 @@ async function createBodyAt(wx, wy) {
   const type = await promptBodyType();
   if (!type) return null;
   const base = sysBase();
+  // 2027-01-02 非恒星天体：选矮行星/小行星/彗星/星云/星团时落 node.bodyForm（缺省就是行星，旧数据零迁移）
+  const bodyForm = ['dwarf', 'asteroid', 'comet', 'nebula', 'cluster'].includes(type.key) ? type.key : '';
   const newBody = {
     id: `planet_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
     name: `${type.prefix}${Date.now() % 1000}`,
     layer: 'planet',
     parentId: props.system.id,
+    ...(bodyForm ? { bodyForm } : {}),
     tags: ['新创建', type.label],
     sourcePath: '',
     coordinate: {
@@ -574,7 +594,9 @@ function deleteBodyById(nodeId) {
 /** “设为卫星…”：弹选项挑一颗母行星（排除自己与空间站）→ 一次 updateNode 事务（入 undo 栈） */
 async function beginPickHost(node) {
   if (!node) return;
-  const candidates = systemBodies.value.planets.filter(p => p.id !== node.id && !isStationNode(p));
+  // 只有行星 / 矮行星能当卫星的母天体（小行星 / 彗星 / 星云 / 星团 / 空间站不列）
+  const candidates = systemBodies.value.planets.filter(p =>
+    p.id !== node.id && !isStationNode(p) && ['planet', 'dwarf'].includes(bodyFormForNode(p)));
   if (!candidates.length) return;
   const chosen = await usePromptDialogState.askChoice({
     title: '设为卫星：选择母行星',

@@ -594,6 +594,60 @@ async function main() {
     return 'ok';
   });
 
+  check('a19 非恒星天体形态：BODY_FORMS 表 + 节点→形态（显式优先 / tags 兜底 / 脏值回落）', () => {
+    const ids = S.BODY_FORMS.map((f) => f.id);
+    assert(ids.join(',') === 'planet,dwarf,asteroid,comet,nebula,cluster', `BODY_FORMS 不对：${ids}`);
+    for (const id of ids) {
+      assert(S.isBodyFormId(id), `${id} 应为合法形态`);
+      assert(S.normalizeBodyForm(id) === id, `normalize(${id}) 异常`);
+    }
+    assert(S.normalizeBodyForm('nope') === 'planet' && S.normalizeBodyForm(null) === 'planet', '脏值没回落 planet');
+    assert(S.bodyFormForNode({ id: 'a', bodyForm: 'comet', tags: ['小行星'] }) === 'comet', '显式 bodyForm 应优先于 tags');
+    assert(S.bodyFormForNode({ id: 'b', tags: ['新创建', '小行星'] }) === 'asteroid', 'tags 兜底未生效');
+    assert(S.bodyFormForNode({ id: 'c', tags: [] }) === 'planet', '缺省应为 planet');
+    assert(S.bodyFormLabel('nebula') === '星云' && S.bodyFormLabel('x') === '行星', 'label 查表异常');
+    return '6 形态 / 显式优先 / tags 兜底';
+  });
+
+  check('a20 构景：各形态 kind / 尺寸档 / 大气 / 环 / counts 分派（确定性）', () => {
+    const formInput = () => ({
+      starName: '衡佑',
+      planets: [
+        // 统一 sizeOverride=7（sizeScale=1）→ 尺寸只由 BODY_FORM_LOOKS.size 决定，跨形态可比
+        planet('pl', '衡佑Ⅰ', 75, { planetClass: 'continental', sizeOverride: 7 }),
+        planet('dw', '矮行星甲', 110, { bodyForm: 'dwarf', planetClass: 'frozen', sizeOverride: 7 }),
+        planet('as', '小行星甲', 145, { bodyForm: 'asteroid', sizeOverride: 7 }),
+        planet('cm', '彗星甲', 180, { bodyForm: 'comet', sizeOverride: 7 }),
+        planet('nb', '星云甲', 215, { bodyForm: 'nebula', sizeOverride: 7 }),
+        planet('cl', '星团甲', 250, { bodyForm: 'cluster', sizeOverride: 7 }),
+        planet('st', '空间站甲', 285, { tags: ['空间站'] }),
+      ],
+      moons: [],
+    });
+    const sc = S.buildSystem3dScene(formInput());
+    const by = Object.fromEntries(sc.bodies.map((b) => [b.id, b]));
+    assert(by.pl.kind === 'planet' && by.dw.kind === 'dwarf' && by.as.kind === 'asteroid'
+      && by.cm.kind === 'comet' && by.nb.kind === 'nebula' && by.cl.kind === 'cluster'
+      && by.st.kind === 'station', `kind 分派不对：${sc.bodies.map((b) => b.id + ':' + b.kind)}`);
+    assert(by.dw.size < by.pl.size && by.as.size < by.dw.size && by.cm.size < by.as.size,
+      '尺寸档应为 行星 > 矮行星 > 小行星 > 彗星');
+    assert(by.nb.size > by.pl.size * 2 && by.cl.size > by.pl.size, '星云 / 星团尺寸应放大');
+    assert(by.dw.atmo && by.dw.atmo.strength > 0 && by.dw.atmo.strength < by.pl.atmo.strength,
+      '矮行星大气应比行星薄但 > 0');
+    for (const id of ['as', 'cm', 'nb', 'cl', 'st']) assert(by[id].atmo === null, `${id} 不该有大气壳层`);
+    assert(by.dw.ring === false && by.as.ring === false, '非行星形态不给环');
+    assert(by.as.classId === 'barren', `小行星默认类别应为 barren，实得 ${by.as.classId}`);
+    assert(by.cm.classId === 'frozen', `彗核默认类别应为 frozen，实得 ${by.cm.classId}`);
+    assert(P.isPlanetClassId(by.nb.classId) && P.isPlanetClassId(by.cl.classId), '星云 / 星团取色类别不合法');
+    assert(sc.counts.planets === 1 && sc.counts.dwarf === 1 && sc.counts.asteroid === 1
+      && sc.counts.comet === 1 && sc.counts.nebula === 1 && sc.counts.cluster === 1
+      && sc.counts.stations === 1, `counts 不对：${JSON.stringify(sc.counts)}`);
+    assert(sc.hasPlanets === true, '有行星时 hasPlanets 应为 true');
+    const again = S.buildSystem3dScene(formInput());
+    assert(JSON.stringify(sc) === JSON.stringify(again), '形态构景不确定（某处用了随机/时间）');
+    return '7 形态 kind/size/atmo/ring 分派 + counts + 确定性';
+  });
+
   let failed = 0;
   for (const r of results) {
     if (!r.ok) failed += 1;

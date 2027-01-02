@@ -218,6 +218,62 @@ check('t12 恒星类型补全：白矮/红巨/褐矮/中子星/脉冲星/黑洞 
   return 'ok';
 });
 
+check('t13 非恒星天体类型：矮行星/小行星/彗星/星云/星团（表驱动 + 3D 观感 + 形态下拉 + ＋天体创建类型）', () => {
+  const DETAIL = path.join(ROOT, 'src', 'renderer', 'src', 'components', 'NodeDetailPanel.vue');
+  const GEODATA = path.join(ROOT, 'src', 'renderer', 'src', 'store', 'geodata.js');
+  const srcDetail = stripComments(fs.readFileSync(DETAIL, 'utf8'));
+  const srcGeo = fs.readFileSync(GEODATA, 'utf8');
+  // 形态表 / 观感表在 system3dScene（单一来源）
+  assert(/export const BODY_FORMS = Object\.freeze\(\[/.test(srcScene), '缺 BODY_FORMS 形态表');
+  for (const id of ['planet', 'dwarf', 'asteroid', 'comet', 'nebula', 'cluster']) {
+    assert(new RegExp("\\{ id: '" + id + "', label: '").test(srcScene), `BODY_FORMS 缺 ${id}`);
+  }
+  assert(/export const BODY_FORM_LOOKS = Object\.freeze\(\{/.test(srcScene), '缺 BODY_FORM_LOOKS 观感表');
+  assert(/export function bodyFormForNode\(node\)/.test(srcScene) && /export function normalizeBodyForm/.test(srcScene),
+    '缺 bodyFormForNode / normalizeBodyForm');
+  // 3D：按形态分派的几何/材质
+  assert(/function makeAsteroidGeometry\(size, seed\)/.test(src3d) && /IcosahedronGeometry\(size, 2\)/.test(src3d),
+    '缺不规则小行星几何 makeAsteroidGeometry');
+  assert(/function makeCometTail\(size, tint\)/.test(src3d) && /ConeGeometry\(rad, len, 20, 1, true\)/.test(src3d),
+    '缺彗尾几何 makeCometTail');
+  assert(/holder\.add\(makeCometTail\(body\.size, '#9fdcff'\)\)/.test(src3d), '彗尾没挂到 holder（背离恒星方向）');
+  assert(/const isNebula = body\.kind === 'nebula'/.test(src3d) && /makeNebulaTexture\(hashString\(seedKey\)\)/.test(src3d),
+    '星云形态没走云气 sprite');
+  assert(/const isCluster = body\.kind === 'cluster'/.test(src3d) && /new THREE\.Points\(track\(cGeo\), track\(cMat\)\)/.test(src3d),
+    '星团形态没走 Points 点群');
+  assert(/cometTailCount \+= 1/.test(src3d) && /stats\.cometTails = cometTailCount/.test(src3d) && /stats\.forms = \{\}/.test(src3d),
+    '缺彗尾 / 形态计数（验收读数）');
+  // 星云 / 星团改色走 applyPalette 的 sky 分支（没有球面贴图）
+  assert(/hit\.sky && hit\.sky\.kind === 'nebula'/.test(src3d) && /hit\.sky\.mats\.main\.color\.set\(eff\.base\)/.test(src3d),
+    '星云改色没走 sky 分支');
+  // 编辑卡形态下拉 + 事件
+  assert(/data-testid="sys3d-form"/.test(src3d) && /v-for="f in bodyForms"/.test(src3d), '编辑卡缺形态下拉 sys3d-form');
+  assert(/function onFormChange\(e\)/.test(src3d) && /emit\('set-form', \{ id: p\.id, form \}\)/.test(src3d), '形态下拉没发 set-form');
+  assert(/const ORBIT_DRAG_KINDS = new Set\(\['planet', 'dwarf', 'asteroid', 'comet', 'nebula', 'cluster'\]\)/.test(src3d),
+    '拖轨道没放开到非恒星天体形态');
+  // 小行星/彗星/星云/星团没有行星地图
+  assert(/p\.kind !== 'asteroid' && p\.kind !== 'comet' && p\.kind !== 'nebula' && p\.kind !== 'cluster'/.test(src3d),
+    '非行星形态仍能给“进入行星地图”');
+  assert(/<Button v-if="canDrillPicked"[^>]*data-testid="sys3d-drill"/.test(src3d),
+    '编辑卡的行星地图按钮没按 canDrillPicked 隐藏');
+  assert(/function bodyOutwardScreenDir\(id\)/.test(src3d), '缺径向外侧屏幕方向探针（彗尾机检用）');
+  // 主视图壳：创建类型 + set-form 写口 + specSig 含 kind
+  for (const lbl of ['矮行星', '小行星', '彗星', '星云', '星团']) {
+    assert(new RegExp("label: '" + lbl + "'").test(src2d), `＋天体创建类型缺 ${lbl}`);
+  }
+  assert(/const bodyForm = \['dwarf', 'asteroid', 'comet', 'nebula', 'cluster'\]\.includes\(type\.key\)/.test(src2d),
+    'createBodyAt 没落 bodyForm');
+  assert(/@set-form="on3dSetForm"/.test(src2d) && /function on3dSetForm\(payload\)/.test(src2d), '主视图壳没接 set-form');
+  assert(/store\.updateNode\(id, \{ bodyForm: form \}\)/.test(src2d), 'on3dSetForm 没写 node.bodyForm');
+  assert(/bodiesSig = [^\n]*map\(b => `\$\{b\.id\}:\$\{b\.kind\}:/.test(src2d),
+    'specSig 没把 kind 纳入（改形态不会重建）');
+  // 节点面板 + 重生成账本
+  assert(/data-testid="node-body-form"/.test(srcDetail) && /function updateBodyForm\(value\)/.test(srcDetail),
+    'NodeDetailPanel 缺天体形态下拉 / 写口');
+  assert(/GENERATED_EDIT_FIELDS = \[[^\]]*'bodyForm'/.test(srcGeo), '重生成账本缺 bodyForm');
+  return 'ok';
+});
+
 const failed = results.filter(r => !r.ok);
 for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.name}${r.detail ? '  —— ' + r.detail : ''}`);
 console.log(`\n=== 单系 3D 观感 ${results.length - failed.length}/${results.length} 通过 ===`);

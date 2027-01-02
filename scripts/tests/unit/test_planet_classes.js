@@ -378,7 +378,10 @@ async function main() {
     assert(vue.includes('getPlanetTexture(classId, hit.body.palette)'),
       '改类型时没把逐颗色板传下去（3D 与 2D 会不一致）');
     const scene = codeOnly(read('src/renderer/src/utils/system3dScene.js'));
-    assert(scene.includes('ring: hasRing(classId)'), '环判定仍是硬编码内置 id（自定义气巨会没环）');
+    // 2027-01-02 非恒星天体：环 = 形态表允许（只有行星）+ hasRing(类别) —— 不再写死内置 id；
+    // 自定义 bands 类别仍走 hasRing 判定（自定义气巨有环），小行星/彗星/星云/星团不给环
+    assert(scene.includes('ring: !!look.ring && hasRing(cid)'),
+      '环判定应走 hasRing + BODY_FORM_LOOKS.ring（自定义气巨会没环 / 非行星形态不该有环）');
     assert(!/classId === 'gasGiant' \|\| classId === 'iceGiant'/.test(scene), '仍留着写死的两个气巨 id');
     return 'ok';
   });

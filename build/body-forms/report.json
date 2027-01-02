@@ -1,0 +1,51 @@
+{
+  "checks": [
+    {
+      "id": "K",
+      "ok": true,
+      "detail": "kinds=['asteroid', 'cluster', 'comet', 'dwarf', 'nebula', 'planet', 'star'] forms={'planet': 2, 'dwarf': 1, 'asteroid': 1, 'comet': 1, 'nebula': 1, 'cluster': 1, 'station': 0} cometTails=1"
+    },
+    {
+      "id": "S",
+      "ok": true,
+      "detail": "{\"planet\": 0.961, \"dwarf\": 0.596, \"asteroid\": 0.404, \"comet\": 0.327, \"nebula\": 2.499, \"cluster\": 1.442}"
+    },
+    {
+      "id": "T",
+      "ok": true,
+      "detail": "外=164.5 内=16.4 (外 > 内+10 且 >18) R=60.5 dir=(-0.80,0.60)"
+    },
+    {
+      "id": "N",
+      "ok": true,
+      "detail": "中心亮=104.7 暗角=10.0 饱和度=47.5"
+    },
+    {
+      "id": "C",
+      "ok": true,
+      "detail": "亮点像素=2384 分布宽=397px R=161.1px"
+    },
+    {
+      "id": "E",
+      "ok": true,
+      "detail": "{\"fails\": [], \"card\": true, \"sel\": true, \"value\": \"asteroid\", \"opts\": [\"行星\", \"矮行星\", \"小行星\", \"彗星\", \"星云\", \"星团\"], \"drill\": false, \"text\": \"小行星甲小行星形态行星矮行星小行星彗星星云星团类型大陆星球海洋星球热带星球草原星球干旱星球沙漠星球苔原星球极地星球高山星球盖亚星球都市星球机械星球熔岩星球荒芜星球冰封星球剧毒星球气态巨行星冰封巨行星颜色配色（还没有）存为配色存为类别（随项目） 删除 \"}"
+    },
+    {
+      "id": "V",
+      "ok": true,
+      "detail": "{\"asteroid\": {\"card\": true, \"drill\": false, \"text\": \"小行星甲小行星关闭\"}, \"dwarf\": {\"card\": true, \"drill\": true, \"text\": \"矮行星甲矮行星 · 荒芜星球 进入行星地图 关闭\"}, \"comet\": {\"card\": true, \"drill\": false, \"text\": \"彗星甲彗星关闭\"}}"
+    },
+    {
+      "id": "M",
+      "ok": true,
+      "detail": "{\"open\": true, \"opts\": [\"行星\", \"卫星\", \"空间站\", \"矮行星\", \"小行星\", \"彗星\", \"星云\", \"星团\"]}"
+    }
+  ],
+  "forms": {
+    "dwarf": 110.4,
+    "asteroid": 74.79,
+    "comet": 60.54,
+    "nebula": 205.89,
+    "cluster": 161.13
+  }
+}

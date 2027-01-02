@@ -59,11 +59,19 @@
       <div class="sys3d-card-head">
         <span class="sys3d-vc-dot" :style="{ background: pickedDot }"></span>
         <strong>{{ picked.name }}</strong>
-        <span class="sys3d-card-sub">{{ classLabel(picked.classId) }}</span>
+        <span class="sys3d-card-sub">{{ pickedKindLabel }}</span>
         <Button variant="ghost" size="icon-sm" class="sys3d-card-x" title="取消选择" @click="picked = null">
           <Icon name="x" :size="12" />
         </Button>
       </div>
+      <!-- 2027-01-02 非恒星天体类型：形态（行星 / 矮行星 / 小行星 / 彗星 / 星云 / 星团）——落 node.bodyForm，
+           改形态走重建（几何/材质/尺寸档都按 BODY_FORMS 表分派） -->
+      <label v-if="picked.kind !== 'station'" class="sys3d-card-row" title="天体形态：行星 / 矮行星 / 小行星 / 彗星 / 星云 / 星团">
+        <span>形态</span>
+        <select data-testid="sys3d-form" :value="picked.kind" @change="onFormChange">
+          <option v-for="f in bodyForms" :key="f.id" :value="f.id">{{ f.label }}</option>
+        </select>
+      </label>
       <label class="sys3d-card-row" title="行星类型：落数据（node.planetClass），下次打开 3D / 2D 图标都按它">
         <span>类型</span>
         <select data-testid="sys3d-class" :value="picked.classId" @change="onClassChange">
@@ -116,7 +124,8 @@
         <Button variant="ghost" size="xs" class="sys3d-preset-save" data-testid="sys3d-class-delete"
                 :disabled="!manageClassId" @click="onDeleteClass">删除</Button>
       </label>
-      <Button variant="ghost" size="xs" class="sys3d-card-go" data-testid="sys3d-drill" @click="onDrill">
+      <!-- 2027-01-02 非恒星天体：小行星 / 彗星 / 星云 / 星团没有行星地图（canDrillPicked=false → 不出这个按钮） -->
+      <Button v-if="canDrillPicked" variant="ghost" size="xs" class="sys3d-card-go" data-testid="sys3d-drill" @click="onDrill">
         进入行星地图 <Icon name="chevron-right" :size="12" />
       </Button>
       <div class="sys3d-card-btns">
@@ -181,7 +190,10 @@ import {
   PLANET_CLASSES, SeededRng, atmosphereForClass, customClassFromPalette, getCloudTexture, getPlanetTexture,
   hashString, hexAlpha, paletteForClass, planetClassLabel,
 } from '../utils/planetArt.js';
-import { SYS3D_QUALITY, SYS3D_GEOM, SYS3D_THEME, starLookFor, nextQualityLevel } from '../utils/system3dScene.js';
+import {
+  SYS3D_QUALITY, SYS3D_GEOM, SYS3D_THEME, starLookFor, nextQualityLevel,
+  BODY_FORMS, bodyFormLabel, isBodyFormId,
+} from '../utils/system3dScene.js';
 import { ORBIT_PERSPECTIVE, STAR_TYPES } from '../composables/systemOrbit';
 import { loadPresets, savePreset } from '../utils/planetPalettes.js';
 // 自定义类别是**项目数据**（写进 .sitian）—— 卡片的“存为类别 / 删除”直接走 store 的写口，
@@ -206,7 +218,7 @@ const props = defineProps({
   spaceMarkers: { type: Array, default: () => [] },
 });
 const emit = defineEmits([
-  'close', 'select-node', 'set-class', 'set-colors', 'set-star-type', 'contextmenu-body', 'contextmenu-space', 'orbit-drag',
+  'close', 'select-node', 'set-class', 'set-colors', 'set-star-type', 'set-form', 'contextmenu-body', 'contextmenu-space', 'orbit-drag',
   'request-moon', 'request-delete', 'pause-change',
 ]);
 
@@ -220,7 +232,14 @@ const paused = ref(false);
 
 const countsText = computed(() => {
   const c = props.spec?.counts || {};
-  return `${c.planets ?? 0} 行星 · ${c.moons ?? 0} 卫星${c.stations ? ` · ${c.stations} 空间站` : ''}`;
+  const parts = [`${c.planets ?? 0} 行星`, `${c.moons ?? 0} 卫星`];
+  if (c.dwarf) parts.push(`${c.dwarf} 矮行星`);
+  if (c.asteroid) parts.push(`${c.asteroid} 小行星`);
+  if (c.comet) parts.push(`${c.comet} 彗星`);
+  if (c.nebula) parts.push(`${c.nebula} 星云`);
+  if (c.cluster) parts.push(`${c.cluster} 星团`);
+  if (c.stations) parts.push(`${c.stations} 空间站`);
+  return parts.join(' · ');
 });
 const isEmpty = computed(() => !(props.spec?.bodies || []).length);
 const hintText = computed(() => (props.editing
@@ -257,6 +276,10 @@ let raycaster = null;
 let downAt = null;              // pointerdown 位置：用来区分“点选”与“拖拽旋转”
 
 const classLabel = (id) => planetClassLabel(id);
+/** 2027-01-02 非恒星天体类型：形态下拉选项（与 system3dScene.BODY_FORMS 同一张表） */
+const bodyForms = BODY_FORMS;
+/** 可拖轨道的绕恒星天体形态（恒星 / 空间站不拖） */
+const ORBIT_DRAG_KINDS = new Set(['planet', 'dwarf', 'asteroid', 'comet', 'nebula', 'cluster']);
 
 /**
  * 项目级自定义类别（2026-11-25 第六轮）：
@@ -273,10 +296,11 @@ function onPointerDown(e) {
   // 2026-12-29（G2 · 拖轨道）：按在行星上 → 先挂起“可能要拖轨道”；
   // 真拖超过 6px 才进入拖轨道（点选 / 旋转视角的老手感一字不动）。
   // 2026-12-31 双态壳：只有编辑态才允许拖轨道（观景态拖动 = 只转视角）。
+  // 2027-01-02：绕恒星的天体形态（含矮行星/小行星/彗星/星云/星团）都允许拖轨道。
   orbitDrag = null;
   if (e.button === 0 && props.editing) {
     const hit = pickAtEvent(e);
-    if (hit && !hit.sprite && hit.body.kind === 'planet') {
+    if (hit && !hit.sprite && ORBIT_DRAG_KINDS.has(hit.body.kind)) {
       orbitDrag = {
         id: hit.body.id, startX: e.clientX, startY: e.clientY,
         active: false, startOrbit: hit.body.orbit, orbit: hit.body.orbit,
@@ -346,10 +370,10 @@ function pickAtEvent(e) {
     || null;
 }
 
-/** 观景态双击行星/空间站 → 直接进入行星地图（编辑态双击不动作） */
+/** 观景态双击行星/空间站 → 直接进入行星地图（编辑态双击不动作；小行星/彗星/星云/星团没有行星地图） */
 function onDblClick(e) {
   if (props.editing || !picked.value || picked.value.sprite) return;
-  if (picked.value.kind !== 'planet') return;
+  if (!canDrillPicked.value) return;
   void e;
   onDrill();
 }
@@ -357,8 +381,10 @@ function onDblClick(e) {
 // ===== 观景轻卡 / 编辑卡（C 古观星台 2026-12-31）=====
 const canDrillPicked = computed(() => {
   const p = picked.value;
-  // 恒星只出信息卡（没有行星地图可进）；行星 / 空间站才给“进入行星地图”
-  return !!p && !p.sprite && p.kind !== 'fleet' && p.kind !== 'marker' && p.kind !== 'star';
+  // 恒星只出信息卡（没有行星地图可进）；行星 / 矮行星 / 空间站才给“进入行星地图”。
+  // 2027-01-02 非恒星天体：小行星 / 彗星 / 星云 / 星团没有行星地图（不给进入）
+  return !!p && !p.sprite && p.kind !== 'fleet' && p.kind !== 'marker' && p.kind !== 'star'
+    && p.kind !== 'asteroid' && p.kind !== 'comet' && p.kind !== 'nebula' && p.kind !== 'cluster';
 });
 /** 恒星类型人话（STAR_TYPES 与节点属性面板的光谱类型下拉同一张表） */
 const starTypeOptions = STAR_TYPES;
@@ -388,10 +414,23 @@ const pickedKindLabel = computed(() => {
     return (p.starType === 'BH' || p.starType === 'NS') ? lab : `恒星 · ${lab}`;
   }
   if (p.kind === 'station') return '空间站';
+  // 2027-01-02 非恒星天体形态：矮行星带类别副标；小行星 / 彗星 / 星云 / 星团只报名
+  if (p.kind === 'dwarf') return `矮行星 · ${planetClassLabel(p.classId)}`;
+  if (p.kind === 'asteroid' || p.kind === 'comet' || p.kind === 'nebula' || p.kind === 'cluster') {
+    return bodyFormLabel(p.kind);
+  }
   if (p.kind === 'fleet') return p.fleetKind ? `部队 · ${p.fleetKind}` : '部队';
   if (p.kind === 'marker') return p.markerType || '太空标记';
   return planetClassLabel(p.classId);
 });
+/** 2027-01-02 非恒星天体：编辑卡里改形态 → 写 node.bodyForm（父组件走 store.updateNode + 重建） */
+function onFormChange(e) {
+  const p = picked.value;
+  const form = String((e && e.target && e.target.value) || '');
+  if (!p || !p.id || !isBodyFormId(form) || form === p.kind) return;
+  picked.value = { ...p, kind: form, form };
+  emit('set-form', { id: p.id, form });
+}
 const pickedDot = computed(() => {
   const p = picked.value;
   if (!p) return '#888888';
@@ -546,16 +585,34 @@ const pickedColors = computed(() => {
   };
 });
 
-/** 把一份色板**当场画到这颗球上**（贴图重建 + 大气色/浓淡）。改色和改类型都走它。 */
+/** 把一份色板**当场画到这颗天体上**（贴图重建 + 大气色/浓淡）。改色和改类型都走它。 */
 function applyPalette(hit, palette) {
   if (!hit || !THREE) return;
+  // 2027-01-02 非恒星天体：星云 / 星团没有球面贴图 —— 色板直接改云气 / 光晕材质颜色
+  if (hit.sky && hit.sky.kind === 'nebula') {
+    const eff = paletteForClass(hit.body.classId, palette);
+    const accent = eff.atmosphere || eff.base;
+    const core = (Array.isArray(eff.land) && eff.land[0]) || eff.cap || accent;
+    hit.sky.mats.main.color.set(eff.base);
+    hit.sky.mats.accent.color.set(accent);
+    hit.sky.mats.core.color.set(core);
+    return;
+  }
+  if (hit.sky && hit.sky.kind === 'cluster') {
+    const eff = paletteForClass(hit.body.classId, palette);
+    hit.sky.mats.halo.color.set(eff.base);
+    return;
+  }
   const tex = new THREE.CanvasTexture(getPlanetTexture(hit.body.classId, palette));
   tex.encoding = THREE.sRGBEncoding;
   track(tex);
   setPlanetSurface(hit, tex, null);
   hit.mat.needsUpdate = true;
   const atmo = atmosphereForClass(hit.body.classId, palette);
-  if (hit.mat.uniforms && hit.mat.uniforms.uAtmoColor) hit.mat.uniforms.uAtmoColor.value.set(atmo.color);
+  // 没有大气壳层的天体（小行星 / 彗核 / 空间站）不改边缘散射色 —— 否则无气天体又会出现蓝边
+  if (hit.body.atmo && hit.mat.uniforms && hit.mat.uniforms.uAtmoColor) {
+    hit.mat.uniforms.uAtmoColor.value.set(atmo.color);
+  }
   if (hit.atmoMat) {
     hit.atmoMat.uniforms.uColor.value.set(atmo.color);
     hit.atmoMat.userData.baseStrength = atmo.strength * ATMO_GAIN;
@@ -669,28 +726,35 @@ function onClassChange(e) {
   if (!id || !classId) return;
   const hit = pickables.find((p) => p.body.id === id);
   if (hit && THREE) {
-    // 🔴 必须把这一颗的逐颗色板一起传下去：不传的话“改类型”会把这颗行星自己调过的颜色
-    //    在 3D 里丢掉（2D 圆盘仍按 planetColors 画 → 两个视图不一致）。A 方案的同一个取色口。
-    const tex = new THREE.CanvasTexture(getPlanetTexture(classId, hit.body.palette));
-    tex.encoding = THREE.sRGBEncoding;
-    track(tex);
-    // 类别换了 → 云层可能也换了（气巨没有云壳）：一并重建云贴图，着色器的云影/海面高光同步换
-    const cc = getCloudTexture(classId);
-    let cTex = null;
-    if (cc) {
-      cTex = new THREE.CanvasTexture(cc);
-      cTex.encoding = THREE.sRGBEncoding;
-      track(cTex);
-    }
-    setPlanetSurface(hit, tex, classId, cTex);
-    hit.mat.needsUpdate = true;
-    // 大气色/浓淡也跟着类别走：荒芜 → 盖亚，边缘光不能还是原来那圈土黄
-    const atmo = atmosphereForClass(classId, hit.body.palette);
-    if (hit.mat.uniforms && hit.mat.uniforms.uAtmoColor) hit.mat.uniforms.uAtmoColor.value.set(atmo.color);
-    if (hit.atmoMat) {
-      hit.atmoMat.uniforms.uColor.value.set(atmo.color);
-      hit.atmoMat.userData.baseStrength = atmo.strength * ATMO_GAIN;
-      hit.atmoMat.uniforms.uStrength.value = atmo.strength * ATMO_GAIN * atmoScale;
+    if (hit.sky) {
+      // 2027-01-02 非恒星天体：星云 / 星团没有球面贴图 —— 换类别只换调色板
+      hit.body.classId = classId;
+      applyPalette(hit, hit.body.palette);
+    } else {
+      // 🔴 必须把这一颗的逐颗色板一起传下去：不传的话“改类型”会把这颗行星自己调过的颜色
+      //    在 3D 里丢掉（2D 圆盘仍按 planetColors 画 → 两个视图不一致）。A 方案的同一个取色口。
+      const tex = new THREE.CanvasTexture(getPlanetTexture(classId, hit.body.palette));
+      tex.encoding = THREE.sRGBEncoding;
+      track(tex);
+      // 类别换了 → 云层可能也换了（气巨没有云壳）：一并重建云贴图，着色器的云影/海面高光同步换
+      const cc = getCloudTexture(classId);
+      let cTex = null;
+      if (cc) {
+        cTex = new THREE.CanvasTexture(cc);
+        cTex.encoding = THREE.sRGBEncoding;
+        track(cTex);
+      }
+      setPlanetSurface(hit, tex, classId, cTex);
+      hit.mat.needsUpdate = true;
+      // 大气色/浓淡也跟着类别走：荒芜 → 盖亚，边缘光不能还是原来那圈土黄
+      const atmo = atmosphereForClass(classId, hit.body.palette);
+      // 无大气天体（小行星 / 彗核 / 空间站）不跟着类别上边缘色
+      if (hit.body.atmo && hit.mat.uniforms && hit.mat.uniforms.uAtmoColor) hit.mat.uniforms.uAtmoColor.value.set(atmo.color);
+      if (hit.atmoMat) {
+        hit.atmoMat.uniforms.uColor.value.set(atmo.color);
+        hit.atmoMat.userData.baseStrength = atmo.strength * ATMO_GAIN;
+        hit.atmoMat.uniforms.uStrength.value = atmo.strength * ATMO_GAIN * atmoScale;
+      }
     }
     picked.value = { ...picked.value, classId };
   }
@@ -746,6 +810,8 @@ let atmoScale = 1;
 let ringCount = 0;
 /** 环的暗带（判据 A5：有环就必须有投影暗带） */
 let ringShadowCount = 0;
+/** 2027-01-02 非恒星天体：建了几条彗尾（验收读数：彗星形态必须 >= 1） */
+let cometTailCount = 0;
 /** 大气壳层半径 = 行星半径 × 这个倍数（1.22 → 光晕向外延伸约 22% 半径；量过 1.18 只剩 ~1.10R） */
 const ATMO_SHELL = 1.22;
 /**
@@ -806,6 +872,9 @@ const stats = {
   moons: 0,
   clouds: 0,
   coronaScale: 1,
+  // 2027-01-02 非恒星天体：彗尾数 + 各形态计数（真机演练读数）
+  cometTails: 0,
+  forms: null,
 };
 
 function track(d) {
@@ -1011,7 +1080,8 @@ function planetOceaniness(classId) {
 }
 
 function makePlanetMaterial(tex, body, cloudTex) {
-  const atmo = (body && body.atmo) || { color: '#8fb6ff', strength: 0.5 };
+  // 没有大气壳层（空间站 / 小行星 / 彗核）→ 边缘散射置黑（不给金属壳或无气岩块套蓝边）
+  const atmo = (body && body.atmo) || { color: '#000000', strength: 0 };
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       uMap: { value: tex },
@@ -1283,6 +1353,69 @@ function makeNebulaTexture(seed) {
 }
 
 /**
+ * 2027-01-02 非恒星天体类型：不规则岩质几何（小行星 / 彗核不是球）。
+ * 二十面体球细分后按顶点方向做确定性径向扰动（同一颗每次长得一样）→ 重算法线得碎面岩块。
+ */
+function makeAsteroidGeometry(size, seed) {
+  const geo = new THREE.IcosahedronGeometry(size, 2);
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  const s = (seed % 997) * 0.013;
+  for (let i = 0; i < pos.count; i++) {
+    v.set(pos.getX(i), pos.getY(i), pos.getZ(i)).normalize();
+    const n = Math.sin(v.x * 5.3 + s) * Math.cos(v.y * 4.7 + s * 1.7)
+      + 0.6 * Math.sin(v.z * 6.1 + s * 2.3) * Math.cos(v.x * 3.9 - s)
+      + 0.4 * Math.sin((v.x + v.y + v.z) * 8.3 + s * 3.1);
+    const k = 1 + 0.2 * n;
+    pos.setXYZ(i, v.x * size * k, v.y * size * k, v.z * size * k);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * 2027-01-02 非恒星天体类型：彗尾 —— 沿 holder 局部 +X（背离恒星的方向；holder 在 pivot 的 +X 上，
+ * 公转时自动跟着转）从彗核向外张开的加色锥体，越远越淡。顶点/片元只用几何局部 x 做衰减。
+ */
+function makeCometTail(size, tint) {
+  const len = size * 15;
+  const rad = size * 2.2;
+  const geo = new THREE.ConeGeometry(rad, len, 20, 1, true);
+  // 默认锥：尖端 +Y / 底面 -Y → 转成尖端在原点、向 +X 张开
+  geo.rotateZ(Math.PI / 2);
+  geo.translate(len / 2, 0, 0);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uLen: { value: len },
+      uColor: { value: new THREE.Color(tint) },
+    },
+    vertexShader: `
+      varying float vX;
+      void main() {
+        vX = position.x;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform float uLen;
+      uniform vec3 uColor;
+      varying float vX;
+      void main() {
+        float t = clamp(vX / uLen, 0.0, 1.0);
+        float fade = pow(1.0 - t, 1.7) * smoothstep(0.0, 0.05, t);
+        gl_FragColor = vec4(uColor * 1.4, fade * 0.62);
+      }`,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(track(geo), track(mat));
+  mesh.renderOrder = 2;
+  return mesh;
+}
+
+/**
  * 行星环贴图（2026-11-25 第三轮）：**同心带状**的径向纹理（256×256）。
  *
  * 🔴 旧版是一张 2×64 的竖向渐变条带。`RingGeometry` 的 UV 是**平面映射**
@@ -1403,6 +1536,17 @@ function makeIconTexture(kind, tint) {
   const tex = new THREE.CanvasTexture(c);
   tex.encoding = THREE.sRGBEncoding;
   return tex;
+}
+
+/**
+ * 2027-01-02 非恒星天体类型：牌匾副标（近景 / 选中才显示）。
+ * 行星 = 类别名；矮行星 = “矮行星 · 类别”；小行星 / 彗星 / 星云 / 星团 = 形态名。
+ */
+function bodySubLabel(body) {
+  const k = body && body.kind;
+  if (k === 'dwarf') return `矮行星 · ${planetClassLabel(body.classId)}`;
+  if (k === 'asteroid' || k === 'comet' || k === 'nebula' || k === 'cluster') return bodyFormLabel(k);
+  return planetClassLabel(body && body.classId);
 }
 
 /** 太空标记类型 → 人话（与 store/geodataModules/spaceEditing.js 的 SPACE_MARKER_TYPES 同口径） */
@@ -1673,37 +1817,157 @@ function buildScene() {
     pivot.rotation.y = body.phase;
     scene.add(pivot);
 
-    const tex = new THREE.CanvasTexture(getPlanetTexture(body.classId, body.palette));
-    tex.encoding = THREE.sRGBEncoding;
-    track(tex);
-    // 云图先建（第 2 步）：同一张贴图既做半透云壳，也给地表着色器当云影采样源
-    const cloudCanvas = body.kind === 'planet' ? getCloudTexture(body.classId) : null;
-    let cTex = null;
-    if (cloudCanvas) {
-      cTex = new THREE.CanvasTexture(cloudCanvas);
-      cTex.encoding = THREE.sRGBEncoding;
-      track(cTex);
-    }
-    const mat = makePlanetMaterial(tex, body, cTex);
-    const geo = body.kind === 'station'
-      ? new THREE.OctahedronGeometry(body.size, 0)
-      // 🔴 2026-11-25：24×16 → 40×28（用户：“锯齿感非常强”）
-      //    单星系是近景视图，行星在屏幕上可以占到 100~200px，
-      //    24 段的球在这个尺寸下**轮廓能看出多边形棱**（不是抗锯齿能救的 —— 那是几何问题）。
-      //    代价：顶点数 24×16≈400 → 40×28≈1100，8 颗行星共 +5600 顶点，可忽略。
-      : new THREE.SphereGeometry(body.size, 40, 28);
-    const mesh = new THREE.Mesh(track(geo), track(mat));
-    mesh.rotation.z = body.tilt;
-    // holder = 行星在轨道上的位置（pivot 只负责公转角度）。卫星/环挂 holder 而不是 mesh：
+    // holder = 天体在轨道上的位置（pivot 只负责公转角度）。卫星/环挂 holder 而不是 mesh：
     // mesh 每帧自转，挂上去卫星轨道会跟着行星一起转（第一版真实踩过）。
     const holder = new THREE.Object3D();
     holder.position.set(body.orbit, 0, 0);
     pivot.add(holder);
-    holder.add(mesh);
+
+    // ── 2027-01-02 非恒星天体类型：按 body.kind 分派几何/材质 ──────────────────────
+    //   planet / dwarf：球（矮行星小一档、大气薄一档，走同一套行星着色器）
+    //   asteroid / comet：不规则岩块（彗星另有彗发 + 背离恒星的尾迹）
+    //   nebula：多层半透明星云 sprite（无实心球）
+    //   cluster：一团星点（Points）+ 淡光晕（可点选/聚焦的锚点）
+    //   station：八面体（旧口径）
+    const isNebula = body.kind === 'nebula';
+    const isCluster = body.kind === 'cluster';
+    const isComet = body.kind === 'comet';
+    const isAsteroid = body.kind === 'asteroid';
+    const isStation = body.kind === 'station';
+    const isRock = isAsteroid || isComet;
+    let mesh = null;
+    let mat = null;
+    let cloudMesh = null;
+    let skyExtras = null;    // 星云 / 星团：改色要用的材质引用 + 可慢转的子对象
+
+    if (isNebula) {
+      // 星云：三张软边云气 sprite 叠成一团（主团 + 两片偏色云）。贴图是白色 alpha 云气 →
+      // 色相全由 SpriteMaterial.color 决定（走 paletteForClass 取色口，改色/换类别时改 color 即可）。
+      const pal = paletteForClass(body.classId, body.palette);
+      const group = new THREE.Object3D();
+      const mkCloud = (seedKey, tint, scaleMul, pos, opacity) => {
+        const m = new THREE.SpriteMaterial({
+          map: track(makeNebulaTexture(hashString(seedKey))),
+          color: new THREE.Color(tint),
+          transparent: true,
+          opacity,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const sp = new THREE.Sprite(track(m));
+        sp.scale.setScalar(body.size * scaleMul);
+        sp.position.set(pos[0], pos[1], pos[2]);
+        group.add(sp);
+        return { sp, m };
+      };
+      const accent = pal.atmosphere || pal.base;
+      const core = (Array.isArray(pal.land) && pal.land[0]) || pal.cap || accent;
+      const main = mkCloud(`nebula:${body.id}:a`, pal.base, 2.2, [0, 0, 0], 0.62);
+      const acc = mkCloud(`nebula:${body.id}:b`, accent, 1.5,
+        [body.size * 0.5, body.size * 0.16, body.size * 0.12], 0.5);
+      const cor = mkCloud(`nebula:${body.id}:c`, core, 0.9,
+        [-body.size * 0.42, -body.size * 0.1, -body.size * 0.2], 0.45);
+      holder.add(group);
+      mesh = main.sp;
+      mat = main.m;
+      skyExtras = { kind: 'nebula', mats: { main: main.m, accent: acc.m, core: cor.m } };
+    } else if (isCluster) {
+      // 星团：一团细碎星点（Points，确定性分布 + 冷白/暖白混色）+ 淡光晕（当拾取/聚焦锚点）
+      const pal = paletteForClass(body.classId, body.palette);
+      const rng = new SeededRng(hashString(`cluster:${body.id}`));
+      const N = 110;
+      const pos = new Float32Array(N * 3);
+      const col = new Float32Array(N * 3);
+      const cTmp = new THREE.Color();
+      const R = body.size * 0.95;
+      for (let i = 0; i < N; i++) {
+        const rr = R * Math.pow(rng.next(), 0.55);
+        const th = rng.next() * Math.PI * 2;
+        const ph = Math.acos(2 * rng.next() - 1);
+        pos[i * 3] = rr * Math.sin(ph) * Math.cos(th);
+        pos[i * 3 + 1] = rr * Math.sin(ph) * Math.sin(th) * 0.72;
+        pos[i * 3 + 2] = rr * Math.cos(ph);
+        if (rng.next() < 0.45) cTmp.setHSL(0.58 + rng.next() * 0.04, 0.35, 0.7 + rng.next() * 0.25);
+        else cTmp.setHSL(0.09 + rng.next() * 0.04, 0.35, 0.68 + rng.next() * 0.28);
+        col[i * 3] = cTmp.r; col[i * 3 + 1] = cTmp.g; col[i * 3 + 2] = cTmp.b;
+      }
+      const cGeo = new THREE.BufferGeometry();
+      cGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      cGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const cMat = new THREE.PointsMaterial({
+        size: 0.075, sizeAttenuation: true, vertexColors: true, transparent: true,
+        opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending,
+      });
+      const points = new THREE.Points(track(cGeo), track(cMat));
+      const group = new THREE.Object3D();
+      group.add(points);
+      const haloMat = new THREE.SpriteMaterial({
+        map: track(makeGlowTexture('#ffffff')),
+        color: new THREE.Color(pal.base),
+        transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false,
+      });
+      const halo = new THREE.Sprite(track(haloMat));
+      halo.scale.setScalar(body.size * 2.4);
+      group.add(halo);
+      holder.add(group);
+      mesh = halo;
+      mat = haloMat;
+      skyExtras = { kind: 'cluster', mats: { halo: haloMat }, spin: group };
+    } else {
+      // 球 / 岩质 / 空间站：贴图 + 行星着色器（岩质用小行星几何）
+      const tex = new THREE.CanvasTexture(getPlanetTexture(body.classId, body.palette));
+      tex.encoding = THREE.sRGBEncoding;
+      track(tex);
+      // 云图先建（第 2 步）：同一张贴图既做半透云壳，也给地表着色器当云影采样源
+      const cloudCanvas = body.kind === 'planet' ? getCloudTexture(body.classId) : null;
+      let cTex = null;
+      if (cloudCanvas) {
+        cTex = new THREE.CanvasTexture(cloudCanvas);
+        cTex.encoding = THREE.sRGBEncoding;
+        track(cTex);
+      }
+      mat = makePlanetMaterial(tex, body, cTex);
+      const geo = isStation
+        ? new THREE.OctahedronGeometry(body.size, 0)
+        : isRock
+          ? makeAsteroidGeometry(body.size, hashString(body.id))
+          // 🔴 2026-11-25：24×16 → 40×28（用户：“锯齿感非常强”）
+          //    单星系是近景视图，行星在屏幕上可以占到 100~200px，
+          //    24 段的球在这个尺寸下**轮廓能看出多边形棱**（不是抗锯齿能救的 —— 那是几何问题）。
+          //    代价：顶点数 24×16≈400 → 40×28≈1100，8 颗行星共 +5600 顶点，可忽略。
+          : new THREE.SphereGeometry(body.size, 40, 28);
+      mesh = new THREE.Mesh(track(geo), track(mat));
+      mesh.rotation.z = body.tilt;
+      holder.add(mesh);
+      if (isComet) {
+        // 彗发（淡青白光晕）+ 尾迹（背离恒星；holder 的 +X 就是径向外侧）
+        const comaMat = new THREE.SpriteMaterial({
+          map: track(makeGlowTexture('#bfe8ff')),
+          transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false,
+        });
+        const coma = new THREE.Sprite(track(comaMat));
+        coma.scale.setScalar(body.size * 6.5);
+        holder.add(coma);
+        holder.add(makeCometTail(body.size, '#9fdcff'));
+        cometTailCount += 1;
+      }
+      // 云层（2026-11-25 第二轮）：比球面大 2% 的**半透明白云壳**，自转比地表快一档。
+      // 以前云是画在地表贴图里的 —— 球一转，云跟地形一起转，看着像"石头上的白斑"。
+      // 只有 terra 且 `def.clouds > 0` 的类别有（气巨的云本来就是条带，不再叠）。
+      if (cTex) {
+        const cGeo = new THREE.SphereGeometry(body.size * 1.02, 40, 28);
+        // 不写深度、稍后画：远半球的云被行星本体挡掉，只留正面那层
+        const cMat = new THREE.MeshLambertMaterial({ map: cTex, transparent: true, depthWrite: false });
+        cloudMesh = new THREE.Mesh(track(cGeo), track(cMat));
+        cloudMesh.rotation.z = body.tilt;
+        holder.add(cloudMesh);
+        cloudMeshes.push(cloudMesh);
+      }
+    }
 
     // 大气边缘光（2026-11-25，用户：“很多行星根本没有大气”）。
     // 挂在 holder 上（不吃 mesh 的自转/倾角）：大气层不该跟着地表一起转。
-    // `body.atmo` 由 buildSystem3dScene 给 —— 每颗行星都有，空间站没有。
+    // `body.atmo` 由 buildSystem3dScene 给 —— 行星都有、矮行星薄一档；空间站/小行星/彗星/星云/星团没有。
     let atmoMat = null;
     if (body.atmo) {
       const shellR = body.size * ATMO_SHELL;
@@ -1716,21 +1980,8 @@ function buildScene() {
       holder.add(atmo);
       atmoMats.push(atmoMat);
     }
-    // 云层（2026-11-25 第二轮）：比球面大 2% 的**半透明白云壳**，自转比地表快一档。
-    // 以前云是画在地表贴图里的 —— 球一转，云跟地形一起转，看着像"石头上的白斑"。
-    // 只有 terra 且 `def.clouds > 0` 的类别有（气巨的云本来就是条带，不再叠）。
-    let cloudMesh = null;
-    if (cTex) {
-      const cGeo = new THREE.SphereGeometry(body.size * 1.02, 40, 28);
-      // 不写深度、稍后画：远半球的云被行星本体挡掉，只留正面那层
-      const cMat = new THREE.MeshLambertMaterial({ map: cTex, transparent: true, depthWrite: false });
-      cloudMesh = new THREE.Mesh(track(cGeo), track(cMat));
-      cloudMesh.rotation.z = body.tilt;
-      holder.add(cloudMesh);
-      cloudMeshes.push(cloudMesh);
-    }
     // E1：这颗球可被点中（射线检测只认这一份清单）
-    pickables.push({ mesh, mat, body, atmoMat });
+    pickables.push({ mesh, mat, body, atmoMat, sky: skyExtras });
 
     if (body.ring) {
       const ringGeo = new THREE.RingGeometry(body.size * 1.35, body.size * 2.1, 96);
@@ -1808,16 +2059,21 @@ function buildScene() {
       addLabel(moon.name, mMesh, 'moon', 4, { id: moon.id, size: moon.size, classId: moon.classId, palette: moon.palette });
     }
 
-    orbits.push({ pivot, mesh, speed: body.speed, moonPivots, clouds: cloudMesh });
+    orbits.push({
+      pivot, mesh, speed: body.speed, moonPivots, clouds: cloudMesh,
+      // 星云 / 星团不转“球”（sprite 无自转观感），改为慢转子对象；岩质/行星/空间站照旧
+      spin: (isNebula || isCluster) ? 0 : 0.25,
+      spinObj: skyExtras && skyExtras.spin ? skyExtras.spin : null,
+    });
     // 2026-12-29（G2 拖轨道）：记住这颗天体的位置节点与轨道线 —— 拖拽预览要改它们
     bodyHandles.set(body.id, { holder, orbitLine });
 
     // 名称铭牌（DOM 投影 + 分层避让；照参考图：深色铭牌 + 徽记 + 浅色无衬线字，选中才带类别副标）
-    addLabel(body.name, mesh, body.kind === 'station' ? 'station' : 'planet',
-      body.kind === 'station' ? 2 : 1, body, {
+    addLabel(body.name, mesh, isStation ? 'station' : 'planet',
+      isStation ? 2 : 1, body, {
         shape: 'crest',
-        sub: body.kind === 'station' ? '' : planetClassLabel(body.classId),
-        fac: body.kind === 'station' ? '' : ((props.spec && props.spec.faction && props.spec.faction.name) || ''),
+        sub: isStation ? '' : bodySubLabel(body),
+        fac: isStation ? '' : ((props.spec && props.spec.faction && props.spec.faction.name) || ''),
       });
   }
 
@@ -1991,6 +2247,12 @@ function buildScene() {
   stats.clouds = cloudMeshes.length;
   stats.rings = ringCount;
   stats.ringShadows = ringShadowCount;
+  // 2027-01-02 非恒星天体：彗尾数 + 各形态计数（真机演练读数）
+  stats.cometTails = cometTailCount;
+  stats.forms = {};
+  for (const k of ['planet', 'dwarf', 'asteroid', 'comet', 'nebula', 'cluster', 'station']) {
+    stats.forms[k] = spec.bodies.filter((b) => b.kind === k).length;
+  }
   // E5：初始就在最高档（不预设降档 —— 用户机器够快就不该看到任何变化）
   stats.quality = { level: qualityLevel, pixelRatio: renderer ? renderer.getPixelRatio() : null, avgFrameMs: 0 };
 }
@@ -2197,7 +2459,8 @@ function animate() {
   if (!paused.value) {
     for (const o of orbits) {
       o.pivot.rotation.y += o.speed * dt;
-      o.mesh.rotation.y += 0.25 * dt;
+      if (o.mesh && o.spin) o.mesh.rotation.y += o.spin * dt;
+      if (o.spinObj) o.spinObj.rotation.y += 0.14 * dt;   // 星团点群慢转
       if (o.clouds) o.clouds.rotation.y += 0.33 * dt;   // 云比地表转得快一点
       for (const mp of o.moonPivots) {
         mp.pivot.rotation.y += mp.speed * dt;
@@ -2299,6 +2562,7 @@ function disposeAll() {
   cloudMeshes.length = 0;
   ringCount = 0;
   ringShadowCount = 0;
+  cometTailCount = 0;
   atmoScale = 1;
   beltMesh = null;
   starMesh = null;
@@ -2510,6 +2774,27 @@ function bodyScreenRect(id) {
   return projectRect(center, hit.body.size);
 }
 
+/**
+ * 2027-01-02 非恒星天体：天体「径向外侧」在屏幕上的单位方向（page 像素坐标，y 向下）。
+ * 彗尾这类「背离恒星」的观感判据要它：直接投影世界径向方向（不是拿恒星屏幕位置反推 ——
+ * 聚焦天体时恒星可能在相机背后，project() 会反号）。只读，不改任何状态。
+ * @param {string} id body.id
+ * @returns {{ux:number, uy:number}|null}
+ */
+function bodyOutwardScreenDir(id) {
+  const hit = pickables.find((p) => p.body && p.body.id === id);
+  if (!hit || !camera) return null;
+  const c = new THREE.Vector3();
+  hit.mesh.getWorldPosition(c);
+  const rr = Math.hypot(c.x, c.z) || 1;
+  const p0 = c.clone().project(camera);
+  const p1 = c.clone().add(new THREE.Vector3(c.x / rr, 0, c.z / rr)).project(camera);
+  const dx = p1.x - p0.x;
+  const dy = -(p1.y - p0.y);
+  const len = Math.hypot(dx, dy) || 1;
+  return { ux: dx / len, uy: dy / len };
+}
+
 /** 恒星在屏幕上的位置/半径（同上；日冕/临边昏暗的判据要它） */
 function starScreenRect() {
   return projectRect(new THREE.Vector3(0, 0, 0), props.spec.star.radius);
@@ -2517,7 +2802,10 @@ function starScreenRect() {
 
 /** 验收口：列出天体（id/name/kind）—— 截图脚本要挑一颗行星聚焦，不该去猜 spec 的结构 */
 function listBodies() {
-  return pickables.map((p) => ({ id: p.body.id, name: p.body.name, kind: p.body.kind, ring: !!p.body.ring }));
+  return pickables.map((p) => ({
+    id: p.body.id, name: p.body.name, kind: p.body.kind, form: p.body.form || '',
+    ring: !!p.body.ring, size: p.body.size,
+  }));
 }
 
 /**
@@ -2591,7 +2879,7 @@ function clearPicked() {
 
 defineExpose({
   getStats, paused, zoomTo, focusBody, tick, setAtmosphereScale, setCoronaScale,
-  bodyScreenRect, starScreenRect, listBodies, rebuild,
+  bodyScreenRect, bodyOutwardScreenDir, starScreenRect, listBodies, rebuild,
   setCam, setPaused, clearPicked, layoutLabels,
 });
 </script>

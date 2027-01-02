@@ -33,22 +33,22 @@
     {
       "id": "B",
       "ok": true,
-      "detail": "halo_on=37.77 halo_off=25.95 gain=11.82 (>= 6.0)"
+      "detail": "halo_on=37.14 halo_off=25.27 gain=11.87 (>= 6.0)"
     },
     {
       "id": "C",
       "ok": true,
-      "detail": "hot=63789 环内占比=0.996 (>= 0.90) 轮廓外最大差=0.0 (<= 3)"
+      "detail": "hot=63942 环内占比=0.996 (>= 0.90) 轮廓外最大差=0.0 (<= 3)"
     },
     {
       "id": "E",
       "ok": true,
-      "detail": "card_ok=True recolor_px=122256 (>=200) before=#3a7a6a"
+      "detail": "card_ok=True recolor_px=124902 (>=200) before=#3a7a6a"
     },
     {
       "id": "D",
       "ok": true,
-      "detail": "corona mean_diff=9.64 (>= 1.5) cv_diff=0.212 (>= 0.05)"
+      "detail": "corona mean_diff=9.76 (>= 1.5) cv_diff=0.204 (>= 0.05)"
     }
   ],
   "shots": [
@@ -64,25 +64,25 @@
   ],
   "pixels": {
     "r": 224.92,
-    "halo_on": 37.77,
-    "halo_off": 25.95,
-    "gain": 11.82,
-    "hot": 63789,
-    "hot_in_rim": 63557,
-    "rim_fraction": 0.9963630092962736,
+    "halo_on": 37.14,
+    "halo_off": 25.27,
+    "gain": 11.87,
+    "hot": 63942,
+    "hot_in_rim": 63710,
+    "rim_fraction": 0.9963717118638766,
     "max_diff_outside": 0.0
   },
   "corona": {
     "r": 58.32,
-    "mean_diff": 9.64,
-    "cv_diff": 0.212
+    "mean_diff": 9.76,
+    "cv_diff": 0.204
   },
   "stats": {
     "geometries": 22,
     "textures": 12,
     "memoryAtDispose": null,
     "disposed": 62,
-    "frames": 412,
+    "frames": 385,
     "labels": 5,
     "error": "",
     "atmospheres": 3,
@@ -92,6 +92,16 @@
     "moons": 1,
     "clouds": 2,
     "coronaScale": 1,
+    "cometTails": 0,
+    "forms": {
+      "planet": 3,
+      "dwarf": 0,
+      "asteroid": 0,
+      "comet": 0,
+      "nebula": 0,
+      "cluster": 0,
+      "station": 0
+    },
     "rings": 1,
     "ringShadows": 1,
     "quality": {

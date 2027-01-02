@@ -317,6 +317,13 @@
             <option v-for="t in starTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
           </select>
         </div>
+        <!-- 2027-01-02 非恒星天体类型：行星层节点的形态（行星 / 矮行星 / 小行星 / 彗星 / 星云 / 星团） -->
+        <div class="prop-field" v-if="isPlanetBodyNode">
+          <label>天体形态</label>
+          <select :value="bodyFormValue" data-testid="node-body-form" @change="updateBodyForm($event.target.value)">
+            <option v-for="f in bodyFormOptions" :key="f.id" :value="f.id">{{ f.label }}</option>
+          </select>
+        </div>
         <!-- P1-3 聚落：人口 / 文化归属 / Burg Editor -->
         <div class="prop-field" v-if="isSettlementNode" data-testid="settlement-pop-field">
           <label>人口</label>
@@ -616,6 +623,13 @@ const editableLayers = [
 import { PLACE_TYPE_LAYERS, placeTypeOptions } from '../utils/placeTypes';
 const isPlaceNode = computed(() => !!node.value && PLACE_TYPE_LAYERS.includes(node.value.layer));
 const isStarNode = computed(() => node.value?.layer === 'star');
+
+// 2027-01-02 非恒星天体类型：行星层节点的形态（行星 / 矮行星 / 小行星 / 彗星 / 星云 / 星团；空间站不是天体形态）
+import { BODY_FORMS, normalizeBodyForm } from '../utils/system3dScene.js';
+const bodyFormOptions = BODY_FORMS;
+const isPlanetBodyNode = computed(() => !!node.value && node.value.layer === 'planet'
+  && !(Array.isArray(node.value.tags) && node.value.tags.includes('空间站')));
+const bodyFormValue = computed(() => normalizeBodyForm(node.value?.bodyForm));
 
 // 恒星光谱类型（与 systemOrbit.js 的 STAR_TYPES 共用一份口径，B1；2027-01-02 补全白矮/红巨/褐矮/脉冲星）
 const starTypes = [
@@ -1180,6 +1194,13 @@ function updatePlaceType(value) {
 function updateStarType(value) {
   if (!node.value) return;
   store.updateNode(node.value.id, { starType: value || 'G' });
+  window.dispatchEvent(new CustomEvent('sitian:coordinate-updated'));
+}
+
+/** 2027-01-02 非恒星天体类型：写 node.bodyForm（与 3D 编辑卡的形态下拉同一写口） */
+function updateBodyForm(value) {
+  if (!node.value) return;
+  store.updateNode(node.value.id, { bodyForm: normalizeBodyForm(value) });
   window.dispatchEvent(new CustomEvent('sitian:coordinate-updated'));
 }
 

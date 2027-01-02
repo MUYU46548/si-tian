@@ -100,6 +100,79 @@ export function starLookFor(starType) {
   return STAR_LOOKS[starType] || { radius: 1, glow: 1, core: 1, halo: 1, corona: 1, coronaOpacity: 1, light: 1 };
 }
 
+/**
+ * 非恒星天体形态（2027-01-02 · 非恒星天体类型轮）
+ *
+ * 对应调研（Celestia .ssc 的 Class planet / moon / dwarfplanet / asteroid / comet 与 .dsc 的
+ * Nebula / Cluster；Stellaris 的 planet_classes 数据表）：**同一张类型表 + 渲染层按表分派**。
+ * 行星层节点（layer='planet'，空间站另走 isStationNode）用 `node.bodyForm` 选形态：
+ * 缺省 = 行星（旧数据零迁移）；`planet` 仍复用原来的行星取色/贴图/大气口径。
+ */
+export const BODY_FORMS = Object.freeze([
+  { id: 'planet', label: '行星' },
+  { id: 'dwarf', label: '矮行星' },
+  { id: 'asteroid', label: '小行星' },
+  { id: 'comet', label: '彗星' },
+  { id: 'nebula', label: '星云' },
+  { id: 'cluster', label: '星团' },
+]);
+
+const BODY_FORM_IDS = new Set(BODY_FORMS.map((f) => f.id));
+
+/** 合法形态 id（含 'planet'）；用于下拉/写口校验 */
+export function isBodyFormId(v) {
+  return typeof v === 'string' && BODY_FORM_IDS.has(v);
+}
+
+/** 脏值回落 'planet'（旧数据 / 手改项目文件拼错都不许把非法 kind 带进渲染） */
+export function normalizeBodyForm(v) {
+  return isBodyFormId(v) ? v : 'planet';
+}
+
+/** 形态人话（行星 / 矮行星 / 小行星 / 彗星 / 星云 / 星团） */
+export function bodyFormLabel(form) {
+  const id = normalizeBodyForm(form);
+  const hit = BODY_FORMS.find((f) => f.id === id);
+  return hit ? hit.label : '行星';
+}
+
+/** 节点 → 形态：`bodyForm` 显式值优先，其次 tags 关键字（“小行星”等手写标签也认），否则 planet */
+export function bodyFormForNode(node) {
+  if (!node) return 'planet';
+  if (isBodyFormId(node.bodyForm)) return node.bodyForm;
+  const tags = Array.isArray(node.tags) ? node.tags.join(' ') : '';
+  if (tags.includes('矮行星')) return 'dwarf';
+  if (tags.includes('小行星')) return 'asteroid';
+  if (tags.includes('彗星')) return 'comet';
+  if (tags.includes('星云')) return 'nebula';
+  if (tags.includes('星团')) return 'cluster';
+  return 'planet';
+}
+
+/**
+ * 形态观感表（尺寸 / 大气倍数 / 环）。
+ *   · size：视觉半径相对普通行星的倍数（不是物理半径）；
+ *   · atmo：大气强度倍数（0 = 没有大气壳层 —— 小行星/彗核/星云/星团不该裹一圈气）；
+ *   · ring：是否允许行星环（只有行星允许；矮行星/小行星等不给环）。
+ * 渲染层只读这张表，不再散落 if (form === ...)。
+ */
+export const BODY_FORM_LOOKS = Object.freeze({
+  planet: { size: 1, atmo: 1, ring: true },
+  dwarf: { size: 0.62, atmo: 0.55, ring: false },
+  asteroid: { size: 0.42, atmo: 0, ring: false },
+  comet: { size: 0.34, atmo: 0, ring: false },
+  nebula: { size: 2.6, atmo: 0, ring: false },
+  cluster: { size: 1.5, atmo: 0, ring: false },
+});
+
+export function bodyFormLookFor(form) {
+  return BODY_FORM_LOOKS[normalizeBodyForm(form)] || BODY_FORM_LOOKS.planet;
+}
+
+/** 星云 / 星团的默认配色类别池（只是取色口：复用行星类别的 base/atmosphere 调色板） */
+const NEBULA_CLASS_POOL = ['toxic', 'iceGiant', 'gasGiant', 'molten'];
+const CLUSTER_CLASS_POOL = ['gasGiant', 'iceGiant', 'desert', 'molten'];
+
 /** 类别关键字表：按顺序匹配，先命中先赢（"气态巨行星"必须排在"巨行星"之前） */
 const CLASS_KEYWORDS = [
   [['气态', '气巨', 'gas'], 'gasGiant'],
@@ -155,6 +228,8 @@ export function planetClassForNode(node, opts = {}) {
     // 卫星没有类型信息时按"荒芜/冰封"二选一（都是卫星的常见样子）
     return hashString(node?.id || node?.name || '') % 2 === 0 ? 'barren' : 'frozen';
   }
+  // 2027-01-02 非恒星天体：小行星默认荒岩、彗核默认冰封 —— 非行星形态不走宜居星球池
+  if (typeof opts.fallback === 'string' && isPlanetClassId(opts.fallback)) return opts.fallback;
   const pool = TERRA_POOL;
   return pool[hashString(node?.id || node?.name || '') % pool.length];
 }
@@ -256,7 +331,15 @@ export function buildSystem3dScene(input = {}) {
   const bodies = sorted.map((node, index) => {
     const key = node.id || node.name || `body-${index}`;
     const station = isStationNode(node);
-    const classId = planetClassForNode(node, { fallbackLayer: 'planet' });
+    // 2027-01-02 非恒星天体类型：节点形态 → kind（planet/dwarf/asteroid/comet/nebula/cluster/station）
+    const form = station ? 'station' : bodyFormForNode(node);
+    const look = bodyFormLookFor(form);
+    const classId = form === 'asteroid' ? planetClassForNode(node, { fallback: 'barren' })
+      : form === 'comet' ? planetClassForNode(node, { fallback: 'frozen' })
+      : form === 'dwarf' ? planetClassForNode(node, { fallback: hashString(key) % 2 === 0 ? 'barren' : 'frozen' })
+      : form === 'nebula' ? (isPlanetClassId(node.planetClass) ? node.planetClass : NEBULA_CLASS_POOL[hashString(key) % NEBULA_CLASS_POOL.length])
+      : form === 'cluster' ? (isPlanetClassId(node.planetClass) ? node.planetClass : CLUSTER_CLASS_POOL[hashString(key) % CLUSTER_CLASS_POOL.length])
+      : planetClassForNode(node, { fallbackLayer: 'planet' });
     const sizeScale = Number.isFinite(node.sizeOverride) && node.sizeOverride > 0
       ? node.sizeOverride / SYS3D_GEOM.planetRefRadius2d
       : 0.86 + unit(`size:${key}`) * 0.5;
@@ -266,15 +349,27 @@ export function buildSystem3dScene(input = {}) {
     const orbit = orbitRadius3dByIndex(index);
     const moonNodes = moonsByParent.get(node.id) || [];
     const cid = isPlanetClassId(classId) ? classId : PLANET_CLASSES[0].id;
-    const bodySize = (station ? SYS3D_GEOM.stationSize : SYS3D_GEOM.planetBaseSize * sizeScale) * SYS3D_GEOM.sizeExag;
+    const bodySize = (station
+      ? SYS3D_GEOM.stationSize
+      : SYS3D_GEOM.planetBaseSize * sizeScale * look.size) * SYS3D_GEOM.sizeExag;
+    // 大气：行星按类别原样；矮行星薄一档（仍 > 0）；小行星 / 彗核 / 星云 / 星团没有大气壳层
+    let atmo = null;
+    if (form === 'planet') {
+      atmo = atmosphereForClass(cid, node.planetColors);
+    } else if (form === 'dwarf') {
+      const a = atmosphereForClass(cid, node.planetColors);
+      atmo = { ...a, strength: Math.max(0.2, Math.min(1.2, a.strength * look.atmo)) };
+    }
     return {
       id: key,
       name: node.displayName || node.name || '未命名天体',
-      kind: station ? 'station' : 'planet',
+      kind: form,
+      // 形态（2027-01-02）：与 kind 同值（station 之外就是 BODY_FORMS 的 id）——卡片/标签/DIY 都读它
+      form,
       classId: cid,
       // 大气边缘光参数（2026-11-25）：**每颗行星都有**，浓淡按类别分档。
-      // 空间站没有大气（它是金属壳，给光晕会像颗小行星）。
-      atmo: station ? null : atmosphereForClass(cid, node.planetColors),
+      // 空间站 / 小行星 / 彗星 / 星云 / 星团没有大气（金属壳或本来就无气）。
+      atmo,
       // 逐颗覆盖的调色板（A 方案）：没设就是 null → 一律回落类别默认色
       palette: node.planetColors && typeof node.planetColors === 'object' ? node.planetColors : null,
       orbit,
@@ -287,7 +382,8 @@ export function buildSystem3dScene(input = {}) {
       tilt: (unit(`tilt:${key}`) - 0.5) * 0.5,
       // 🔴 2026-11-25 第六轮：环的判定走 `hasRing`（类别的 kind === 'bands'），
       //    不再写死两个内置 id —— 否则“自定义气巨”会没有环（它明明是同一种天体）。
-      ring: hasRing(classId),
+      //    2027-01-02：只有“行星”形态给环（矮行星/小行星/彗星等不给，见 BODY_FORM_LOOKS.ring）。
+      ring: !!look.ring && hasRing(cid),
       moons: moonNodes.map((m, mi) => {
         const mKey = m.id || `${key}-moon-${mi}`;
         const mClassId = planetClassForNode(m, { fallbackLayer: 'moon' });
@@ -353,6 +449,11 @@ export function buildSystem3dScene(input = {}) {
     counts: {
       planets: bodies.filter((b) => b.kind === 'planet').length,
       stations: bodies.filter((b) => b.kind === 'station').length,
+      dwarf: bodies.filter((b) => b.kind === 'dwarf').length,
+      asteroid: bodies.filter((b) => b.kind === 'asteroid').length,
+      comet: bodies.filter((b) => b.kind === 'comet').length,
+      nebula: bodies.filter((b) => b.kind === 'nebula').length,
+      cluster: bodies.filter((b) => b.kind === 'cluster').length,
       moons: bodies.reduce((n, b) => n + b.moons.length, 0),
     },
   };

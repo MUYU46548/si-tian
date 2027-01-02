@@ -1902,7 +1902,7 @@ export const useGeodataStore = defineStore('geodata', () => {
   // 用户手改过的字段记在生成物节点的 `userEdited` 账本里（{ 字段名: true }）；
   // replace 时按“生成槽位”（generatedSlotOfId：…_g12 → 'g12'）把旧节点配到新生成节点上，
   // 只把账本里点到的字段搬过去 —— 拓扑（id / 航道 / 父子）是新的，手改字段照旧生效。
-  const GENERATED_EDIT_FIELDS = ['name', 'coordinate', 'parentId', 'starType', 'planetClass', 'planetColors', 'faction', 'domainColor'];
+  const GENERATED_EDIT_FIELDS = ['name', 'coordinate', 'parentId', 'starType', 'planetClass', 'planetColors', 'bodyForm', 'faction', 'domainColor'];
   // 正式来源标记 'generated'（2026-12-27）；早先示例数据的旧标签 'sample' 同样认作生成物（不迁移旧项目）。
   function isGeneratedNode(n) {
     return !!(n && Array.isArray(n.tags) && (n.tags.includes('generated') || n.tags.includes('sample')));
@@ -2052,6 +2052,9 @@ export const useGeodataStore = defineStore('geodata', () => {
             nn.name = old.name;
           } else if (k === 'starType' && old.starType) {
             nn.starType = old.starType;
+          } else if (k === 'bodyForm' && old.bodyForm) {
+            // 2027-01-02 非恒星天体：手改过的形态（矮行星/小行星/彗星/星云/星团）随重生成保留
+            nn.bodyForm = old.bodyForm;
           } else if (k === 'planetClass' && old.planetClass) {
             nn.planetClass = old.planetClass;
           } else if (k === 'planetColors' && old.planetColors) {

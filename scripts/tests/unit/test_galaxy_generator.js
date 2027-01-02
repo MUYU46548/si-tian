@@ -249,8 +249,8 @@ async function main() {
 
   check('g2 重生成属性级合并接线：手改账本 + 写口打标 + replace 按槽位搬字段', () => {
     const gd = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'store', 'geodata.js'), 'utf8');
-    assert(/const GENERATED_EDIT_FIELDS = \['name', 'coordinate', 'parentId', 'starType', 'planetClass', 'planetColors', 'faction', 'domainColor'\]/.test(gd),
-      'geodata.js 缺 GENERATED_EDIT_FIELDS 手改字段表（含 faction / domainColor）');
+    assert(/const GENERATED_EDIT_FIELDS = \['name', 'coordinate', 'parentId', 'starType', 'planetClass', 'planetColors', 'bodyForm', 'faction', 'domainColor'\]/.test(gd),
+      'geodata.js 缺 GENERATED_EDIT_FIELDS 手改字段表（含 faction / domainColor；2027-01-02 起含 bodyForm）');
     assert(/function isGeneratedNode\(/.test(gd), '缺 isGeneratedNode');
     assert(/n\.tags\.includes\('generated'\) \|\| n\.tags\.includes\('sample'\)/.test(gd), 'isGeneratedNode 应同时认正式标签与旧 sample 标签');
     // 四个写口都要打标（updateNode / updateNodePosition / applyNodePositionsBatch / reparentNodesBatch）
