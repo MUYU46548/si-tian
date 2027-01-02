@@ -25,7 +25,7 @@ function check(name, fn) {
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
 const FILES = ['cityPlan.js', 'cityParcels.js', 'cityProto.js', 'cityWater.js', 'cityPlaces.js',
-  'cityLock.js', 'cityModern.js', 'ofmpStyles.js', 'cityDoc.js', 'cityEdit.js', 'cityDocRender.js', 'canvasIcon.js'];
+  'cityLock.js', 'cityModern.js', 'ofmpStyles.js', 'cityGeomFix.js', 'cityDoc.js', 'cityEdit.js', 'cityDocRender.js', 'cityBezier.js', 'canvasIcon.js'];
 
 function fakeCtx(withText) {
   const log = { fill: 0, stroke: 0, arc: 0, bezier: 0, fillText: [], strokeText: 0 };

@@ -89,7 +89,8 @@ function __clickTest(id) {
 def click(cdp, tid):
     r = cdp.eval("(function(){%s return __clickTest(%s); })()" % (EX_JS, json.dumps(tid)))
     if r != 'ok':
-        raise RuntimeError('点击失败 %s → %s' % (tid, r))
+        errs = cdp.eval("JSON.stringify({ errs: (window.__drillErrs || []).slice(-6), overlay: (document.getElementById('sitian-error-overlay') ? document.getElementById('sitian-error-overlay').textContent.slice(0, 400) : ''), hasCanvas: !!document.querySelector('[data-testid=\"city-canvas\"]'), level: (document.querySelector('#app').__vue_app__._instance.setupState.store.viewLevel) })")
+        raise RuntimeError('点击失败 %s → %s info=%s' % (tid, r, errs))
 
 
 def mouse(cdp, x, y, typ='mousePressed', button='left', click_count=1, modifiers=0):
@@ -132,6 +133,18 @@ def drag(cdp, x0, y0, x1, y1, steps=6):
         cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': float(x), 'y': float(y), 'button': 'left', 'buttons': 1})
         time.sleep(0.02)
     mouse(cdp, x1, y1, 'mouseReleased')
+
+
+def shift_drag(cdp, x0, y0, x1, y1, steps=6):
+    """Shift + 拖（框选）：按下 / 移动 / 松开全程带 Shift（modifiers=8）"""
+    cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': float(x0), 'y': float(y0), 'modifiers': 8})
+    mouse(cdp, x0, y0, 'mousePressed', modifiers=8)
+    for i in range(1, steps + 1):
+        x = x0 + (x1 - x0) * i / steps
+        y = y0 + (y1 - y0) * i / steps
+        cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': float(x), 'y': float(y), 'button': 'left', 'buttons': 1, 'modifiers': 8})
+        time.sleep(0.02)
+    mouse(cdp, x1, y1, 'mouseReleased', modifiers=8)
 
 
 def doc_status(cdp):
@@ -257,6 +270,13 @@ def main():
         wait_for(cdp, "!!document.querySelector('.app-layout')", timeout=90, desc='跳过首启')
         wait_for(cdp, "!document.querySelector('.onboarding-overlay')", timeout=30, desc='引导关闭')
         ensure_data_ready(cdp, timeout=90)
+        cdp.eval("""(() => { window.__drillErrs = [];
+  window.addEventListener('error', function (e) { window.__drillErrs.push('ERR ' + (e && e.message)); });
+  window.addEventListener('unhandledrejection', function (e) { window.__drillErrs.push('REJ ' + String(e && e.reason)); });
+  try { const app = document.querySelector('#app').__vue_app__; const oldH = app.config.errorHandler;
+    app.config.errorHandler = function (err, inst, info) { window.__drillErrs.push('VUE ' + ((err && err.message) || String(err)) + ' @ ' + info); if (oldH) oldH(err, inst, info); };
+  } catch (e) { window.__drillErrs.push('HOOK ' + e); }
+  return 1; })()""")
 
         # 打开副本项目
         raw = open(copy, 'r', encoding='utf-8').read()
@@ -707,8 +727,8 @@ def main():
         rej = json.loads(re)
         log('F 退出重开：%s' % json.dumps(rej, ensure_ascii=False)[:200])
         stored_locks = rej.get('storedLocks') or {}
-        ck('F 保存 → 关闭 → 重开项目：磁盘副本里版本 1.1.0 且手改整份 doc + 锁定都在',
-           rej.get('saved') and rej.get('reopened') and rej.get('storedVersion') == '1.1.0' and rej.get('storedDocKB', 0) > 0 and
+        ck('F 保存 → 关闭 → 重开项目：磁盘副本里版本 ≥ 1.1.0 且手改整份 doc + 锁定都在',
+           rej.get('saved') and rej.get('reopened') and rej.get('storedVersion') in ('1.1.0', '1.2.0') and rej.get('storedDocKB', 0) > 0 and
            len(stored_locks.get('objects') or []) >= 2 and len(stored_locks.get('blocks') or []) >= 1, rej)
         ent2 = enter_city(cdp, CITY1)
         st_after_reopen = doc_status(cdp)
@@ -732,8 +752,12 @@ def main():
 
         # ── G 导出 PNG ──
         click(cdp, 'city-export-png')
-        time.sleep(1.4)
-        exp = json.loads(cdp.eval("JSON.stringify(window.__LAST_EXPORT__ || null)"))
+        exp = None
+        for _ in range(48):                       # 导出是异步（等底图 load + idle + 合成），轮询到结果为止（最多 12s）
+            time.sleep(0.25)
+            exp = json.loads(cdp.eval("JSON.stringify(window.__LAST_EXPORT__ || null)"))
+            if exp and exp.get('bytes', 0) > 0:
+                break
         ck('G 导出 PNG：saveExportFile 收到有效 PNG dataUrl（>20KB）', exp and exp.get('bytes', 0) > 20000 and exp.get('name', '').endswith('.png'), exp)
 
         # ── H 现代/未来城（另一座城） ──
@@ -921,6 +945,309 @@ def main():
            {'style': st_e['style'], **e_styles})
         click(cdp, 'city-mode-browse'); time.sleep(0.35)
         shot(cdp, '15-modern-europe-style.png')
+
+        # ── K 编辑器全卷（2027-01-02）：操作条 14 项 · 吸附底栏 · 主题 3 套 · 对象总览 · Shift 框选 ·
+        #    多选变换手柄 · 撤销 50 步 + 动作名 · 数值属性 · 复制粘贴 · 街区重抽 · 手画过水桥 · 画城墙 ──
+        ent_k = enter_city(cdp, CITY1)
+        time.sleep(0.45)
+        click(cdp, 'city-mode-edit'); time.sleep(0.45)
+        k0 = json.loads(cdp.eval("""(function(){
+          %s
+          const q = (id) => document.querySelector('[data-testid="' + id + '"]');
+          const all = Array.from(document.querySelectorAll('[data-testid="city-ops-bar"] button'));
+          const opBtns = all.filter(b => (b.getAttribute('data-testid') || '').indexOf('op-') === 0);
+          const boolBtns = all.filter(b => (b.getAttribute('data-testid') || '').indexOf('bool-') === 0);
+          const chk = (id) => { const el = q(id); return el ? !!el.checked : null; };
+          const eraOpts = q('tool-era') ? Array.from(q('tool-era').options).map(o => o.value) : [];
+          return JSON.stringify({ mode: __cc().mode.value, ops: opBtns.length,
+            opsWithTitle: opBtns.filter(b => (b.title || '').trim().length > 0).length,
+            opLabels: opBtns.map(b => (b.textContent || '').trim()), bools: boolBtns.length,
+            snapbar: !!q('city-snap-bar'), snapObject: chk('snap-object'), snapAngle: chk('snap-angle'), snapGrid: chk('snap-grid'),
+            toolWall: !!q('tool-wall'), toolXbridge: !!q('tool-xbridge'), toolWallThick: !!q('tool-wall-thick'),
+            eraOpts: eraOpts, themeBtns: ['theme-paper', 'theme-ink', 'theme-celadon'].filter(t => !!q(t)).length,
+            undoLimit: __cc().status().undoLimit });
+        })()""" % EX_JS))
+        log('K 编辑器入口：%s' % json.dumps(k0, ensure_ascii=False)[:300])
+        ck('K 操作条：14 个几何操作 + 3 个面布尔按钮（每个按钮都有中文名和前置条件提示）',
+           k0.get('mode') == 'edit' and k0.get('ops') == 14 and k0.get('opsWithTitle') == 14 and k0.get('bools') == 3
+           and len(k0.get('opLabels') or []) == 14,
+           {'ops': k0.get('ops'), 'bools': k0.get('bools'), 'labels': k0.get('opLabels')})
+        ck('K 吸附底栏：对象吸附默认开，角度线 / 网格默认关',
+           k0.get('snapbar') and k0.get('snapObject') is True and k0.get('snapAngle') is False and k0.get('snapGrid') is False,
+           {'object': k0.get('snapObject'), 'angle': k0.get('snapAngle'), 'grid': k0.get('snapGrid')})
+        ck('K 工具条：画城墙 / 手画过水桥 + 对象级时代（ancient / modern）',
+           k0.get('toolWall') and k0.get('toolXbridge') and k0.get('eraOpts') == ['ancient', 'modern'],
+           {'wall': k0.get('toolWall'), 'xbridge': k0.get('toolXbridge'), 'era': k0.get('eraOpts')})
+        ck('K 撤销上限 50 步（可配）：状态里能读到 undoLimit = 50', k0.get('undoLimit') == 50, {'undoLimit': k0.get('undoLimit')})
+
+        # 主题 3 套统一变体（写进同一份 doc.style.theme；纸面画风不变）
+        def theme_state():
+            return json.loads(cdp.eval("""(function(){ %s const ex=__cc(); const st=ex.status(); const info=ex.modernMapInfo(); return JSON.stringify({ theme: st.theme, docTheme: (__doc().style||{}).theme || '', paper: !!info.paper }); })()""" % EX_JS))
+        click(cdp, 'theme-ink'); time.sleep(0.9)
+        t_ink = theme_state(); shot(cdp, '18-theme-ink.png')
+        click(cdp, 'theme-celadon'); time.sleep(0.9)
+        t_cel = theme_state(); shot(cdp, '19-theme-celadon.png')
+        click(cdp, 'theme-paper'); time.sleep(0.9)
+        t_paper = theme_state()
+        ck('K 主题 3 套统一变体可切：写进同一份 doc.style.theme，底图仍纸面（paper）',
+           k0.get('themeBtns') == 3 and t_ink.get('theme') == 'ink' and t_ink.get('docTheme') == 'ink'
+           and t_cel.get('theme') == 'celadon' and t_cel.get('docTheme') == 'celadon'
+           and t_paper.get('theme') == 'paper' and t_paper.get('paper') is True,
+           {'ink': t_ink, 'celadon': t_cel, 'paper': t_paper})
+
+        # 对象总览：共 N 个 / 筛选 / 全选 / 批量锁 / 批量删（确认显示 N 个）
+        click(cdp, 'city-overview-toggle'); time.sleep(0.4)
+        ov1 = json.loads(cdp.eval("""(function(){
+          %s
+          const q = (id) => document.querySelector('[data-testid="' + id + '"]');
+          const rows = document.querySelectorAll('[data-testid="city-overview"] [data-testid^="ov-row-"]').length;
+          return JSON.stringify({ open: !!q('city-overview'), count: (q('city-overview-count') || {}).textContent || '',
+            selcount: (q('city-overview-selcount') || {}).textContent || '', del: (q('ov-delete-unlocked') || {}).textContent || '',
+            rows: rows, layerOpts: q('ov-layer') ? q('ov-layer').options.length : 0 });
+        })()""" % EX_JS))
+        cdp.eval("""(function(){ %s __setVal(document.querySelector('[data-testid="ov-layer"]'), 'road'); return 1; })()""" % EX_JS)
+        time.sleep(0.35)
+        ov2 = json.loads(cdp.eval("""(function(){
+          %s
+          const q = (id) => document.querySelector('[data-testid="' + id + '"]');
+          const d = __doc();
+          return JSON.stringify({ count: (q('city-overview-count') || {}).textContent || '', roads: (d.layers.roads || []).length,
+            del: (q('ov-delete-unlocked') || {}).textContent || '' });
+        })()""" % EX_JS))
+        click(cdp, 'ov-select-all'); time.sleep(0.4)
+        ov3 = json.loads(cdp.eval("""(function(){
+          %s
+          const q = (id) => document.querySelector('[data-testid="' + id + '"]');
+          return JSON.stringify({ selcount: (q('city-overview-selcount') || {}).textContent || '', selectedCount: __cc().status().selectedCount });
+        })()""" % EX_JS))
+        shot(cdp, '17-overview.png')
+        click(cdp, 'ov-lock-all'); time.sleep(0.4)
+        ov4 = json.loads(cdp.eval("""(function(){
+          %s
+          const ex = __cc(); const lk = ex.locks.value || {};
+          const d = ex.doc.value; const set = new Set(lk.objects || []);
+          const roads = (d.layers.roads || []).map(r => r.id);
+          return JSON.stringify({ lockedRoads: roads.filter(id => set.has(id)).length, roads: roads.length });
+        })()""" % EX_JS))
+        click(cdp, 'ov-unlock-all'); time.sleep(0.4)
+        click(cdp, 'ov-delete-unlocked'); time.sleep(0.3)
+        ov5 = json.loads(cdp.eval("""(function(){
+          %s
+          const q = (id) => document.querySelector('[data-testid="' + id + '"]');
+          return JSON.stringify({ confirm: !!q('ov-confirm'), text: (q('ov-confirm') || {}).textContent || '',
+            yes: (q('ov-confirm-yes') || {}).textContent || '' });
+        })()""" % EX_JS))
+        shot(cdp, '17-overview-confirm.png')
+        click(cdp, 'ov-confirm-no'); time.sleep(0.2)
+        cdp.eval("""(function(){ %s __setVal(document.querySelector('[data-testid="ov-layer"]'), ''); return 1; })()""" % EX_JS)
+        time.sleep(0.25)
+        ov6 = json.loads(cdp.eval("""(function(){ %s const q = (id) => document.querySelector('[data-testid="' + id + '"]'); return JSON.stringify({ count: (q('city-overview-count') || {}).textContent || '', items: __cc().ovItems.value.length }); })()""" % EX_JS))
+        nroads = ov2.get('roads', 0)
+        ck('K 对象总览：显示“共 N 个 / 已选 N 个”，筛选（图层）生效，全选 / 全部锁定 / 删除未锁定（确认显示 N 个）',
+           ov1.get('open') and ov1.get('count', '').startswith('共 ') and ov1.get('rows', 0) > 0 and ov1.get('layerOpts', 0) >= 5
+           and ov2.get('count') == ('共 %d 个' % nroads) and nroads > 10
+           and ov3.get('selcount') == ('已选 %d 个' % ov3.get('selectedCount', -1)) and ov3.get('selectedCount') == nroads
+           and ov4.get('lockedRoads') == nroads
+           and ov5.get('confirm') and ('将删除 %d 个' % nroads) in (ov5.get('text') or '') and ('确认删除 %d 个' % nroads) in (ov5.get('yes') or '')
+           and ov6.get('count') == ('共 %d 个' % ov6.get('items', -1)),
+           {'all': ov1.get('count'), 'roads': nroads, 'filtered': ov2.get('count'), 'sel': ov3.get('selcount'),
+            'locked': ov4, 'confirm': (ov5.get('yes') or '').strip(), 'reset': ov6.get('count')})
+        click(cdp, 'city-overview-toggle'); time.sleep(0.25)
+
+        # Shift + 拖空白 = 框选（可见层相交即选）
+        cdp.eval("""(function(){ %s __cc().clearSelection(); return 1; })()""" % EX_JS)
+        click(cdp, 'tool-select'); time.sleep(0.2)
+        bs = json.loads(cdp.eval("""(async () => {
+          try {
+            %s
+            const ex = __cc(); const m = await import('/src/utils/cityEdit.js');
+            const d = ex.doc.value; const k = ex.view.k; const cvs = ex.canvas.value; const r = cvs.getBoundingClientRect();
+            const cands = [[200, 220], [220, 200], [-200, 220], [220, -200], [180, 180], [-180, 180], [0, 250], [250, 0]];
+            let pick = null;
+            for (const c of cands) {
+              const s = __screenOf(c[0], c[1]);
+              if (s.x < r.left + 8 || s.x > r.right - 8 || s.y < r.top + 8 || s.y > r.bottom - 8) continue;
+              const el = document.elementFromPoint(s.x, s.y);
+              if (!el || !(el === cvs || cvs.contains(el))) continue;
+              if (m.hitTestCity(d, c[0], c[1], 10 / k, { hidden: [] })) continue;
+              pick = { doc: c, s: s };
+              break;
+            }
+            if (!pick) return JSON.stringify({ ok: false });
+            const ctr = __screenOf(0, 0);
+            return JSON.stringify({ ok: true, x0: pick.s.x, y0: pick.s.y, x1: ctr.x, y1: ctr.y, from: pick.doc });
+          } catch (e) { return JSON.stringify({ ok: false, err: String(e && e.message) }); }
+        })()""" % EX_JS))
+        if bs.get('ok'):
+            shift_drag(cdp, bs['x0'], bs['y0'], bs['x1'], bs['y1'], steps=8)
+        time.sleep(0.45)
+        bsel = json.loads(cdp.eval("""(function(){
+          %s
+          const st = __cc().status();
+          const layers = {};
+          for (const it of (st.selectedList || [])) layers[it.layer] = (layers[it.layer] || 0) + 1;
+          return JSON.stringify({ n: st.selectedCount, layers: layers });
+        })()""" % EX_JS))
+        shot(cdp, '16-editor-full.png')
+        ck('K Shift + 拖空白 = 框选：可见层相交即选（一次框到多个图层对象，多选显示包围框）',
+           bsel.get('n', 0) >= 2 and len(bsel.get('layers') or {}) >= 2, bsel)
+
+        # 多选两个宗地 → 操作条可用性（带前置条件提示）→ 删除 → 撤销（动作名）→ 重做 → 再撤销
+        mm = json.loads(cdp.eval("""(function(){
+          %s
+          const ex = __cc(); ex.clearSelection();
+          const d = ex.doc.value; const ps = (d.layers.parcels || []).filter(p => p && p.poly).slice(0, 2).map(p => p.id);
+          ex.setSel(ps.map(id => ({ layer: 'house', id })));
+          return JSON.stringify({ ids: ps, parcels: (d.layers.parcels || []).length });
+        })()""" % EX_JS))
+        time.sleep(0.3)
+        mm2 = json.loads(cdp.eval("""(function(){
+          %s
+          const ex = __cc(); const st = ex.status();
+          const q = (id) => document.querySelector('[data-testid="' + id + '"]');
+          const dis = (id) => { const el = q(id); return el ? !!el.disabled : null; };
+          return JSON.stringify({ selectedCount: st.selectedCount, del: dis('op-delete'), move: dis('op-move'), merge: dis('op-merge'),
+            mergeTitle: q('op-merge') ? q('op-merge').title : '', undoTitle: st.undoTitle, undoLimit: st.undoLimit,
+            selBar: !!q('city-selection-bar'), selBarText: (q('city-selection-bar') || {}).textContent || '' });
+        })()""" % EX_JS))
+        click(cdp, 'op-delete'); time.sleep(0.45)
+        md = json.loads(cdp.eval("""(function(){
+          %s
+          const ex = __cc(); const st = ex.status(); const q = (id) => document.querySelector('[data-testid="' + id + '"]');
+          return JSON.stringify({ parcels: (ex.doc.value.layers.parcels || []).length, undoTitle: st.undoTitle, redoTitle: st.redoTitle,
+            label: (q('city-undo-label') || {}).textContent || '', undoDisabled: q('city-undo') ? !!q('city-undo').disabled : null,
+            titleAttr: q('city-undo') ? q('city-undo').title : '' });
+        })()""" % EX_JS))
+        click(cdp, 'city-undo'); time.sleep(0.45)
+        mu = json.loads(cdp.eval("""(function(){
+          %s
+          const ex = __cc(); const st = ex.status(); const q = (id) => document.querySelector('[data-testid="' + id + '"]');
+          return JSON.stringify({ parcels: (ex.doc.value.layers.parcels || []).length, redoTitle: st.redoTitle, undoTitle: st.undoTitle,
+            redoDisabled: q('city-redo') ? !!q('city-redo').disabled : null });
+        })()""" % EX_JS))
+        click(cdp, 'city-redo'); time.sleep(0.4)
+        mr = json.loads(cdp.eval("""(function(){ %s return JSON.stringify({ parcels: (__cc().doc.value.layers.parcels || []).length }); })()""" % EX_JS))
+        click(cdp, 'city-undo'); time.sleep(0.4)
+        ck('K 多选 + 操作条：多选两个宗地（选中条显示 2 个对象），删除一条撤销可回退，按钮/文字带动作名，重做可再删',
+           mm2.get('selectedCount') == 2 and mm2.get('del') is False and mm2.get('move') is False and mm2.get('merge') is True
+           and (mm2.get('mergeTitle') or '').startswith('合并：') and mm2.get('selBar')
+           and md.get('parcels') == mm['parcels'] - 2 and '删除' in (md.get('undoTitle') or '') and md.get('label') == md.get('undoTitle')
+           and md.get('titleAttr') == md.get('undoTitle') and md.get('undoDisabled') is False
+           and mu.get('parcels') == mm['parcels'] and '删除' in (mu.get('redoTitle') or '')
+           and mr.get('parcels') == mm['parcels'] - 2,
+           {'sel': mm2.get('selectedCount'), 'mergeTitle': mm2.get('mergeTitle'), 'undo': md.get('undoTitle'), 'afterUndo': mu.get('parcels'), 'afterRedo': mr.get('parcels')})
+
+        # 数值属性：改 X → 包围框中心真的移动 10m → 撤销回来（动作名“改 X 坐标”）
+        cdp.eval("""(function(){
+          %s
+          const ex = __cc(); ex.clearSelection();
+          const d = ex.doc.value; const p = (d.layers.parcels || []).filter(q => q && q.poly)[0];
+          ex.setSel([{ layer: 'house', id: p.id }]);
+          return JSON.stringify({ id: p.id });
+        })()""" % EX_JS)
+        time.sleep(0.35)
+        num1 = json.loads(cdp.eval("""(function(){
+          %s
+          const ex = __cc(); const b = ex.selBounds.value; const q = (id) => document.querySelector('[data-testid="' + id + '"]');
+          return JSON.stringify({ cx: b ? b.cx : null, cy: b ? b.cy : null, px: q('prop-x') ? q('prop-x').value : null, hasProp: !!q('prop-x') });
+        })()""" % EX_JS))
+        new_x = round((num1.get('cx') or 0) + 10, 2)
+        cdp.eval("""(function(){ %s __setVal(document.querySelector('[data-testid="prop-x"]'), %s); return 1; })()""" % (EX_JS, json.dumps(new_x)))
+        time.sleep(0.45)
+        num2 = json.loads(cdp.eval("""(function(){
+          %s
+          const ex = __cc(); const b = ex.selBounds.value; const st = ex.status();
+          return JSON.stringify({ cx: b ? b.cx : null, undoTitle: st.undoTitle });
+        })()""" % EX_JS))
+        click(cdp, 'city-undo'); time.sleep(0.4)
+        num3 = json.loads(cdp.eval("""(function(){ %s const b = __cc().selBounds.value; return JSON.stringify({ cx: b ? b.cx : null }); })()""" % EX_JS))
+        ck('K 数值属性：在面板里把 X 改成中心 +10m → 真的平移了；撤销一步回到原位（动作名“改 X 坐标”）',
+           num1.get('hasProp') and num1.get('cx') is not None and abs((num2.get('cx') or 0) - new_x) < 0.05
+           and '改 X 坐标' in (num2.get('undoTitle') or '') and abs((num3.get('cx') or 0) - num1.get('cx')) < 0.05,
+           {'from': num1.get('cx'), 'to': num2.get('cx'), 'undo': num2.get('undoTitle'), 'back': num3.get('cx')})
+
+        # 复制 / 粘贴（Ctrl+C / Ctrl+V 同一对函数）：房屋 +1（新 id 手画 + 自动上锁），撤销一步回来
+        cdp.eval("""(function(){ %s const ex = __cc(); ex.doCopy(); ex.doPaste(); return 1; })()""" % EX_JS)
+        time.sleep(0.5)
+        cp = json.loads(cdp.eval("""(function(){
+          %s
+          const ex = __cc(); const d = ex.doc.value; const st = ex.status();
+          const ps = d.layers.parcels || []; const last = ps[ps.length - 1] || {};
+          return JSON.stringify({ parcels: ps.length, custom: ps.filter(p => p.custom).length, lastId: last.id || '', undoTitle: st.undoTitle,
+            locked: ((ex.locks.value || {}).objects || []).indexOf(last.id) >= 0 });
+        })()""" % EX_JS))
+        click(cdp, 'city-undo'); time.sleep(0.4)
+        cp2 = json.loads(cdp.eval("""(function(){ %s return JSON.stringify({ parcels: (__cc().doc.value.layers.parcels || []).length }); })()""" % EX_JS))
+        ck('K 复制粘贴：复制选中的房屋 → 粘贴出新对象（u- 开头 / 手画 / 自动上锁），一条撤销回到粘贴前',
+           cp.get('parcels') == mm['parcels'] + 1 and (cp.get('lastId') or '').startswith('u-') and cp.get('locked') and '粘贴' in (cp.get('undoTitle') or '')
+           and cp2.get('parcels') == mm['parcels'],
+           {'parcels': cp.get('parcels'), 'lastId': cp.get('lastId'), 'locked': cp.get('locked'), 'undo': cp.get('undoTitle')})
+
+        # 街区内部重抽：选一个未锁街区 → 重抽 → 宗地换了一批 → 撤销回来
+        rr0 = json.loads(cdp.eval("""(function(){
+          %s
+          const ex = __cc(); const d = ex.doc.value; const lk = ex.locks.value || {};
+          const lb = new Set(lk.blocks || []);
+          const sig = (bid) => JSON.stringify((d.layers.parcels || []).filter(p => p && p.blockId === bid).map(p => [p.id, p.poly, p.tone]));
+          const b = (d.layers.blocks || []).find(b => b && b.poly && !lb.has(b.id) && (d.layers.parcels || []).some(p => p.blockId === b.id));
+          if (!b) return JSON.stringify({ ok: false });
+          ex.setSel([{ layer: 'block', id: b.id }]);
+          return JSON.stringify({ ok: true, id: b.id, sig: sig(b.id), n: (d.layers.parcels || []).filter(p => p.blockId === b.id).length });
+        })()""" % EX_JS))
+        time.sleep(0.35)
+        click(cdp, 'prop-reroll'); time.sleep(0.5)
+        rr1 = json.loads(cdp.eval("""(function(){
+          %s
+          const ex = __cc(); const d = ex.doc.value; const id = %s; const st = ex.status();
+          const ps = (d.layers.parcels || []).filter(p => p && p.blockId === id);
+          return JSON.stringify({ sig: JSON.stringify(ps.map(p => [p.id, p.poly, p.tone])), n: ps.length, undoTitle: st.undoTitle });
+        })()""" % (EX_JS, json.dumps(rr0.get('id') or ''))))
+        click(cdp, 'city-undo'); time.sleep(0.45)
+        rr2 = json.loads(cdp.eval("""(function(){
+          %s
+          const d = __cc().doc.value; const id = %s;
+          const ps = (d.layers.parcels || []).filter(p => p && p.blockId === id);
+          return JSON.stringify({ sig: JSON.stringify(ps.map(p => [p.id, p.poly, p.tone])), n: ps.length });
+        })()""" % (EX_JS, json.dumps(rr0.get('id') or ''))))
+        ck('K 街区内部重抽：重抽后该街区宗地换了一批，一条撤销回到原样',
+           rr0.get('ok') and rr1.get('sig') != rr0.get('sig') and rr1.get('n', 0) > 0
+           and '重抽' in (rr1.get('undoTitle') or '') and rr2.get('sig') == rr0.get('sig'),
+           {'block': rr0.get('id'), 'n': rr0.get('n'), 'after': rr1.get('n'), 'undo': rr1.get('undoTitle')})
+
+        # 手画过水桥：拖一条线 → 新桥 +1（kind=cross / custom）
+        xb0 = json.loads(cdp.eval("(function(){ %s return JSON.stringify({ n: ((__doc().layers.bridges) || []).length }); })()" % EX_JS))['n']
+        click(cdp, 'tool-xbridge'); time.sleep(0.25)
+        x1 = json.loads(cdp.eval("(function(){ %s return JSON.stringify(__screenOf(20, -20)); })()" % EX_JS))
+        x2 = json.loads(cdp.eval("(function(){ %s return JSON.stringify(__screenOf(70, -34)); })()" % EX_JS))
+        drag(cdp, x1['x'], x1['y'], x2['x'], x2['y'], steps=4); time.sleep(0.5)
+        xb1 = json.loads(cdp.eval("""(function(){
+          %s
+          const d = __doc(); const bs = (d.layers.bridges || []).filter(b => b.custom);
+          const b = bs[bs.length - 1];
+          return JSON.stringify({ n: (d.layers.bridges || []).length, custom: bs.length, kind: b && b.kind, id: b && b.id });
+        })()""" % EX_JS))
+        ck('K 手画过水桥：按住拖一条线 → 新桥 +1（kind=cross / custom / u-bridge）',
+           xb1.get('n') == xb0 + 1 and xb1.get('kind') == 'cross' and xb1.get('custom') == 1 and (xb1.get('id') or '').startswith('u-bridge'), xb1)
+
+        # 画城墙：空白起手（无生成城墙）的现代城 → 点 4 个点围一圈 → 完成 → 新墙 +1（custom / era 跟随）
+        ent_w = enter_city(cdp, CITY2); time.sleep(0.45)
+        click(cdp, 'city-mode-edit'); time.sleep(0.45)
+        w0 = json.loads(cdp.eval("(function(){ %s return JSON.stringify({ walls: (__doc().layers.walls || []).length, mode: __cc().mode.value }); })()" % EX_JS))
+        click(cdp, 'tool-wall'); time.sleep(0.25)
+        w_thick = cdp.eval("!!document.querySelector('[data-testid=\"tool-wall-thick\"]')")
+        for (wx, wy) in [(-70, -45), (70, -45), (70, 45), (-70, 45)]:
+            sp = json.loads(cdp.eval("(function(){ %s return JSON.stringify(__screenOf(%s, %s)); })()" % (EX_JS, wx, wy)))
+            tap(cdp, sp['x'], sp['y']); time.sleep(0.12)
+        click(cdp, 'tool-finish'); time.sleep(0.5)
+        w1 = json.loads(cdp.eval("""(function(){
+          %s
+          const d = __doc(); const ws = d.layers.walls || []; const w = ws[ws.length - 1] || {};
+          return JSON.stringify({ walls: ws.length, custom: !!w.custom, loop: (w.loop || []).length, thick: w.thick, era: w.era, mode: __cc().mode.value });
+        })()""" % EX_JS))
+        ck('K 画城墙：空白城点 4 个点围一圈 → 新墙 +1（custom / 4 顶点 / 有墙厚输入框）',
+           w0.get('walls') == 0 and w_thick and w1.get('walls') == 1 and w1.get('custom') and w1.get('loop') == 4 and (w1.get('thick') or 0) > 0,
+           {'thickInput': w_thick, **w1})
+        shot(cdp, '20-wall-xbridge.png')
 
         passed = sum(1 for _, ok, _ in checks if ok)
         total = len(checks)

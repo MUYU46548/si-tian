@@ -37,6 +37,34 @@
 - `cityDocToArea` 投影时统一加 `citydoc-` 前缀（`citydoc-<原 id>`），手画对象不与该前缀冲突。
 - 重生成策略（现状）：按 `citydoc-` 前缀整批替换；用户手画对象保留。编辑器的“保留手改”合并策略尚未实现（见 §5 未做）。
 
+## 2.5 可编辑扩展字段（2027-01-02 城市编辑器全卷）
+
+> 新增字段全部**可选**：旧 cityDoc（无这些字段）照常读；`normalizeCityDoc` 原样透传 `style`。
+
+- **样式 `doc.style`（三级样式：主题 → 图层 → 对象）**
+  `style = { theme: 'paper' | 'ink' | 'celadon', layers: { <group>: { opacity: 0.2~1, order: number } } }`
+  · `theme` 缺省 `paper`（三套统一纸面变体：`paper 素纸` / `ink 墨纸` / `celadon 青纸`，全部时代共用一套纸面画风）；
+  · `layers` 的 `<group>` 取 `LAYER_GROUPS_DEFAULT`：`country / blocks / parcels / roads / landmarks / water / walls / bridges / pois / labels`；
+  · `opacity` 乘到该组每个图层的 opacity 属性上；`order` 缺省 = 组在 `LAYER_GROUPS_DEFAULT` 的下标（`bg` 永远最底）。
+- **对象级时代 `era`**：任何图层对象都可带 `era: 'ancient' | 'modern'`（空 = 跟随整城 `doc.params.era`）。
+  纸面样式按对象 `e` 标签出造型：现代路 = 宽路 + 路缘；现代屋顶 = 平顶楼色块；现代 POI/标注照旧。
+  生成器仍整城一个 era（不改生成算法）；编辑器新画对象按“新对象风格”写入 `era`，属性面板可逐个改 / 清回“跟随整城”。
+- **对象级外观 `look`**：`look = { color?: '#rrggbb', width?: 0.2~6（线宽倍率）, opacity?: 0.05~1, size?: 0.4~4（图标/字号倍率） }`；
+  空 = 跟随图层。`cityAncientMap` 里以 `ov:1` + `c/wm/op/sm` 属性进样式表达式。
+- **贝塞尔柄**：`handles[i] = { ix, iy, ox, oy }`（相对 `pts[i]` 的偏移，文档米）；`hkind[i] ∈ { smooth, symmetric, corner }`。
+  有柄的段走三次贝塞尔；无柄 + `smooth:true` 仍走 Catmull-Rom（与旧文档同形）。
+- **街区内部重抽**：`block.rerollSeed`（整数，每次重抽 +1）、`block.seed` 同步；重抽出的宗地 `custom:true`、id `u-parcel-N`；
+  锁住的宗地保留，与锁定宗地撞位的跳过；锁定街区拒绝重抽。
+- **手画城墙**：`walls[] = { id:'u-wall-N', kind:'wall', era, thick, moatW:0, moatD:0, moatKind:'none', loop, solid[], gates:[], towers:[], moat:[], barbicans:[], waterGates:[], custom:true }`；
+  已有生成城墙（非 custom）时 `addWall` 拒绝；手画城墙替换旧的手画城墙。
+- **手画过水桥**：`bridges[] = { id:'u-bridge-N', kind:'cross', grade, water:'water', pts, custom:true }`（与生成器 cross 桥同形）。
+- **生成器几何修补读数 `meta.geomFix`**：`{ dead:{ extended, trimmed, dropped, left }, bridge:{ added, fixedEnds, cut, runs } }`（`cityGeomFix.fixGeneratedGeometry`，同 seed 同结果）。
+- **编辑器纯模块**（`src/renderer/src/utils/`）：`citySnap.js`（吸附：对象默认开 / 角度线·网格默认关 / Alt 暂关）、`cityTransform.js`（包围框 + 平移/旋转/缩放/镜像）、
+  `cityEditOps.js`（14 个几何操作：circularize / continue / copy / delete / disconnect / merge / move / orthogonalize / paste / reflect / reverse / rotate / split / straighten；各带 `available` 前置条件）、
+  `cityBool.js`（面布尔：union / difference / intersection，polygon-clipping 注入，只做湖 / 绿地 / 手画面）、`cityBlocks.js`（改路局部重算围合街区 + 街区内部重抽）、
+  `cityBezier.js`（贝塞尔柄采样/设柄/顶点类型循环）、`cityGeomFix.js`（生成器几何修补）。
+- **撤销**：`CityCanvas` 整份快照撤销，默认上限 **50 步**（`undoLimit` 可配），每条带动作名（按钮悬停与抽屉里显示），方向键微移 / 滑杆连按按 1.6s 合并成一条。
+
 ## 3. 图层字段
 
 ### districts[]（片区肌理，2026-12-26 新增）
@@ -114,7 +142,11 @@
 
 - cityDoc 原生编辑器已做（`CityCanvas.vue` + `cityEdit.js`）：浏览 / 生成 / 编辑三态；路、房屋、标注、POI、街区/绿地、地标、城墙与门、河湖桥均可选/增/删/拖动/改属性；左工具条（含画路/画房/画标注/加 POI/开门/画河/画湖/画绿地/加地标/橡皮）+ 右侧图层/属性抽屉（可收起）+ 底部选中条；撤销/重做（快照 20 步）；可从空白起手（`emptyEditableCityDoc`）。
 - 顶点级编辑（2026-12-27 下午接力新增，`cityEdit.js`）：选中道路 / 河流 / 房屋后显示顶点手柄——拖白点改形状（`setVertexInPlace`）；双击线上加点（`nearestEdge` + `insertVertexInPlace`，路/河至少留 2 点、闭合多边形至少 3 点）；Alt+点顶点或选中顶点后按 Delete 删点（`removeVertexInPlace`）；“线型 → 平滑曲线”勾选 = `smooth:true`（弯道）。画桥工具：按住从一岸拖到另一岸 → `bridges[]` 增 `{ id:'u-bridge-N', kind:'pair', a, b, grade, custom:true }`（自动上锁）。
-- 未做：贝塞尔手柄（自由控制柄/拖柄调曲率，当前是过点 Catmull-Rom 样条）；房屋旋转/缩放/自由多边形画；城墙新画；河/湖布尔裁剪；桥的类型除 `pair` 外的手画过水桥；街区局部重算围合面；建筑 L/U 围合单体、地块合并/拆分。
+- 2027-01-02 编辑器全卷已做（`CityCanvas.vue` + 上列纯模块）：多选 / Shift 框选（可见层相交即选）；多选包围框（角=缩放、圆点=旋转）与单选顶点白点；吸附（对象默认开，角度线 / 网格底栏开关，Alt 暂关）；
+  14 个几何操作条（每项带前置条件，禁用时悬停给原因，每条一条撤销）；面布尔（并 / 差 / 交）；贝塞尔柄（顶点类型循环 + 拖柄）；城墙新画、手画过水桥、手画对象可选古风 / 现代；
+  数值属性（X / Y、长度、宽、角度、缩放；多选显示“多个值”）、方向键微移（1m / Shift 5m）、复制粘贴（Ctrl+C/V/D，粘到鼠标处）、对象总览（筛选 / 定位 / 批量锁定·解锁·删除未锁定，显示“共 N 个 / 已选 N 个”，删除前自动备份、一条撤销）、
+  街区内部重抽（`prop-reroll`）、改路后局部重算街区（锁住街区留空标橙）、主题 2~3 套 + 图层透明度 / 上下顺序 + 对象外观覆盖、PNG 导出（同 cityDoc、同纸面样式）；撤销 50 步 + 动作名 + 拖拽合并。
+- 未做：房屋自由多边形画 / 旋转缩放属性（数值缩放是选区整体缩放）；建筑 L/U 围合单体、地块合并/拆分；跨城剪贴板；SVG / 切片导出。
 - 时代档：stone / earth / ruin / open 原有；**2026-12-27 新增 `modern` 现代/未来城**（无墙无壕、宽路大街区、平顶楼/高层、机动车道；`style` 选 8 套 OFMP 模板子集（`ofmpStyles.js`，© OpenStreetMap contributors ODbL-1.0，经 OFMP building 整理）：`china 中式住宅 / north-america 北美住宅 / europe 欧式住宅 / japan 日式町屋 / office 高层办公 / industrial 工业 / commercial 商业街区 / mixed-residential 混合住宅`，`auto` 按街区性格配（居住 5 套混合、market 在 office/commercial 间取、civic→office、craft→industrial）；科幻风格包未接）；土/残/开城专属地标形体仍沿用砖石院落 plan。
   **2026-12-29 现代城路网“去棋盘化”**（`cityModern.js`）：网格 (u,v)→文档坐标那一层加了低频平滑位移场 `warp`（±0.055×extent，缓弯），道路按 12 段折线采样后裁剪、街块四角/宗地顶点都走 `toDoc`（同一套网格拓扑不变）；河道/湖保持原位，建筑避水仍用变形后坐标判；变形后四角越出 frame 的街块整块丢弃（保画幅断言）。
   **2026-12-30 现代城楼群与街道家具**（`cityModern.js` + `cityDocRender.js`）：

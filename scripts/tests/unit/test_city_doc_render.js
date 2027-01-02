@@ -61,7 +61,7 @@ async function main() {
   const root = pickTmpRoot();
   if (!root) throw new Error('找不到可写临时目录');
   const tmp = fs.mkdtempSync(path.join(root, 'sitian-cityrender-'));
-  for (const f of ['cityPlan.js', 'cityParcels.js', 'cityProto.js', 'cityWater.js', 'cityPlaces.js', 'cityLock.js', 'cityModern.js', 'ofmpStyles.js', 'cityDoc.js', 'cityDocRender.js', 'canvasIcon.js']) {
+  for (const f of ['cityPlan.js', 'cityParcels.js', 'cityProto.js', 'cityWater.js', 'cityPlaces.js', 'cityLock.js', 'cityModern.js', 'ofmpStyles.js', 'cityGeomFix.js', 'cityDoc.js', 'cityDocRender.js', 'cityBezier.js', 'canvasIcon.js']) {
     fs.copyFileSync(path.join(SRC_DIR, f), path.join(tmp, f));
   }
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'module' }));

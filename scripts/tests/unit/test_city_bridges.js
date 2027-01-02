@@ -9,7 +9,7 @@ const fs = require('fs'), os = require('os'), path = require('path');
 const { pathToFileURL } = require('url');
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const SRC = path.join(ROOT, 'src', 'renderer', 'src', 'utils');
-const FILES = ['cityPlan.js', 'cityParcels.js', 'cityProto.js', 'cityWater.js', 'cityPlaces.js', 'cityLock.js', 'cityModern.js', 'ofmpStyles.js', 'cityDoc.js', 'cityEdit.js', 'cityProject.js', 'canvasIcon.js', 'cityDocRender.js', 'normalizeId.js', 'planetClasses.js', 'planetPalettes.js', 'projectSchema.js'];
+const FILES = ['cityPlan.js', 'cityParcels.js', 'cityProto.js', 'cityWater.js', 'cityPlaces.js', 'cityLock.js', 'cityModern.js', 'ofmpStyles.js', 'cityGeomFix.js', 'cityDoc.js', 'cityEdit.js', 'cityProject.js', 'canvasIcon.js', 'cityDocRender.js', 'cityBezier.js', 'normalizeId.js', 'planetClasses.js', 'planetPalettes.js', 'projectSchema.js'];
 
 function segInt(p1, p2, p3, p4) {
   const rx = p2[0] - p1[0], ry = p2[1] - p1[1], sx = p4[0] - p3[0], sy = p4[1] - p3[1];

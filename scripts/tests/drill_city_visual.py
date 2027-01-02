@@ -72,7 +72,8 @@ function __clickTest(id) {
 def click(cdp, tid):
     r = cdp.eval("(function(){%s return __clickTest(%s); })()" % (EX_JS, json.dumps(tid)))
     if r != 'ok':
-        raise RuntimeError('点击失败 %s → %s' % (tid, r))
+        errs = cdp.eval("JSON.stringify({ errs: (window.__drillErrs || []).slice(-6), overlay: (document.getElementById('sitian-error-overlay') ? document.getElementById('sitian-error-overlay').textContent.slice(0, 400) : ''), hasCanvas: !!document.querySelector('[data-testid=\"city-canvas\"]'), level: (document.querySelector('#app').__vue_app__._instance.setupState.store.viewLevel) })")
+        raise RuntimeError('点击失败 %s → %s info=%s' % (tid, r, errs))
 
 
 def enter_city(cdp, name):
@@ -178,6 +179,13 @@ def main():
         wait_for(cdp, "!!document.querySelector('.app-layout')", timeout=90, desc='跳过首启')
         wait_for(cdp, "!document.querySelector('.onboarding-overlay')", timeout=30, desc='引导关闭')
         ensure_data_ready(cdp, timeout=90)
+        cdp.eval("""(() => { window.__drillErrs = [];
+  window.addEventListener('error', function (e) { window.__drillErrs.push('ERR ' + (e && e.message)); });
+  window.addEventListener('unhandledrejection', function (e) { window.__drillErrs.push('REJ ' + String(e && e.reason)); });
+  try { const app = document.querySelector('#app').__vue_app__; const oldH = app.config.errorHandler;
+    app.config.errorHandler = function (err, inst, info) { window.__drillErrs.push('VUE ' + ((err && err.message) || String(err)) + ' @ ' + info); if (oldH) oldH(err, inst, info); };
+  } catch (e) { window.__drillErrs.push('HOOK ' + e); }
+  return 1; })()""")
 
         raw = open(copy, 'r', encoding='utf-8').read()
         cdp.eval("window.__realJson = ''; 1")

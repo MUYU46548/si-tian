@@ -26,6 +26,10 @@
             <div v-if="!searchMatches.length" class="cc-empty">没有匹配的地点或路名</div>
           </div>
         </div>
+        <Button variant="ghost" size="xs" v-if="mode === 'edit'" class="cc-btn" data-testid="city-overview-toggle" @click="overviewOpen = !overviewOpen"
+                :title="overviewOpen ? '收起对象总览' : '对象总览：筛选 / 定位 / 批量锁定与删除'">{{ overviewOpen ? '收起总览' : '对象总览' }}</Button>
+        <Button variant="ghost" size="xs" v-if="mode === 'edit'" class="cc-btn" data-testid="city-help-toggle" @click="helpOpen = !helpOpen"
+                title="快捷键与操作说明">快捷键</Button>
         <Button variant="ghost" size="xs" v-if="mode === 'edit'" class="cc-btn" data-testid="city-drawer-toggle" @click="drawerOpen = !drawerOpen"
                 :title="drawerOpen ? '收起图层与属性抽屉' : '展开图层与属性抽屉'">{{ drawerOpen ? '收起属性' : '图层属性' }}</Button>
         <span v-if="saveHint" class="cc-save-hint" data-testid="city-save-hint">{{ saveHint }}</span>
@@ -34,7 +38,7 @@
     </div>
 
     <div ref="stageRef" class="cc-stage">
-      <!-- 城市底图：MapLibre GL（现代城 Bright / 古城纸面制图；2026-12-31 起古城四档也走这一层） -->
+      <!-- 城市底图：统一纸面制图（MapLibre GL；古城四档与现代城共用一套纸面样式与三套主题） -->
       <div ref="mapWrapRef" class="cc-map-wrap" data-testid="city-modern-map" v-show="mapActive"></div>
       <canvas ref="canvas" class="cc-canvas" data-testid="city-canvas-el"
               @wheel.prevent="onWheel" @pointerdown="onPointerDown" @pointermove="onPointerMove"
@@ -131,9 +135,8 @@
           <Button variant="ghost" size="xs" class="cc-btn" data-testid="city-gen-cancel" @click="setMode('browse')">收起</Button>
         </div>
         <div class="cc-note">
-          城市底图统一用 MapLibre GL 渲染：现代城走 Bright 改写样式（纯虚构生成器出数据，不含真实 OSM 数据）；
-          古城四档（砖石 / 土城 / 残城 / 开城）走纸面制图矢量样式（沿用原制图色板与图层）。
-          生成的底稿自动含路名、地标、POI 与地名标注（按 MapLibre 避让出字，放大后逐步露出）。
+          城市底图统一用纸面制图（MapLibre GL）：古城四档与现代城共用同一套纸面画风与三套主题，
+          现代楼 / 现代路在纸面下仍按屋顶色块与宽路层级读得出来。生成的底稿自动含路名、地标、POI 与地名标注（按避让出字，放大后逐步露出）。
         </div>
       </aside>
 
@@ -144,6 +147,14 @@
                 :data-testid="'tool-' + t.key" :title="t.hint" @click="chooseTool(t.key)">
           <span class="cc-tool-ico">{{ t.icon }}</span><span>{{ t.label }}</span>
         </Button>
+        <div class="cc-tool-extra">
+          <label class="cc-mini">新对象风格
+            <select v-model="newEra" data-testid="tool-era" title="之后新画的对象按古风还是现代造型画（同一张图可混搭）">
+              <option value="ancient">古风</option>
+              <option value="modern">现代</option>
+            </select>
+          </label>
+        </div>
         <div v-if="editTool === 'poi'" class="cc-tool-extra">
           <select v-model.number="poiPresetIdx" data-testid="tool-poi-preset">
             <option v-for="(p, i) in poiPresets" :key="p.kind + i" :value="i">{{ p.name }}</option>
@@ -155,6 +166,9 @@
         <div v-if="editTool === 'house'" class="cc-tool-extra">
           <label class="cc-mini">层数 <input v-model.number="houseFloors" type="number" min="1" max="80" data-testid="tool-house-floors" /></label>
         </div>
+        <div v-if="editTool === 'wall'" class="cc-tool-extra">
+          <label class="cc-mini">墙厚（米）<input v-model.number="wallThick" type="number" min="1" max="12" step="0.2" data-testid="tool-wall-thick" /></label>
+        </div>
         <div v-if="draft" class="cc-tool-extra">
           <div class="cc-note">已点 {{ draft.pts.length }} 个点（双击或点“完成”）</div>
           <Button variant="ghost" size="xs" class="cc-btn tiny primary" data-testid="tool-finish" @click="finishDraft">完成</Button>
@@ -163,15 +177,16 @@
         <div class="cc-tools-hint">{{ currentToolHint }}</div>
       </div>
 
-      <!-- 编辑态：右抽屉（图层 + 属性 + 历史） -->
+      <!-- 编辑态：右抽屉（图层 + 样式 + 属性 + 历史） -->
       <aside v-if="mode === 'edit' && drawerOpen" class="cc-panel cc-drawer" data-testid="city-edit-drawer">
         <div class="cc-panel-head">
           <strong>图层与属性</strong>
           <div class="cc-hist">
-            <Button variant="ghost" size="xs" class="cc-btn tiny" data-testid="city-undo" :disabled="!undoStack.length" @click="undo">撤销</Button>
-            <Button variant="ghost" size="xs" class="cc-btn tiny" data-testid="city-redo" :disabled="!redoStack.length" @click="redo">重做</Button>
+            <Button variant="ghost" size="xs" class="cc-btn tiny" data-testid="city-undo" :disabled="!undoStack.length" :title="undoTitle" @click="undo">撤销</Button>
+            <Button variant="ghost" size="xs" class="cc-btn tiny" data-testid="city-redo" :disabled="!redoStack.length" :title="redoTitle" @click="redo">重做</Button>
           </div>
         </div>
+        <div class="cc-hist-tip" data-testid="city-undo-label">{{ undoTitle }}</div>
         <div class="cc-sec">图层（显隐 / 锁定）</div>
         <div v-for="l in layerDefs" :key="l.key" class="cc-layer-row">
           <label class="cc-check">
@@ -184,18 +199,59 @@
                   :data-testid="'layer-lock-' + l.key" :title="isLayerLocked(locks, l.key) ? '解锁图层' : '锁定图层（重生成不动）'"
                   @click="toggleLayerLock(l.key)">{{ isLayerLocked(locks, l.key) ? '已锁' : '锁定' }}</Button>
         </div>
+
+        <div class="cc-sec">主题与图层样式</div>
+        <div class="cc-theme-row">
+          <Button variant="ghost" size="xs" v-for="t in cityThemes" :key="t.id" class="cc-btn tiny" :class="{ primary: themeId === t.id }"
+                  :data-testid="'theme-' + t.id" :title="t.desc" @click="setTheme(t.id)">{{ t.label }}</Button>
+        </div>
+        <div v-for="(g, gi) in layerGroupOrder" :key="g" class="cc-ls-row">
+          <span class="cc-ls-name">{{ layerGroupLabel(g) }}</span>
+          <input type="range" min="0.2" max="1" step="0.05" :value="layerOpacityOf(g)" :data-testid="'ls-opacity-' + g"
+                 :title="'透明度：' + Math.round(layerOpacityOf(g) * 100) + '%'" @change="setLayerOpacity(g, $event.target.value)" />
+          <Button variant="ghost" size="xs" class="cc-btn tiny" :data-testid="'ls-up-' + g" :disabled="gi === 0" title="上移一层" @click="moveLayer(g, -1)">上移</Button>
+          <Button variant="ghost" size="xs" class="cc-btn tiny" :data-testid="'ls-down-' + g" :disabled="gi === layerGroupOrder.length - 1" title="下移一层" @click="moveLayer(g, 1)">下移</Button>
+        </div>
+
         <div class="cc-sec">选中对象</div>
-        <div v-if="!selected || !selObj" class="cc-empty">在画布上点选道路 / 房屋 / 标注 / POI / 街区 / 城门 / 河流 / 地标</div>
+        <div v-if="!selected || !selObj" class="cc-empty">在画布上点选对象（Shift 加选 / Shift 拖空白框选）；右侧总览可批量筛选</div>
         <template v-else>
           <div class="cc-sel-head">
             <span class="cc-badge">{{ selInfo.kindLabel }}</span>
             <span class="cc-sel-id">{{ selected.id }}</span>
+            <span v-if="selList.length > 1" class="cc-count">等 {{ selList.length }} 个</span>
           </div>
           <div class="cc-row">
             <label>锁定</label>
             <Button variant="ghost" size="xs" class="cc-btn tiny" :class="{ primary: isSelLocked }" data-testid="prop-lock" @click="toggleSelLock">
               {{ isSelLocked ? '已锁定（重生成不动）' : '锁定此对象' }}
             </Button>
+          </div>
+          <div class="cc-num-grid">
+            <label>X <input type="number" step="0.5" :value="numX" :placeholder="numMulti ? '多个值' : ''" data-testid="prop-x" @change="onNumX($event.target.value)" /></label>
+            <label>Y <input type="number" step="0.5" :value="numY" :placeholder="numMulti ? '多个值' : ''" data-testid="prop-y" @change="onNumY($event.target.value)" /></label>
+            <label>长度 <input type="number" step="0.5" :value="numLen" :placeholder="numLenMix ? '多个值' : '—'" :disabled="numLen === null" data-testid="prop-length" @change="onNumLength($event.target.value)" /></label>
+            <label>宽 <input type="number" step="0.5" :value="numWidth" :placeholder="numWidthMix ? '多个值' : '—'" :disabled="numWidth === null" data-testid="prop-width" @change="onNumWidth($event.target.value)" /></label>
+            <label>角度 <input type="number" step="5" :value="numAngle" :disabled="!canRotate" data-testid="prop-angle" @change="onNumAngle($event.target.value)" /></label>
+            <label>缩放% <input type="number" step="5" :value="numScale" :disabled="!canRotate" data-testid="prop-scale" @change="onNumScale($event.target.value)" /></label>
+          </div>
+          <div class="cc-row">
+            <label>时代风格</label>
+            <select :value="selEra" data-testid="prop-era" @change="onProp('era', $event.target.value)">
+              <option value="auto">跟随整城</option>
+              <option value="ancient">古风</option>
+              <option value="modern">现代</option>
+            </select>
+          </div>
+          <div class="cc-row">
+            <label>外观色</label>
+            <input type="color" :value="selLook.color || '#8a7f6a'" data-testid="prop-look-color" title="对象自己的颜色（覆盖图层）" @change="onLook('color', $event.target.value)" />
+            <Button variant="ghost" size="xs" class="cc-btn tiny" data-testid="prop-look-reset" title="清掉对象自己的外观，回到图层样式" @click="resetLook">还原</Button>
+          </div>
+          <div class="cc-num-grid">
+            <label>线宽倍率 <input type="number" step="0.1" min="0.2" max="6" :value="selLook.width ?? ''" placeholder="1" data-testid="prop-look-w" @change="onLook('width', $event.target.value)" /></label>
+            <label>不透明 <input type="number" step="0.05" min="0.05" max="1" :value="selLook.opacity ?? ''" placeholder="1" data-testid="prop-look-op" @change="onLook('opacity', $event.target.value)" /></label>
+            <label>大小倍率 <input type="number" step="0.1" min="0.4" max="4" :value="selLook.size ?? ''" placeholder="1" data-testid="prop-look-sm" @change="onLook('size', $event.target.value)" /></label>
           </div>
           <div v-if="selected.layer === 'label'" class="cc-row">
             <label>文字</label>
@@ -241,8 +297,12 @@
               <span>平滑曲线（弯道，落点当控制点）</span>
             </label>
           </div>
+          <div v-if="selected.layer === 'road' || selected.layer === 'river'" class="cc-row">
+            <label>顶点</label>
+            <Button variant="ghost" size="xs" class="cc-btn tiny" data-testid="prop-vkind" :title="vkindHint" @click="onCycleVertexKind">{{ vkindLabel }}</Button>
+          </div>
           <div v-if="selected.layer === 'road' || selected.layer === 'river' || selected.layer === 'house'" class="cc-note">
-            顶点：拖白点改形状 · 双击线上加点 · Alt+点顶点（或选中顶点后按 Delete）删点
+            顶点：拖白点改形状 · 双击线上加点 · Alt+点顶点（或选中顶点后按 Delete）删点 · 选中顶点可拖贝塞尔柄
           </div>
           <div v-if="selected.layer === 'house'" class="cc-row">
             <label>层数</label>
@@ -266,6 +326,9 @@
               <option value="orchard">园圃</option><option value="green">绿地</option>
             </select>
           </div>
+          <div v-if="selected.layer === 'block' || selected.layer === 'green'" class="cc-card-actions">
+            <Button variant="ghost" size="xs" class="cc-btn tiny" data-testid="prop-reroll" title="街区内部门院重新排一次（锁住的宗地保留）" @click="rerollSelectedBlock">街区内部重抽</Button>
+          </div>
           <div class="cc-card-actions">
             <Button variant="ghost" size="xs" class="cc-btn tiny" data-testid="prop-bridge" @click="openBridge(selInfo.name)">名字当桥</Button>
             <Button variant="ghost" size="xs" class="cc-btn tiny danger" data-testid="prop-delete" @click="deleteSelected">删除</Button>
@@ -275,16 +338,105 @@
         <Button variant="ghost" size="xs" class="cc-btn tiny" :disabled="!backupAt || readOnly" data-testid="city-drawer-restore-backup" @click="restoreBackup">恢复重生成前的备份</Button>
       </aside>
 
-      <!-- 编辑态：底部选中条 -->
-      <div v-if="mode === 'edit' && selected && selInfo" class="cc-selbar" data-testid="city-selection-bar">
+      <!-- 编辑态：对象总览（筛选 / 定位 / 批量锁删） -->
+      <aside v-if="mode === 'edit' && overviewOpen" class="cc-panel cc-overview" data-testid="city-overview">
+        <div class="cc-panel-head">
+          <strong>对象总览</strong>
+          <span class="cc-count" data-testid="city-overview-count">共 {{ ovFiltered.length }} 个</span>
+          <span class="cc-count" data-testid="city-overview-selcount">已选 {{ selList.length }} 个</span>
+          <Button variant="ghost" size="xs" class="cc-x" @click="overviewOpen = false" title="关闭">×</Button>
+        </div>
+        <div class="cc-ov-filters">
+          <input v-model="ovQuery" class="cc-input" data-testid="ov-search" placeholder="按名称 / 编号筛选" />
+          <select v-model="ovLayer" data-testid="ov-layer">
+            <option value="">全部图层</option>
+            <option v-for="o in ovLayerOptions" :key="o.key" :value="o.key">{{ o.label }}</option>
+          </select>
+          <select v-model="ovKind" data-testid="ov-kind">
+            <option value="">全部类型</option>
+            <option v-for="o in ovKindOptions" :key="o.key" :value="o.key">{{ o.label }}</option>
+          </select>
+        </div>
+        <div class="cc-ov-batch">
+          <Button variant="ghost" size="xs" class="cc-btn tiny" data-testid="ov-select-all" :disabled="!ovFiltered.length" @click="ovSelectAll">全选当前 {{ ovFiltered.length }} 个</Button>
+          <Button variant="ghost" size="xs" class="cc-btn tiny" data-testid="ov-lock-all" :disabled="!ovFiltered.length" @click="ovLockAll(true)">全部锁定</Button>
+          <Button variant="ghost" size="xs" class="cc-btn tiny" data-testid="ov-unlock-all" :disabled="!ovFiltered.length" @click="ovLockAll(false)">全部解锁</Button>
+          <Button variant="ghost" size="xs" class="cc-btn tiny danger" data-testid="ov-delete-unlocked" :disabled="!ovDeletable.length || readOnly" @click="ovAskDelete">删除未锁定的（{{ ovDeletable.length }}）</Button>
+        </div>
+        <div v-if="ovConfirm" class="cc-warn" data-testid="ov-confirm">
+          将删除 {{ ovDeletable.length }} 个未锁定的对象；会先自动备份，删完可一步撤销。
+          <div class="cc-card-actions">
+            <Button variant="ghost" size="xs" class="cc-btn tiny danger" data-testid="ov-confirm-yes" @click="ovDoDelete">确认删除 {{ ovDeletable.length }} 个</Button>
+            <Button variant="ghost" size="xs" class="cc-btn tiny" data-testid="ov-confirm-no" @click="ovConfirm = false">先不删</Button>
+          </div>
+        </div>
+        <div ref="ovListRef" class="cc-ov-list" @scroll="onOvScroll">
+          <div :style="{ height: ovTopPad + 'px' }"></div>
+          <div v-for="it in ovVisible" :key="it.key" class="cc-ov-row" :class="{ on: ovIsSelected(it) }" :data-testid="'ov-row-' + it.idx" @click="ovPick(it)">
+            <Button variant="ghost" size="xs" class="cc-btn tiny" :data-testid="'ov-locate-' + it.idx" title="选中并移到画面中间" @click.stop="locateOv(it)">定位</Button>
+            <span class="cc-ov-name" :title="it.name">{{ it.name }}</span>
+            <span class="cc-ov-kind">{{ it.kindLabel }}</span>
+            <span class="cc-ov-measure">{{ it.measure }}</span>
+            <span class="cc-ov-src">{{ it.custom ? '手画' : '生成' }}</span>
+            <Button variant="ghost" size="xs" class="cc-lockbtn" :class="{ on: it.locked }" :data-testid="'ov-lock-' + it.idx"
+                    :title="it.locked ? '解锁' : '锁定（重生成不动）'" @click.stop="ovToggleLock(it)">{{ it.locked ? '已锁' : '锁定' }}</Button>
+          </div>
+          <div :style="{ height: ovBottomPad + 'px' }"></div>
+          <div v-if="!ovFiltered.length" class="cc-empty">没有符合条件的对象</div>
+        </div>
+      </aside>
+
+      <!-- 快捷键说明 -->
+      <aside v-if="mode === 'edit' && helpOpen" class="cc-panel cc-help" data-testid="city-help">
+        <div class="cc-panel-head">
+          <strong>快捷键</strong>
+          <Button variant="ghost" size="xs" class="cc-x" @click="helpOpen = false" title="关闭">×</Button>
+        </div>
+        <div class="cc-help-list">
+          <div>1–9 / 0：切换前十个工具</div>
+          <div>Shift + 拖空白：框选（可见层相交即选）</div>
+          <div>Shift + 点：加选 / 减选</div>
+          <div>拖空白：平移 · 滚轮：缩放</div>
+          <div>方向键：微移 1 米（Shift 5 米）</div>
+          <div>Ctrl + C / V：复制 / 粘贴（粘到鼠标处）· Ctrl + D：原地复制一份</div>
+          <div>Ctrl + Z / Ctrl + Y：撤销 / 重做（50 步）</div>
+          <div>Delete：删除选中对象（或选中顶点）</div>
+          <div>双击线：加顶点 · Alt + 点顶点：删顶点</div>
+          <div>按住 Alt：临时关闭吸附</div>
+          <div>Esc：取消当前绘制 / 取消选中</div>
+        </div>
+      </aside>
+
+      <!-- 编辑态：底部叠层（几何操作条 / 选中条 / 吸附底栏；从上往下排，互不遮挡） -->
+      <div v-if="mode === 'edit'" class="cc-bottom">
+      <!-- 几何操作条 -->
+      <div class="cc-opsbar" data-testid="city-ops-bar">
+        <span class="cc-ops-title">几何操作</span>
+        <Button variant="ghost" size="xs" v-for="op in cityOps" :key="op.id" class="cc-btn tiny" :class="{ primary: op.id === 'move' }"
+                :data-testid="'op-' + op.id" :disabled="opAvail[op.id] !== true" :title="opTitle(op.id)" @click="runCityOp(op.id)">{{ op.label }}</Button>
+        <span class="cc-ops-sep"></span>
+        <Button variant="ghost" size="xs" v-for="b in boolOps" :key="b.id" class="cc-btn tiny"
+                :data-testid="'bool-' + b.id" :disabled="boolAvail[b.id] !== true" :title="boolTitle(b.id)" @click="runBoolOp(b.id)">{{ b.label }}</Button>
+      </div>
+
+      <!-- 底部选中条 -->
+      <div v-if="selected && selInfo" class="cc-selbar" data-testid="city-selection-bar">
         <span class="cc-badge">{{ selInfo.kindLabel }}</span>
-        <span class="cc-selbar-name">{{ selInfo.name }}</span>
+        <span class="cc-selbar-name">{{ selList.length > 1 ? selList.length + ' 个对象' : selInfo.name }}</span>
         <span class="cc-selbar-hint">{{ selHint }}</span>
         <Button variant="ghost" size="xs" class="cc-btn tiny" :class="{ primary: isSelLocked }" data-testid="sel-lock" @click="toggleSelLock">
           {{ isSelLocked ? '已锁定' : '锁定' }}
         </Button>
         <Button variant="ghost" size="xs" class="cc-btn tiny danger" data-testid="sel-delete" @click="deleteSelected">删除</Button>
         <Button variant="ghost" size="xs" class="cc-x" @click="clearSelection" title="取消选中">×</Button>
+      </div>
+      <!-- 吸附底栏（对象默认开；角度线 / 网格默认关；Alt 临时关闭） -->
+      <div class="cc-snapbar" data-testid="city-snap-bar">
+        <label class="cc-check"><input type="checkbox" v-model="snapOpts.object" data-testid="snap-object" /><span>吸附对象</span></label>
+        <label class="cc-check"><input type="checkbox" v-model="snapOpts.angle" data-testid="snap-angle" /><span>角度线</span></label>
+        <label class="cc-check"><input type="checkbox" v-model="snapOpts.grid" data-testid="snap-grid" /><span>网格</span></label>
+        <span class="cc-count">按住 Alt 临时关闭</span>
+      </div>
       </div>
 
       <!-- 名字当桥面板（只读全文检索三源） -->
@@ -327,8 +479,8 @@
       </aside>
 
       <div v-if="msg" class="cc-msg" :class="{ err: msgErr }" data-testid="city-msg">{{ msg }}</div>
-      <div class="cc-help-hint">
-        滚轮缩放 · 拖空白平移 · {{ mode === 'edit' ? '点选后可拖动；Delete 删除' : '点击 POI / 地标 / 标注可看信息' }}
+      <div v-if="mode !== 'edit'" class="cc-help-hint">
+        滚轮缩放 · 拖空白平移 · {{ mode === 'edit' ? '点选后可拖动；Shift 框选；Delete 删除' : '点击 POI / 地标 / 标注可看信息' }}
       </div>
     </div>
   </div>
@@ -343,11 +495,10 @@ import AppBreadcrumb from './AppBreadcrumb.vue';
 import { generateCityDoc, normalizeCityDoc } from '../utils/cityDoc';
 import { fitCityDocView, bakeCityBaseLayer, drawCityDoc, paintCityDecor, paintCityTerrain, cityDocBg } from '../utils/cityDocRender';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import {
-  buildModernStyle, cameraForView, updateModernSources, addModernMapIcons, applyModernVisibility,
-} from '../utils/cityModernMap';
+import { cameraForView } from '../utils/cityModernMap';
 import {
   buildAncientStyle, updateAncientSources, addAncientMapIcons, applyAncientVisibility,
+  CITY_THEMES, themeOf, LAYER_GROUPS_DEFAULT,
 } from '../utils/cityAncientMap';
 import { OFMP_STYLE_LABELS } from '../utils/ofmpStyles';
 import {
@@ -355,9 +506,18 @@ import {
 } from '../utils/cityLock';
 import {
   hitTestCity, addRoad, addHouse, addLabel, addPoi, addLandmark, addGate, addRiver, addLake, addGreen, addBridge,
-  translateObjectInPlace, updateObject, deleteObject, findObject, emptyEditableCityDoc, describeObject,
-  editableVertices, setVertexInPlace, insertVertexInPlace, removeVertexInPlace, nearestEdge,
+  addCrossBridge, addWall, translateObjectInPlace, updateObject, deleteObject, deleteMany, findObject, emptyEditableCityDoc,
+  describeObject, editableVertices, setVertexInPlace, insertVertexInPlace, removeVertexInPlace, nearestEdge,
+  pickInBox, copySelection, pasteObjects,
 } from '../utils/cityEdit';
+import { CITY_OPS, CITY_OP_IDS, opsAvailability, runOp } from '../utils/cityEditOps';
+import { BOOL_OPS, boolAvailable, applyBool } from '../utils/cityBool';
+import {
+  selectionBounds, translateSelectionInPlace, rotateSelectionInPlace, scaleSelectionInPlace, reflectSelectionInPlace,
+} from '../utils/cityTransform';
+import { collectSnapTargets, buildSnapIndex, snapPoint, snapMoveDelta } from '../utils/citySnap';
+import { recomputeBlocksNearRoads, rerollBlock } from '../utils/cityBlocks';
+import { setVertexHandle, cycleVertexKind } from '../utils/cityBezier';
 import { normalizeCityParams, resolveCityDoc, citySaveReading, isDefaultCityParams } from '../utils/cityProject';
 
 const props = defineProps({ cityNode: { type: Object, default: null } });
@@ -381,10 +541,17 @@ const authored = ref(false);
 const mode = ref('browse');
 const editTool = ref('select');
 const drawerOpen = ref(true);
+const overviewOpen = ref(false);
+const helpOpen = ref(false);
+// 选中：selList 是全部选中的对象（多选），selected 是第一个（单选 / 兼容旧接口）
+const selList = ref([]);
 const selected = ref(null);
 const locks = ref(normalizeLocks(null));
 const params = reactive({ seed: '', extent: 260, roadSep: 60, era: 'stone', pop: 1, style: 'auto' });
 const genForm = reactive({ seed: '', extent: 260, roadSep: 60, era: 'stone', pop: 1, style: 'auto' });
+const newEra = ref('ancient');     // 新画对象的时代造型：ancient / modern（同图可混搭）
+const wallThick = ref(2.4);
+const snapOpts = reactive({ object: true, angle: false, grid: false });  // 对象吸附默认开；角度线 / 网格默认关
 
 const vis = reactive({ roads: true, blocks: true, parcels: true, labels: true, pois: true, water: true, walls: true, bridges: true, landmarks: true, country: true });
 const layerDefs = [
@@ -393,7 +560,7 @@ const layerDefs = [
   { key: 'walls', label: '城墙与门' }, { key: 'landmarks', label: '地标院落' }, { key: 'country', label: '郊野/背景' },
 ];
 const tools = [
-  { key: 'select', label: '选择/移动', icon: '选', hint: '点选对象；拖白点改形状 · 双击边加点 · Alt+点顶点删点 · 拖空白平移' },
+  { key: 'select', label: '选择/移动', icon: '选', hint: '点选对象（Shift 加选 / Shift 拖空白框选）· 拖白点改形状 · 双击边加点 · Alt+点顶点删点 · 拖空白平移' },
   { key: 'road', label: '画道路', icon: '路', hint: '连续点击落点，双击或点“完成”结束（画完可勾“平滑曲线”变弯道）' },
   { key: 'house', label: '画房屋', icon: '屋', hint: '按住拖一个矩形（太小则按默认尺寸放一栋）' },
   { key: 'label', label: '加标注', icon: '字', hint: '点一下放一条文字标注（文字在左侧改）' },
@@ -401,9 +568,11 @@ const tools = [
   { key: 'gate', label: '开门', icon: '门', hint: '点城墙附近，在最近墙段上开一座门' },
   { key: 'river', label: '画河', icon: '河', hint: '连续点击落点画河，双击结束（画完可勾“平滑曲线”）' },
   { key: 'bridge', label: '画桥', icon: '桥', hint: '在河 / 湖上按住从一岸拖到另一岸架一座桥' },
+  { key: 'xbridge', label: '手画过水桥', icon: '渡', hint: '按住沿过水方向拖一条线：画一座沿路线跨水的桥' },
   { key: 'lake', label: '画湖', icon: '湖', hint: '点一下放一个湖' },
   { key: 'green', label: '画绿地', icon: '园', hint: '按住拖一个矩形作为公园/绿地' },
   { key: 'landmark', label: '加地标', icon: '标', hint: '点一下放一座地标（名称在右侧改）' },
+  { key: 'wall', label: '画城墙', icon: '城', hint: '连续点击落点，双击或点“完成”围成一圈城墙（已有生成城墙时不能另画）' },
   { key: 'erase', label: '橡皮', icon: '删', hint: '点对象删除' },
 ];
 const poiPresets = [
@@ -448,18 +617,25 @@ let baseCache = null;
 let baseBakeMs = 0;
 let frameMs = 0;
 let rafId = 0;
+const undoLimit = ref(50);         // 撤销上限：整份快照 50 步（可配：改这个数即可）
 const undoStack = ref([]);
 const redoStack = ref([]);
 const isPanning = ref(false);
 let panStart = null;
-const drag = ref(null); // { kind, id, startDoc, delta, live, snap, moved }
-const draft = ref(null); // { tool:'road'|'river', pts:[] }
-const boxDraft = ref(null); // { tool, x0,y0,x1,y1 }
-const bridgeDraft = ref(null); // { a:[x,y], b:[x,y] }
-const activeVertex = ref(null); // 当前高亮的顶点下标（选中路/河/房屋后可拖、可删）
-let vertexDrag = null; // { kind, id, index, snap, moved }
+const drag = ref(null);            // { kind, id, items, startDoc, delta, live, snap, moved, moveVerts }
+const draft = ref(null);           // { tool:'road'|'river'|'wall', pts:[] }
+const boxDraft = ref(null);        // { tool, x0,y0,x1,y1 }
+const bridgeDraft = ref(null);     // { tool, a:[x,y], b:[x,y] }
+const activeVertex = ref(null);    // 当前高亮的顶点下标（选中路/河/房屋后可拖、可删）
+let vertexDrag = null;             // { kind, id, index, snap, moved }
+let xform = null;                  // 多选包围框变换：{ type:'rotate'|'scale', snap, items, center, lastAngle, lastDist }
+let bezDrag = null;                // 贝塞尔柄拖动：{ kind, id, index, which, snap, moved }
+const snapGuide = ref(null);       // 最近一次吸附提示 { x, y, hit, guide }
+let snapIdxCache = null;           // { key, idx }
 
 const hoverDoc = ref(null);
+const clipBoard = ref(null);       // 同城剪贴板：copySelection 的返回
+const mouseDoc = ref([0, 0]);
 
 function setMsg(text, isErr = false) {
   msg.value = text; msgErr.value = isErr;
@@ -509,6 +685,7 @@ const isSelLocked = computed(() => {
 const currentToolHint = computed(() => (tools.find((t) => t.key === editTool.value) || tools[0]).hint);
 const selHint = computed(() => {
   if (editTool.value !== 'select') return currentToolHint.value;
+  if (selList.value.length > 1) return '拖包围框移动 · 拖角缩放 · 拖圆点旋转 · 方向键微移';
   const l = selected.value && selected.value.layer;
   if (l === 'road' || l === 'river' || l === 'house') return '拖白点改形状 · 双击线加点 · Alt+点删点 · 拖对象移动';
   return '拖动可移动 · Delete 删除';
@@ -611,9 +788,6 @@ function drawStageBase(ctx, w, h) {
 function drawGhost(ctx) {
   const dr = drag.value;
   if (!dr || dr.live || !doc.value) return;
-  const g = findObject(doc.value, dr.kind, dr.id);
-  if (!g) return;
-  const obj = (g.obj && g.owner) ? g.obj : g;
   const dx = dr.delta[0], dy = dr.delta[1];
   const lw = 2.2 / Math.max(0.3, view.k);
   ctx.save();
@@ -626,18 +800,25 @@ function drawGhost(ctx) {
     if (close) { ctx.closePath(); ctx.fill(); }
     ctx.stroke();
   };
-  if (dr.kind === 'road' || dr.kind === 'river' || dr.kind === 'bridge') {
-    const pts = obj.pts || (obj.a && obj.b ? [obj.a, obj.b] : null);
-    if (pts) poly(pts, false);
-  } else if (dr.kind === 'house' || dr.kind === 'parcel' || dr.kind === 'block' || dr.kind === 'landmark') {
-    if (Array.isArray(obj.poly)) poly(obj.poly, true);
-    else { ctx.beginPath(); ctx.arc((obj.x || 0) + dx, (obj.y || 0) + dy, 9 / Math.max(0.3, view.k), 0, Math.PI * 2); ctx.stroke(); }
-  } else if (dr.kind === 'wall') {
-    poly(obj.loop, true);
-  } else if (dr.kind === 'lake') {
-    if (Array.isArray(obj.poly)) poly(obj.poly, true);
-  } else if (dr.kind === 'gate') {
-    ctx.beginPath(); ctx.arc(obj.x + dx, obj.y + dy, 9 / Math.max(0.3, view.k), 0, Math.PI * 2); ctx.stroke();
+  const items = Array.isArray(dr.items) && dr.items.length ? dr.items : [{ layer: dr.kind, id: dr.id }];
+  for (const it of items) {
+    const g = findObject(doc.value, it.layer, it.id);
+    if (!g) continue;
+    const obj = (g.obj && g.owner) ? g.obj : g;
+    const kind = it.layer;
+    if (kind === 'road' || kind === 'river' || kind === 'bridge') {
+      const pts = obj.pts || (obj.a && obj.b ? [obj.a, obj.b] : null);
+      if (pts) poly(pts, false);
+    } else if (kind === 'house' || kind === 'parcel' || kind === 'block' || kind === 'landmark' || kind === 'green') {
+      if (Array.isArray(obj.poly)) poly(obj.poly, true);
+      else if (Number.isFinite(obj.x)) { ctx.beginPath(); ctx.arc(obj.x + dx, obj.y + dy, 9 / Math.max(0.3, view.k), 0, Math.PI * 2); ctx.stroke(); }
+    } else if (kind === 'wall') {
+      poly(obj.loop, true);
+    } else if (kind === 'lake') {
+      if (Array.isArray(obj.poly)) poly(obj.poly, true);
+    } else if (kind === 'gate' || kind === 'poi' || kind === 'label') {
+      if (Number.isFinite(obj.x)) { ctx.beginPath(); ctx.arc(obj.x + dx, obj.y + dy, 9 / Math.max(0.3, view.k), 0, Math.PI * 2); ctx.stroke(); }
+    }
   }
   ctx.restore();
 }
@@ -648,11 +829,12 @@ function drawToolPreview(ctx) {
     const pts = draft.value.pts.slice();
     if (hoverDoc.value && draft.value.pts.length) pts.push(hoverDoc.value.slice());
     ctx.save();
-    ctx.strokeStyle = draft.value.tool === 'river' ? '#2a8fb8' : '#1e88ff';
+    ctx.strokeStyle = draft.value.tool === 'river' ? '#2a8fb8' : draft.value.tool === 'wall' ? '#7a6a52' : '#1e88ff';
     ctx.lineWidth = 2.2 / k; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     if (typeof ctx.setLineDash === 'function') ctx.setLineDash([6 / k, 4 / k]);
     ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    if (draft.value.tool === 'wall' && pts.length >= 3) ctx.closePath();
     ctx.stroke();
     if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
     for (const p of draft.value.pts) { ctx.beginPath(); ctx.arc(p[0], p[1], 3 / k, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.stroke(); }
@@ -661,10 +843,10 @@ function drawToolPreview(ctx) {
   if (bridgeDraft.value) {
     const b = bridgeDraft.value;
     ctx.save();
-    ctx.strokeStyle = '#8a6a3a';
-    ctx.lineWidth = 5 / k; ctx.lineCap = 'round';
+    ctx.strokeStyle = b.tool === 'xbridge' ? '#8a6a3a' : '#8a6a3a';
+    ctx.lineWidth = (b.tool === 'xbridge' ? 7 : 5) / k; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(b.a[0], b.a[1]); ctx.lineTo(b.b[0], b.b[1]); ctx.stroke();
-    ctx.strokeStyle = '#fdfbf3'; ctx.lineWidth = 3 / k;
+    ctx.strokeStyle = '#fdfbf3'; ctx.lineWidth = (b.tool === 'xbridge' ? 4.4 : 3) / k;
     ctx.beginPath(); ctx.moveTo(b.a[0], b.a[1]); ctx.lineTo(b.b[0], b.b[1]); ctx.stroke();
     for (const q of [b.a, b.b]) { ctx.beginPath(); ctx.arc(q[0], q[1], 4 / k, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#8a6a3a'; ctx.lineWidth = 1.5 / k; ctx.stroke(); }
     ctx.restore();
@@ -673,7 +855,7 @@ function drawToolPreview(ctx) {
     const b = boxDraft.value;
     const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1), y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
     ctx.save();
-    ctx.fillStyle = b.tool === 'green' ? 'rgba(110,170,90,0.28)' : 'rgba(30,136,255,0.18)';
+    ctx.fillStyle = b.tool === 'green' ? 'rgba(110,170,90,0.28)' : b.tool === 'boxselect' ? 'rgba(30,136,255,0.12)' : 'rgba(30,136,255,0.18)';
     ctx.strokeStyle = b.tool === 'green' ? '#4e9a51' : '#1e88ff';
     ctx.lineWidth = 2 / k;
     if (typeof ctx.setLineDash === 'function') ctx.setLineDash([6 / k, 4 / k]);
@@ -681,6 +863,106 @@ function drawToolPreview(ctx) {
     ctx.strokeRect(x0, y0, Math.max(0.01, x1 - x0), Math.max(0.01, y1 - y0));
     ctx.restore();
   }
+  // 吸附提示：吸附到顶点 / 线上 / 交点画一个小圈；角度线 / 网格画小十字
+  const sg = snapGuide.value;
+  if (sg) {
+    ctx.save();
+    ctx.strokeStyle = sg.hit ? '#e07a2f' : '#2a8fb8';
+    ctx.lineWidth = 1.8 / k;
+    if (sg.hit) { ctx.beginPath(); ctx.arc(sg.x, sg.y, 5.5 / k, 0, Math.PI * 2); ctx.stroke(); }
+    else if (sg.guide) {
+      const r = 7 / k;
+      ctx.beginPath(); ctx.moveTo(sg.x - r, sg.y); ctx.lineTo(sg.x + r, sg.y); ctx.moveTo(sg.x, sg.y - r); ctx.lineTo(sg.x, sg.y + r); ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+// 多选包围框 + 变换手柄（角=缩放，顶圆点=旋转）；单选顶点贝塞尔柄
+const XFORM_HANDLE = 8;   // 屏幕像素：手柄命中半径
+function xformHandles() {
+  const b = selBounds.value;
+  if (!b) return null;
+  const k = view.k;
+  const corners = [
+    { hx: -1, hy: -1, x: b.x0, y: b.y0 }, { hx: 1, hy: -1, x: b.x1, y: b.y0 },
+    { hx: 1, hy: 1, x: b.x1, y: b.y1 }, { hx: -1, hy: 1, x: b.x0, y: b.y1 },
+  ];
+  const rot = { x: b.cx, y: b.y1 + 22 / k };
+  return { b, corners, rot };
+}
+function drawSelectionChrome(ctx) {
+  const k = Math.max(0.2, view.k);
+  const list = selList.value;
+  if (!doc.value || !list.length) return;
+  const b = selBounds.value;
+  if (!b) return;
+  ctx.save();
+  if (list.length > 1) {
+    // 每个选中对象画一圈淡蓝描边（用包围框近似）
+    ctx.strokeStyle = 'rgba(30,136,255,0.55)';
+    ctx.lineWidth = 1.2 / k;
+    if (typeof ctx.setLineDash === 'function') ctx.setLineDash([5 / k, 3 / k]);
+    for (const it of list) {
+      const bb = objBoundsCached(it);
+      if (bb) ctx.strokeRect(bb.x0, bb.y0, Math.max(0.01, bb.x1 - bb.x0), Math.max(0.01, bb.y1 - bb.y0));
+    }
+    if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
+    // 选区包围框
+    ctx.strokeStyle = '#1e88ff';
+    ctx.lineWidth = 1.8 / k;
+    ctx.strokeRect(b.x0, b.y0, Math.max(0.01, b.x1 - b.x0), Math.max(0.01, b.y1 - b.y0));
+    const hs = xformHandles();
+    if (hs && mode.value === 'edit' && editTool.value === 'select') {
+      const s = 8 / k;
+      for (const c of hs.corners) {
+        ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#1e88ff'; ctx.lineWidth = 1.6 / k;
+        ctx.fillRect(c.x - s / 2, c.y - s / 2, s, s);
+        ctx.strokeRect(c.x - s / 2, c.y - s / 2, s, s);
+      }
+      // 旋转手柄：顶边中点往上拉一条线 + 圆点
+      ctx.strokeStyle = '#1e88ff'; ctx.lineWidth = 1.4 / k;
+      ctx.beginPath(); ctx.moveTo(hs.rot.x, b.y1); ctx.lineTo(hs.rot.x, hs.rot.y); ctx.stroke();
+      ctx.beginPath(); ctx.arc(hs.rot.x, hs.rot.y, 5 / k, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.stroke();
+    }
+  }
+  // 单选：选中顶点的贝塞尔柄（有柄才画）
+  if (list.length === 1 && selected.value && activeVertex.value !== null) {
+    const g = findObject(doc.value, selected.value.layer, selected.value.id);
+    const o = g ? (g.obj && g.owner ? g.obj : g) : null;
+    const i = activeVertex.value;
+    if (o && Array.isArray(o.handles) && o.handles[i] && Array.isArray(o.pts) && o.pts[i]) {
+      const v = o.pts[i], h = o.handles[i];
+      const pts = [[v[0] + (h.ix || 0), v[1] + (h.iy || 0)], [v[0] + (h.ox || 0), v[1] + (h.oy || 0)]];
+      ctx.strokeStyle = '#e07a2f'; ctx.lineWidth = 1.4 / k;
+      for (const q of pts) {
+        if (Math.abs(q[0] - v[0]) + Math.abs(q[1] - v[1]) < 1e-6) continue;
+        ctx.beginPath(); ctx.moveTo(v[0], v[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
+        ctx.beginPath(); ctx.arc(q[0], q[1], 4 / k, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
+}
+let boundsCacheKey = '';
+let boundsCacheMap = new Map();
+function objBoundsCached(it) {
+  const key = selSig() + ':' + docRev.value;
+  if (key !== boundsCacheKey) { boundsCacheKey = key; boundsCacheMap = new Map(); }
+  const k = it.layer + ':' + it.id;
+  if (boundsCacheMap.has(k)) return boundsCacheMap.get(k);
+  let bb = null;
+  try {
+    const f = findObject(doc.value, it.layer, it.id);
+    if (f) {
+      const sb = selectionBounds(doc.value, [it]);
+      bb = sb ? { x0: sb.x0, y0: sb.y0, x1: sb.x1, y1: sb.y1 } : null;
+    }
+  } catch (e) { bb = null; }
+  boundsCacheMap.set(k, bb);
+  return bb;
 }
 
 function renderNow() {
@@ -704,7 +986,7 @@ function renderNow() {
     showLocks: mode.value === 'edit' || lockSummary.value.total > 0, showConflicts: true,
     mapBase: mapBacked,
   });
-  if (mode.value === 'edit') { drawGhost(ctx); drawToolPreview(ctx); }
+  if (mode.value === 'edit') { drawSelectionChrome(ctx); drawGhost(ctx); drawToolPreview(ctx); }
   ctx.restore();
   frameMs = performance.now() - t0;
 }
@@ -717,7 +999,7 @@ function bump(mutated = false) {
   docRev.value += 1;
   // 2026-12-31：古城/现代城都走 MapLibre 底图（同一套源同步口径）；底图不可用时才回退 Canvas2D 烘焙
   mapActive.value = true;
-  if (modernMap && modernMapLoaded && doc.value && modernMapEra === docEraKind(doc.value)) {
+  if (modernMap && modernMapLoaded && doc.value) {
     try {
       syncMapSources(modernMap, doc.value);
       syncMapVisibility(modernMap);
@@ -757,6 +1039,7 @@ function focusOn(x, y, k) {
   view.oy = h / 2 + y * view.k;
   requestRender();
 }
+
 function screenToDoc(sx, sy) { return [(sx - view.ox) / view.k, (view.oy - sy) / view.k]; }
 function eventDocPos(ev) {
   const cvs = canvas.value;
@@ -810,11 +1093,13 @@ function loadCity() {
   authored.value = resolved.authored;
   locks.value = normalizeLocks((entry && entry.locks) || resolved.locks || null);
   syncLocksToDoc();
-  selected.value = null;
+  setSel([]);
   undoStack.value = []; redoStack.value = [];
   regenReport.value = ''; backupAt.value = ''; lastBackup.value = '';
   draft.value = null; boxDraft.value = null; drag.value = null;
-  bridgeDraft.value = null; activeVertex.value = null; vertexDrag = null;
+  bridgeDraft.value = null; activeVertex.value = null; vertexDrag = null; xform = null; bezDrag = null;
+  snapGuide.value = null; snapIdxCache = null;
+  newEra.value = (resolved.doc.params && resolved.doc.params.era === 'modern') ? 'modern' : 'ancient';
   terrainCache = null; baseCache = null;
   bump(false);
   nextTick(() => {
@@ -833,33 +1118,67 @@ function setMode(m) {
   if (m === 'generate') { Object.assign(genForm, { ...params }); }
   requestRender();
 }
-// ===== 撤销 / 重做 =====
-function pushUndoSnap(snap, label) {
-  undoStack.value.push({ label: label || '', snap });
-  if (undoStack.value.length > 20) undoStack.value.shift();
+
+// ===== 撤销 / 重做（整份快照 50 步 + 动作名 + 拖拽合并） =====
+const undoTitle = computed(() => {
+  const st = undoStack.value;
+  return st.length ? `撤销：${st[st.length - 1].label || '上一步'}` : '没有可撤销的操作';
+});
+const redoTitle = computed(() => {
+  const st = redoStack.value;
+  return st.length ? `重做：${st[st.length - 1].label || '下一步'}` : '没有可重做的操作';
+});
+function pushUndoSnap(snap, label, mergeKey) {
+  const st = undoStack.value;
+  const top = st[st.length - 1];
+  if (mergeKey && top && top.mergeKey === mergeKey && (Date.now() - (top.at || 0)) < 1600) {
+    top.at = Date.now();   // 连续微移 / 拖滑杆：并进同一条撤销（快照仍是最早那份）
+    redoStack.value = [];
+    return;
+  }
+  st.push({ label: label || '', snap, mergeKey: mergeKey || '', at: Date.now() });
+  const lim = Math.max(1, Math.floor(Number(undoLimit.value) || 50));
+  while (st.length > lim) st.shift();
   redoStack.value = [];
 }
 function beginEdit(label) {
   const snap = JSON.stringify(doc.value);
   return { snap, label };
 }
-function commitDoc(newDoc, label, snapIn) {
+function commitDoc(newDoc, label, snapIn, opts = {}) {
   const snap = snapIn !== undefined ? snapIn : JSON.stringify(doc.value);
-  const before = snap === undefined ? null : snap;
   doc.value = newDoc;
-  if (before !== null) pushUndoSnap(before, label);
+  if (snap !== null && snap !== undefined) pushUndoSnap(snap, label, opts.mergeKey);
   authored.value = true;
   bump(true);
   persistDoc();
 }
+/** 改路后：局部重算围合街区（锁住的街区留空标橙），再提交一条撤销 */
+function commitRoadEdit(newDoc, label, snapIn, roadIds, opts = {}) {
+  let out = newDoc;
+  let rep = null;
+  try {
+    if (Array.isArray(roadIds) && roadIds.length) {
+      const r = recomputeBlocksNearRoads(out, roadIds, { margin: 42 });
+      out = r.doc; rep = r.report;
+    }
+  } catch (e) { rep = null; }
+  commitDoc(out, label, snapIn, opts);
+  if (rep) {
+    setMsg(`${label} · 街区重算：改 ${rep.updated} / 新 ${rep.created} / 去 ${rep.removed}${rep.conflicts ? ` / ${rep.conflicts} 处被锁挡下` : ''}`);
+  }
+  return rep;
+}
 function applyHistorySnap(snap) {
-  const sel = selected.value;
+  const keep = selList.value.slice();
   const next = normalizeCityDoc(JSON.parse(snap));
   doc.value = next;
   locks.value = normalizeLocks(next.locks || locks.value);
   authored.value = true;
   // 撤销/重做保留选中（对象还在的话），避免底部选中条突然消失
-  if (sel && !findObject(next, sel.layer, sel.id)) selected.value = null;
+  const still = keep.filter((it) => findObject(next, it.layer, it.id));
+  setSel(still);
+  snapIdxCache = null;
   bump(true);
   persistDoc();
 }
@@ -915,8 +1234,9 @@ function applyGenerate() {
     doc.value = finalDoc;
     authored.value = lc.total > 0;
     locks.value = lk;
-    selected.value = null;
+    setSel([]);
     undoStack.value = []; redoStack.value = [];
+    newEra.value = (finalDoc.params && finalDoc.params.era === 'modern') ? 'modern' : 'ancient';
     persistParams();
     if (authored.value) projectStore.saveCityDoc(cityId.value, finalDoc, lk);
     else {
@@ -954,7 +1274,7 @@ function startBlank() {
   blank.locks = normalizeLocks(locks.value);
   doc.value = blank;
   authored.value = true;
-  selected.value = null; undoStack.value = []; redoStack.value = [];
+  setSel([]); undoStack.value = []; redoStack.value = [];
   mode.value = 'edit';
   persistParams();
   projectStore.saveCityDoc(cityId.value, blank, locks.value);
@@ -971,7 +1291,7 @@ function restoreBackup() {
   undoStack.value.push({ snap: cur, label: '恢复备份前' });
   redoStack.value = [];
   authored.value = true;
-  selected.value = null;
+  setSel([]);
   bump(true); fitView();
   persistDoc();
   setMsg('已恢复上次重生成前的备份（可撤销）');
@@ -987,20 +1307,41 @@ function restoreGenerated() {
   authored.value = false;
   locks.value = normalizeLocks(null);
   syncLocksToDoc();
-  selected.value = null; undoStack.value = []; redoStack.value = [];
+  setSel([]); undoStack.value = []; redoStack.value = [];
   bump(true); fitView();
   persistParams();
   setMsg('已丢弃手改，回到按当前参数生成的底稿');
 }
 
 // ===== 选中 / 搜索 =====
+function selSig() { return selList.value.map((x) => x.layer + ':' + x.id).join('|'); }
+function setSel(items) {
+  const list = [];
+  for (const it of items || []) {
+    if (!it || !it.layer || !it.id) continue;
+    if (!list.some((x) => x.layer === it.layer && x.id === it.id)) list.push({ layer: it.layer, id: it.id });
+  }
+  selList.value = list;
+  selected.value = list[0] || null;
+  activeVertex.value = null;
+  snapGuide.value = null;
+  numAngle.value = 0; numScale.value = 100;
+}
 function select(kind, id) {
   if (!selected.value || selected.value.layer !== kind || selected.value.id !== id) activeVertex.value = null;
-  selected.value = { layer: kind, id };
+  setSel([{ layer: kind, id }]);
   docRev.value += 1;
   requestRender();
 }
-function clearSelection() { selected.value = null; activeVertex.value = null; requestRender(); }
+function toggleSel(kind, id) {
+  const cur = selList.value.slice();
+  const i = cur.findIndex((x) => x.layer === kind && x.id === id);
+  if (i >= 0) cur.splice(i, 1); else cur.push({ layer: kind, id });
+  setSel(cur);
+  docRev.value += 1;
+  requestRender();
+}
+function clearSelection() { setSel([]); requestRender(); }
 function pickSearch(m) {
   searchOpen.value = false;
   select(m.layer, m.id);
@@ -1014,9 +1355,14 @@ function chooseTool(key) {
   if (key !== editTool.value) cancelDraft();
   editTool.value = key;
   activeVertex.value = null;
-  if (key !== 'select') selected.value = null;
+  if (key !== 'select') setSel([]);
+  requestRender();
 }
-function cancelDraft() { draft.value = null; boxDraft.value = null; drag.value = null; bridgeDraft.value = null; vertexDrag = null; requestRender(); }
+function cancelDraft() {
+  draft.value = null; boxDraft.value = null; drag.value = null; bridgeDraft.value = null; vertexDrag = null;
+  xform = null; bezDrag = null; snapGuide.value = null; requestRender();
+}
+function eraProp() { return newEra.value === 'modern' ? { era: 'modern' } : { era: 'ancient' }; }
 function finishDraft() {
   const dr = draft.value;
   if (!dr) return;
@@ -1029,11 +1375,17 @@ function finishDraft() {
   if (pts.length < 2) { requestRender(); return; }
   const snap = JSON.stringify(doc.value);
   if (dr.tool === 'road') {
-    const res = addRoad(doc.value, pts, 'main');
-    if (res) { lockNew(res.kind, res.id); commitDoc(res.doc, '画道路', snap); select('road', res.id); }
+    const res = addRoad(doc.value, pts, 'main', eraProp());
+    if (res) { lockNew(res.kind, res.id); commitRoadEdit(res.doc, '画道路', snap, [res.id]); select('road', res.id); }
   } else if (dr.tool === 'river') {
-    const res = addRiver(doc.value, pts, 12);
+    const res = addRiver(doc.value, pts, 12, eraProp());
     if (res) { lockNew(res.kind, res.id); commitDoc(res.doc, '画河', snap); select('river', res.id); }
+  } else if (dr.tool === 'wall') {
+    const loop = pts.length >= 3 ? pts.slice() : null;
+    if (!loop) { setMsg('城墙至少要 3 个点围成一圈', true); requestRender(); return; }
+    const res = addWall(doc.value, loop, { thick: wallThick.value || 2.4, era: doc.value && doc.value.params && doc.value.params.era });
+    if (res) { lockNew(res.kind, res.id); commitDoc(res.doc, '画城墙', snap); select('wall', res.id); setMsg('已画一圈城墙（顶点可拖；城门用“开门”工具加）'); }
+    else setMsg('这座城已经有生成好的城墙了：手画城墙只在空白城 / 无墙城里用', true);
   }
   requestRender();
 }
@@ -1048,7 +1400,7 @@ function rectPoly(x0, y0, x1, y1) {
 function buildHouse(p, poly) {
   const snap = JSON.stringify(doc.value);
   const modern = doc.value.params && doc.value.params.era === 'modern';
-  const res = addHouse(doc.value, poly, { floors: houseFloors.value || (modern ? 4 : 1), style: modern ? (params.style !== 'auto' ? params.style : 'auto') : undefined });
+  const res = addHouse(doc.value, poly, { floors: houseFloors.value || (modern ? 4 : 1), style: modern ? (params.style !== 'auto' ? params.style : 'auto') : undefined, ...eraProp() });
   if (!res) return;
   lockNew(res.kind, res.id);
   commitDoc(res.doc, '画房屋', snap);
@@ -1075,6 +1427,24 @@ function handleHit(p) {
     if (d <= bd) { bd = d; best = i; }
   }
   return best;
+}
+/** 贝塞尔柄命中：选中顶点上的 in / out 两个柄点（只在有 handles 时） */
+function bezierHandleHit(p) {
+  if (!doc.value || !selected.value || activeVertex.value === null) return null;
+  if (selected.value.layer !== 'road' && selected.value.layer !== 'river') return null;
+  const g = findObject(doc.value, selected.value.layer, selected.value.id);
+  const o = g ? (g.obj && g.owner ? g.obj : g) : null;
+  const i = activeVertex.value;
+  if (!o || !Array.isArray(o.handles) || !o.handles[i] || !Array.isArray(o.pts) || !o.pts[i]) return null;
+  const v = o.pts[i], h = o.handles[i];
+  const tol = 8 / view.k;
+  for (const which of ['out', 'in']) {
+    const hx = v[0] + (which === 'out' ? (h.ox || 0) : (h.ix || 0));
+    const hy = v[1] + (which === 'out' ? (h.oy || 0) : (h.iy || 0));
+    if (Math.abs(hx - v[0]) + Math.abs(hy - v[1]) < 1e-6) continue;
+    if (Math.hypot(hx - p[0], hy - p[1]) <= tol) return { index: i, which, vx: v[0], vy: v[1] };
+  }
+  return null;
 }
 function removeVertexAt(index) {
   if (!selected.value || !doc.value) return;
@@ -1105,6 +1475,25 @@ function startPan(ev, cvs) {
   panStart = { sx: ev.clientX - r.left, sy: ev.clientY - r.top, ox: view.ox, oy: view.oy, moved: false };
   isPanning.value = true;
 }
+function snapOn(ev) { return !(ev && ev.altKey); }
+function makeSnapIdx() {
+  try { return buildSnapIndex(collectSnapTargets(doc.value, { hidden: hiddenLayers() })); } catch (e) { return null; }
+}
+/** 选区全部对象的顶点（文档坐标；拖动吸附用） */
+function flatSelVerts(items) {
+  const out = [];
+  for (const it of items || []) {
+    const g = findObject(doc.value, it.layer, it.id);
+    const o = g ? (g.obj && g.owner ? g.obj : g) : null;
+    if (!o) continue;
+    if (Array.isArray(o.pts)) for (const p of o.pts) if (Array.isArray(p)) out.push([p[0], p[1]]);
+    if (Array.isArray(o.poly)) for (const p of o.poly) if (Array.isArray(p)) out.push([p[0], p[1]]);
+    if (Array.isArray(o.loop)) for (const p of o.loop) if (Array.isArray(p)) out.push([p[0], p[1]]);
+    if (Array.isArray(o.a) && Array.isArray(o.b)) { out.push([o.a[0], o.a[1]]); out.push([o.b[0], o.b[1]]); }
+    if (Number.isFinite(o.x)) out.push([o.x, o.y]);
+  }
+  return out;
+}
 function onPointerDown(ev) {
   if (!doc.value) return;
   const cvs = canvas.value;
@@ -1112,39 +1501,89 @@ function onPointerDown(ev) {
   try { cvs.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
   if (ev.button === 2) return;
   const p = eventDocPos(ev);
+  mouseDoc.value = p;
   if (ev.button === 1) { startPan(ev, cvs); return; }
   if (mode.value !== 'edit') { startPan(ev, cvs); return; }
   const tool = editTool.value;
   if (tool === 'select') {
-    // 顶点手柄优先：命中选中对象的顶点 → 拖点（Alt+点 = 删点）
+    // 1) 多选包围框的变换手柄（角=缩放，顶圆点=旋转）
+    if (selList.value.length > 1) {
+      const hs = xformHandles();
+      if (hs) {
+        const tol = XFORM_HANDLE / view.k;
+        if (Math.hypot(hs.rot.x - p[0], hs.rot.y - p[1]) <= tol) {
+          xform = { type: 'rotate', snap: JSON.stringify(doc.value), items: selList.value.slice(), center: [hs.b.cx, hs.b.cy], lastAngle: Math.atan2(p[1] - hs.b.cy, p[0] - hs.b.cx), moved: false };
+          return;
+        }
+        for (const c of hs.corners) {
+          if (Math.abs(c.x - p[0]) <= tol && Math.abs(c.y - p[1]) <= tol) {
+            const d = Math.hypot(p[0] - hs.b.cx, p[1] - hs.b.cy) || 1;
+            xform = { type: 'scale', snap: JSON.stringify(doc.value), items: selList.value.slice(), center: [hs.b.cx, hs.b.cy], lastDist: d, moved: false };
+            return;
+          }
+        }
+      }
+    }
+    // 2) 单选顶点上的贝塞尔柄
+    const bh = bezierHandleHit(p);
+    if (bh && selected.value) {
+      bezDrag = { kind: selected.value.layer, id: selected.value.id, index: bh.index, which: bh.which, snap: JSON.stringify(doc.value), moved: false };
+      return;
+    }
+    // 3) 顶点白点（命中选中对象的顶点 → 拖点；Alt+点 = 删点）
     const hi = handleHit(p);
     if (hi >= 0 && selected.value) {
       if (ev.altKey) { removeVertexAt(hi); return; }
       activeVertex.value = hi;
-      vertexDrag = { kind: selected.value.layer, id: selected.value.id, index: hi, snap: JSON.stringify(doc.value), moved: false };
+      const v = selVertices();
+      const pts = v && v.pts ? v.pts : [];
+      const anchor = pts[hi - 1] || pts[hi + 1] || null;
+      vertexDrag = {
+        kind: selected.value.layer, id: selected.value.id, index: hi, snap: JSON.stringify(doc.value), moved: false,
+        snapIdx: snapOpts.object || snapOpts.angle || snapOpts.grid ? makeSnapIdx() : null,
+        anchor: anchor ? [anchor[0], anchor[1]] : null,
+      };
       requestRender();
       return;
     }
     activeVertex.value = null;
     const hit = hitTestCity(doc.value, p[0], p[1], 7 / view.k, { hidden: hiddenLayers() });
     if (hit) {
-      select(hit.kind, hit.id);
+      if (ev.shiftKey) { toggleSel(hit.kind, hit.id); return; }
+      const inSel = selList.value.some((x) => x.layer === hit.kind && x.id === hit.id);
+      if (!inSel) select(hit.kind, hit.id);
       const live = hit.kind === 'poi' || hit.kind === 'label';
       const o = (hit.obj && hit.obj.owner) ? hit.obj.obj : hit.obj;
+      const items = selList.value.slice();
       drag.value = {
-        kind: hit.kind, id: hit.id, startDoc: p, delta: [0, 0], live,
+        kind: hit.kind, id: hit.id, items, startDoc: p, delta: [0, 0], live,
         snap: JSON.stringify(doc.value), moved: false,
         orig: live ? { x: (o || hit.obj).x, y: (o || hit.obj).y } : null,
+        moveVerts: flatSelVerts(items),
+        snapIdx: snapOpts.object ? makeSnapIdx() : null,
       };
       return;
     }
-    selected.value = null;
+    if (ev.shiftKey) {
+      // Shift + 拖空白 = 框选（可见层相交即选）
+      boxDraft.value = { tool: 'boxselect', x0: p[0], y0: p[1], x1: p[0], y1: p[1] };
+      return;
+    }
+    // 拖空白 = 平移
     startPan(ev, cvs);
     return;
   }
-  if (tool === 'road' || tool === 'river') {
+  if (tool === 'road' || tool === 'river' || tool === 'wall') {
     if (!draft.value || draft.value.tool !== tool) draft.value = { tool, pts: [] };
-    draft.value.pts.push([Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100]);
+    let q = [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100];
+    if (snapOpts.object && snapOn(ev) && draft.value.pts.length) {
+      const si = makeSnapIdx();
+      const a = draft.value.pts[draft.value.pts.length - 1];
+      const r = snapPoint(si, p, 10 / view.k, { enabled: true, angle: snapOpts.angle, angleAnchor: a, grid: snapOpts.grid, gridStep: 5 });
+      q = [Math.round(r.x * 100) / 100, Math.round(r.y * 100) / 100];
+      snapGuide.value = r.hit || r.guide ? { x: r.x, y: r.y, hit: r.hit, guide: r.guide } : null;
+    }
+    draft.value.pts.push(q);
     requestRender();
     return;
   }
@@ -1152,21 +1591,21 @@ function onPointerDown(ev) {
     boxDraft.value = { tool, x0: p[0], y0: p[1], x1: p[0], y1: p[1] };
     return;
   }
-  if (tool === 'bridge') {
-    bridgeDraft.value = { a: [p[0], p[1]], b: [p[0], p[1]] };
+  if (tool === 'bridge' || tool === 'xbridge') {
+    bridgeDraft.value = { tool, a: [p[0], p[1]], b: [p[0], p[1]] };
     requestRender();
     return;
   }
   if (tool === 'label') {
     const snap = JSON.stringify(doc.value);
-    const res = addLabel(doc.value, p[0], p[1], (labelText.value || '').trim() || '新标注', 'custom');
+    const res = addLabel(doc.value, p[0], p[1], (labelText.value || '').trim() || '新标注', 'custom', eraProp());
     if (res) { lockNew(res.kind, res.id); commitDoc(res.doc, '加标注', snap); select('label', res.id); }
     return;
   }
   if (tool === 'poi') {
     const preset = poiPresets[Math.max(0, Math.min(poiPresets.length - 1, poiPresetIdx.value))] || poiPresets[0];
     const snap = JSON.stringify(doc.value);
-    const res = addPoi(doc.value, p[0], p[1], { kind: preset.kind, name: preset.name, icon: preset.icon, color: preset.color });
+    const res = addPoi(doc.value, p[0], p[1], { kind: preset.kind, name: preset.name, icon: preset.icon, color: preset.color, ...eraProp() });
     if (res) { lockNew(res.kind, res.id); commitDoc(res.doc, '加 POI', snap); select('poi', res.id); }
     return;
   }
@@ -1179,13 +1618,13 @@ function onPointerDown(ev) {
   }
   if (tool === 'lake') {
     const snap = JSON.stringify(doc.value);
-    const res = addLake(doc.value, p[0], p[1], 16);
+    const res = addLake(doc.value, p[0], p[1], 16, eraProp());
     if (res) { lockNew(res.kind, res.id); commitDoc(res.doc, '画湖', snap); select('lake', res.id); }
     return;
   }
   if (tool === 'landmark') {
     const snap = JSON.stringify(doc.value);
-    const res = addLandmark(doc.value, p[0], p[1], { name: '新地标', icon: 'building' });
+    const res = addLandmark(doc.value, p[0], p[1], { name: '新地标', icon: 'building', ...eraProp() });
     if (res) { lockNew(res.kind, res.id); commitDoc(res.doc, '加地标', snap); select('landmark', res.id); }
     return;
   }
@@ -1205,6 +1644,8 @@ function hiddenLayers() {
   if (!vis.walls) out.push('walls');
   if (!vis.water) out.push('water');
   if (!vis.landmarks) out.push('landmarks');
+  if (!vis.bridges) out.push('bridges');
+  if (!vis.country) out.push('country');
   return out;
 }
 function eraseHit(hit) {
@@ -1219,20 +1660,42 @@ function eraseHit(hit) {
   if (hit.kind === 'block') {
     for (const p of doc.value.layers.parcels || []) if (p && p.blockId === hit.id) locks.value = setLock(locks.value, 'objects', p.id, false);
   }
-  selected.value = null;
-  commitDoc(next, '删除对象', snap);
+  setSel([]);
+  if (hit.kind === 'road') commitRoadEdit(next, '删除道路', snap, []);
+  else commitDoc(next, '删除对象', snap);
   setMsg(`已删除${describeObject(hit.kind, hit.obj).kindLabel}`);
 }
 function deleteSelected() {
-  if (!selected.value || !doc.value) return;
-  const hit = { kind: selected.value.layer, id: selected.value.id, obj: selObj.value };
-  eraseHit(hit);
+  if (!selList.value.length || !doc.value) return;
+  if (selList.value.length === 1) {
+    const hit = { kind: selected.value.layer, id: selected.value.id, obj: selObj.value };
+    eraseHit(hit);
+    return;
+  }
+  if (readOnly.value) { setMsg(readOnlyReason.value, true); return; }
+  const snap = JSON.stringify(doc.value);
+  const items = selList.value.slice();
+  const next = deleteMany(doc.value, items);
+  if (next === doc.value) return;
+  const ids = new Set(items.map((x) => x.id));
+  locks.value = normalizeLocks({
+    ...locks.value,
+    objects: (locks.value.objects || []).filter((x) => !ids.has(x)),
+    blocks: (locks.value.blocks || []).filter((x) => !ids.has(x)),
+  });
+  const roadIds = items.filter((x) => x.layer === 'road').map((x) => x.id);
+  setSel([]);
+  commitDoc(next, `删除 ${items.length} 个对象`, snap);
+  if (roadIds.length) { try { const r = recomputeBlocksNearRoads(doc.value, roadIds, { margin: 42 }); doc.value = r.doc; } catch (e) { /* ignore */ } }
+  bump(true);
+  setMsg(`已删除 ${items.length} 个对象（可一步撤销）`);
 }
 
 function onPointerMove(ev) {
   if (!doc.value) return;
   const p = eventDocPos(ev);
   hoverDoc.value = p;
+  mouseDoc.value = p;
   if (isPanning.value && panStart) {
     const cvs = canvas.value, r = cvs.getBoundingClientRect();
     const dx = (ev.clientX - r.left) - panStart.sx, dy = (ev.clientY - r.top) - panStart.sy;
@@ -1241,9 +1704,52 @@ function onPointerMove(ev) {
     requestRender();
     return;
   }
+  if (xform) {
+    const xf = xform;
+    if (xf.type === 'rotate') {
+      const ang = Math.atan2(p[1] - xf.center[1], p[0] - xf.center[0]);
+      let da = ang - xf.lastAngle;
+      while (da > Math.PI) da -= Math.PI * 2;
+      while (da < -Math.PI) da += Math.PI * 2;
+      if (Math.abs(da) > 1e-4) {
+        rotateSelectionInPlace(doc.value, xf.items, da, xf.center);
+        xf.lastAngle = ang; xf.moved = true; docRev.value += 1;
+      }
+    } else if (xf.type === 'scale') {
+      const d = Math.hypot(p[0] - xf.center[0], p[1] - xf.center[1]) || 1;
+      const f = d / xf.lastDist;
+      if (Number.isFinite(f) && f > 0.05 && f < 20 && Math.abs(f - 1) > 1e-4) {
+        scaleSelectionInPlace(doc.value, xf.items, f, f, xf.center);
+        xf.lastDist = d; xf.moved = true; docRev.value += 1;
+      }
+    }
+    requestRender();
+    return;
+  }
+  if (bezDrag) {
+    const bd = bezDrag;
+    const g = findObject(doc.value, bd.kind, bd.id);
+    const o = g ? (g.obj && g.owner ? g.obj : g) : null;
+    if (o && Array.isArray(o.pts) && o.pts[bd.index]) {
+      const v = o.pts[bd.index];
+      if (setVertexHandle(o, bd.index, bd.which, p[0] - v[0], p[1] - v[1], ev.altKey ? 'corner' : 'smooth')) {
+        bd.moved = true; docRev.value += 1;
+      }
+    }
+    requestRender();
+    return;
+  }
   if (vertexDrag) {
     const vd = vertexDrag;
-    if (setVertexInPlace(doc.value, vd.kind, vd.id, vd.index, p[0], p[1])) {
+    let q = p;
+    if (vd.snapIdx && snapOn(ev) && (snapOpts.object || snapOpts.angle || snapOpts.grid)) {
+      const r = snapPoint(vd.snapIdx, p, 10 / view.k, {
+        enabled: true, angle: snapOpts.angle, angleAnchor: vd.anchor, grid: snapOpts.grid, gridStep: 5, excludeId: vd.id,
+      });
+      q = [r.x, r.y];
+      snapGuide.value = r.hit || r.guide ? { x: r.x, y: r.y, hit: r.hit, guide: r.guide } : null;
+    } else snapGuide.value = null;
+    if (setVertexInPlace(doc.value, vd.kind, vd.id, vd.index, q[0], q[1])) {
       vd.moved = true;
       docRev.value += 1;
     }
@@ -1257,8 +1763,14 @@ function onPointerMove(ev) {
   }
   if (drag.value) {
     const dr = drag.value;
-    const dx = p[0] - dr.startDoc[0], dy = p[1] - dr.startDoc[1];
-    if (Math.abs(dx) + Math.abs(dy) > 1 / view.k) dr.moved = true;
+    const dx0 = p[0] - dr.startDoc[0], dy0 = p[1] - dr.startDoc[1];
+    if (Math.abs(dx0) + Math.abs(dy0) > 1 / view.k) dr.moved = true;
+    let dx = dx0, dy = dy0;
+    if (dr.snapIdx && snapOn(ev) && snapOpts.object) {
+      const m = snapMoveDelta(dr.snapIdx, dr.moveVerts, dx0, dy0, 8 / view.k, { enabled: true });
+      if (m && m.hit) { dx = m.dx; dy = m.dy; snapGuide.value = { x: m.hit.x, y: m.hit.y, hit: m.hit, guide: null }; }
+      else snapGuide.value = null;
+    } else snapGuide.value = null;
     dr.delta = [dx, dy];
     if (dr.live) {
       const f = findObject(doc.value, dr.kind, dr.id);
@@ -1289,12 +1801,41 @@ function onPointerUp(ev) {
       const p = eventDocPos(ev);
       const hit = hitTestCity(doc.value, p[0], p[1], 8 / view.k, { hidden: hiddenLayers() });
       if (hit) select(hit.kind, hit.id); else clearSelection();
+    } else if (wasClick && mode.value === 'edit' && editTool.value === 'select' && selList.value.length) {
+      clearSelection();
     }
     return;
   }
+  if (xform) {
+    const xf = xform; xform = null; snapGuide.value = null;
+    if (!xf.moved) { requestRender(); return; }
+    const label = xf.type === 'rotate' ? '旋转选区' : '缩放选区';
+    const roadIds = xf.items.filter((it) => it.layer === 'road').map((it) => it.id);
+    if (roadIds.length) {
+      try { doc.value = recomputeBlocksNearRoads(doc.value, roadIds, { margin: 42 }).doc; } catch (e) { /* ignore */ }
+    }
+    pushUndoSnap(xf.snap, label);
+    authored.value = true;
+    bump(true); persistDoc();
+    requestRender();
+    return;
+  }
+  if (bezDrag) {
+    const bd = bezDrag; bezDrag = null;
+    if (bd.moved) {
+      pushUndoSnap(bd.snap, '调曲线柄');
+      authored.value = true;
+      bump(true); persistDoc();
+    }
+    requestRender();
+    return;
+  }
   if (vertexDrag) {
-    const vd = vertexDrag; vertexDrag = null;
+    const vd = vertexDrag; vertexDrag = null; snapGuide.value = null;
     if (vd.moved) {
+      if (vd.kind === 'road') {
+        try { doc.value = recomputeBlocksNearRoads(doc.value, [vd.id], { margin: 42 }).doc; } catch (e) { /* ignore */ }
+      }
       pushUndoSnap(vd.snap, '改顶点');
       authored.value = true;
       bump(true);
@@ -1308,19 +1849,30 @@ function onPointerUp(ev) {
     const len = Math.hypot(bd.b[0] - bd.a[0], bd.b[1] - bd.a[1]);
     if (len < 3 / view.k) { requestRender(); return; }
     const snap = JSON.stringify(doc.value);
-    const res = addBridge(doc.value, bd.a, bd.b, { grade: 'main' });
-    if (res) {
-      lockNew(res.kind, res.id);
-      commitDoc(res.doc, '画桥', snap);
-      select('bridge', res.id);
-      setMsg('已架一座桥（两端点可拖；选中后拖动可整体挪）');
+    if (bd.tool === 'xbridge') {
+      const res = addCrossBridge(doc.value, [bd.a, bd.b], { grade: 'main', ...eraProp() });
+      if (res) {
+        lockNew(res.kind, res.id);
+        commitDoc(res.doc, '手画过水桥', snap);
+        select('bridge', res.id);
+        setMsg('已画一座过水桥（两端可拖；选中后拖动可整体挪）');
+      }
+    } else {
+      const res = addBridge(doc.value, bd.a, bd.b, { grade: 'main', ...eraProp() });
+      if (res) {
+        lockNew(res.kind, res.id);
+        commitDoc(res.doc, '画桥', snap);
+        select('bridge', res.id);
+        setMsg('已架一座桥（两端点可拖；选中后拖动可整体挪）');
+      }
     }
     requestRender();
     return;
   }
   if (drag.value) {
-    const dr = drag.value; drag.value = null;
+    const dr = drag.value; drag.value = null; snapGuide.value = null;
     if (!dr.moved) { requestRender(); return; }
+    const dx = dr.delta[0], dy = dr.delta[1];
     if (dr.live) {
       // POI / 标注：位置已原地更新；补一条 undo 快照并保存
       pushUndoSnap(dr.snap, dr.kind === 'poi' ? '移动 POI' : '移动标注');
@@ -1329,13 +1881,22 @@ function onPointerUp(ev) {
       bump(false);
       persistDoc();
     } else {
-      const dx = dr.delta[0], dy = dr.delta[1];
-      const ok = translateObjectInPlace(doc.value, dr.kind, dr.id, dx, dy);
+      const items = dr.items && dr.items.length ? dr.items : [{ layer: dr.kind, id: dr.id }];
+      const ok = translateSelectionInPlace(doc.value, items, dx, dy);
       if (ok) {
-        pushUndoSnap(dr.snap, `移动${describeObject(dr.kind, {}).kindLabel || '对象'}`);
-        authored.value = true;
-        bump(true);
-        persistDoc();
+        const roadIds = items.filter((it) => it.layer === 'road').map((it) => it.id);
+        const label = items.length > 1 ? `移动 ${items.length} 个对象` : `移动${describeObject(dr.kind, {}).kindLabel || '对象'}`;
+        if (roadIds.length) {
+          try { doc.value = recomputeBlocksNearRoads(doc.value, roadIds, { margin: 42 }).doc; } catch (e) { /* ignore */ }
+          pushUndoSnap(dr.snap, label);
+          authored.value = true;
+          bump(true); persistDoc();
+          setMsg(`${label} · 街区已重算`);
+        } else {
+          pushUndoSnap(dr.snap, label);
+          authored.value = true;
+          bump(true); persistDoc();
+        }
       }
     }
     requestRender();
@@ -1344,6 +1905,15 @@ function onPointerUp(ev) {
   if (boxDraft.value) {
     const b = boxDraft.value; boxDraft.value = null;
     const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1), y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
+    if (b.tool === 'boxselect') {
+      if (x1 - x0 < 1 / view.k && y1 - y0 < 1 / view.k) { requestRender(); return; }
+      const hits = pickInBox(doc.value, { x0, y0, x1, y1 }, { hidden: hiddenLayers() });
+      setSel(hits.map((h) => ({ layer: h.layer, id: h.id })));
+      docRev.value += 1;
+      setMsg(hits.length ? `框选 ${hits.length} 个对象` : '框里没有可见对象');
+      requestRender();
+      return;
+    }
     let poly;
     if (x1 - x0 < 4 || y1 - y0 < 4) {
       const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
@@ -1353,7 +1923,7 @@ function onPointerUp(ev) {
     if (b.tool === 'house') buildHouse(null, poly);
     else {
       const snap = JSON.stringify(doc.value);
-      const res = addGreen(doc.value, poly, 'park');
+      const res = addGreen(doc.value, poly, 'park', eraProp());
       if (res) { lockNew(res.kind, res.id); commitDoc(res.doc, '画绿地', snap); select('block', res.id); }
     }
     requestRender();
@@ -1387,6 +1957,546 @@ function onProp(key, value) {
   if (next === doc.value) return;
   commitDoc(next, '改属性');
 }
+function onLook(key, value) {
+  if (!selected.value || readOnly.value) return;
+  const cur = (selObj.value && selObj.value.look) || {};
+  const lk = { ...cur };
+  if (value === '' || value === null || value === undefined) delete lk[key];
+  else if (key === 'color') lk.color = String(value);
+  else {
+    const n = Number(value);
+    if (!Number.isFinite(n)) delete lk[key]; else lk[key] = n;
+  }
+  const next = updateObject(doc.value, selected.value.layer, selected.value.id, { look: Object.keys(lk).length ? lk : null });
+  if (next === doc.value) return;
+  commitDoc(next, '改外观');
+}
+function resetLook() {
+  if (!selected.value || readOnly.value) return;
+  const next = updateObject(doc.value, selected.value.layer, selected.value.id, { look: null });
+  if (next === doc.value) return;
+  commitDoc(next, '还原外观');
+}
+const selEra = computed(() => {
+  const o = selObj.value;
+  if (!o) return 'auto';
+  return o.era === 'modern' ? 'modern' : o.era === 'ancient' ? 'ancient' : 'auto';
+});
+const selLook = computed(() => (selObj.value && selObj.value.look && typeof selObj.value.look === 'object' ? selObj.value.look : {}));
+
+// 顶点类型（贝塞尔柄）：平滑 → 对称 → 尖角 → 平滑
+const vkindLabel = computed(() => {
+  const o = selObj.value;
+  const i = activeVertex.value === null ? 0 : activeVertex.value;
+  const k = o && Array.isArray(o.hkind) ? o.hkind[i] : null;
+  return k === 'symmetric' ? '顶点：对称' : k === 'smooth' ? '顶点：平滑' : k === 'corner' ? '顶点：尖角' : '加曲线柄';
+});
+const vkindHint = computed(() => '切换当前顶点（或第 1 个点）的曲线柄类型：平滑 / 对称 / 尖角；有柄后可拖橙色小点调曲线');
+function onCycleVertexKind() {
+  if (!doc.value || readOnly.value || !selected.value) return;
+  if (selected.value.layer !== 'road' && selected.value.layer !== 'river') return;
+  const g = findObject(doc.value, selected.value.layer, selected.value.id);
+  const o = g ? (g.obj && g.owner ? g.obj : g) : null;
+  if (!o || !Array.isArray(o.pts)) return;
+  const i = activeVertex.value === null ? 0 : activeVertex.value;
+  if (i < 0 || i >= o.pts.length) return;
+  const snap = JSON.stringify(doc.value);
+  const k = cycleVertexKind(o, i);
+  if (!k) return;
+  commitDoc(doc.value, '切换顶点类型', snap);
+  setMsg(k === 'corner' ? '这个顶点改成了尖角（去掉曲线柄）' : k === 'symmetric' ? '这个顶点改成了对称柄（两侧等长）' : '这个顶点改成了平滑柄（可拖橙色小点）');
+}
+
+// ===== 数值属性（X/Y、长度、宽、角度、缩放；多选显示共同值 / 多个值） =====
+const selBounds = computed(() => {
+  void docRev.value;
+  if (!doc.value || !selList.value.length) return null;
+  try { return selectionBounds(doc.value, selList.value); } catch (e) { return null; }
+});
+const numAngle = ref(0);
+const numScale = ref(100);
+const numMulti = computed(() => selList.value.length > 1);
+const numX = computed(() => (selBounds.value ? Math.round(selBounds.value.cx * 100) / 100 : null));
+const numY = computed(() => (selBounds.value ? Math.round(selBounds.value.cy * 100) / 100 : null));
+function ptsLen(pts) { let s = 0; if (!Array.isArray(pts)) return 0; for (let i = 0; i + 1 < pts.length; i++) s += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); return s; }
+const numLen = computed(() => {
+  void docRev.value;
+  const o = selObj.value;
+  if (!o || selList.value.length !== 1 || !selected.value) return null;
+  const l = selected.value.layer;
+  if (l === 'road' || l === 'river' || l === 'bridge') { const s = ptsLen(o.pts || (o.a && o.b ? [o.a, o.b] : null)); return s > 0 ? Math.round(s * 10) / 10 : null; }
+  if (l === 'wall') return Math.round(ptsLen(o.loop) * 10) / 10;
+  return null;
+});
+const numLenMix = computed(() => selList.value.length > 1);
+const numWidth = computed(() => {
+  void docRev.value;
+  const o = selObj.value;
+  if (!o || selList.value.length !== 1 || !selected.value) return null;
+  const l = selected.value.layer;
+  if (l === 'lake') return Number.isFinite(o.r) ? Math.round(o.r * 10) / 10 : null;
+  if (l === 'road' || l === 'river') return o.look && Number.isFinite(o.look.width) ? o.look.width : 1;
+  return null;
+});
+const numWidthMix = computed(() => selList.value.length > 1);
+const canRotate = computed(() => !!selBounds.value && selList.value.length > 0);
+function onNumX(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || !selBounds.value || readOnly.value) return;
+  const dx = n - selBounds.value.cx;
+  if (Math.abs(dx) < 0.005) return;
+  const snap = JSON.stringify(doc.value);
+  const ok = translateSelectionInPlace(doc.value, selList.value, dx, 0);
+  if (!ok) return;
+  pushUndoSnap(snap, '改 X 坐标', 'num-x');
+  authored.value = true; bump(true); persistDoc(); requestRender();
+}
+function onNumY(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || !selBounds.value || readOnly.value) return;
+  const dy = n - selBounds.value.cy;
+  if (Math.abs(dy) < 0.005) return;
+  const snap = JSON.stringify(doc.value);
+  const ok = translateSelectionInPlace(doc.value, selList.value, 0, dy);
+  if (!ok) return;
+  pushUndoSnap(snap, '改 Y 坐标', 'num-y');
+  authored.value = true; bump(true); persistDoc(); requestRender();
+}
+function onNumLength(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0 || numLen.value === null || readOnly.value || !selBounds.value) return;
+  const f = n / numLen.value;
+  if (!(f > 0.02 && f < 50) || Math.abs(f - 1) < 0.001) return;
+  const snap = JSON.stringify(doc.value);
+  const ok = scaleSelectionInPlace(doc.value, selList.value, f, f, [selBounds.value.cx, selBounds.value.cy]);
+  if (!ok) return;
+  pushUndoSnap(snap, '改长度');
+  authored.value = true; bump(true); persistDoc(); requestRender();
+}
+function onNumWidth(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0 || numWidth.value === null || readOnly.value || !selected.value) return;
+  const l = selected.value.layer;
+  if (l === 'lake') {
+    const o = selObj.value;
+    const f = n / (Number(o.r) || 1);
+    if (!(f > 0.05 && f < 20) || Math.abs(f - 1) < 0.001 || !selBounds.value) return;
+    const snap = JSON.stringify(doc.value);
+    const ok = scaleSelectionInPlace(doc.value, selList.value, f, f, [selBounds.value.cx, selBounds.value.cy]);
+    if (!ok) return;
+    pushUndoSnap(snap, '改湖面半径');
+    authored.value = true; bump(true); persistDoc(); requestRender();
+    return;
+  }
+  onLook('width', n);
+}
+function onNumAngle(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || !selBounds.value || readOnly.value) return;
+  const da = ((n - numAngle.value) * Math.PI) / 180;
+  if (Math.abs(da) < 1e-4) return;
+  const snap = JSON.stringify(doc.value);
+  const ok = rotateSelectionInPlace(doc.value, selList.value, da, [selBounds.value.cx, selBounds.value.cy]);
+  if (!ok) return;
+  numAngle.value = n;
+  pushUndoSnap(snap, '改角度', 'num-angle');
+  authored.value = true; bump(true); persistDoc(); requestRender();
+}
+function onNumScale(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0 || !selBounds.value || readOnly.value) return;
+  const f = n / (numScale.value || 100);
+  if (!(f > 0.05 && f < 20) || Math.abs(f - 1) < 0.001) return;
+  const snap = JSON.stringify(doc.value);
+  const ok = scaleSelectionInPlace(doc.value, selList.value, f, f, [selBounds.value.cx, selBounds.value.cy]);
+  if (!ok) return;
+  numScale.value = n;
+  pushUndoSnap(snap, '改缩放', 'num-scale');
+  authored.value = true; bump(true); persistDoc(); requestRender();
+}
+function nudgeSelection(dx, dy) {
+  if (!doc.value || readOnly.value || !selList.value.length) return;
+  const snap = JSON.stringify(doc.value);
+  const ok = translateSelectionInPlace(doc.value, selList.value, dx, dy);
+  if (!ok) return;
+  const roadIds = selList.value.filter((it) => it.layer === 'road').map((it) => it.id);
+  if (roadIds.length) { try { doc.value = recomputeBlocksNearRoads(doc.value, roadIds, { margin: 42 }).doc; } catch (e) { /* ignore */ } }
+  pushUndoSnap(snap, `微移 ${dx >= 0 ? '+' : ''}${dx},${dy >= 0 ? '+' : ''}${dy}`, 'nudge');
+  authored.value = true; bump(true); persistDoc(); requestRender();
+}
+
+// ===== 14 个几何操作 + 面布尔 =====
+const cityOps = CITY_OPS;
+const boolOps = BOOL_OPS;
+const opCtx = computed(() => ({ activeVertex: activeVertex.value, clipboard: clipBoard.value, mouse: mouseDoc.value }));
+const opAvail = computed(() => {
+  void docRev.value;
+  if (!doc.value) return {};
+  try { return opsAvailability(doc.value, selList.value, opCtx.value); } catch (e) { return {}; }
+});
+const boolAvail = computed(() => {
+  void docRev.value;
+  const out = {};
+  for (const b of BOOL_OPS) {
+    try { out[b.id] = doc.value ? boolAvailable(doc.value, b.id, selList.value) : '还没有城市'; } catch (e) { out[b.id] = String((e && e.message) || e); }
+  }
+  return out;
+});
+function opTitle(id) {
+  const op = CITY_OPS.find((o) => o.id === id);
+  const v = opAvail.value[id];
+  if (v === true) return op ? op.hint : id;
+  return `${op ? op.label + '：' : ''}${typeof v === 'string' ? v : '当前选中不可用'}`;
+}
+function boolTitle(id) {
+  const b = BOOL_OPS.find((o) => o.id === id);
+  const v = boolAvail.value[id];
+  if (v === true) return b ? b.hint : id;
+  return `${b ? b.label + '：' : ''}${typeof v === 'string' ? v : '当前选中不可用'}`;
+}
+function lockIds(ids) {
+  if (!Array.isArray(ids)) return;
+  const blocks = new Set(((doc.value && doc.value.layers && doc.value.layers.blocks) || []).map((b) => b && b.id));
+  for (const id of ids) {
+    if (!id) continue;
+    if (blocks.has(id)) locks.value = setLock(locks.value, 'blocks', id, true);
+    else locks.value = setLock(locks.value, 'objects', id, true);
+  }
+  syncLocksToDoc();
+}
+function changedRoadIds(prev, next) {
+  if (!prev || !next || prev === next) return [];
+  const a = (prev.layers && prev.layers.roads) || [];
+  const b = (next.layers && next.layers.roads) || [];
+  if (a === b) return [];
+  const out = [];
+  const mapB = new Map(b.map((r) => [r.id, r]));
+  const seen = new Set();
+  for (const r of a) {
+    const q = mapB.get(r.id);
+    if (!q || JSON.stringify(q) !== JSON.stringify(r)) { out.push(r.id); seen.add(r.id); }
+  }
+  const setA = new Set(a.map((r) => r.id));
+  for (const r of b) if (!setA.has(r.id) && !seen.has(r.id)) out.push(r.id);
+  return out;
+}
+function runCityOp(id) {
+  if (!doc.value || readOnly.value) return;
+  const avail = opAvail.value[id];
+  if (avail !== true) { setMsg(typeof avail === 'string' ? avail : '当前选中不可用', true); return; }
+  const op = CITY_OPS.find((o) => o.id === id);
+  const label = (op && op.label) || id;
+  let res = null;
+  try { res = runOp(id, doc.value, selList.value, opCtx.value); } catch (e) { setMsg(String((e && e.message) || e), true); return; }
+  if (!res) { setMsg('这一步没改动（可能已经满足条件）', true); return; }
+  if (res.clipboard !== undefined) clipBoard.value = res.clipboard;
+  if (res.doc === doc.value) {
+    if (res.message) setMsg(res.message);
+    return;
+  }
+  const prev = doc.value;
+  let outDoc = res.doc;
+  if (Array.isArray(res.lock)) lockIds(res.lock);
+  const roadIds = changedRoadIds(prev, outDoc);
+  if (roadIds.length) {
+    try { outDoc = recomputeBlocksNearRoads(outDoc, roadIds, { margin: 42 }).doc; } catch (e) { /* ignore */ }
+  }
+  commitDoc(outDoc, label, undefined, { mergeKey: id === 'move' ? 'op-move' : undefined });
+  if (res.select) setSel(res.select);
+  if (res.message) setMsg(res.message);
+  requestRender();
+}
+let polyClipMod = null;
+async function loadClip() {
+  if (polyClipMod) return polyClipMod;
+  try { const m = await import('polygon-clipping'); polyClipMod = m.default || m; } catch (e) { polyClipMod = null; }
+  return polyClipMod;
+}
+async function runBoolOp(id) {
+  if (!doc.value || readOnly.value) return;
+  const avail = boolAvail.value[id];
+  if (avail !== true) { setMsg(typeof avail === 'string' ? avail : '当前选中不可用', true); return; }
+  const clip = await loadClip();
+  if (!clip) { setMsg('面运算引擎没加载上（polygon-clipping 不可用）', true); return; }
+  const snap = JSON.stringify(doc.value);
+  let res = null;
+  try { res = applyBool(doc.value, id, selList.value, clip); } catch (e) { res = null; }
+  if (!res || !res.doc) { setMsg('这几个面做不了这个运算（可能不相交或结果为空）', true); return; }
+  const b = BOOL_OPS.find((x) => x.id === id);
+  commitDoc(res.doc, `面${b ? b.label : '运算'}`, snap);
+  if (res.select) setSel(res.select);
+  if (res.message) setMsg(res.message);
+  requestRender();
+}
+function rerollSelectedBlock() {
+  if (!doc.value || readOnly.value || !selected.value) return;
+  if (selected.value.layer !== 'block' && selected.value.layer !== 'green') return;
+  const snap = JSON.stringify(doc.value);
+  let res = null;
+  try { res = rerollBlock(doc.value, selected.value.id, {}); } catch (e) { res = null; }
+  if (!res) { setMsg('这个街区抽不了（可能被锁住，或形状不合法）', true); return; }
+  commitDoc(res.doc, '街区内部重抽', snap);
+  setMsg(`街区内部重抽：新排 ${res.count} 宗地（第 ${res.seed} 次种子）`);
+}
+function doCopy() {
+  if (!doc.value || !selList.value.length) return;
+  clipBoard.value = copySelection(doc.value, selList.value);
+  setMsg(`已复制 ${clipBoard.value.length} 个对象（Ctrl+V 粘到鼠标处）`);
+}
+function doPaste() {
+  if (!doc.value || readOnly.value) return;
+  if (!clipBoard.value || !clipBoard.value.length) { setMsg('剪贴板是空的：先选中对象再按 Ctrl+C', true); return; }
+  const snap = JSON.stringify(doc.value);
+  const at = Array.isArray(mouseDoc.value) && Number.isFinite(mouseDoc.value[0]) ? mouseDoc.value : null;
+  let res = null;
+  try { res = pasteObjects(doc.value, clipBoard.value, at, { offset: [6, 6] }); } catch (e) { res = null; }
+  if (!res) { setMsg('粘贴失败', true); return; }
+  lockIds(res.ids);
+  const roadIds = (res.items || []).filter((it) => it.layer === 'road').map((it) => it.id);
+  commitRoadEdit(res.doc, `粘贴 ${res.ids.length} 个对象`, snap, roadIds);
+  setSel(res.items || []);
+  requestRender();
+}
+function doDuplicate() {
+  if (!doc.value || readOnly.value || !selList.value.length) return;
+  const clip = copySelection(doc.value, selList.value);
+  const snap = JSON.stringify(doc.value);
+  let res = null;
+  try { res = pasteObjects(doc.value, clip, null, { offset: [6, 6] }); } catch (e) { res = null; }
+  if (!res) { setMsg('复制失败', true); return; }
+  lockIds(res.ids);
+  const roadIds = (res.items || []).filter((it) => it.layer === 'road').map((it) => it.id);
+  commitRoadEdit(res.doc, `原地复制 ${res.ids.length} 个对象`, snap, roadIds);
+  setSel(res.items || []);
+  requestRender();
+}
+
+// ===== 主题 / 图层样式（三级样式：主题 → 图层 → 对象 look） =====
+const cityThemes = CITY_THEMES;
+const themeId = computed(() => themeOf(doc.value));
+function setTheme(id) {
+  if (!doc.value || readOnly.value) return;
+  if (themeOf(doc.value) === id) return;
+  const snap = JSON.stringify(doc.value);
+  const next = JSON.parse(snap);
+  next.style = { ...(next.style || {}), theme: id };
+  const t = CITY_THEMES.find((x) => x.id === id);
+  commitDoc(next, `切换主题：${(t && t.label) || id}`, snap);
+  setMsg(`主题已切到“${(t && t.label) || id}”：全图统一换纸面配色（可撤销）`);
+}
+const layerGroupOrder = computed(() => {
+  void docRev.value;
+  const st = (doc.value && doc.value.style && doc.value.style.layers) || {};
+  const base = LAYER_GROUPS_DEFAULT;
+  const arr = base.map((k, i) => ({ k, o: st[k] && Number.isFinite(st[k].order) ? st[k].order : i }));
+  arr.sort((a, b) => (a.o - b.o) || (base.indexOf(a.k) - base.indexOf(b.k)));
+  return arr.map((x) => x.k);
+});
+const LAYER_GROUP_LABELS = { country: '郊野', blocks: '街区', parcels: '房屋', roads: '道路', landmarks: '地标', water: '水系', walls: '城墙', bridges: '桥', pois: 'POI 圆标', labels: '标注' };
+function layerGroupLabel(k) { return LAYER_GROUP_LABELS[k] || k; }
+function layerOpacityOf(key) {
+  const st = doc.value && doc.value.style && doc.value.style.layers && doc.value.style.layers[key];
+  return st && Number.isFinite(st.opacity) ? st.opacity : 1;
+}
+function setLayerOpacity(key, v) {
+  if (!doc.value || readOnly.value) return;
+  const op = Math.max(0.2, Math.min(1, Number(v)));
+  if (!Number.isFinite(op)) return;
+  if (Math.abs(op - layerOpacityOf(key)) < 0.005) return;
+  const snap = JSON.stringify(doc.value);
+  const next = JSON.parse(snap);
+  next.style = { ...(next.style || {}) };
+  next.style.layers = { ...(next.style.layers || {}) };
+  next.style.layers[key] = { ...(next.style.layers[key] || {}), opacity: Math.round(op * 100) / 100 };
+  commitDoc(next, `图层透明度：${layerGroupLabel(key)}`, snap);
+}
+function moveLayer(key, dir) {
+  if (!doc.value || readOnly.value) return;
+  const order = layerGroupOrder.value.slice();
+  const i = order.indexOf(key);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= order.length) return;
+  const snap = JSON.stringify(doc.value);
+  const next = JSON.parse(snap);
+  next.style = { ...(next.style || {}) };
+  next.style.layers = { ...(next.style.layers || {}) };
+  const t = order[i]; order[i] = order[j]; order[j] = t;
+  order.forEach((k, idx) => { next.style.layers[k] = { ...(next.style.layers[k] || {}), order: idx }; });
+  commitDoc(next, `图层排序：${layerGroupLabel(key)}${dir < 0 ? ' 上移' : '下移'}`, snap);
+}
+
+// ===== 对象总览（筛选 / 定位 / 批量锁删） =====
+const ovQuery = ref('');
+const ovLayer = ref('');
+const ovKind = ref('');
+const ovConfirm = ref(false);
+const ovListRef = ref(null);
+const ovScroll = ref(0);
+const OV_ROW_H = 30, OV_VIEW_H = 260;
+const ROAD_GRADE_LABELS = { arterial: '主干道', main: '主街', lane: '巷', river: '滨河路', outer: '郊野路', highway: '官道' };
+function polyAreaOf(poly) { let s = 0; if (!Array.isArray(poly)) return 0; for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length]; s += a[0] * b[1] - b[0] * a[1]; } return Math.abs(s) / 2; }
+function polyCenterOf(poly) { let x = 0, y = 0, n = 0; for (const p of poly || []) if (Array.isArray(p)) { x += p[0]; y += p[1]; n++; } return n ? [x / n, y / n] : [0, 0]; }
+function lineMidOf(pts) { if (!Array.isArray(pts) || !pts.length) return [0, 0]; const p = pts[Math.floor(pts.length / 2)]; return [p[0], p[1]]; }
+function fmtM(v) { return `${Math.round(v)} m`; }
+function fmtA(v) { return `${Math.round(v)} m²`; }
+const ovItems = computed(() => {
+  void docRev.value;
+  if (!overviewOpen.value || !doc.value) return [];
+  const L = doc.value.layers || {};
+  const lk = locks.value;
+  const out = [];
+  const push = (layer, id, name, kindLabel, measure, custom, x, y, locked) => out.push({ layer, id, name: String(name || kindLabel), kindLabel, measure: measure || '', custom: !!custom, locked: !!locked, x, y, key: layer + ':' + id });
+  for (const r of L.roads || []) {
+    if (!r) continue;
+    push('road', r.id, r.name || r.id, ROAD_GRADE_LABELS[r.grade] || '道路', fmtM(ptsLen(r.pts)), r.custom, ...lineMidOf(r.pts), isObjectLocked(lk, r.id));
+  }
+  for (const p of L.parcels || []) {
+    if (!p) continue;
+    const c = polyCenterOf(p.poly);
+    push('house', p.id, p.name || p.id, p.flat ? '平顶楼' : '房屋', fmtA(polyAreaOf(p.poly)), p.custom, c[0], c[1], isObjectLocked(lk, p.id));
+  }
+  for (const b of L.blocks || []) {
+    if (!b) continue;
+    const c = Array.isArray(b.center) && b.center.length === 2 ? b.center : polyCenterOf(b.poly);
+    const kl = b.cover === 'park' ? '公园' : b.cover === 'green' ? '绿地' : b.cover === 'orchard' ? '园圃' : '街区';
+    push('block', b.id, b.name || b.id, kl, fmtA(Number.isFinite(b.area) ? b.area : polyAreaOf(b.poly)), b.custom, c[0], c[1], isBlockLocked(lk, b.id));
+  }
+  for (const m of L.landmarks || []) {
+    if (!m) continue;
+    push('landmark', m.id, m.name || m.id, '地标', m.poly ? fmtA(polyAreaOf(m.poly)) : '', m.custom, Number.isFinite(m.x) ? m.x : 0, Number.isFinite(m.y) ? m.y : 0, isObjectLocked(lk, m.id));
+  }
+  for (const p of L.pois || []) {
+    if (!p) continue;
+    push('poi', p.id, p.name || p.id, 'POI', '', p.custom, p.x || 0, p.y || 0, isObjectLocked(lk, p.id));
+  }
+  for (const l of L.labels || []) {
+    if (!l) continue;
+    push('label', l.id, l.text || l.id, '标注', '', l.custom, l.x || 0, l.y || 0, isObjectLocked(lk, l.id));
+  }
+  for (const w of L.walls || []) {
+    if (!w) continue;
+    const c = polyCenterOf(w.loop);
+    push('wall', w.id, w.name || '城墙', '城墙', fmtM(ptsLen(w.loop)), w.custom, c[0], c[1], isObjectLocked(lk, w.id));
+    for (const g of w.gates || []) {
+      if (!g) continue;
+      const gid = g.gid || `${w.id}:gate`;
+      push('gate', gid, g.name || '城门', '城门', '', g.custom, g.x || 0, g.y || 0, isObjectLocked(lk, gid));
+    }
+  }
+  for (const b of L.bridges || []) {
+    if (!b) continue;
+    const pts = Array.isArray(b.pts) ? b.pts : (Array.isArray(b.a) && Array.isArray(b.b) ? [b.a, b.b] : []);
+    push('bridge', b.id, b.name || b.id, '桥', fmtM(ptsLen(pts)), b.custom, ...lineMidOf(pts), isObjectLocked(lk, b.id));
+  }
+  const W = L.water || {};
+  for (const r of W.rivers || []) { if (!r) continue; push('river', r.id, r.name || r.id, '河流', fmtM(ptsLen(r.pts)), r.custom, ...lineMidOf(r.pts), isObjectLocked(lk, r.id)); }
+  for (const k of W.lakes || []) { if (!k) continue; const c = Array.isArray(k.poly) ? polyCenterOf(k.poly) : [k.cx || 0, k.cy || 0]; push('lake', k.id, k.name || k.id, '湖泊', fmtA(polyAreaOf(k.poly)), k.custom, c[0], c[1], isObjectLocked(lk, k.id)); }
+  return out;
+});
+const ovLayerOptions = computed(() => {
+  const order = ['road', 'house', 'block', 'landmark', 'poi', 'label', 'wall', 'gate', 'bridge', 'river', 'lake'];
+  const labels = { road: '道路', house: '房屋', block: '街区/绿地', landmark: '地标', poi: 'POI', label: '标注', wall: '城墙', gate: '城门', bridge: '桥', river: '河流', lake: '湖泊' };
+  const have = new Set(ovItems.value.map((it) => it.layer));
+  return order.filter((k) => have.has(k)).map((k) => ({ key: k, label: labels[k] }));
+});
+const ovKindOptions = computed(() => {
+  const s = new Set();
+  for (const it of ovItems.value) s.add(it.kindLabel);
+  return [...s].map((k) => ({ key: k, label: k }));
+});
+const ovFiltered = computed(() => {
+  if (!overviewOpen.value) return [];
+  const q = ovQuery.value.trim().toLowerCase();
+  return ovItems.value.filter((it) => (!ovLayer.value || it.layer === ovLayer.value) && (!ovKind.value || it.kindLabel === ovKind.value) && (!q || it.name.toLowerCase().includes(q) || it.id.toLowerCase().includes(q)));
+});
+const ovDeletable = computed(() => ovFiltered.value.filter((it) => !it.locked));
+const ovWindow = computed(() => {
+  const len = ovFiltered.value.length;
+  const start = Math.max(0, Math.floor(ovScroll.value / OV_ROW_H) - 2);
+  const n = Math.ceil(OV_VIEW_H / OV_ROW_H) + 6;
+  return { start, end: Math.min(len, start + n) };
+});
+const ovVisible = computed(() => {
+  const { start, end } = ovWindow.value;
+  const out = [];
+  for (let i = start; i < end; i++) { const it = ovFiltered.value[i]; if (it) out.push({ ...it, idx: i }); }
+  return out;
+});
+const ovTopPad = computed(() => ovWindow.value.start * OV_ROW_H);
+const ovBottomPad = computed(() => Math.max(0, ovFiltered.value.length - ovWindow.value.end) * OV_ROW_H);
+function onOvScroll(e) { ovScroll.value = (e && e.target && e.target.scrollTop) || 0; }
+function ovIsSelected(it) { return selList.value.some((x) => x.layer === it.layer && x.id === it.id); }
+function ovPick(it) { select(it.layer, it.id); }
+function locateOv(it) {
+  select(it.layer, it.id);
+  focusOn(it.x, it.y, Math.max(view.k, 2.2));
+  setMsg(`已定位：${it.name}`);
+}
+function ovToggleLock(it) {
+  if (readOnly.value) { setMsg(readOnlyReason.value, true); return; }
+  if (it.layer === 'block') locks.value = setLock(locks.value, 'blocks', it.id, !isBlockLocked(locks.value, it.id));
+  else locks.value = setLock(locks.value, 'objects', it.id, !isObjectLocked(locks.value, it.id));
+  syncLocksToDoc();
+  persistLocks();
+  docRev.value += 1;
+  requestRender();
+}
+function ovSelectAll() {
+  if (!ovFiltered.value.length) return;
+  setSel(ovFiltered.value.map((it) => ({ layer: it.layer, id: it.id })));
+  docRev.value += 1;
+  requestRender();
+  setMsg(`已选 ${selList.value.length} 个对象（当前筛选）`);
+}
+function ovLockAll(on) {
+  if (readOnly.value) { setMsg(readOnlyReason.value, true); return; }
+  const list = ovFiltered.value;
+  for (const it of list) {
+    if (it.layer === 'block') locks.value = setLock(locks.value, 'blocks', it.id, on);
+    else locks.value = setLock(locks.value, 'objects', it.id, on);
+  }
+  syncLocksToDoc();
+  persistLocks();
+  docRev.value += 1;
+  requestRender();
+  setMsg(`${on ? '已锁定' : '已解锁'} ${list.length} 个对象（当前筛选）`);
+}
+function ovAskDelete() {
+  if (!ovDeletable.value.length) return;
+  if (readOnly.value) { setMsg(readOnlyReason.value, true); return; }
+  ovConfirm.value = true;
+}
+function ovDoDelete() {
+  ovConfirm.value = false;
+  if (readOnly.value) { setMsg(readOnlyReason.value, true); return; }
+  const items = ovDeletable.value.map((it) => ({ layer: it.layer, id: it.id }));
+  if (!items.length) return;
+  // 先自动备份（可恢复），删完只记一条撤销
+  lastBackup.value = JSON.stringify(doc.value);
+  backupAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  const snap = JSON.stringify(doc.value);
+  const next = deleteMany(doc.value, items);
+  if (next === doc.value) return;
+  const ids = new Set(items.map((x) => x.id));
+  locks.value = normalizeLocks({
+    ...locks.value,
+    objects: (locks.value.objects || []).filter((x) => !ids.has(x)),
+    blocks: (locks.value.blocks || []).filter((x) => !ids.has(x)),
+  });
+  const roadIds = items.filter((x) => x.layer === 'road').map((x) => x.id);
+  setSel([]);
+  commitDoc(next, `批量删除 ${items.length} 个对象`, snap);
+  if (roadIds.length) {
+    try { doc.value = recomputeBlocksNearRoads(doc.value, roadIds, { margin: 42 }).doc; } catch (e) { /* ignore */ }
+    bump(true);
+  }
+  setMsg(`已删除 ${items.length} 个未锁定对象（已备份，可一步撤销）`);
+  requestRender();
+}
+watch(ovFiltered, () => { ovConfirm.value = false; });
+watch(overviewOpen, (v) => { if (v) ovScroll.value = 0; });
+watch([ovLayer, ovKind, ovQuery], () => { ovScroll.value = 0; if (ovListRef.value) ovListRef.value.scrollTop = 0; });
+
 function toggleSelLock() {
   if (!selected.value) return;
   const id = selected.value.id;
@@ -1410,7 +2520,7 @@ function toggleLayerLock(key) {
 }
 function onLayerVisibility() {
   if (modernMap && modernMapLoaded) {
-    try { syncMapVisibility(modernMap, vis); } catch (e) { /* ignore */ }
+    try { syncMapVisibility(modernMap); } catch (e) { /* ignore */ }
   } else if (!mapActive.value) rebuildBase();
   requestRender();
 }
@@ -1634,18 +2744,46 @@ function onKeyDown(e) {
   const t = e.target;
   const tag = t && t.tagName ? String(t.tagName).toUpperCase() : '';
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+  const ctrl = e.ctrlKey || e.metaKey;
+  const key = String(e.key || '').toLowerCase();
+  if (ctrl && key === 'z') {
     if (e.shiftKey) redo(); else undo();
     e.preventDefault(); return;
   }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { redo(); e.preventDefault(); return; }
-  if (e.key === 'Escape') { cancelDraft(); if (bridgeOpen.value) bridgeOpen.value = false; else clearSelection(); return; }
+  if (ctrl && key === 'y') { redo(); e.preventDefault(); return; }
+  if (ctrl && key === 'c') { if (mode.value === 'edit') { doCopy(); e.preventDefault(); } return; }
+  if (ctrl && key === 'v') { if (mode.value === 'edit') { doPaste(); e.preventDefault(); } return; }
+  if (ctrl && key === 'd') { if (mode.value === 'edit') { doDuplicate(); e.preventDefault(); } return; }
+  if (e.key === 'Escape') {
+    cancelDraft();
+    if (bridgeOpen.value) bridgeOpen.value = false;
+    else if (helpOpen.value) helpOpen.value = false;
+    else if (ovConfirm.value) ovConfirm.value = false;
+    else clearSelection();
+    return;
+  }
   if ((e.key === 'Delete' || e.key === 'Backspace') && mode.value === 'edit' && selected.value) {
     e.preventDefault();
     if (activeVertex.value !== null && selVertices()) { removeVertexAt(activeVertex.value); return; }
     deleteSelected(); return;
   }
   if (e.key === 'Enter' && draft.value) { finishDraft(); return; }
+  if (mode.value !== 'edit' || ctrl) return;
+  if (e.key === '?') { helpOpen.value = !helpOpen.value; return; }
+  if (/^[0-9]$/.test(e.key)) {
+    const idx = e.key === '0' ? 9 : (Number(e.key) - 1);
+    const tk = tools[idx];
+    if (tk) { chooseTool(tk.key); e.preventDefault(); }
+    return;
+  }
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    if (!selList.value.length) return;
+    e.preventDefault();
+    const step = e.shiftKey ? 5 : 1;
+    const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+    const dy = e.key === 'ArrowUp' ? step : e.key === 'ArrowDown' ? -step : 0;
+    nudgeSelection(dx, dy);
+  }
 }
 
 // ===== 渲染器接口（App / 演练用） =====
@@ -1658,7 +2796,7 @@ const renderer = {
   lastFrameMs: () => frameMs,
 };
 
-// ===== 城市 MapLibre 底图（现代城 Bright / 古城纸面制图；2026-12-31 古城四档也迁进同一渲染栈）=====
+// ===== 城市 MapLibre 底图（统一纸面制图：古城四档 + 现代城共用一套 anc-* 纸面样式与三套主题）=====
 // 双层结构：MapLibre 负责底图（建筑/路网/水系/城墙/图标与文字），
 // 上层 Canvas2D 透明画布负责选中框 / 顶点手柄 / 草稿 / 拖拽 ghost / 锁定与冲突标记。
 // 所有指针交互仍由本组件的 canvas 接管，再把 view（k/ox/oy）同步成 MapLibre 相机。
@@ -1667,14 +2805,20 @@ let maplibreLoading = null;
 let modernMap = null;
 let modernMapLoaded = false;
 let modernMapBusy = false;
-let modernMapEra = null;          // 'modern' | 'ancient'：当前地图实例是哪套样式
+let modernMapEra = null;          // 当前地图实例的样式指纹（时代 + 主题 + 图层样式）；变了就重建
 
 function isModernDoc(d) { return !!(d && d.params && d.params.era === 'modern'); }
 function docEraKind(d) { return isModernDoc(d) ? 'modern' : 'ancient'; }
-function mapStyleFor(d) { return isModernDoc(d) ? buildModernStyle(d) : buildAncientStyle(d); }
-function syncMapSources(map, d) { if (isModernDoc(d)) updateModernSources(map, d); else updateAncientSources(map, d); }
-function syncMapIcons(map, d) { if (isModernDoc(d)) addModernMapIcons(map); else addAncientMapIcons(map, d); }
-function syncMapVisibility(map) { if (doc.value && isModernDoc(doc.value)) applyModernVisibility(map, vis); else applyAncientVisibility(map, vis); }
+function styleKeyOf(d) {
+  if (!d) return '';
+  let st = '';
+  try { st = JSON.stringify(d.style || null); } catch (e) { st = ''; }
+  return [docEraKind(d), themeOf(d), st].join('|');
+}
+function mapStyleFor(d) { return buildAncientStyle(d); }
+function syncMapSources(map, d) { updateAncientSources(map, d); }
+function syncMapIcons(map, d) { addAncientMapIcons(map, d); }
+function syncMapVisibility(map) { applyAncientVisibility(map, vis); }
 
 function ensureMapLibre() {
   if (maplibreLib) return Promise.resolve(maplibreLib);
@@ -1719,9 +2863,9 @@ async function ensureMap() {
   if (!d0) { mapActive.value = false; return; }
   mapActive.value = true;
   if (!mapWrapRef.value) return;
-  const kind = docEraKind(d0);
-  // 时代切换（现代 ↔ 古城四档）→ 换样式/换源：销毁旧实例重建
-  if (modernMap && modernMapEra !== kind) destroyModernMap();
+  const key = styleKeyOf(d0);
+  // 时代 / 主题 / 图层样式变了 → 换样式：销毁旧实例重建
+  if (modernMap && modernMapEra !== key) destroyModernMap();
   if (modernMap) {
     try { modernMap.resize(); } catch (e) { /* ignore */ }
     if (modernMapLoaded && doc.value) {
@@ -1746,7 +2890,7 @@ async function ensureMap() {
     const cam = cameraForView(d, { k: view.k, ox: view.ox, oy: view.oy }, w, h);
     const map = new maplibregl.Map(modernMapOptions(mapWrapRef.value, mapStyleFor(d), cam));
     modernMap = map;
-    modernMapEra = docEraKind(d);
+    modernMapEra = styleKeyOf(d);
     modernMapLoaded = false;
     map.on('load', () => {
       if (modernMap !== map) return;
@@ -1779,7 +2923,7 @@ function destroyModernMap() {
   modernMapEra = null;
 }
 
-/** 整城导出（现代城 Bright / 古城纸面制图共用）：离屏建一张同款 MapLibre 地图，适配全城后取 canvas */
+/** 整城导出（统一纸面制图）：离屏建一张同款 MapLibre 地图，适配全城后取 canvas */
 async function buildMapExportDataUrl(d) {
   const maplibregl = await ensureMapLibre();
   const W = 1600;
@@ -1798,8 +2942,8 @@ async function buildMapExportDataUrl(d) {
       const timer = setTimeout(finish, 8000);
       tmp.once('load', () => {
         try {
-          if (isModernDoc(d)) addModernMapIcons(tmp);
-          else { updateAncientSources(tmp, d); addAncientMapIcons(tmp, d); }
+          updateAncientSources(tmp, d);
+          addAncientMapIcons(tmp, d);
         } catch (e) { /* ignore */ }
         try {
           tmp.once('idle', finish);
@@ -1839,15 +2983,20 @@ onBeforeUnmount(() => {
 watch(() => props.cityNode && props.cityNode.id, (n, o) => { if (n !== o) loadCity(); });
 
 defineExpose({
-  canvas, renderer, doc, view, params, locks, authored, mode, selected, undoStack, redoStack,
+  canvas, renderer, doc, view, params, locks, authored, mode, selected, selList, undoStack, redoStack, undoLimit,
   genForm, lastExport, lastGenerateMs, baseBakeMs: () => baseBakeMs, lastFrameMs: () => frameMs,
   buildExportDataUrl, exportPng, rebuildBase, loadCity,
+  // 编辑器新接口（演练 / 单测可调）
+  snapOpts, newEra, themeId, cityThemes, layerGroupOrder, ovItems, ovFiltered, ovDeletable, clipBoard,
+  setSel, select, toggleSel, clearSelection, setTheme, setLayerOpacity, moveLayer,
+  runCityOp, runBoolOp, rerollSelectedBlock, nudgeSelection, doCopy, doPaste, doDuplicate,
+  opAvail, boolAvail, selBounds, selInfo, setMode,
   modernMapInfo: () => {
-    const era = modernMapEra || (doc.value ? docEraKind(doc.value) : null);
+    const era = docEraKind(doc.value);
     const info = {
       active: mapActive.value, loaded: modernMapLoaded,
       ready: !!(modernMap && modernMap.loaded && modernMap.loaded()),
-      era,
+      era, paper: true, theme: themeId.value,
       center: modernMap ? modernMap.getCenter().toArray() : null,
       zoom: modernMap ? modernMap.getZoom() : null,
       poiVisible: null, buildingCount: null, roadVisible: null,
@@ -1855,12 +3004,11 @@ defineExpose({
     if (modernMap && modernMapLoaded) {
       try {
         const layers = modernMap.getStyle().layers || [];
-        const modern = era === 'modern';
-        const poiL = layers.find((l) => l.source === (modern ? 'src-poi' : 'anc-pois'));
-        const roadL = layers.find((l) => l.source === (modern ? 'src-transportation' : 'anc-roads'));
+        const poiL = layers.find((l) => l.source === 'anc-pois');
+        const roadL = layers.find((l) => l.source === 'anc-roads');
         if (poiL) info.poiVisible = modernMap.getLayoutProperty(poiL.id, 'visibility') !== 'none';
         if (roadL) info.roadVisible = modernMap.getLayoutProperty(roadL.id, 'visibility') !== 'none';
-        const src = modernMap.getSource(modern ? 'src-building' : 'anc-parcels');
+        const src = modernMap.getSource('anc-parcels');
         const data = src && (src._data || (src.serialize && src.serialize().data));
         if (data && data.features) info.buildingCount = data.features.length;
       } catch (e) { /* ignore */ }
@@ -1869,13 +3017,16 @@ defineExpose({
   },
   status: () => ({
     mode: mode.value, authored: authored.value, tool: editTool.value, selected: selected.value,
+    selectedCount: selList.value.length, selectedList: selList.value.slice(),
     locks: locksCount(locks.value), undo: undoStack.value.length, redo: redoStack.value.length,
+    undoLimit: undoLimit.value, undoTitle: undoTitle.value, redoTitle: redoTitle.value,
+    theme: themeId.value, snap: { ...snapOpts }, newEra: newEra.value,
     params: { ...params }, saved: citySaveReading(projectStore.project || { cities: {} }, cityId.value),
   }),
 });
 </script>
 
-﻿<style scoped>
+<style scoped>
 .city-canvas { position: relative; display: flex; flex-direction: column; height: 100%; width: 100%; overflow: hidden; background: var(--ui-background); color: var(--ui-foreground); font-size: 13px; }
 .cc-topbar { position: absolute; z-index: 20; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 12px; background: color-mix(in srgb, var(--ui-card) 92%, transparent); border-bottom: 1px solid var(--ui-border); backdrop-filter: blur(4px); }
 .cc-tb-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto; }
@@ -1941,8 +3092,9 @@ defineExpose({
 .cc-tool-extra select, .cc-tool-extra input { width: 100%; box-sizing: border-box; min-height: 28px; padding: 3px 5px; font-size: 12px; border-radius: var(--radius-sm); border: 1px solid var(--ui-input); background: var(--ui-field); color: var(--ui-foreground); }
 .cc-mini { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-muted-foreground); }
 .cc-tools-hint { font-size: 12px; color: var(--ui-muted-foreground); line-height: 1.45; padding: 4px 3px 0; border-top: 1px dashed var(--ui-border); }
-.cc-drawer { right: 14px; top: 52px; width: 264px; max-height: calc(100% - 120px); overflow-y: auto; }
+.cc-drawer { right: 14px; top: 52px; width: 280px; max-height: calc(100% - 120px); overflow-y: auto; }
 .cc-hist { display: flex; gap: 4px; }
+.cc-hist-tip { font-size: 12px; color: var(--ui-muted-foreground); margin: -2px 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cc-sec { font-size: 12px; font-weight: 700; color: var(--ui-muted-foreground); margin: 10px 0 4px; letter-spacing: 0.03em; }
 .cc-layer-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 2px 0; }
 .cc-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-foreground); cursor: pointer; flex: 1; min-height: 28px; }
@@ -1952,9 +3104,11 @@ defineExpose({
 .cc-sel-head { display: flex; align-items: center; gap: 8px; margin: 4px 0 6px; }
 .cc-sel-id { font-size: 12px; color: var(--ui-muted-foreground); font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; }
 .cc-empty { font-size: 12px; color: var(--ui-muted-foreground); padding: 6px 2px; line-height: 1.5; }
-.cc-selbar { position: absolute; z-index: 16; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; background: color-mix(in srgb, var(--ui-card) 97%, transparent); border: 1px solid var(--ui-border); border-radius: var(--radius-lg); padding: 6px 12px; box-shadow: var(--shadow-md); }
-.cc-selbar-name { font-weight: 700; color: var(--ui-foreground); }
-.cc-selbar-hint { font-size: 12px; color: var(--ui-muted-foreground); }
+.cc-bottom { position: absolute; z-index: 16; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 76%; pointer-events: none; }
+.cc-bottom > * { pointer-events: auto; }
+.cc-selbar { display: flex; align-items: center; gap: 10px; background: color-mix(in srgb, var(--ui-card) 97%, transparent); border: 1px solid var(--ui-border); border-radius: var(--radius-lg); padding: 6px 12px; box-shadow: var(--shadow-md); }
+.cc-selbar-name { font-weight: 700; color: var(--ui-foreground); white-space: nowrap; }
+.cc-selbar-hint { font-size: 12px; color: var(--ui-muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46vw; }
 .cc-bridge { right: 14px; top: 52px; width: 350px; max-height: calc(100% - 96px); overflow-y: auto; }
 .cc-bridge-q { display: flex; gap: 6px; margin: 8px 0; }
 .cc-bridge-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
@@ -1967,8 +3121,34 @@ defineExpose({
 .cc-bridge-detail { border-top: 1px solid var(--ui-border); margin-top: 8px; padding-top: 6px; }
 .cc-bridge-text { font-size: 12px; line-height: 1.6; color: var(--ui-foreground); white-space: pre-wrap; max-height: 240px; overflow-y: auto; background: var(--ui-field); border: 1px solid var(--ui-border); border-radius: var(--radius-sm); padding: 6px 8px; }
 .cc-bridge-text :deep(mark) { background: color-mix(in srgb, var(--ui-warning) 35%, transparent); color: var(--ui-foreground); padding: 0 1px; border-radius: 2px; }
-.cc-msg { position: absolute; z-index: 25; left: 50%; bottom: 46px; transform: translateX(-50%); background: var(--ui-card); color: var(--ui-foreground); border: 1px solid var(--ui-border); box-shadow: var(--shadow-md); padding: 6px 14px; border-radius: 16px; font-size: 12px; max-width: 62%; text-align: center; pointer-events: none; }
+.cc-msg { position: absolute; z-index: 25; left: 50%; top: 46px; transform: translateX(-50%); background: var(--ui-card); color: var(--ui-foreground); border: 1px solid var(--ui-border); box-shadow: var(--shadow-md); padding: 6px 14px; border-radius: 16px; font-size: 12px; max-width: 62%; text-align: center; pointer-events: none; }
 .cc-msg.err { background: var(--ui-destructive); color: var(--ui-destructive-foreground); border-color: var(--ui-destructive); }
 .cc-help-hint { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); font-size: 12px; color: var(--ui-muted-foreground); pointer-events: none; }
+.cc-theme-row { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 4px; }
+.cc-ls-row { display: flex; align-items: center; gap: 4px; padding: 1px 0; }
+.cc-ls-name { flex: none; width: 52px; font-size: 12px; color: var(--ui-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-ls-row input[type="range"] { flex: 1; min-width: 0; }
+.cc-num-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; margin: 4px 0 6px; }
+.cc-num-grid label { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ui-muted-foreground); white-space: nowrap; }
+.cc-num-grid input { flex: 1; min-width: 0; width: 100%; min-height: 28px; box-sizing: border-box; padding: 3px 5px; font-size: 12px; border-radius: var(--radius-sm); border: 1px solid var(--ui-input); background: var(--ui-field); color: var(--ui-foreground); }
+.cc-opsbar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: center; max-width: 100%; background: color-mix(in srgb, var(--ui-card) 96%, transparent); border: 1px solid var(--ui-border); border-radius: var(--radius-lg); padding: 5px 10px; box-shadow: var(--shadow-md); }
+.cc-ops-title { font-size: 12px; font-weight: 700; color: var(--ui-muted-foreground); margin-right: 4px; }
+.cc-ops-sep { width: 1px; height: 18px; background: var(--ui-border); margin: 0 4px; }
+.cc-snapbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; background: color-mix(in srgb, var(--ui-card) 94%, transparent); border: 1px solid var(--ui-border); border-radius: var(--radius-lg); padding: 4px 10px; box-shadow: var(--shadow-sm); }
+.cc-snapbar .cc-check { flex: none; min-height: 24px; }
+.cc-overview { right: 14px; top: 52px; width: 430px; max-height: calc(100% - 120px); display: flex; flex-direction: column; }
+.cc-ov-filters { display: flex; gap: 4px; margin-bottom: 4px; }
+.cc-ov-filters select { min-height: 28px; padding: 3px 4px; border-radius: var(--radius-sm); border: 1px solid var(--ui-input); background: var(--ui-field); color: var(--ui-foreground); font-size: 12px; min-width: 0; }
+.cc-ov-batch { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 4px; }
+.cc-ov-list { height: 260px; overflow-y: auto; border: 1px solid var(--ui-border); border-radius: var(--radius-sm); background: var(--ui-field); }
+.cc-ov-row { display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 4px; border-bottom: 1px dashed var(--ui-border); cursor: pointer; font-size: 12px; }
+.cc-ov-row:hover { background: var(--ui-accent); }
+.cc-ov-row.on { background: color-mix(in srgb, var(--ui-primary) 16%, transparent); }
+.cc-ov-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ui-foreground); }
+.cc-ov-kind { flex: none; width: 44px; color: var(--ui-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-ov-measure { flex: none; width: 62px; color: var(--ui-muted-foreground); text-align: right; white-space: nowrap; }
+.cc-ov-src { flex: none; width: 30px; color: var(--ui-muted-foreground); text-align: center; }
+.cc-ov-row .cc-lockbtn { min-height: 24px; padding: 1px 5px; }
+.cc-help { left: 170px; top: 52px; width: 320px; }
+.cc-help-list { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ui-foreground); line-height: 1.5; }
 </style>
-

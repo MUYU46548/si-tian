@@ -41,6 +41,7 @@ import { generateCityPlaces } from './cityPlaces.js';
 import { polyArea } from './cityPlan.js';
 import { generateModernCity } from './cityModern.js';
 import { normalizeLocks, emptyLocks } from './cityLock.js';
+import { fixGeneratedGeometry } from './cityGeomFix.js';
 
 export const CITY_DOC_SCHEMA = 'sitian.city';
 export const CITY_DOC_VERSION = '1.0.0';
@@ -178,6 +179,9 @@ export function normalizeCityDoc(raw) {
   if (isObj(layers.palace)) out.layers.palace = clone(layers.palace);
   if (isObj(layers.suburb)) out.layers.suburb = clone(layers.suburb);
   if (isObj(layers.street)) out.layers.street = clone(layers.street);
+  // 三级样式（2027-01-02）：主题 + 图层透明度/重排（对象级 look 挂在对象上，随对象走）
+  // 只在存在时透传（生成器直出文档没有 style → 与旧版逐字节一致）
+  if (isObj(src.style)) out.style = clone(src.style);
   return out;
 }
 
@@ -300,6 +304,7 @@ export function validateCityDoc(doc) {
     }
   }
 
+  if (doc.style !== undefined && !isObj(doc.style)) push('style 应为对象');
   return { ok: errors.length === 0, errors };
 }
 
@@ -377,6 +382,13 @@ export function generateCityDoc(input = {}) {
   // ── 现代/未来城：无墙无壕、宽路大街区、OFMP 平顶楼/高层、机动车道 ──
   if (era === 'modern') {
     const modern = generateModernCity({ seed, extent, roadSep, pop, style, name: docName });
+    // 2027-01-02 生成器几何修补（断头路 / 桥衔接）：先修路桥，再让地点层按修好的路网落点
+    const mfix = fixGeneratedGeometry({ frame: { w: extent * 2, h: extent * 2 }, layers: modern.layers, meta: modern.meta });
+    if (modern.stats) {
+      modern.stats.roads = modern.layers.roads.length;
+      modern.stats.roadByGrade = modern.layers.roads.reduce((m, r) => { m[r.grade] = (m[r.grade] || 0) + 1; return m; }, {});
+      modern.stats.bridges = modern.layers.bridges.length;
+    }
     const baseDoc = {
       id: docId, name: docName, seed,
       frame: { w: extent * 2, h: extent * 2, origin: 'center' },
@@ -397,7 +409,7 @@ export function generateCityDoc(input = {}) {
       seenLm.add(key);
       modernLabels.push({ id: 'lmlb-' + (lbSeq++), text: lm.name, kind: 'landmark', presetKey: 'town', x: lm.x, y: lm.y });
     }
-    return assembleGeneratedCityDoc({
+    const mdoc = assembleGeneratedCityDoc({
       id: docId,
       name: docName,
       seed,
@@ -415,12 +427,22 @@ export function generateCityDoc(input = {}) {
       meta: {
         ...modern.meta,
         stats: modern.stats,
+        geomFix: mfix,
       },
     });
+    return mdoc;
   }
 
   const proto = generateProtoCity({ seed, extent, roadSep, pop, era });
   const L = proto.layers;
+  // 2027-01-02 生成器几何修补（断头路 / 桥衔接）：同 seed 同结果，只动 roads/bridges 的几何；
+  // 先修再出地点层，POI/地名与修好的路网一致
+  const gfix = fixGeneratedGeometry({ frame: { w: extent * 2, h: extent * 2 }, layers: L, meta: proto.meta });
+  if (proto.stats) {
+    proto.stats.roads = L.roads.length;
+    proto.stats.roadByGrade = L.roads.reduce((m, r) => { m[r.grade] = (m[r.grade] || 0) + 1; return m; }, {});
+    proto.stats.bridges = L.bridges.length;
+  }
   // 时代联动词表（原型 ERA_WORDS）：同一座城按时代换称法
   const ERA_LM_NAMES = {
     stone: { yamen: '衙署', temple: '文庙', tower: '鼓楼', market: '市集' },
@@ -508,6 +530,7 @@ export function generateCityDoc(input = {}) {
     meta: {
       ...proto.meta,
       stats: proto.stats,
+      geomFix: gfix,
     },
   });
   return doc;

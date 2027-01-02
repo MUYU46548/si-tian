@@ -13,6 +13,7 @@
 
 import { lotRoofRect, buildRoofCorridor, clipRoofOfRoads, corridorOverlap } from './cityParcels.js';
 import { drawCanvasIcon } from './canvasIcon.js';
+import { catmullRom, sampleCityPath, segmentControls } from './cityBezier.js';
 
 export const CITY_DOC_PALETTE = {
   bg: '#e3e7e2',
@@ -124,38 +125,28 @@ export function fitCityDocView(doc, canvasW, canvasH, pad = 16) {
 }
 
 // ── 基础画笔（ctx 已在文档米制坐标）──
-/** Catmull-Rom 平滑细分（道路/河流带 smooth:true 时用：落点是控制点，画出来是过点的平滑曲线） */
-export function sampleSmooth(pts, segsPer = 10) {
-  if (!Array.isArray(pts) || pts.length < 3) return Array.isArray(pts) ? pts.slice() : [];
-  const out = [];
-  const n = pts.length;
-  const sp = Math.max(2, Math.min(24, Math.round(segsPer) || 10));
-  for (let i = 0; i + 1 < n; i++) {
-    const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(n - 1, i + 2)];
-    for (let j = 0; j < sp; j++) {
-      const t = j / sp, t2 = t * t, t3 = t2 * t;
-      const x = 0.5 * (2 * p1[0] + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
-      const y = 0.5 * (2 * p1[1] + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
-      out.push([x, y]);
-    }
-  }
-  out.push([pts[n - 1][0], pts[n - 1][1]]);
-  return out;
+/**
+ * Catmull-Rom 平滑细分（道路/河流带 smooth:true 时用：落点是控制点，画出来是过点的平滑曲线）。
+ * 传 handles（顶点控制柄，见 cityBezier.js）时走贝塞尔采样 —— 与 MapLibre 源 / 导出同源。
+ */
+export function sampleSmooth(pts, segsPer = 10, handles = null) {
+  if (!Array.isArray(pts)) return [];
+  if (handles) return sampleCityPath(pts, handles, false, segsPer);
+  return catmullRom(pts, segsPer);
 }
 
-function pathPoly(ctx, pts, close, smooth) {
+function pathPoly(ctx, pts, close, smooth, handles = null) {
   if (!Array.isArray(pts) || pts.length < 2) return false;
   ctx.beginPath();
   ctx.moveTo(pts[0][0], pts[0][1]);
-  if (smooth && !close && pts.length >= 3 && typeof ctx.bezierCurveTo === 'function') {
+  const anyHandle = Array.isArray(handles) && handles.some((h) => h && (h.ox || h.oy || h.ix || h.iy));
+  if ((smooth || anyHandle) && !close && pts.length >= 2 && typeof ctx.bezierCurveTo === 'function') {
     const n = pts.length;
     for (let i = 0; i + 1 < n; i++) {
-      const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(n - 1, i + 2)];
-      ctx.bezierCurveTo(
-        p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6,
-        p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6,
-        p2[0], p2[1],
-      );
+      const p2 = pts[i + 1];
+      const ctl = segmentControls(pts, handles, i, smooth);
+      if (ctl) ctx.bezierCurveTo(ctl.cp1[0], ctl.cp1[1], ctl.cp2[0], ctl.cp2[1], p2[0], p2[1]);
+      else ctx.lineTo(p2[0], p2[1]);
     }
   } else for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
   if (close) ctx.closePath();
@@ -1256,7 +1247,7 @@ function drawRoads(ctx, doc, S) {
     ctx.lineWidth = Math.max(1e-5, band * S);
     if (r.smooth && r.pts.length >= 3) {
       // 曲线路：路缘石沿采样后的中心线两侧各画一条
-      const sp = sampleSmooth(r.pts, 8);
+      const sp = sampleSmooth(r.pts, 8, r.handles);
       for (const side of [1, -1]) {
         let run = [];
         for (let i = 0; i < sp.length; i++) {
@@ -1293,11 +1284,11 @@ function drawRoads(ctx, doc, S) {
     if (spec.case) {
       ctx.strokeStyle = spec.edge;
       ctx.lineWidth = Math.max(1e-5, spec.case * S);
-      for (const r of list) if (pathPoly(ctx, r.pts, false, !!r.smooth)) ctx.stroke();
+      for (const r of list) if (pathPoly(ctx, r.pts, false, !!r.smooth, r.handles)) ctx.stroke();
     }
     ctx.strokeStyle = spec.fill;
     ctx.lineWidth = Math.max(1e-5, spec.w * S);
-    for (const r of list) if (pathPoly(ctx, r.pts, false, !!r.smooth)) ctx.stroke();
+    for (const r of list) if (pathPoly(ctx, r.pts, false, !!r.smooth, r.handles)) ctx.stroke();
   }
   // 街道细节（原型 drawStreets 渲染层）：斑马线 → 路口渠化（进口展宽 + 导流岛）
   // 2026-12-29：行道树圆点不再画在底图上 —— 1.2px/m 的全景里 613 颗直径 3~4px 的绿点只会读成“绿糖豆/图钉”
@@ -2100,7 +2091,8 @@ function strokeLineList(ctx, list, color, lw, dash) {
   for (const r of list) {
     const raw = r.pts || r;
     if (!Array.isArray(raw) || raw.length < 2) continue;
-    const pts = r.smooth && raw.length >= 3 ? sampleSmooth(raw, 8) : raw;
+    const anyH = Array.isArray(r.handles) && r.handles.some((h) => h && (h.ox || h.oy || h.ix || h.iy));
+    const pts = (r.smooth || anyH) && raw.length >= 3 ? sampleSmooth(raw, 8, r.handles) : raw;
     ctx.beginPath();
     ctx.moveTo(pts[0][0], pts[0][1]);
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);

@@ -28,8 +28,8 @@ const assert = (c, m) => { if (!c) throw new Error(m); };
 
 const FILES = [
   'cityPlan.js', 'cityParcels.js', 'cityProto.js', 'cityWater.js', 'cityPlaces.js',
-  'cityLock.js', 'cityModern.js', 'ofmpStyles.js', 'cityDoc.js', 'cityEdit.js',
-  'cityProject.js', 'canvasIcon.js', 'cityDocRender.js', 'cityAncientMap.js',
+  'cityLock.js', 'cityModern.js', 'ofmpStyles.js', 'cityGeomFix.js', 'cityDoc.js', 'cityEdit.js',
+  'cityProject.js', 'canvasIcon.js', 'cityDocRender.js', 'cityBezier.js', 'cityAncientMap.js',
   'normalizeId.js', 'planetClasses.js', 'planetPalettes.js', 'projectSchema.js',
 ];
 
