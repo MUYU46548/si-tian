@@ -6,6 +6,11 @@
       "detail": "atmospheres=3 planets=3"
     },
     {
+      "id": "H",
+      "ok": true,
+      "detail": "hover=曜川星 期望=曜川星 移开已清=True"
+    },
+    {
       "id": "A2",
       "ok": true,
       "detail": "moonAtmospheres=1 moons=1"
@@ -23,22 +28,22 @@
     {
       "id": "B",
       "ok": true,
-      "detail": "halo_on=39.02 halo_off=14.66 gain=24.36 (>= 6.0)"
+      "detail": "halo_on=43.76 halo_off=32.03 gain=11.73 (>= 6.0)"
     },
     {
       "id": "C",
       "ok": true,
-      "detail": "hot=27569 环内占比=1.000 (>= 0.90) 轮廓外最大差=0.0 (<= 3)"
+      "detail": "hot=64243 环内占比=0.996 (>= 0.90) 轮廓外最大差=0.0 (<= 3)"
     },
     {
       "id": "E",
       "ok": true,
-      "detail": "card_ok=True recolor_px=63619 (>=200) before=#3a7a6a"
+      "detail": "card_ok=True recolor_px=116928 (>=200) before=#3a7a6a"
     },
     {
       "id": "D",
       "ok": true,
-      "detail": "corona mean_diff=11.70 (>= 1.5) cv_diff=0.080 (>= 0.05)"
+      "detail": "corona mean_diff=9.71 (>= 1.5) cv_diff=0.196 (>= 0.05)"
     }
   ],
   "shots": [
@@ -53,27 +58,27 @@
     "system3d-ring.png"
   ],
   "pixels": {
-    "r": 140.27,
-    "halo_on": 39.02,
-    "halo_off": 14.66,
-    "gain": 24.36,
-    "hot": 27569,
-    "hot_in_rim": 27569,
-    "rim_fraction": 1.0,
+    "r": 224.92,
+    "halo_on": 43.76,
+    "halo_off": 32.03,
+    "gain": 11.73,
+    "hot": 64243,
+    "hot_in_rim": 64011,
+    "rim_fraction": 0.9963887116106035,
     "max_diff_outside": 0.0
   },
   "corona": {
-    "r": 49.68,
-    "mean_diff": 11.7,
-    "cv_diff": 0.08
+    "r": 58.32,
+    "mean_diff": 9.71,
+    "cv_diff": 0.196
   },
   "stats": {
-    "geometries": 20,
-    "textures": 11,
+    "geometries": 22,
+    "textures": 12,
     "memoryAtDispose": null,
-    "disposed": 59,
-    "frames": 316,
-    "labels": 3,
+    "disposed": 62,
+    "frames": 454,
+    "labels": 5,
     "error": "",
     "atmospheres": 3,
     "planets": 3,
@@ -88,6 +93,15 @@
       "level": "high",
       "pixelRatio": 1,
       "avgFrameMs": 0
+    },
+    "labelLayout": {
+      "shown": 4,
+      "total": 5,
+      "overlaps": 0,
+      "clipped": 0,
+      "hidden": 1,
+      "hiddenByOverlap": 0,
+      "hiddenByEdge": 0
     }
   }
 }

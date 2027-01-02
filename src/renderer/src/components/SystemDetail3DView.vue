@@ -1,37 +1,77 @@
 <template>
-  <div class="system-detail-3d-container">
-    <div class="map-header">
-      <div class="header-left">
-        <AppBreadcrumb />
-        <p class="hint">
-          <span>拖拽旋转 · 滚轮缩放（0.5x–6x） · 点行星看卡片 / 进入行星地图 · P 暂停公转</span>
-        </p>
-      </div>
-      <div class="header-actions">
-        <Button
-          variant="ghost"
-          size="xs"
-          :class="{ active: neighborPanelOpen }"
-          data-testid="system-neighbor-toggle"
-          title="邻近恒星系列表（含未显示航道）"
-          @click="neighborPanelOpen = !neighborPanelOpen"
-        ><Icon name="compass" :size="14"/> 邻系 ({{ allNeighbors.length }})</Button>
-        <Button
-          variant="ghost"
-          size="xs"
-          :class="{ active: fleetPanelOpen }"
-          data-testid="system-fleet-toggle"
-          title="系内部队卡片 / 太空标记"
-          @click="fleetPanelOpen = !fleetPanelOpen"
-        ><Icon name="flag" :size="14"/> 部队/标记 ({{ systemFleetCards.length + systemSpaceMarkers.length }})</Button>
-        <Button
-          variant="ghost"
-          size="xs"
-          data-testid="system-add-body"
-          title="在下一轨道槽添加天体（行星/卫星/空间站）"
-          @click="createBody"
-        >＋ 天体</Button>
-      </div>
+  <div class="system-detail-3d-container" :class="{ 'is-editing': editing }">
+    <!-- 顶栏（C 古观星台 · 双态壳）：面包屑 / 编辑中徽标 / 邻系 / 部队·标记 / FPS / 编辑·完成 -->
+    <div class="sys-shell-top" data-testid="sys-shell-top">
+      <AppBreadcrumb />
+      <span v-if="editing" class="sys-modechip" data-testid="sys-modechip">{{ modeChipText }}</span>
+      <span class="shell-spacer"></span>
+      <Button
+        variant="ghost"
+        size="xs"
+        :class="{ active: neighborPanelOpen }"
+        data-testid="system-neighbor-toggle"
+        title="邻近恒星系列表（含未显示航道）"
+        @click="neighborPanelOpen = !neighborPanelOpen"
+      ><Icon name="compass" :size="14"/> 邻系 ({{ allNeighbors.length }})</Button>
+      <Button
+        variant="ghost"
+        size="xs"
+        :class="{ active: fleetPanelOpen }"
+        data-testid="system-fleet-toggle"
+        title="系内部队卡片 / 太空标记"
+        @click="fleetPanelOpen = !fleetPanelOpen"
+      ><Icon name="flag" :size="14"/> 部队/标记 ({{ systemFleetCards.length + systemSpaceMarkers.length }})</Button>
+      <Button
+        variant="ghost"
+        size="xs"
+        :class="{ active: showFps }"
+        data-testid="sys3d-fps-toggle"
+        title="显示帧率徽标（默认隐藏）"
+        @click="showFps = !showFps"
+      >FPS</Button>
+      <Button
+        variant="ghost"
+        size="xs"
+        class="shell-edit-btn"
+        :class="{ 'on': editing, 'primary-btn': !editing }"
+        data-testid="sys3d-edit-toggle"
+        :title="editing ? '完成编辑，回到观景态' : '进入编辑态：加天体 / 拖轨道 / 改配色的操作会打开'"
+        @click="toggleEditing"
+      >{{ editing ? '完成' : '编辑' }}</Button>
+    </div>
+
+    <!-- 编辑态细工具条（只有编辑态出现） -->
+    <div v-if="editing" class="sys-shell-toolbar" data-testid="sys-shell-toolbar">
+      <Button
+        variant="ghost"
+        size="xs"
+        data-testid="system-add-body"
+        title="在下一轨道槽添加天体（行星/卫星/空间站）"
+        @click="createBody"
+      >＋天体</Button>
+      <Button
+        variant="ghost"
+        size="xs"
+        data-testid="system-add-marker"
+        title="在本系添加太空标记"
+        @click="addMarkerDefault"
+      >＋太空标记</Button>
+      <Button
+        variant="ghost"
+        size="xs"
+        data-testid="system-add-fleet"
+        title="在本系添加部队卡片"
+        @click="addFleetDefault"
+      >＋部队卡片</Button>
+      <span class="shell-tsep"></span>
+      <Button
+        variant="ghost"
+        size="xs"
+        data-testid="sys3d-pause-toggle"
+        title="暂停 / 继续公转（快捷键 P）"
+        @click="togglePause"
+      >{{ isPaused ? '继续公转 (P)' : '暂停公转 (P)' }}</Button>
+      <span class="shell-thint">拖行星改轨道圈 · 右键更多操作 · 单击行星开行星球卡</span>
     </div>
 
     <div class="canvas-wrapper" ref="wrapEl">
@@ -39,12 +79,19 @@
         ref="view3dRef"
         :spec="spec3d"
         main-view
+        :editing="editing"
+        :show-fps="showFps"
+        :fleet-cards="systemFleetCards"
+        :space-markers="systemSpaceMarkers"
         @select-node="on3dSelectNode"
         @set-class="on3dSetClass"
         @set-colors="on3dSetColors"
         @contextmenu-body="on3dContextBody"
         @contextmenu-space="on3dContextSpace"
         @orbit-drag="on3dOrbitDrag"
+        @request-moon="onRequestMoon"
+        @request-delete="onRequestDelete"
+        @pause-change="onPauseChange"
       />
       <ContextMenu :state="ctxMenu.state" @close="ctxMenu.close()" />
 
@@ -125,6 +172,7 @@ import PanelShell from './PanelShell.vue';
 import ContextMenu from './ContextMenu.vue';
 import { useContextMenu } from '../composables/useContextMenu';
 import { buildSystem3dScene, isStationNode, SYS3D_GEOM } from '../utils/system3dScene.js';
+import { resolveFactionColor } from '../utils/galaxyLayout.js';
 
 // 3D 组件异步加载（three 在 System3DView 挂载后才 await import，首屏不背）
 // 🔴 必须 PascalCase 标签（<system-3d-view> 会被 camelize 成 System3dView，对不上 → 动态 import 被摇掉）
@@ -142,6 +190,32 @@ const usePromptDialogState = usePromptDialog();
 const ctxMenu = useContextMenu();
 const wrapEl = ref(null);
 const view3dRef = ref(null);
+
+// ===== 双态壳（2026-12-31 · C 古观星台）：观景态（默认） ↔ 编辑态 =====
+const editing = ref(false);       // true = 编辑态（工具条 / 编辑卡 / 右键菜单 / 拖轨道可用；自动暂停公转）
+const isPaused = ref(false);      // 3D 组件广播的公转暂停状态（顶栏徽标 / 工具条按钮共用）
+const showFps = ref(false);       // FPS 徽标默认隐藏
+const modeChipText = computed(() => (editing.value
+  ? (isPaused.value ? '编辑中 · 公转已暂停（P 恢复）' : '编辑中 · 公转运行（P 暂停）')
+  : ''));
+function toggleEditing() { editing.value = !editing.value; }
+function togglePause() { view3dRef.value?.setPaused?.(!isPaused.value); }
+function onPauseChange(v) { isPaused.value = !!v; }
+function onRequestMoon(payload) {
+  if (!payload || !payload.id) return;
+  const node = store.nodes.find((n) => n.id === payload.id);
+  view3dRef.value?.clearPicked?.();
+  if (node) beginPickHost(node);
+}
+function onRequestDelete(payload) {
+  if (!payload || !payload.id) return;
+  view3dRef.value?.clearPicked?.();
+  deleteBodyById(payload.id);
+}
+function addMarkerDefault() { return createSpaceMarkerAt(120, -60); }
+function addFleetDefault() { return createFleetCardAt(150, 40); }
+// 跳到别的恒星系 → 退出编辑态（不让上一条系的编辑态串过去）
+watch(() => props.system?.id, () => { editing.value = false; });
 
 /** 改完数据 → 让 3D 场景按新 spec 重建（镜头由 System3DView#rebuild 自己保住） */
 function rebuild3d() {
@@ -244,9 +318,19 @@ const systemSectorName = computed(() => {
   return (d && (d.displayName || d.name)) || '';
 });
 
+// 势力归属（2027-01-02 · 第 1 步铭牌重做）：星系节点的 faction → 世界 factionPalette（与星图同一解析口）。
+// 无主星系返回空色 → 铭牌用中性铜；铭牌颜色只认这一处，不在渲染层再解析。
+const systemFaction = computed(() => {
+  const name = typeof props.system?.faction === 'string' ? props.system.faction.trim() : '';
+  if (!name) return { name: '', color: '' };
+  const pal = (store.currentWorld && store.currentWorld.factionPalette) || {};
+  return { name, color: resolveFactionColor(name, pal) };
+});
+
 const spec3d = computed(() => ({
   ...buildSystem3dScene({
     starName: props.system?.displayName || props.system?.name || starName.value || '恒星',
+    starBodyName: starName.value || '',
     starTint: getStarColor(systemBodies.value.primaryStar?.starType).mid,
     planets: planetLayouts.value.filter((p) => !p.isMoon),
     moons: systemBodies.value.moons,
@@ -255,6 +339,8 @@ const spec3d = computed(() => ({
       name: s.displayName || s.name,
       tint: getStarColor(s.starType).mid,
     })),
+    factionName: systemFaction.value.name,
+    factionColor: systemFaction.value.color,
   }),
   sectorName: systemSectorName.value,
 }));
@@ -264,7 +350,9 @@ const spec3d = computed(() => ({
 // undo / redo 改了结构也会走到这里 —— 撤销“设为卫星 / 删除天体”后 3D 跟着回去。
 const specSig = computed(() => {
   const sp = spec3d.value;
-  return (sp.bodies || []).map(b => `${b.id}:${Number(b.orbit).toFixed(2)}:${b.moons.length}`).join('|');
+  const bodiesSig = (sp.bodies || []).map(b => `${b.id}:${Number(b.orbit).toFixed(2)}:${b.moons.length}`).join('|');
+  // 势力归属变了（换势力 / 改色）铭牌要跟着重画 → 把势力名与色塞进结构签名
+  return `${bodiesSig}#${sp.faction?.name || ''}:${sp.faction?.color || ''}`;
 });
 watch(specSig, () => { rebuild3d(); });
 
@@ -301,9 +389,14 @@ const systemSpaceMarkers = computed(() => {
 });
 const systemFleetCards = computed(() => {
   if (!props.system) return [];
+  const pal = (store.currentWorld && store.currentWorld.factionPalette) || {};
   return store.fleetCards
     .filter(c => c.systemId === props.system.id)
-    .map(c => ({ ...c, x: c.x ?? 0, y: c.y ?? 0 }));
+    .map(c => ({
+      ...c, x: c.x ?? 0, y: c.y ?? 0,
+      // 部队旗色牌：卡片自己的 faction 优先（同一解析口），空则回落类型色（在渲染层）
+      factionColor: c.faction ? resolveFactionColor(c.faction, pal) : '',
+    }));
 });
 function spaceMarkerStyle(type) {
   return SPACE_MARKER_TYPES.find(t => t.key === type) || SPACE_MARKER_TYPES[0];
@@ -512,49 +605,58 @@ defineExpose({
 </script>
 
 <style scoped>
-.system-detail-3d-container { display: flex; flex-direction: column; height: 100%; position: relative; }
-.map-header {
-  padding: 12px 16px;
+.system-detail-3d-container { display: flex; flex-direction: column; height: 100%; position: relative; background: var(--ui-background); }
+
+/* ===== 顶栏（C 古观星台 · 双态壳）：44px 细栏，亮色主题下是浅纸 chrome ===== */
+.sys-shell-top {
+  height: 44px; flex: none;
+  display: flex; align-items: center; gap: 8px;
+  padding: 0 14px;
   border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-card);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+  background: color-mix(in srgb, var(--ui-card) 82%, transparent);
+  backdrop-filter: blur(6px);
+  position: relative; z-index: 45;
 }
-.header-left { display: flex; flex-direction: column; }
-.header-title-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
-.header-title-row h2 { margin-bottom: 0; }
-.back-btn {
-  padding: 3px 10px;
+.sys-shell-top :deep(.app-breadcrumb) { margin: 0; padding: 0; }
+.shell-spacer { flex: 1; }
+.sys-modechip {
+  font-size: 12px; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid var(--ui-warning); color: var(--ui-warning);
+  background: color-mix(in srgb, var(--ui-warning) 14%, transparent);
+  white-space: nowrap;
+}
+.sys-shell-top :deep(button), .sys-shell-toolbar :deep(button) {
   border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
   background: var(--ui-secondary);
-  color: var(--ui-foreground);
-  cursor: pointer;
+  color: var(--ui-secondary-foreground);
   font-size: 12px;
-  transition: all 0.2s;
 }
-.back-btn:hover { background: var(--ui-accent); }
-.map-header h2 { font-size: 15px; color: var(--ui-foreground); margin-bottom: 4px; }
-.hint { font-size: 12px; color: var(--ui-muted-foreground); }
-.header-actions { display: flex; gap: 8px; }
-.header-actions button {
-  padding: 6px 14px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--radius-sm);
-  background: var(--ui-secondary);
-  color: var(--ui-foreground);
-  cursor: pointer;
-  font-size: 12px;
-  transition: all 0.2s;
+.sys-shell-top :deep(button:hover), .sys-shell-toolbar :deep(button:hover) { background: var(--ui-accent); color: var(--ui-foreground); }
+.sys-shell-top :deep(button.active) {
+  border-color: var(--ui-success); color: var(--ui-success);
+  background: color-mix(in srgb, var(--ui-success) 12%, transparent);
 }
-.header-actions button:hover { background: var(--ui-accent); }
-.header-actions button.active {
-  background: color-mix(in srgb, var(--ui-success) 14%, transparent);
-  border-color: var(--ui-success);
-  color: var(--ui-success);
+.sys-shell-top :deep(button.shell-edit-btn.primary-btn) {
+  background: var(--ui-primary); color: var(--ui-primary-foreground); border-color: transparent;
 }
-.canvas-wrapper { flex: 1; position: relative; overflow: hidden; }
+.sys-shell-top :deep(button.shell-edit-btn.on) {
+  border-color: var(--ui-success); color: var(--ui-success);
+  background: color-mix(in srgb, var(--ui-success) 12%, transparent);
+}
+
+/* ===== 编辑态细工具条：顶栏下沿一条（只有编辑态出现） ===== */
+.sys-shell-toolbar {
+  height: 34px; flex: none;
+  display: flex; align-items: center; gap: 8px; padding: 0 14px;
+  background: color-mix(in srgb, var(--ui-secondary) 88%, transparent);
+  border-bottom: 1px solid var(--ui-border);
+  position: relative; z-index: 44;
+}
+.shell-tsep { width: 1px; height: 16px; background: var(--ui-border); margin: 0 4px; }
+.shell-thint { color: var(--ui-muted-foreground); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.canvas-wrapper { flex: 1; position: relative; overflow: hidden; min-height: 0; }
 
 .system-neighbor-panel {
   right: 12px;

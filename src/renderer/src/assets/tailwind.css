@@ -47,6 +47,14 @@
   --ui-border-soft: #1f2835;
   --ui-row-hover: #1b2331;
   --ui-row-explicit: rgba(211, 160, 90, 0.10);
+  /* 甲·夜幕版（2026-12-31）：3D 星图画布底色与朱点 —— 两套主题同值（星图永远是夜景） */
+  --ui-space-bg: #0b0a10;
+  --ui-space-dot: #e07b5a;
+  /* 星图标签铭牌（照 Stellaris 参考图）：深色铭牌 + 浅色字，两套主题同值（标签属于星图，不属于 chrome） */
+  --ui-space-ink: #ede4d2;
+  --ui-space-ink-dim: #9aa4b5;
+  --ui-space-plate: rgba(11, 10, 16, 0.78);
+  --ui-space-plate-line: rgba(211, 160, 90, 0.34);
   --ui-overlay: rgba(3, 6, 10, 0.72);
   --ui-font-sans: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
   --ui-font-serif: "Noto Serif SC", "Source Han Serif SC", "STSong", "SimSun", serif;
@@ -88,6 +96,14 @@
   --ui-border-soft: #e6dccb;
   --ui-row-hover: #f1e9db;
   --ui-row-explicit: rgba(138, 90, 20, 0.08);
+  /* 甲·夜幕版（2026-12-31）：亮色主题只换 chrome，3D 星图画布底色与朱点保持夜幕同值 */
+  --ui-space-bg: #0b0a10;
+  --ui-space-dot: #e07b5a;
+  /* 星图标签铭牌（照 Stellaris 参考图）：深色铭牌 + 浅色字，两套主题同值（标签属于星图，不属于 chrome） */
+  --ui-space-ink: #ede4d2;
+  --ui-space-ink-dim: #9aa4b5;
+  --ui-space-plate: rgba(11, 10, 16, 0.78);
+  --ui-space-plate-line: rgba(211, 160, 90, 0.34);
   --ui-overlay: rgba(28, 22, 14, 0.45);
   --ui-font-sans: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
   --ui-font-serif: "Noto Serif SC", "Source Han Serif SC", "STSong", "SimSun", serif;

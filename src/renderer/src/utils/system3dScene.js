@@ -41,9 +41,42 @@ export const SYS3D_GEOM = {
   planetBaseSize: 0.62,
   stationSize: 0.38,
   moonSize: 0.16,
+  // 观感放大系数（2027-01-02 · 第 1 步比例重做）：参照事实④“行星球体相对轨道明显夸张”，
+  // 行星 / 卫星 / 空间站的**视觉半径**统一 ×1.55（不动轨道半径数据）——
+  // 球体先成为主角，标签才像“长在天体上”而不是挂在旁边（原型的 SIZE_EXAG 同值）。
+  sizeExag: 1.55,
   maxBodies: 64,
   /** 卫星大气相对同类行星的厚度系数（卫星小、引力弱，气层看着本来就该薄一档） */
   moonAtmoScale: 0.55,
+};
+
+/**
+ * 3D 场景主题色表（2026-12-31 拍板：C 古观星台 × 甲·夜幕版）
+ *
+ * 甲·夜幕版口径：星图本质是夜景 —— **画布底色永远是深空**，不随亮 / 亮色主题变浅；
+ * 亮色主题只把“壳”（顶栏 / 底栏 / 卡片 / 标签 chrome）换成浅色纸面。
+ * 所以这里只有一份场景色（不再有 light 分支）；画布外的颜色一律走 CSS 变量 --ui-*。
+ *
+ * 唯一来源：组件（System3DView）只许读这张表，不写第二份十六进制颜色。
+ */
+export const SYS3D_THEME = {
+  sceneMode: 'night',
+  canvasBg: 0x0b0a10,                                  // 深空暮色（不是纯黑：留一点暖度）
+  orbit: { color: 0xc8a35a, opacity: 0.30 },           // 主轨道：实线黄铜
+  moonOrbit: { color: 0x8b949e, opacity: 0.18 },       // 卫星轨道：实线、更淡
+  grid: { color: 0x3d5a75, opacity: 0.042 },           // 观星刻度网格（6 环 + 12 辐条），很淡
+  // 星点两层（2027-01-02 第 2 步）：细密底星 + 少量亮星，避免“满天一样亮”的平面感
+  stars: { count: 1700, size: 1.4, opacity: 0.82, brightCount: 140, brightSize: 2.1, brightOpacity: 0.9 },
+  belt: { color: 0xb09468, size: 1.6, opacity: 0.55 }, // 小行星带：暖褐颗粒
+  // 恒星四层：亮核 / 贴球光晕 / 外层宽晕（halo）/ 日冕光针（corona）
+  star: { glow: 5.8, core: 2.4, corona: 9.2, coronaOpacity: 0.55, halo: 11.5, haloOpacity: 0.16 },
+  // 极淡暖尘（2027-01-02 第 2 步）：三块低饱和远尘，把纯黑底压出一点厚度（不是星云，不抢天体）
+  dust: [
+    { color: 0x6a5438, opacity: 0.10, scale: 1700, dir: [0.55, 0.30, 0.78] },
+    { color: 0x2c3d58, opacity: 0.11, scale: 1500, dir: [-0.70, 0.22, 0.68] },
+    { color: 0x513a34, opacity: 0.08, scale: 1300, dir: [0.18, 0.72, -0.67] },
+  ],
+  atmoGain: 0.66,                                       // 大气边缘光增益（C 口径）
 };
 
 /** 类别关键字表：按顺序匹配，先命中先赢（"气态巨行星"必须排在"巨行星"之前） */
@@ -212,6 +245,7 @@ export function buildSystem3dScene(input = {}) {
     const orbit = orbitRadius3dByIndex(index);
     const moonNodes = moonsByParent.get(node.id) || [];
     const cid = isPlanetClassId(classId) ? classId : PLANET_CLASSES[0].id;
+    const bodySize = (station ? SYS3D_GEOM.stationSize : SYS3D_GEOM.planetBaseSize * sizeScale) * SYS3D_GEOM.sizeExag;
     return {
       id: key,
       name: node.displayName || node.name || '未命名天体',
@@ -223,7 +257,7 @@ export function buildSystem3dScene(input = {}) {
       // 逐颗覆盖的调色板（A 方案）：没设就是 null → 一律回落类别默认色
       palette: node.planetColors && typeof node.planetColors === 'object' ? node.planetColors : null,
       orbit,
-      size: station ? SYS3D_GEOM.stationSize : SYS3D_GEOM.planetBaseSize * sizeScale,
+      size: bodySize,
       // 初始相位（散列）与公转角速度（开普勒式：外圈慢）
       phase: unit(`phase:${key}`) * Math.PI * 2,
       speed: 0.55 / Math.sqrt(Math.max(1, orbit / SYS3D_GEOM.orbitBase)),
@@ -244,8 +278,10 @@ export function buildSystem3dScene(input = {}) {
           // 2026-11-25 第二轮：卫星也有大气，但**薄一档**（用户："卫星仍然没有大气"）
           atmo: { ...mAtmo, strength: mAtmo.strength * SYS3D_GEOM.moonAtmoScale },
           palette: m.planetColors && typeof m.planetColors === 'object' ? m.planetColors : null,
-          orbit: SYS3D_GEOM.planetBaseSize * sizeScale + 0.75 + mi * 0.45,
-          size: SYS3D_GEOM.moonSize * (0.85 + unit(`msize:${mKey}`) * 0.4),
+          // 卫星轨道从**放大后的母星半径**起算（+ 间隙 + 逐颗错开）——
+          // 行星 ×1.55 之后还按旧公式（未放大的母星半径）会把内卫星压进球里
+          orbit: bodySize + 0.72 + mi * 0.5,
+          size: SYS3D_GEOM.moonSize * (0.85 + unit(`msize:${mKey}`) * 0.4) * SYS3D_GEOM.sizeExag,
           phase: unit(`mphase:${mKey}`) * Math.PI * 2,
           speed: 1.1 / (1 + mi * 0.35),
           // 自转（第三轮）：以前卫星只公转不自转，近景看是颗"不动的球"
@@ -268,12 +304,20 @@ export function buildSystem3dScene(input = {}) {
     speed: 0.34 / (1 + i * 0.45),
     phase: unit(`companion:${c?.id || i}`) * Math.PI * 2,
   }));
+  const factionName = typeof input.factionName === 'string' ? input.factionName.trim() : '';
+  const factionColor = typeof input.factionColor === 'string' ? input.factionColor.trim() : '';
   return {
     star: {
       name: input.starName || '恒星',
+      // 恒星本体名（主恒星节点自己的名字，如“曜川主星”）—— 画在恒星下的图五式纯文字用它；
+      // `name` 是星系名（底部横幅“XX 恒星系”用），两者不是一回事，别混用。
+      bodyName: (typeof input.starBodyName === 'string' && input.starBodyName.trim()) || input.starName || '恒星',
       tint: starTint,
       radius: SYS3D_GEOM.starRadius,
     },
+    // 势力归属（2027-01-02 · 第 1 步铭牌重做）：星系节点的 faction → 世界 factionPalette 解析出的颜色；
+    // 空名 / 空色 = 无主（铭牌用中性铜）。DOM 铭牌与边框都只读这一份，不各自再解析一遍。
+    faction: { name: factionName, color: factionColor },
     companions,
     bodies,
     hasPlanets: bodies.some((b) => b.kind === 'planet'),

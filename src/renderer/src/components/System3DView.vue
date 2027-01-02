@@ -1,17 +1,56 @@
 <template>
-  <div class="sys3d" data-testid="system-3d">
+  <div class="sys3d" :class="{ 'sys3d-editing': editing }" data-testid="system-3d">
     <div
       ref="host"
       class="sys3d-host"
       @pointerdown="onPointerDown"
       @pointerup="onPointerUp"
+      @pointermove="onPointerMove"
+      @pointerleave="onPointerLeave"
+      @dblclick="onDblClick"
       @contextmenu.prevent="onContextMenu"
     ></div>
+    <!-- C 古观星台 · 暗角（只压四周，不挡中间恒星） -->
+    <div class="sys3d-vignette" aria-hidden="true"></div>
+
+    <!-- 空态：这个恒星系还没有行星 -->
+    <div v-if="isEmpty" class="sys3d-empty" data-testid="sys3d-empty">
+      <div class="sys3d-empty-big">这个恒星系还没有行星</div>
+      <div>进入编辑态，点“＋天体”放第一颗行星</div>
+    </div>
+
+    <!-- 观景轻卡（非编辑态单击天体）：色点 + 名字 + 类别 + 进入 / 关闭 -->
+    <div
+      v-if="picked && !editing"
+      ref="viewCardEl"
+      class="sys3d-viewcard"
+      data-testid="sys3d-viewcard"
+      @pointerdown.stop
+      @pointerup.stop
+      @dblclick.stop
+    >
+      <div class="sys3d-vc-head">
+        <span class="sys3d-vc-dot" :style="{ background: pickedDot }"></span>
+        <span class="sys3d-vc-name">{{ picked.name }}</span>
+        <span class="sys3d-vc-sub">{{ pickedKindLabel }}</span>
+        <Button variant="ghost" size="icon-sm" class="sys3d-vc-close" title="关闭" aria-label="关闭" @click="picked = null">
+          <Icon name="x" :size="12" />
+        </Button>
+      </div>
+      <div class="sys3d-vc-actions">
+        <Button v-if="canDrillPicked" variant="default" size="xs" class="sys3d-vc-go" data-testid="sys3d-view-drill" @click="onDrill">
+          进入行星地图
+        </Button>
+        <Button variant="outline" size="xs" @click="picked = null">关闭</Button>
+      </div>
+    </div>
 
     <!-- E1/E2（2026-10-29）：点中一颗行星 → 小卡片（改类型 / 下钻到行星地图）。
-         以前 3D 是纯观景：能看不能点，用户看完还得回 2D 找那颗星。 -->
-    <div v-if="picked" class="sys3d-card" data-testid="sys3d-card">
+         2026-12-31 双态壳：编辑态才出这张编辑卡（含类别 / 配色 / 设为卫星 / 删除）。 -->
+    <div v-if="picked && editing && !picked.sprite" ref="bodyCardEl" class="sys3d-card" data-testid="sys3d-card"
+         @pointerdown.stop @pointerup.stop>
       <div class="sys3d-card-head">
+        <span class="sys3d-vc-dot" :style="{ background: pickedDot }"></span>
         <strong>{{ picked.name }}</strong>
         <span class="sys3d-card-sub">{{ classLabel(picked.classId) }}</span>
         <Button variant="ghost" size="icon-sm" class="sys3d-card-x" title="取消选择" @click="picked = null">
@@ -73,25 +112,29 @@
       <Button variant="ghost" size="xs" class="sys3d-card-go" data-testid="sys3d-drill" @click="onDrill">
         进入行星地图 <Icon name="chevron-right" :size="12" />
       </Button>
-    </div>
-
-    <div class="sys3d-hud">
-      <div class="sys3d-title">{{ mainView ? '恒星系 3D' : '3D 观景' }}</div>
-      <div class="sys3d-sub">
-        <template v-if="mainView">拖拽旋转 · 滚轮缩放（0.5x–6x） · P 暂停公转</template>
-        <template v-else>拖拽旋转 · 滚轮缩放（0.5x–6x） · P 暂停公转 · Esc 返回 2D</template>
-        <span class="sys3d-count">{{ countsText }}</span>
+      <div class="sys3d-card-btns">
+        <Button v-if="picked.kind === 'planet'" variant="outline" size="xs" class="sys3d-card-act" data-testid="sys3d-card-moon" @click="onRequestMoon">
+          设为卫星
+        </Button>
+        <Button variant="outline" size="xs" class="sys3d-card-act sys3d-card-del" data-testid="sys3d-card-del" @click="onRequestDelete">
+          删除
+        </Button>
       </div>
     </div>
 
-    <!-- 2026-12-25 ④：星系名移到底部横幅（群星 `星系视图1` ④：系统名在底部）；
-         星区名（司天=所属星域名）在名下一行：斜体 + 字距大 + 低饱和（群星 `星系视图2~4`）。 -->
-    <div class="sys3d-nameplate" data-testid="sys3d-nameplate">
-      <div class="sys3d-nameplate-name">{{ spec.star.name }} 恒星系</div>
-      <div v-if="spec.sectorName" class="sys3d-nameplate-sector">{{ spec.sectorName }}</div>
+    <!-- 底栏（C 古观星台）：左计数 / 中名牌 / 右操作提示 -->
+    <div class="sys3d-bottombar">
+      <span class="sys3d-counts" data-testid="sys3d-counts">{{ countsText }}</span>
+      <!-- 2026-12-25 ④：星系名移到底部横幅（群星 `星系视图1` ④：系统名在底部）；
+           星区名（司天=所属星域名）在名下一行：斜体 + 字距大 + 低饱和（群星 `星系视图2~4`）。 -->
+      <div class="sys3d-nameplate" data-testid="sys3d-nameplate">
+        <div class="sys3d-nameplate-name">{{ spec.star.name }} 恒星系</div>
+        <div v-if="spec.sectorName" class="sys3d-nameplate-sector">{{ spec.sectorName }}</div>
+      </div>
+      <span class="sys3d-hint">{{ hintText }}</span>
     </div>
 
-    <div ref="fpsEl" class="sys3d-fps">-- fps</div>
+    <div v-show="showFps" ref="fpsEl" class="sys3d-fps" data-testid="sys3d-fps">-- fps</div>
 
     <Button v-if="!mainView" variant="ghost" size="xs" class="sys3d-close" data-testid="system-3d-close" @click="requestClose">
       <Icon name="x" :size="14" /> 返回 2D
@@ -124,14 +167,14 @@
  * 4) **prop 名不叫 scene**：组件内已有 `scene`（three 场景）局部变量，同名 prop 会被 setup 绑定
  *    遮蔽，模板里 `scene.star.name` 直接炸。这里叫 `spec`。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Icon from './Icon.vue';
 import { Button } from './ui/button';
 import {
   PLANET_CLASSES, SeededRng, atmosphereForClass, customClassFromPalette, getCloudTexture, getPlanetTexture,
   hashString, hexAlpha, paletteForClass, planetClassLabel,
 } from '../utils/planetArt.js';
-import { SYS3D_QUALITY, SYS3D_GEOM, nextQualityLevel } from '../utils/system3dScene.js';
+import { SYS3D_QUALITY, SYS3D_GEOM, SYS3D_THEME, nextQualityLevel } from '../utils/system3dScene.js';
 import { ORBIT_PERSPECTIVE } from '../composables/systemOrbit';
 import { loadPresets, savePreset } from '../utils/planetPalettes.js';
 // 自定义类别是**项目数据**（写进 .sitian）—— 卡片的“存为类别 / 删除”直接走 store 的写口，
@@ -145,11 +188,25 @@ const props = defineProps({
   // 2026-12-26（问卷 sitian-域内2D-SystemView-20261226-v2 · S1 选 A）：
   // 单系 3D 升为主视图后没有“2D 可返回”→ 隐藏“返回 2D”按钮、HUD 文案去掉 Esc 返回 2D、Esc 不再关掉
   mainView: { type: Boolean, default: false },
+  // 2026-12-31 双态壳（C 古观星台）：
+  //   · editing=false 观景态：单击行星出轻卡（看）；右键 / 拖轨道不动作
+  //   · editing=true  编辑态：单击行星出编辑卡；拖轨道 / 右键 / 工具条可用；进入时自动暂停公转
+  editing: { type: Boolean, default: false },
+  // FPS 徽标默认隐藏（顶栏 FPS 按钮切换）
+  showFps: { type: Boolean, default: false },
+  // 系内部队卡片 / 太空标记（父组件按 systemId 过滤后传入；坐标为相对恒星的系内偏移）
+  fleetCards: { type: Array, default: () => [] },
+  spaceMarkers: { type: Array, default: () => [] },
 });
-const emit = defineEmits(['close', 'select-node', 'set-class', 'set-colors', 'contextmenu-body', 'contextmenu-space', 'orbit-drag']);
+const emit = defineEmits([
+  'close', 'select-node', 'set-class', 'set-colors', 'contextmenu-body', 'contextmenu-space', 'orbit-drag',
+  'request-moon', 'request-delete', 'pause-change',
+]);
 
 const host = ref(null);
 const fpsEl = ref(null);
+const viewCardEl = ref(null);
+const bodyCardEl = ref(null);
 const status = ref('正在加载 3D 引擎…');
 const error = ref('');
 const paused = ref(false);
@@ -158,11 +215,35 @@ const countsText = computed(() => {
   const c = props.spec?.counts || {};
   return `${c.planets ?? 0} 行星 · ${c.moons ?? 0} 卫星${c.stations ? ` · ${c.stations} 空间站` : ''}`;
 });
+const isEmpty = computed(() => !(props.spec?.bodies || []).length);
+const hintText = computed(() => (props.editing
+  ? '拖行星改轨道圈 · 右键更多操作 · 单击行星开行星球卡'
+  : '拖拽旋转 · 滚轮缩放 · 单击行星看卡片 · 双击进入行星地图 · P 暂停公转'));
+
+// 双击 / 拖动 / 右键 / 键盘改用 props.editing 与 paused 的联动
+watch(paused, (v) => { emit('pause-change', v); });
+watch(() => props.editing, (v) => {
+  // 进入编辑态自动暂停公转（原型 C 口径）；退出编辑恢复公转（原型 setEditing(false) → setPaused(false)）
+  picked.value = null;
+  paused.value = !!v;
+  status.value = v ? '已进入编辑态（公转已暂停，按 P 恢复）' : '';
+});
+watch(() => [props.fleetCards, props.spaceMarkers], () => {
+  // 太空实体变了（增删 / 缩放可能没有结构签名变化）→ 只重建场景（保住镜头）
+  if (renderer && camera && controls) rebuild();
+}, { deep: true });
 
 // ===== E1/E2（2026-10-29）：3D 里点中行星 → 改类型 / 下钻 =====
 const geodata = useGeodataStore();
 const stockClasses = PLANET_CLASSES;
 const picked = ref(null);       // { id, name, classId, kind }（选中那颗）
+/** 卡片锚点：选中天体的网格（卡片跟在天体旁边；每帧按投影摆位） */
+watch(picked, (p) => {
+  if (!p) { pickedAnchor = null; return; }
+  const hit = pickables.find((x) => x.body && x.body.id === p.id)
+    || spacePickables.find((x) => x.body && x.body.id === p.id);
+  pickedAnchor = hit ? hit.mesh : null;
+});
 /** 可点对象：mesh 用于射线检测，mat 用于换贴图（改类型当场生效，不必重开 3D） */
 const pickables = [];
 let raycaster = null;
@@ -184,10 +265,11 @@ function onPointerDown(e) {
   downAt = { x: e.clientX, y: e.clientY, t: Date.now() };
   // 2026-12-29（G2 · 拖轨道）：按在行星上 → 先挂起“可能要拖轨道”；
   // 真拖超过 6px 才进入拖轨道（点选 / 旋转视角的老手感一字不动）。
+  // 2026-12-31 双态壳：只有编辑态才允许拖轨道（观景态拖动 = 只转视角）。
   orbitDrag = null;
-  if (e.button === 0) {
+  if (e.button === 0 && props.editing) {
     const hit = pickAtEvent(e);
-    if (hit && hit.body.kind === 'planet') {
+    if (hit && !hit.sprite && hit.body.kind === 'planet') {
       orbitDrag = {
         id: hit.body.id, startX: e.clientX, startY: e.clientY,
         active: false, startOrbit: hit.body.orbit, orbit: hit.body.orbit,
@@ -200,8 +282,15 @@ function onPointerDown(e) {
 }
 
 function onPointerUp(e) {
-  // 拖轨道走 onOrbitDragEnd 那条路（window pointerup）；这里只把点选状态清掉
-  if (orbitDrag) { downAt = null; return; }
+  // 拖轨道走 onOrbitDragEnd 那条路（window pointerup）；这里只把点选状态清掉。
+  // 编辑态按在行星上但没拖动（<6px）= 点选：取消拖拽挂起，继续走下面的卡片逻辑。
+  if (orbitDrag) {
+    if (orbitDrag.active) { downAt = null; return; }
+    orbitDrag = null;
+    window.removeEventListener('pointermove', onOrbitDragMove);
+    window.removeEventListener('pointerup', onOrbitDragEnd);
+    if (controls) controls.enabled = true;
+  }
   if (!downAt || !raycaster || !camera || !host.value) return;
   const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
   const held = Date.now() - downAt.t;
@@ -210,10 +299,29 @@ function onPointerUp(e) {
   if (moved > 6 || held > 700) return;
   const hit = pickAtEvent(e);
   if (!hit) { picked.value = null; return; }
-  picked.value = hit ? { ...hit.body } : null;
+  picked.value = { ...hit.body, sprite: !!hit.sprite };
+  if (hit.sprite) picked.value.kind = hit.body.kind || 'marker';
 }
 
-/** 屏幕坐标 → 命中的可点天体（点选 / 右键 / 拖轨道三处共用一份射线检测） */
+// ===== 第 3 步交互收口（2027-01-02）：悬停高亮 =====
+// 标签是 pointer-events:none，悬停判定走同一条射线检测；只记 id，高亮态在 layoutLabels 里翻类。
+let hoveredId = null;
+function onPointerMove(e) {
+  if (!raycaster || !camera || !host.value) return;
+  if (orbitDrag && orbitDrag.active) return;
+  const hit = pickAtEvent(e);
+  const id = hit && hit.body ? hit.body.id : null;
+  if (id !== hoveredId) {
+    hoveredId = id;
+    host.value.style.cursor = id ? 'pointer' : '';
+  }
+}
+function onPointerLeave() {
+  hoveredId = null;
+  if (host.value) host.value.style.cursor = '';
+}
+
+/** 屏幕坐标 → 命中的可点天体/太空实体（点选 / 右键 / 拖轨道三处共用一份射线检测） */
 function pickAtEvent(e) {
   if (!raycaster || !camera || !host.value) return null;
   const rect = host.value.getBoundingClientRect();
@@ -222,9 +330,54 @@ function pickAtEvent(e) {
     x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
     y: -((e.clientY - rect.top) / rect.height) * 2 + 1,
   }, camera);
-  const hits = raycaster.intersectObjects(pickables.map((p) => p.mesh), false);
+  const objs = pickables.map((p) => p.mesh).concat(spacePickables.map((p) => p.mesh));
+  const hits = raycaster.intersectObjects(objs, false);
   if (!hits.length) return null;
-  return pickables.find((p) => p.mesh === hits[0].object) || null;
+  const first = hits[0].object;
+  return pickables.find((p) => p.mesh === first)
+    || spacePickables.find((p) => p.mesh === first)
+    || null;
+}
+
+/** 观景态双击行星/空间站 → 直接进入行星地图（编辑态双击不动作） */
+function onDblClick(e) {
+  if (props.editing || !picked.value || picked.value.sprite) return;
+  if (picked.value.kind !== 'planet') return;
+  void e;
+  onDrill();
+}
+
+// ===== 观景轻卡 / 编辑卡（C 古观星台 2026-12-31）=====
+const canDrillPicked = computed(() => {
+  const p = picked.value;
+  return !!p && !p.sprite && p.kind !== 'fleet' && p.kind !== 'marker';
+});
+const pickedKindLabel = computed(() => {
+  const p = picked.value;
+  if (!p) return '';
+  if (p.kind === 'station') return '空间站';
+  if (p.kind === 'fleet') return p.fleetKind ? `部队 · ${p.fleetKind}` : '部队';
+  if (p.kind === 'marker') return p.markerType || '太空标记';
+  return planetClassLabel(p.classId);
+});
+const pickedDot = computed(() => {
+  const p = picked.value;
+  if (!p) return '#888888';
+  if (p.kind === 'fleet') return '#8fb6ff';
+  if (p.kind === 'marker') return p.markerColor || '#d8a45f';
+  const eff = paletteForClass(p.classId || 'continental', p.palette);
+  return eff.base;
+});
+
+function onRequestMoon() {
+  const p = picked.value;
+  if (!p) return;
+  emit('request-moon', { id: p.id, name: p.name });
+}
+function onRequestDelete() {
+  const p = picked.value;
+  if (!p) return;
+  emit('request-delete', { id: p.id, name: p.name });
 }
 
 // ===== G2（2026-12-29）：拖轨道 =====
@@ -309,6 +462,11 @@ function onOrbitDragEnd(e) {
 // 命中天体 → contextmenu-body；空白 → 轨道平面求交 → contextmenu-space（x = 3D x，y = 3D z × 透视系数）。
 function onContextMenu(e) {
   if (!host.value) return;
+  // 2026-12-31 双态壳：观景态右键不弹编辑菜单（先进编辑态）
+  if (!props.editing) {
+    status.value = '右键编辑操作在编辑态可用（点右上角“编辑”）';
+    return;
+  }
   const rect = host.value.getBoundingClientRect();
   const localX = e.clientX - rect.left;
   const localY = e.clientY - rect.top;
@@ -356,10 +514,11 @@ function applyPalette(hit, palette) {
   const tex = new THREE.CanvasTexture(getPlanetTexture(hit.body.classId, palette));
   tex.encoding = THREE.sRGBEncoding;
   track(tex);
-  hit.mat.map = tex;
+  setPlanetSurface(hit, tex, null);
   hit.mat.needsUpdate = true;
+  const atmo = atmosphereForClass(hit.body.classId, palette);
+  if (hit.mat.uniforms && hit.mat.uniforms.uAtmoColor) hit.mat.uniforms.uAtmoColor.value.set(atmo.color);
   if (hit.atmoMat) {
-    const atmo = atmosphereForClass(hit.body.classId, palette);
     hit.atmoMat.uniforms.uColor.value.set(atmo.color);
     hit.atmoMat.userData.baseStrength = atmo.strength * ATMO_GAIN;
     hit.atmoMat.uniforms.uStrength.value = atmo.strength * ATMO_GAIN * atmoScale;
@@ -477,11 +636,20 @@ function onClassChange(e) {
     const tex = new THREE.CanvasTexture(getPlanetTexture(classId, hit.body.palette));
     tex.encoding = THREE.sRGBEncoding;
     track(tex);
-    hit.mat.map = tex;
+    // 类别换了 → 云层可能也换了（气巨没有云壳）：一并重建云贴图，着色器的云影/海面高光同步换
+    const cc = getCloudTexture(classId);
+    let cTex = null;
+    if (cc) {
+      cTex = new THREE.CanvasTexture(cc);
+      cTex.encoding = THREE.sRGBEncoding;
+      track(cTex);
+    }
+    setPlanetSurface(hit, tex, classId, cTex);
     hit.mat.needsUpdate = true;
     // 大气色/浓淡也跟着类别走：荒芜 → 盖亚，边缘光不能还是原来那圈土黄
+    const atmo = atmosphereForClass(classId, hit.body.palette);
+    if (hit.mat.uniforms && hit.mat.uniforms.uAtmoColor) hit.mat.uniforms.uAtmoColor.value.set(atmo.color);
     if (hit.atmoMat) {
-      const atmo = atmosphereForClass(classId, hit.body.palette);
       hit.atmoMat.uniforms.uColor.value.set(atmo.color);
       hit.atmoMat.userData.baseStrength = atmo.strength * ATMO_GAIN;
       hit.atmoMat.uniforms.uStrength.value = atmo.strength * ATMO_GAIN * atmoScale;
@@ -512,8 +680,14 @@ let clockLast = 0;
 /** G2：rebuild() 期间暂存的镜头（重建后摆回去） */
 let pendingRestore = null;
 const disposable = [];
-const labels = [];
+const labels = [];            // DOM 标签（C 古观星台：DOM 投影 + 分层避让）
 const orbits = [];
+/** 部队卡片 / 太空标记 sprite（3D 里也要看得见，不只在面板列表里） */
+const spacePickables = [];
+/** 观景卡 / 编辑卡的锚点网格（卡片跟在天体旁边；每帧按投影更新位置） */
+let pickedAnchor = null;
+/** 初始取景距离（setCam('fit'|'far'|'side') 复用同一口径） */
+let fitDist = 60;
 /** E3：伴星 pivot（公转角度每帧推进） */
 const starPivots = [];
 /**
@@ -541,7 +715,7 @@ const ATMO_SHELL = 1.22;
  * 1.0 时贴近轮廓那一圈的 alpha 能到 0.85 —— 在 140px 的行星上就是一圈发白的浓雾；
  * 0.72 是看着"裹了一层气"而不是"套了个发光垫圈"的那个值（2026-11-25 截图上量的）。
  */
-const ATMO_GAIN = 0.72;
+const ATMO_GAIN = SYS3D_THEME.atmoGain;
 const projectVec = { v: null };
 let lastFpsStamp = 0;
 let framesSinceStamp = 0;
@@ -552,6 +726,8 @@ let qualityAvgMs = 0;
 let qualityAccumMs = 0;
 let qualityAccumN = 0;
 let beltMesh = null;
+/** 恒星本体（第 2 步：颗粒表面随球体慢转，静止截图之外动起来也像在翻涌） */
+let starMesh = null;
 const qualityBadge = ref('');
 
 function applyQuality() {
@@ -689,21 +865,58 @@ function makeStarMaterial(tint) {
     vertexShader: `
       varying vec3 vViewNormal;
       varying vec3 vViewPos;
+      varying vec3 vLocal;
       void main() {
         vViewNormal = normalize(normalMatrix * normal);
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         vViewPos = mv.xyz;
+        vLocal = normalize(position);
         gl_Position = projectionMatrix * mv;
       }`,
+    // 2027-01-02 第 2 步（恒星颗粒表面）：在球面局部坐标上叠两层程序化噪声 ——
+    //   低频大团（米粒组织）+ 高频细粒；亮度只做 ±15% 左右的调制，加少量阈值暗斑（黑子）。
+    //   球体每帧慢转（animate），颗粒跟着流动；静止截图里也看得出"光球不是平涂圆盘"。
     fragmentShader: `
       uniform vec3 uCore;
       uniform vec3 uEdge;
       uniform float uPow;
       varying vec3 vViewNormal;
       varying vec3 vViewPos;
+      varying vec3 vLocal;
+      float hash31(vec3 p) {
+        return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+      }
+      float vnoise(vec3 p) {
+        vec3 i = floor(p);
+        vec3 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float n000 = hash31(i + vec3(0.0, 0.0, 0.0));
+        float n100 = hash31(i + vec3(1.0, 0.0, 0.0));
+        float n010 = hash31(i + vec3(0.0, 1.0, 0.0));
+        float n110 = hash31(i + vec3(1.0, 1.0, 0.0));
+        float n001 = hash31(i + vec3(0.0, 0.0, 1.0));
+        float n101 = hash31(i + vec3(1.0, 0.0, 1.0));
+        float n011 = hash31(i + vec3(0.0, 1.0, 1.0));
+        float n111 = hash31(i + vec3(1.0, 1.0, 1.0));
+        return mix(mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
+                   mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y), f.z);
+      }
+      float fbm(vec3 p) {
+        float a = 0.5;
+        float s = 0.0;
+        for (int k = 0; k < 4; k++) { s += a * vnoise(p); p *= 2.03; a *= 0.5; }
+        return s;
+      }
       void main() {
         float facing = clamp(dot(normalize(vViewNormal), normalize(-vViewPos)), 0.0, 1.0);
-        gl_FragColor = vec4(mix(uEdge, uCore, pow(facing, uPow)), 1.0);
+        vec3 base = mix(uEdge, uCore, pow(facing, uPow));
+        float n1 = fbm(vLocal * 4.6);
+        float n2 = fbm(vLocal * 15.0 + n1 * 2.4);
+        float gran = mix(n1, n2, 0.55);
+        float mod = 0.84 + gran * 0.34 * pow(facing, 0.6);
+        float spot = smoothstep(0.70, 0.79, fbm(vLocal * 3.1 + 0.7)) * 0.20 * pow(facing, 1.2);
+        vec3 col = base * mod * (1.0 - spot);
+        gl_FragColor = vec4(col, 1.0);
       }`,
   });
 }
@@ -737,6 +950,100 @@ function makeStarMaterial(tint) {
  *    （那是内置材质才有的 fragment chunk）。所以这里直接输出**作者写的 sRGB 值**，
  *    与 CanvasTexture（sRGB 解码）画出来的贴图在同一空间里，不会一深一浅。
  */
+/**
+ * 行星表面材质（2027-01-02 · 第 2 步质感）：替换 MeshLambert 平光，着色器里做
+ *   · 柔和晨昏线（smoothstep 过渡带，不是一刀切的硬分界）
+ *   · 夜半球只剩极淡的冷色反射（不纯黑，也不"整球一样亮"）
+ *   · 海面高光（按底色蓝占比区分海/陆：海面出反光，陆块几乎不反）
+ *   · 云影（云图 alpha 错开一点采样，压昼半球 → 贴图不靠叠半透明壳也有层次）
+ *   · 轮廓处的大气边缘散射（菲涅耳；与独立大气壳层同色，向内也有一点厚度）
+ *
+ * 颜色口径：贴图按 sRGB 上传（r128 不解码）→ 这里 `sRGBToLinear` 解码后做光照，
+ * 末尾 `LinearTosRGB` 编回（与内置材质走 `renderer.outputEncoding=sRGBEncoding` 同一空间）。
+ * 兼容：`mat.map` 仍指向当前贴图（test_163 读 `hit.mat.map.image` 验"改类型贴图真换了"）。
+ */
+function planetOceaniness(classId) {
+  if (classId === 'ocean' || classId === 'continental' || classId === 'gaia' || classId === 'tropical') return 1.0;
+  if (classId === 'arctic' || classId === 'frozen') return 0.5;
+  if (classId === 'iceGiant' || classId === 'gasGiant') return 0.35;
+  return 0.15;
+}
+
+function makePlanetMaterial(tex, body, cloudTex) {
+  const atmo = (body && body.atmo) || { color: '#8fb6ff', strength: 0.5 };
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: tex },
+      uCloud: { value: cloudTex || tex },
+      uHasCloud: { value: cloudTex ? 1 : 0 },
+      uAtmoColor: { value: new THREE.Color(atmo.color) },
+      uOcean: { value: planetOceaniness(body && body.classId) },
+      uSunPos: { value: new THREE.Vector3(0, 0, 0) },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+      void main() {
+        vUv = uv;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: `
+      uniform sampler2D uMap;
+      uniform sampler2D uCloud;
+      uniform float uHasCloud;
+      uniform vec3 uAtmoColor;
+      uniform float uOcean;
+      uniform vec3 uSunPos;
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 texel = texture2D(uMap, vUv);
+        vec3 albedo = sRGBToLinear(texel).rgb;
+        vec3 N = normalize(vWorldNormal);
+        vec3 L = normalize(uSunPos - vWorldPos);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float ndl = dot(N, L);
+        float day = smoothstep(-0.16, 0.34, ndl);
+        vec3 night = albedo * vec3(0.030, 0.042, 0.075);
+        float diffuse = mix(0.0, pow(max(ndl, 0.0), 0.85) * 1.18 + 0.06, day);
+        vec3 col = albedo * diffuse + night * (1.0 - day);
+        if (uHasCloud > 0.5) {
+          float cl = texture2D(uCloud, vUv - vec2(0.018, 0.0)).a;
+          col *= 1.0 - cl * 0.42 * day;
+        }
+        float wet = smoothstep(0.02, 0.30, albedo.b - albedo.r);
+        vec3 H = normalize(L + V);
+        float spec = pow(max(dot(N, H), 0.0), 56.0) * day * uOcean * mix(0.18, 1.0, wet);
+        col += vec3(1.0, 0.94, 0.84) * spec * 0.55;
+        float fres = pow(1.0 - max(dot(N, V), 0.0), 2.8);
+        vec3 atmo = sRGBToLinear(vec4(uAtmoColor, 1.0)).rgb;
+        col += atmo * fres * (0.16 + 0.72 * day) * 0.85;
+        gl_FragColor = LinearTosRGB(vec4(col, 1.0));
+      }`,
+  });
+  mat.map = tex;
+  return mat;
+}
+
+/** 换贴图（改色 / 改类型共用）：uniform + 兼容字段一起换 */
+function setPlanetSurface(hit, tex, classId, cloudTex) {
+  if (!hit || !hit.mat || !hit.mat.uniforms) return;
+  hit.mat.uniforms.uMap.value = tex;
+  hit.mat.map = tex;
+  if (classId) {
+    hit.mat.uniforms.uOcean.value = planetOceaniness(classId);
+    if (hit.mat.uniforms.uHasCloud) {
+      hit.mat.uniforms.uCloud.value = cloudTex || tex;
+      hit.mat.uniforms.uHasCloud.value = cloudTex ? 1 : 0;
+    }
+  }
+}
+
 function makeAtmosphereMaterial(tint, strength, planetR, shellR) {
   const base = strength * ATMO_GAIN;
   const mat = new THREE.ShaderMaterial({
@@ -961,10 +1268,60 @@ function makeRingTexture() {
   return tex;
 }
 
+/** 部队 / 太空标记图标贴图（确定性；C 古观星台：小三角旗 / 盾 / 菱形信标 / 准星） */
+function makeIconTexture(kind, tint) {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const h = S / 2;
+  g.strokeStyle = hexAlpha(tint, 0.95);
+  g.fillStyle = hexAlpha(tint, 0.85);
+  g.lineWidth = 7;
+  if (kind === 'fleet') {           // 小三角旗 + 旗杆
+    g.beginPath(); g.moveTo(h - 26, 26); g.lineTo(h + 30, h - 6); g.lineTo(h - 26, h + 14); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(h - 26, 26); g.lineTo(h - 26, h + 44); g.stroke();
+  } else if (kind === 'shield') {   // 行星军：盾形
+    g.beginPath(); g.moveTo(h, 20); g.lineTo(h + 30, 36); g.lineTo(h + 26, h + 18);
+    g.lineTo(h, h + 44); g.lineTo(h - 26, h + 18); g.lineTo(h - 30, 36); g.closePath(); g.stroke();
+  } else if (kind === 'anomaly') {  // 异常：准星
+    g.beginPath(); g.arc(h, h, 30, 0, Math.PI * 2); g.stroke();
+    for (const [x1, y1, x2, y2] of [[h, 12, h, 34], [h, h + 22, h, h + 46], [12, h, 34, h], [h + 22, h, h + 46, h]]) {
+      g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+    }
+  } else {                          // 其余太空标记：菱形信标 + 中心点
+    g.beginPath(); g.moveTo(h, 30); g.lineTo(h + 34, h); g.lineTo(h, h + 34); g.lineTo(h - 34, h); g.closePath(); g.stroke();
+    g.beginPath(); g.arc(h, h, 8, 0, Math.PI * 2); g.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.encoding = THREE.sRGBEncoding;
+  return tex;
+}
+
+/** 太空标记类型 → 人话（与 store/geodataModules/spaceEditing.js 的 SPACE_MARKER_TYPES 同口径） */
+function markerTypeLabel(type) {
+  return ({ anomaly: '异常', resource: '资源点', ruin: '古战场', beast: '太空兽群' })[type] || '太空标记';
+}
+
+/** 太空实体图标在 3D 里的大小（"小旗子"量级，不糊屏） */
+const ICON_R = 1.35;
+
+/** 系内 2D 偏移 → 3D 轨道平面坐标（与 prototype C 同口径；2D y 压过 ORBIT_PERSPECTIVE） */
+function body3dFrom2d(x, y, floatY) {
+  const r2 = Math.hypot(x, y / ORBIT_PERSPECTIVE);
+  const r3 = props.spec.bodies.length
+    ? Math.max(6.5, Math.min(80, SYS3D_GEOM.orbitBase + (r2 - SYS3D_GEOM.orbitRef2d) / SYS3D_GEOM.orbitRef2dStep * SYS3D_GEOM.orbitStep))
+    : 14;
+  const a = Math.atan2(y / ORBIT_PERSPECTIVE, x);
+  return new THREE.Vector3(Math.cos(a) * r3, floatY, Math.sin(a) * r3);
+}
+
 function buildScene() {
   const spec = props.spec;
   scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x04050c);
+  // 甲·夜幕版（2026-12-31 拍板）：星图永远是夜景 —— 画布底色不随亮色主题变浅，
+  // 亮色主题只换顶栏 / 底栏 / 卡片的浅色 chrome（见 SYS3D_THEME）。
+  scene.background = new THREE.Color(SYS3D_THEME.canvasBg);
 
   camera = new THREE.PerspectiveCamera(48, 1, 0.1, 4000);
   const maxOrbit = Math.max(spec.maxOrbit || 6, 6);
@@ -976,10 +1333,11 @@ function buildScene() {
   const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
   const distH = (maxOrbit + 1.6) / Math.tan(hFov / 2);
   const distV = (maxOrbit * 0.55 + 2.2) / Math.tan(vFov / 2);
-  // 1.28 的余量是量出来的：盘面靠近相机那一侧会被透视**放大**（第一版只留 1.04，
-  // 最外圈轨道在 1280×800 下左右与底部同时出画，见 build/visual-audit/system3d/）。
-  const dist = Math.max(14, Math.max(distH, distV) * 1.28);
-  camera.position.set(0, dist * 0.55, dist * 0.84);
+  // 2027-01-02 第 1 步（比例重做）：旧值余量 1.28 + 俯角 33° 把盘面压得太小 —— 行星缩成一粒米。
+  // 收紧到 1.12 并压低俯角到 24.5°（0.42 / 0.92）：球体先成为主角，轨道盘仍完整在画内。
+  const dist = Math.max(14, Math.max(distH, distV) * CAM_FIT_MARGIN);
+  fitDist = dist;
+  camera.position.set(0, dist * CAM_ELEV, dist * CAM_FRONT);
 
   controls = new OrbitControlsCtor(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -1004,6 +1362,7 @@ function buildScene() {
   const star = new THREE.Mesh(track(starGeo), track(starMat));
   star.name = 'star';
   scene.add(star);
+  starMesh = star;
 
   const glowMat = new THREE.SpriteMaterial({
     map: track(makeGlowTexture(spec.star.tint)),
@@ -1012,7 +1371,7 @@ function buildScene() {
     depthWrite: false,
   });
   const glow = new THREE.Sprite(track(glowMat));
-  glow.scale.setScalar(spec.star.radius * 5.6);
+  glow.scale.setScalar(spec.star.radius * SYS3D_THEME.star.glow);
   scene.add(glow);
   // 内层亮核：平涂球面单看像一块橙色圆盘，叠一层小光晕才有"发光"的味道
   const coreMat = new THREE.SpriteMaterial({
@@ -1023,12 +1382,24 @@ function buildScene() {
     opacity: 0.85,
   });
   const core = new THREE.Sprite(track(coreMat));
-  core.scale.setScalar(spec.star.radius * 2.4);
+  core.scale.setScalar(spec.star.radius * SYS3D_THEME.star.core);
   scene.add(core);
+  // 外层极淡宽晕（第 2 步：多层光晕）—— 把亮核 / 贴球光晕 / 日冕针包进一片暖雾里，边缘不生硬
+  const haloMat = new THREE.SpriteMaterial({
+    map: glowMat.map,
+    blending: THREE.AdditiveBlending,
+    transparent: true,
+    depthWrite: false,
+    opacity: SYS3D_THEME.star.haloOpacity,
+  });
+  const halo = new THREE.Sprite(track(haloMat));
+  halo.scale.setScalar(spec.star.radius * SYS3D_THEME.star.halo);
+  halo.renderOrder = -1;
+  scene.add(halo);
 
   // 日冕 / 耀斑（2026-11-25）：一张 32 根光针的加色贴图，比光晕大一圈、每帧慢转。
-  // 光晕（5.6×）给的是"过曝"，日冕（9.6×）给的是"毛边"—— 两者缺一个都像贴纸。
-  const CORONA_OPACITY = 0.55;
+  // 光晕给的是"过曝"，日冕给的是"毛边"—— 两者缺一个都像贴纸。
+  const CORONA_OPACITY = SYS3D_THEME.star.coronaOpacity;
   const coronaMat = new THREE.SpriteMaterial({
     map: track(makeCoronaTexture(spec.star.tint)),
     blending: THREE.AdditiveBlending,
@@ -1037,11 +1408,14 @@ function buildScene() {
     opacity: CORONA_OPACITY,
   });
   const corona = new THREE.Sprite(track(coronaMat));
-  corona.scale.setScalar(spec.star.radius * 9.6);
+  corona.scale.setScalar(spec.star.radius * SYS3D_THEME.star.corona);
   corona.renderOrder = 1;
   scene.add(corona);
   coronaMat.userData.baseOpacity = CORONA_OPACITY;
   coronaMats.push(coronaMat);
+
+  // 恒星名（图五：居中白字 + 阴影，无底板）——全系最高层，最先落位、其余铭牌避让它
+  addLabel(spec.star.bodyName || spec.star.name, star, 'star', 0, { size: spec.star.radius });
 
   // 临边昏暗叠层（sprite 版）2026-11-25 **已删**：那是个贴在恒星前面的平面，
   // 恒星转到屏幕边缘时暗边圈和球对不上；现在由 makeStarMaterial 在球面上算。
@@ -1072,22 +1446,42 @@ function buildScene() {
     starPivots.push({ pivot, speed: c.speed });
   }
 
+  // ── 观星刻度网格（C 古观星台）：同心环 6 圈 + 12 辐条，压在轨道面里、很淡 ──
+  {
+    const gpts = [];
+    const gR = maxOrbit * 1.18;
+    for (let k = 1; k <= 6; k++) {
+      const r = gR * k / 6;
+      for (let i = 0; i < 96; i++) {
+        const a0 = (i / 96) * Math.PI * 2;
+        const a1 = ((i + 1) / 96) * Math.PI * 2;
+        gpts.push(Math.cos(a0) * r, 0, Math.sin(a0) * r, Math.cos(a1) * r, 0, Math.sin(a1) * r);
+      }
+    }
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      gpts.push(0, 0, 0, Math.cos(a) * gR, 0, Math.sin(a) * gR);
+    }
+    const ggeo = new THREE.BufferGeometry();
+    ggeo.setAttribute('position', new THREE.Float32BufferAttribute(gpts, 3));
+    const gmat = new THREE.LineBasicMaterial({
+      color: SYS3D_THEME.grid.color, transparent: true, opacity: SYS3D_THEME.grid.opacity, depthWrite: false,
+    });
+    scene.add(new THREE.LineSegments(track(ggeo), track(gmat)));
+  }
+
   for (const body of spec.bodies) {
-    // 轨道环（128 段折线，比圆环更省）—— 2026-12-25 ④：改**多圈细虚线**（群星 `星系视图1` ①）。
-    // 闭合（k<=128，首尾同点）后用 Line + computeLineDistances()：LineDashedMaterial 靠
-    // lineDistance 属性切段，不调 computeLineDistances 会退化成实线（LineLoop 也不补末尾段）。
+    // 轨道环（128 段折线）：C 古观星台 = **实线黄铜**（2026-12-31 拍板；旧的多圈细虚线口径退场）。
     const pts = [];
     for (let k = 0; k <= 128; k++) {
       const a = (k / 128) * Math.PI * 2;
       pts.push(new THREE.Vector3(Math.cos(a) * body.orbit, 0, Math.sin(a) * body.orbit));
     }
     const orbitGeo = new THREE.BufferGeometry().setFromPoints(pts);
-    const orbitMat = new THREE.LineDashedMaterial({
-      color: 0x6d84a8, transparent: true, opacity: 0.5,
-      dashSize: 0.34, gapSize: 0.3, scale: 1,
+    const orbitMat = new THREE.LineBasicMaterial({
+      color: SYS3D_THEME.orbit.color, transparent: true, opacity: SYS3D_THEME.orbit.opacity,
     });
     const orbitLine = new THREE.Line(track(orbitGeo), track(orbitMat));
-    orbitLine.computeLineDistances();
     scene.add(orbitLine);
 
     const pivot = new THREE.Object3D();
@@ -1097,7 +1491,15 @@ function buildScene() {
     const tex = new THREE.CanvasTexture(getPlanetTexture(body.classId, body.palette));
     tex.encoding = THREE.sRGBEncoding;
     track(tex);
-    const mat = new THREE.MeshLambertMaterial({ map: tex });
+    // 云图先建（第 2 步）：同一张贴图既做半透云壳，也给地表着色器当云影采样源
+    const cloudCanvas = body.kind === 'planet' ? getCloudTexture(body.classId) : null;
+    let cTex = null;
+    if (cloudCanvas) {
+      cTex = new THREE.CanvasTexture(cloudCanvas);
+      cTex.encoding = THREE.sRGBEncoding;
+      track(cTex);
+    }
+    const mat = makePlanetMaterial(tex, body, cTex);
     const geo = body.kind === 'station'
       ? new THREE.OctahedronGeometry(body.size, 0)
       // 🔴 2026-11-25：24×16 → 40×28（用户：“锯齿感非常强”）
@@ -1133,11 +1535,7 @@ function buildScene() {
     // 以前云是画在地表贴图里的 —— 球一转，云跟地形一起转，看着像"石头上的白斑"。
     // 只有 terra 且 `def.clouds > 0` 的类别有（气巨的云本来就是条带，不再叠）。
     let cloudMesh = null;
-    const cloudCanvas = body.kind === 'planet' ? getCloudTexture(body.classId) : null;
-    if (cloudCanvas) {
-      const cTex = new THREE.CanvasTexture(cloudCanvas);
-      cTex.encoding = THREE.sRGBEncoding;
-      track(cTex);
+    if (cTex) {
       const cGeo = new THREE.SphereGeometry(body.size * 1.02, 40, 28);
       // 不写深度、稍后画：远半球的云被行星本体挡掉，只留正面那层
       const cMat = new THREE.MeshLambertMaterial({ map: cTex, transparent: true, depthWrite: false });
@@ -1215,28 +1613,59 @@ function buildScene() {
         mPts.push(new THREE.Vector3(Math.cos(a) * moon.orbit, 0, Math.sin(a) * moon.orbit));
       }
       const mOrbitGeo = new THREE.BufferGeometry().setFromPoints(mPts);
-      const mOrbitMat = new THREE.LineDashedMaterial({
-        color: 0x8b949e, transparent: true, opacity: 0.22,
-        dashSize: 0.12, gapSize: 0.12, scale: 1,
+      // 卫星轨道（C 口径）：实线、比主轨道更淡
+      const mOrbitMat = new THREE.LineBasicMaterial({
+        color: SYS3D_THEME.moonOrbit.color, transparent: true, opacity: SYS3D_THEME.moonOrbit.opacity,
       });
       const mOrbitLine = new THREE.Line(track(mOrbitGeo), track(mOrbitMat));
-      mOrbitLine.computeLineDistances();
       holder.add(mOrbitLine);
       moonPivots.push({ pivot: mp, speed: moon.speed, mesh: mMesh, spin: moon.spin || 0.3 });
+      addLabel(moon.name, mMesh, 'moon', 4, { id: moon.id, size: moon.size, classId: moon.classId, palette: moon.palette });
     }
 
     orbits.push({ pivot, mesh, speed: body.speed, moonPivots, clouds: cloudMesh });
     // 2026-12-29（G2 拖轨道）：记住这颗天体的位置节点与轨道线 —— 拖拽预览要改它们
     bodyHandles.set(body.id, { holder, orbitLine });
 
-    // 名称标签（DOM 投影：比 Sprite + CanvasTexture 省一份纹理，且中文字形清楚）
-    const el = document.createElement('div');
-    el.className = 'sys3d-label';
-    el.textContent = body.kind === 'station'
-      ? body.name
-      : `${body.name} · ${planetClassLabel(body.classId)}`;
-    host.value.appendChild(el);
-    labels.push({ el, mesh, offset: body.size + 0.45 });
+    // 名称铭牌（DOM 投影 + 分层避让；照参考图：深色铭牌 + 徽记 + 浅色无衬线字，选中才带类别副标）
+    addLabel(body.name, mesh, body.kind === 'station' ? 'station' : 'planet',
+      body.kind === 'station' ? 2 : 1, body, {
+        shape: 'crest',
+        sub: body.kind === 'station' ? '' : planetClassLabel(body.classId),
+        fac: body.kind === 'station' ? '' : ((props.spec && props.spec.faction && props.spec.faction.name) || ''),
+      });
+  }
+
+  // ── 部队卡片 / 太空标记：3D 里也要看得见（图标 sprite + 铭牌），不只在面板列表里 ──
+  for (const f of (props.fleetCards || [])) {
+    const kind = f.kind === 'army' ? 'army' : 'fleet';
+    const tint = kind === 'army' ? '#ffc46e' : '#8fb6ff';
+    const sp = new THREE.Sprite(track(new THREE.SpriteMaterial({
+      map: track(makeIconTexture(kind === 'army' ? 'shield' : 'fleet', tint)),
+      transparent: true, depthWrite: false,
+    })));
+    sp.scale.setScalar(ICON_R);
+    sp.position.copy(body3dFrom2d(f.x ?? 0, f.y ?? 0, 0.5));
+    scene.add(sp);
+    const body = { id: f.id, name: f.name || '未命名部队', kind: 'fleet', fleetKind: kind === 'army' ? '行星军' : '太空舰队' };
+    spacePickables.push({ mesh: sp, body, sprite: true });
+    // 部队旗色牌：卡片自己的势力色优先，无势力回落类型色（蓝＝舰队 / 琥珀＝行星军）
+    addLabel(f.name || '未命名部队', sp, 'fleet', 3, { id: f.id, size: ICON_R * 0.5 },
+      { shape: 'flag', tint: f.factionColor || tint });
+  }
+  for (const m of (props.spaceMarkers || [])) {
+    const iconKind = m.type === 'anomaly' ? 'anomaly' : 'beacon';
+    const sp = new THREE.Sprite(track(new THREE.SpriteMaterial({
+      map: track(makeIconTexture(iconKind, '#d8a45f')),
+      transparent: true, depthWrite: false, opacity: 0.95,
+    })));
+    sp.scale.setScalar(ICON_R * 0.72);
+    sp.position.copy(body3dFrom2d(m.x ?? 0, m.y ?? 0, 0.2));
+    scene.add(sp);
+    const body = { id: m.id, name: m.label || '太空标记', kind: 'marker', markerType: markerTypeLabel(m.type) };
+    spacePickables.push({ mesh: sp, body, sprite: true });
+    addLabel(m.label || '太空标记', sp, 'marker', 3, { id: m.id, size: ICON_R * 0.36 },
+      { shape: 'diamond', tint: '#d8a45f' });
   }
 
   // 小行星带：**一圈窄带**，不是"内轨到外轨之间的整片区域"。
@@ -1273,7 +1702,7 @@ function buildScene() {
     const beltGeo = new THREE.BufferGeometry();
     beltGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const beltMat = new THREE.PointsMaterial({
-      color: 0x9a9484, size: 0.13, transparent: true, opacity: 0.55,
+      color: SYS3D_THEME.belt.color, size: SYS3D_THEME.belt.size, transparent: true, opacity: SYS3D_THEME.belt.opacity,
       // 关掉距离衰减：正交/透视下都保持同样大小的碎石颗粒（这是"带"的质感，不是"星点"）
       sizeAttenuation: false,
       depthWrite: false,
@@ -1284,39 +1713,10 @@ function buildScene() {
     beltMesh = belt;    // E5：降到最低档时整条带子关掉（它是纯装饰、点最多）
   }
 
-  // ── 背景（2026-11-25）：星云 → 星场，两层 ─────────────────────────────
-  // 用户：“背景空”。参考图里的深空不是纯黑，是"几团极淡的冷色 + 一层颗粒感的星"。
-  // 星云先画（renderOrder 更低），星场压在上面；两者都不写深度、不吃光照、不进命中。
-  //
-  // ⚠️ 星云 sprite 放在 1200 距离的球壳上（相机的 far 是 4000、星场是 900~1600）：
-  //    转到哪个角度都有底，不会出现"背景的黑边"。
-  const nebulaDirs = [
-    { color: 0x2e4f86, dir: [0.55, 0.28, 0.79], scale: 980 },    // 冷蓝
-    { color: 0x22665e, dir: [-0.72, 0.34, 0.61], scale: 860 },   // 淡青
-    { color: 0x452f70, dir: [0.22, 0.78, -0.58], scale: 900 },   // 淡紫
-    { color: 0x5c3038, dir: [-0.46, -0.14, -0.87], scale: 780 }, // 暗红
-  ];
-  nebulaDirs.forEach((n, i) => {
-    const mat = new THREE.SpriteMaterial({
-      map: track(makeNebulaTexture(hashString(`${spec.star.name}:nebula:${i}`))),
-      color: new THREE.Color(n.color),
-      transparent: true,
-      opacity: 0.45,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      depthTest: false,
-    });
-    const sp = new THREE.Sprite(track(mat));
-    sp.position.copy(new THREE.Vector3(n.dir[0], n.dir[1], n.dir[2]).normalize().multiplyScalar(1200));
-    sp.scale.setScalar(n.scale);
-    sp.renderOrder = -90;
-    scene.add(sp);
-  });
-
-  // 背景星空：1400 → 2200 颗，亮度按幂律分布（多数暗、少数亮）+ 一点冷/暖色差。
-  // 原来是一片等亮白点，看着像噪点而不是星空 —— 参考图里星的亮度差得很开。
+  // ── 背景星空（C 古观星台）：1700 颗暖白星点，亮度按幂律分布（多数暗、少数亮）。
+  // 星云在 C 版明确关掉（nebula 0）—— 观星台是干净的夜空，不要彩色烟雾。
   const srng = new SeededRng(hashString(`${spec.star.name}:stars`));
-  const starN = 2200;
+  const starN = SYS3D_THEME.stars.count;
   const starPos = new Float32Array(starN * 3);
   const starCol = new Float32Array(starN * 3);
   const tmpCol = new THREE.Color();
@@ -1328,7 +1728,7 @@ function buildScene() {
     starPos[i * 3 + 1] = r * Math.cos(ph);
     starPos[i * 3 + 2] = r * Math.sin(ph) * Math.sin(t);
     const b = 0.2 + 0.8 * Math.pow(srng.next(), 2.4);
-    tmpCol.setHSL(0.55 + srng.next() * 0.14, 0.25 * srng.next(), b * 0.8);
+    tmpCol.setHSL(0.09 + srng.next() * 0.06, 0.3 * srng.next(), b * 0.8);
     starCol[i * 3] = tmpCol.r;
     starCol[i * 3 + 1] = tmpCol.g;
     starCol[i * 3 + 2] = tmpCol.b;
@@ -1337,13 +1737,60 @@ function buildScene() {
   bgGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
   bgGeo.setAttribute('color', new THREE.BufferAttribute(starCol, 3));
   const bgMat = new THREE.PointsMaterial({
-    // sizeAttenuation: false —— 星点固定 1.7px（远景星场不该因为远近变大变小）
-    size: 1.7, sizeAttenuation: false, vertexColors: true,
-    transparent: true, opacity: 0.95, depthWrite: false,
+    // sizeAttenuation: false —— 星点固定像素大小（远景星场不该因为远近变大变小）
+    size: SYS3D_THEME.stars.size, sizeAttenuation: false, vertexColors: true,
+    transparent: true, opacity: SYS3D_THEME.stars.opacity, depthWrite: false,
   });
   const bgStars = new THREE.Points(track(bgGeo), track(bgMat));
   bgStars.renderOrder = -80;
   scene.add(bgStars);
+
+  // ── 第二层星点（第 2 步）：少量更亮、略大的星（冷白/暖白交替）——星场有主次，不是均匀噪点 ──
+  const brightN = SYS3D_THEME.stars.brightCount;
+  const brPos = new Float32Array(brightN * 3);
+  const brCol = new Float32Array(brightN * 3);
+  for (let i = 0; i < brightN; i++) {
+    const r = 950 + srng.next() * 650;
+    const t = srng.next() * Math.PI * 2;
+    const ph = Math.acos(2 * srng.next() - 1);
+    brPos[i * 3] = r * Math.sin(ph) * Math.cos(t);
+    brPos[i * 3 + 1] = r * Math.cos(ph);
+    brPos[i * 3 + 2] = r * Math.sin(ph) * Math.sin(t);
+    const b = 0.62 + srng.next() * 0.38;
+    if (srng.next() < 0.55) tmpCol.setHSL(0.08 + srng.next() * 0.05, 0.30, b * 0.92);
+    else tmpCol.setHSL(0.58 + srng.next() * 0.06, 0.22, b * 0.9);
+    brCol[i * 3] = tmpCol.r;
+    brCol[i * 3 + 1] = tmpCol.g;
+    brCol[i * 3 + 2] = tmpCol.b;
+  }
+  const brGeo = new THREE.BufferGeometry();
+  brGeo.setAttribute('position', new THREE.BufferAttribute(brPos, 3));
+  brGeo.setAttribute('color', new THREE.BufferAttribute(brCol, 3));
+  const brMat = new THREE.PointsMaterial({
+    size: SYS3D_THEME.stars.brightSize, sizeAttenuation: false, vertexColors: true,
+    transparent: true, opacity: SYS3D_THEME.stars.brightOpacity, depthWrite: false,
+  });
+  const brightStars = new THREE.Points(track(brGeo), track(brMat));
+  brightStars.renderOrder = -79;
+  scene.add(brightStars);
+
+  // ── 极淡暖尘（第 2 步）：三块低饱和远尘，把纯黑底压出一点厚度（不是彩色星云） ──
+  (SYS3D_THEME.dust || []).forEach((d, i) => {
+    const mat = new THREE.SpriteMaterial({
+      map: track(makeNebulaTexture(hashString(`dust:${spec.star.name}:${i}`))),
+      color: new THREE.Color(d.color),
+      transparent: true,
+      opacity: d.opacity,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      depthTest: false,
+    });
+    const sp = new THREE.Sprite(track(mat));
+    sp.position.set(d.dir[0], d.dir[1], d.dir[2]).normalize().multiplyScalar(1200);
+    sp.scale.setScalar(d.scale);
+    sp.renderOrder = -90;
+    scene.add(sp);
+  });
 
   projectVec.v = new THREE.Vector3();
   stats.geometries = renderer.info.memory.geometries;
@@ -1361,6 +1808,194 @@ function buildScene() {
   stats.ringShadows = ringShadowCount;
   // E5：初始就在最高档（不预设降档 —— 用户机器够快就不该看到任何变化）
   stats.quality = { level: qualityLevel, pixelRatio: renderer ? renderer.getPixelRatio() : null, avgFrameMs: 0 };
+}
+
+// ===== DOM 铭牌（2027-01-02 第 1 步重做：势力牌匾，照 Stellaris 群星参考图一/三/四） =====
+const BOTTOM_BAR_H = 50;
+const LABEL_SAFE_TOP = 8;
+// 无主星系 / 太空标记的中性铜（与 C 古观星台的黄铜轨道同一色系）
+const NEUTRAL_ACCENT = '#c8a35a';
+// 默认全景机位：距离余量 + 俯角（水平/垂直分量，约 24.5°）—— buildScene 与 setCam('fit') 共用一份
+const CAM_FIT_MARGIN = 1.12;
+const CAM_ELEV = 0.42;
+const CAM_FRONT = 0.92;
+
+/**
+ * 牌匾主色（左缘色条 + 徽记）：
+ *   · 天体（行星/卫星/空间站）：全系共用的势力色（spec.faction.color）；无主 = 中性铜
+ *   · 部队：卡片自己的势力色（factionColor）> 类型色（opts.tint）
+ *   · 太空标记：opts.tint（铜）
+ * 徽记不再按单颗行星的贴图主色走（旧版是“彩色六边形”＝调试标签）：势力色是暗画面里唯一的识别色。
+ */
+function labelAccent(opts) {
+  const o = opts || {};
+  if (o.tint) return o.tint;
+  const fc = props.spec && props.spec.faction && props.spec.faction.color;
+  return fc || NEUTRAL_ACCENT;
+}
+
+/**
+ * 为一个天体 / 太空实体建牌匾（左缘势力色条 + 徽记 + 名称 + 选中才显的类别副标）：
+ *   · kind: 'star' | 'planet' | 'station' | 'moon' | 'fleet' | 'marker'
+ *   · star：图五式纯文字（无底板、无徽记，只有字 + 阴影）
+ *   · opts.shape: 'crest'（天体势力徽记）| 'flag'（部队）| 'diamond'（太空标记）
+ *   · opts.sub 有值时生成 `.sub` 副标（只在选中时显示：`.sys3d-label.sel .sub`）
+ */
+function addLabel(text, mesh, kind, pri, body, opts) {
+  const o = opts || {};
+  const el = document.createElement('div');
+  el.className = `sys3d-label sys3d-label-${kind}`;
+  if (body && body.id) el.dataset.bodyId = body.id;   // 验收探针用：牌 ↔ 天体 id 一一对应
+  el.style.setProperty('--sys3d-accent', labelAccent(o));
+  if (kind !== 'star') {
+    const bar = document.createElement('span');
+    bar.className = 'sys3d-bar';
+    el.appendChild(bar);
+    const emblem = document.createElement('span');
+    emblem.className = `sys3d-emblem sys3d-emblem-${o.shape || (kind === 'marker' ? 'diamond' : 'crest')}`;
+    const chip = document.createElement('i');
+    emblem.appendChild(chip);
+    el.appendChild(emblem);
+  }
+  const nm = document.createElement('span');
+  nm.className = 'sys3d-name';
+  nm.textContent = text;
+  el.appendChild(nm);
+  if (o.sub) {
+    const sub = document.createElement('span');
+    sub.className = 'sub';
+    sub.textContent = o.sub;
+    el.appendChild(sub);
+  }
+  // 势力归属（近景 / 选中 / 悬停才显示：远景只留名，参考图一“只标少量天体”）
+  if (o.fac) {
+    const fac = document.createElement('span');
+    fac.className = 'fac';
+    fac.textContent = o.fac;
+    el.appendChild(fac);
+  }
+  if (props.spec && props.spec.faction && props.spec.faction.name && kind !== 'star') {
+    el.title = props.spec.faction.name;   // 悬停看归属（观景态无侵入）
+  }
+  host.value.appendChild(el);
+  labels.push({
+    el, mesh, kind, pri: pri ?? 3,
+    body: body || null,
+    size: (body && body.size) || 0.35,
+  });
+}
+
+/**
+ * 标签投影 + 分层避让（每帧一次）：
+ *   1) 相机背后 / 画布外 → 不显示；
+ *   2) 卫星标签只在近档（相机距原点 < 26）出现（远档太挤，也看不清）；
+ *   3) 按 优先级（行星 > 空间站 > 太空实体 > 卫星）→ 距离 排序，
+ *      每个标签放在天体正下方（under）：放不进安全区或与已放标签相交 → 宁可不显示。
+ * 返回计数给机检：shown / total / overlaps（必须 0）/ clipped（必须 0）。
+ */
+function layoutLabels() {
+  if (!camera || !renderer || !host.value) {
+    return { shown: 0, total: labels.length, overlaps: 0, clipped: 0, hidden: labels.length, hiddenByOverlap: 0, hiddenByEdge: 0 };
+  }
+  const w = host.value.clientWidth || 1;
+  const h = host.value.clientHeight || 1;
+  const top = LABEL_SAFE_TOP;
+  const bottom = h - BOTTOM_BAR_H - 8;
+  const camDist = camera.position.length();
+  // 近档 = 相机比默认全景距离再近 22%（拉近一档以上）：卫星牌出现、行星牌展开“类别 + 归属”副行；
+  // 默认远景只留名（参考图一 ⑤“只标部分天体”）。用相对 fitDist 判定，不随星系大小漂移。
+  const nearView = camDist < (fitDist || 36) * 0.78;
+  const placed = [];
+  let overlaps = 0, clipped = 0, shown = 0, hidden = 0, hiddenByOverlap = 0, hiddenByEdge = 0;
+  const pv = new THREE.Vector3();
+  const cand = [];
+  for (const it of labels) {
+    it.el.style.display = 'none';
+    pv.setFromMatrixPosition(it.mesh.matrixWorld);
+    const dist = Math.max(0.5, pv.distanceTo(camera.position));
+    pv.project(camera);
+    if (pv.z > 1) { hidden += 1; continue; }
+    const x = ((pv.x + 1) / 2) * w;
+    const y = ((1 - pv.y) / 2) * h;
+    if (x < -40 || x > w + 40 || y < 0 || y > h) { hidden += 1; continue; }
+    if (it.kind === 'moon' && !nearView) { hidden += 1; continue; }
+    const ppu = h / (2 * Math.tan((camera.fov * Math.PI / 180) / 2) * dist);
+    const rpx = it.size * ppu;
+    cand.push({ it, x, y, rpx, dist });
+  }
+  cand.sort((a, b) => (a.it.pri - b.it.pri) || (a.dist - b.dist));
+  for (const cnd of cand) {
+    const el = cnd.it.el;
+    // 清掉内联 display（= 回到 CSS 的 inline-flex）：写成 'block' 会把牌的 flex 布局打掉 →
+    // 左色条（flex 子项 width:3px）宽度塌成 0、徽记不再居中（2027-01-02 探针实测）
+    el.style.display = '';
+    // 2027-01-02 第 3 步：类先翻再量宽（.sel 会放大牌 → 避让必须按放大后的尺寸算，否则互压）
+    const sel = !!picked.value && cnd.it.body && picked.value.id === cnd.it.body.id;
+    const hov = !!hoveredId && cnd.it.body && hoveredId === cnd.it.body.id;
+    el.classList.toggle('near', nearView);
+    el.classList.toggle('sel', sel);
+    el.classList.toggle('hov', hov && !sel);
+    const rw = el.offsetWidth;
+    const rh = el.offsetHeight;
+    const rx = cnd.x - rw / 2;
+    // 牌匾直接贴在天体下缘（旧版 +4px 悬空 + 小竖针，像贴在旁边的调试标签）
+    const ry = cnd.y + cnd.rpx + 2;
+    const rect = { x: rx, y: ry, w: rw, h: rh };
+    if (rect.y < top || rect.y + rect.h > bottom || rect.x < 4 || rect.x + rect.w > w - 4) {
+      hiddenByEdge += 1;
+      el.style.display = 'none';
+      hidden += 1;
+      continue;
+    }
+    let hit = false;
+    for (const p of placed) {
+      if (rect.x < p.x + p.w && rect.x + rect.w > p.x && rect.y < p.y + p.h && rect.y + rect.h > p.y) { hit = true; break; }
+    }
+    if (hit) {
+      hiddenByOverlap += 1;
+      el.style.display = 'none';
+      hidden += 1;
+      continue;
+    }
+    placed.push(rect);
+    el.style.transform = `translate(${Math.round(rx)}px, ${Math.round(ry)}px)`;
+    shown += 1;
+    // 判据真值：已上屏标签两两 AABB 必须无交集、且完整在安全区内
+    if (rect.x < 0 || rect.y < 0 || rect.x + rect.w > w || rect.y + rect.h > h) clipped += 1;
+    for (const p of placed) {
+      if (p === rect) continue;
+      if (rect.x < p.x + p.w && rect.x + rect.w > p.x && rect.y < p.y + p.h && rect.y + rect.h > p.y) overlaps += 1;
+    }
+  }
+  return { shown, total: labels.length, overlaps, clipped, hidden, hiddenByOverlap, hiddenByEdge };
+}
+
+/** 观景卡 / 编辑卡跟在天体旁边（每帧按投影摆位；夹在画布安全区内） */
+function updateCardPositions() {
+  const p = picked.value;
+  if (!p || !pickedAnchor || !camera || !host.value) return;
+  const el = props.editing ? bodyCardEl.value : viewCardEl.value;
+  if (!el) return;
+  const v = new THREE.Vector3().setFromMatrixPosition(pickedAnchor.matrixWorld).project(camera);
+  const w = host.value.clientWidth || 1;
+  const h = host.value.clientHeight || 1;
+  if (v.z > 1) { el.style.visibility = 'hidden'; return; }
+  el.style.visibility = 'visible';
+  const sx = ((v.x + 1) / 2) * w;
+  const sy = ((1 - v.y) / 2) * h;
+  // 卡片摆在天体**侧边**（球半径之外），不压球、不压下方铭牌；右侧放不下就改左侧
+  const dist = Math.max(0.5, camera.position.distanceTo(new THREE.Vector3().setFromMatrixPosition(pickedAnchor.matrixWorld)));
+  const ppu = h / (2 * Math.tan((camera.fov * Math.PI / 180) / 2) * dist);
+  const rpx = (picked.value.size || 0.45) * ppu;
+  const cw = el.offsetWidth || 220;
+  const ch = el.offsetHeight || 120;
+  let x = sx + rpx + 14;
+  if (x + cw > w - 12) x = sx - rpx - 14 - cw;
+  let y = sy - ch / 2;
+  x = Math.max(12, Math.min(w - cw - 12, x));
+  y = Math.max(12, Math.min(h - BOTTOM_BAR_H - 10 - ch, y));
+  el.style.left = `${Math.round(x)}px`;
+  el.style.top = `${Math.round(y)}px`;
 }
 
 function animate() {
@@ -1384,6 +2019,7 @@ function animate() {
       }
     }
     for (const s of starPivots) s.pivot.rotation.y += s.speed * dt;
+    if (starMesh) starMesh.rotation.y += dt * 0.035;   // 恒星表面颗粒慢转（约 3 分钟一圈）
     // 日冕慢转：静止的放射光针看着像贴纸，转起来才是"被风吹的光"（0.02 rad/s ≈ 5 分钟一圈）
     for (const m of coronaMats) m.rotation += dt * 0.02;
   }
@@ -1394,20 +2030,10 @@ function animate() {
   stats.geometries = renderer.info.memory.geometries;
   stats.textures = renderer.info.memory.textures;
 
-  // 标签投影：相机背后的隐藏（NDC z > 1）
-  const w = renderer.domElement.clientWidth;
-  const h = renderer.domElement.clientHeight;
-  for (const l of labels) {
-    projectVec.v.setFromMatrixPosition(l.mesh.matrixWorld);
-    projectVec.v.y += l.offset;
-    projectVec.v.project(camera);
-    if (projectVec.v.z > 1) {
-      l.el.style.display = 'none';
-      continue;
-    }
-    l.el.style.display = 'block';
-    l.el.style.transform = `translate(-50%, -100%) translate(${((projectVec.v.x + 1) / 2) * w}px, ${((1 - projectVec.v.y) / 2) * h}px)`;
-  }
+  // 标签投影 + 分层避让（互压=0、被裁=0 的机检来源）
+  const lm = layoutLabels();
+  stats.labelLayout = lm;
+  updateCardPositions();
 
   framesSinceStamp += 1;
   if (now - lastFpsStamp >= 500) {
@@ -1470,7 +2096,12 @@ function disposeAll() {
   bodyHandles.clear();
   // E1：点选清单与选中态一起清（否则重开 3D 会拿到已 dispose 的 mesh）
   pickables.length = 0;
+  spacePickables.length = 0;
+  pickedAnchor = null;
   picked.value = null;
+  hoveredId = null;
+  if (host.value) host.value.style.cursor = '';
+  stats.labelLayout = null;
   raycaster = null;
   // E3/E5：伴星 pivot 与降档状态也归零（重开 3D 从最高档开始）
   starPivots.length = 0;
@@ -1482,6 +2113,7 @@ function disposeAll() {
   ringShadowCount = 0;
   atmoScale = 1;
   beltMesh = null;
+  starMesh = null;
   qualityLevel = 'high';
   qualityAvgMs = 0;
   qualityAccumMs = 0;
@@ -1736,61 +2368,104 @@ function setCoronaScale(k) {
   return s;
 }
 
+/**
+ * 定机位（2026-12-31 · 真机 A/B 同机位对照用）：
+ *   fit  默认全景（初始取景距离 fitDist、俯角约 36°）
+ *   near 聚焦第一颗行星（3.2× 半径，等同旧 focusBody）
+ *   far  退远（1.22× 距离、更高俯角）
+ *   side 低视角贴近轨道面（看相位与黄铜轨道线）
+ * 只读/只动相机，不写数据；调用方先暂停公转（同相位）。
+ */
+function setCam(name) {
+  if (!camera || !controls) return false;
+  const d = fitDist || 60;
+  if (name === 'near') {
+    const p = pickables.find((x) => x.body && x.body.kind === 'planet');
+    return p ? focusBody(p.body.id, 3.2) : false;
+  }
+  controls.target.set(0, 0, 0);
+  if (name === 'far') camera.position.set(0, d * 0.8, d * 1.22);
+  else if (name === 'side') camera.position.set(0, d * 0.16, d * 1.02);
+  else camera.position.set(0, d * CAM_ELEV, d * CAM_FRONT);
+  controls.update();
+  return true;
+}
+
+function setPaused(v) {
+  paused.value = !!v;
+}
+
+function clearPicked() {
+  picked.value = null;
+}
+
 defineExpose({
   getStats, paused, zoomTo, focusBody, tick, setAtmosphereScale, setCoronaScale,
   bodyScreenRect, starScreenRect, listBodies, rebuild,
+  setCam, setPaused, clearPicked, layoutLabels,
 });
 </script>
 
 <style scoped>
+/* C 古观星台 × 甲·夜幕版（2026-12-31）：画布永远是深空；亮色主题只把“壳”换浅色纸面 */
 .sys3d {
   position: absolute;
   inset: 0;
   z-index: 40;
-  background: var(--ui-background);
+  background: var(--ui-space-bg);
   overflow: hidden;
+  font-family: "Source Han Serif SC", "Noto Serif SC", "PingFang SC", "Microsoft YaHei", serif;
 }
 .sys3d-host { position: absolute; inset: 0; }
 .sys3d-host :deep(canvas.sys3d-canvas) { display: block; width: 100%; height: 100%; }
-.sys3d-hud {
-  position: absolute;
-  top: 14px; left: 18px;
-  padding: 6px 10px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--ui-card) 84%, transparent);
-  color: var(--ui-foreground);
+.sys3d-vignette {
+  position: absolute; inset: 0; z-index: 2; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 42%, transparent 46%, color-mix(in srgb, var(--ui-space-bg) 88%, transparent) 100%);
+}
+
+/* ===== 底栏：计数 / 名牌 / 操作提示 ===== */
+.sys3d-bottombar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 50px; z-index: 30;
+  display: flex; align-items: center; gap: 10px; padding: 0 14px;
+  background: color-mix(in srgb, var(--ui-card) 82%, transparent);
+  border-top: 1px solid var(--ui-border);
+  backdrop-filter: blur(6px);
   pointer-events: none;
 }
-.sys3d-title { font-size: 15px; font-weight: 600; letter-spacing: 0.04em; color: var(--ui-foreground); }
-.sys3d-sub { margin-top: 4px; font-size: 12px; color: var(--ui-muted-foreground); }
-.sys3d-count { margin-left: 8px; color: var(--ui-muted-foreground); }
+.sys3d-counts { font-size: 12px; color: var(--ui-muted-foreground); white-space: nowrap; }
+.sys3d-hint { margin-left: auto; font-size: 12px; color: var(--ui-muted-foreground); white-space: nowrap; }
 .sys3d-nameplate {
-  position: absolute; left: 50%; bottom: 18px;
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
   transform: translateX(-50%);
   text-align: center;
-  padding: 4px 12px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--ui-card) 84%, transparent);
   pointer-events: none;
 }
-.sys3d-nameplate-name { font-size: 20px; font-weight: 600; letter-spacing: 0.06em; color: var(--ui-foreground); }
+.sys3d-nameplate-name {
+  font-size: 20px; font-weight: 600; letter-spacing: 0.12em; color: var(--ui-foreground);
+  white-space: nowrap;
+}
+.sys3d-nameplate-name::before,
+.sys3d-nameplate-name::after {
+  content: "◆"; font-size: 12px; color: var(--ui-primary); margin: 0 8px; vertical-align: 2px;
+}
 .sys3d-nameplate-sector {
-  margin-top: 3px; font-size: 12px; font-style: italic;
+  margin-top: 2px; font-size: 12px; font-style: italic;
   letter-spacing: 0.22em; color: var(--ui-muted-foreground);
 }
 .sys3d-fps {
-  position: absolute; top: 14px; right: 16px;
-  font: 12px/1 ui-monospace, monospace;
-  padding: 2px 6px;
+  position: absolute; top: 10px; right: 16px; z-index: 28;
+  font: 12px/1 ui-monospace, Consolas, monospace;
+  padding: 3px 7px;
   border-radius: var(--radius-sm);
+  border: 1px solid var(--ui-border);
   background: color-mix(in srgb, var(--ui-card) 76%, transparent);
   color: var(--ui-muted-foreground);
   pointer-events: none;
 }
 .sys3d-close {
-  position: absolute; right: 16px; bottom: 16px;
+  position: absolute; right: 16px; bottom: 62px;
   display: inline-flex; align-items: center; gap: 6px;
   padding: 7px 12px;
   border: 1px solid var(--ui-border);
@@ -1802,16 +2477,67 @@ defineExpose({
 }
 .sys3d-close:hover { background: var(--ui-accent); }
 .sys3d-status {
-  position: absolute; left: 50%; bottom: 68px;
+  position: absolute; left: 50%; bottom: 62px; z-index: 50;
   transform: translateX(-50%);
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--ui-card) 80%, transparent);
-  font-size: 12px; color: var(--ui-muted-foreground);
+  padding: 3px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border);
+  background: color-mix(in srgb, var(--ui-popover) 92%, transparent);
+  font-size: 12px; color: var(--ui-foreground);
+  box-shadow: var(--shadow-lg);
   pointer-events: none;
 }
+
+/* ===== 空态 ===== */
+.sys3d-empty {
+  position: absolute; left: 50%; top: 48%; transform: translate(-50%, -50%); z-index: 32;
+  text-align: center; padding: 12px 20px; border-radius: var(--radius-lg);
+  border: 1px dashed var(--ui-border);
+  background: color-mix(in srgb, var(--ui-card) 72%, transparent);
+  color: var(--ui-muted-foreground); font-size: 13px;
+  pointer-events: none;
+}
+.sys3d-empty-big { font-size: 15px; color: var(--ui-foreground); letter-spacing: 0.06em; margin-bottom: 4px; }
+
+/* ===== 观景轻卡（非编辑态单击天体） ===== */
+.sys3d-viewcard {
+  position: absolute; left: 0; top: 0; z-index: 40;
+  min-width: 212px; max-width: 252px;
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--ui-border);
+  background: color-mix(in srgb, var(--ui-card) 92%, transparent);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--shadow-lg);
+  color: var(--ui-card-foreground);
+  font-size: 12px;
+}
+.sys3d-vc-head { display: flex; align-items: center; gap: 8px; }
+.sys3d-vc-dot { width: 11px; height: 11px; border-radius: 50%; flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-foreground) 10%, transparent); }
+.sys3d-vc-name { font-size: 15px; font-weight: 600; color: var(--ui-card-foreground); white-space: nowrap; }
+.sys3d-vc-sub { font-size: 12px; color: var(--ui-muted-foreground); white-space: nowrap; }
+.sys3d-vc-close { margin-left: auto; color: var(--ui-muted-foreground); }
+.sys3d-vc-close:hover { color: var(--ui-foreground); }
+.sys3d-vc-actions { display: flex; gap: 8px; margin-top: 10px; }
+.sys3d-vc-actions > * { flex: 1; justify-content: center; }
+
+/* E5（2026-10-29）：自动降档提示（只在真的降了才出现） */
+.sys3d-quality {
+  position: absolute;
+  left: 16px;
+  top: 10px;
+  z-index: 28;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-warning);
+  background: color-mix(in srgb, var(--ui-warning) 20%, var(--ui-card));
+  color: var(--ui-warning);
+  font-size: 12px;
+  pointer-events: none;
+}
+
 .sys3d-error {
-  position: absolute; inset: 0;
+  position: absolute; inset: 0; z-index: 60;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
   background: var(--ui-background);
   color: var(--ui-foreground);
@@ -1828,41 +2554,163 @@ defineExpose({
 </style>
 
 <style>
-/* 标签是运行时 append 到 host 的 DOM，scoped 选不到 → 用非 scoped 的全局类名（前缀唯一） */
+/* 标签是运行时 append 到 host 的 DOM，scoped 选不到 → 用非 scoped 的全局类名（前缀唯一）
+ * 2027-01-02 第 1 步重做：势力牌匾（照 Stellaris 群星参考图一/三/四）——
+ *   左缘势力色条（--sys3d-accent）+ 势力徽记（crest）+ 深色内底 + 细亮边 + 浅色名字；
+ *   去掉旧版牌顶小竖针；亮色主题下仍是夜幕深牌（--ui-space-* 两主题同值，用户 2027-01-01 拍板）。 */
 .sys3d-label {
   position: absolute;
   top: 0;
   left: 0;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--ui-card) 82%, transparent);
-  color: var(--ui-foreground);
+  display: inline-flex;
+  align-items: stretch;
+  height: 22px;
+  border-radius: 3px;
+  background: var(--ui-space-plate);
+  border: 1px solid var(--ui-space-plate-line);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--ui-space-bg) 80%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--ui-space-ink) 8%, transparent);
+  color: var(--ui-space-ink);
+  font-family: var(--ui-font-sans);
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1;
   white-space: nowrap;
+  overflow: hidden;
   pointer-events: none;
   will-change: transform;
 }
+/* 左缘势力色条：全牌唯一的高饱和色（无主 = 中性铜） */
+.sys3d-bar {
+  flex: none;
+  width: 3px;
+  align-self: stretch;
+  background: var(--sys3d-accent, var(--ui-primary));
+  box-shadow: 0 0 6px color-mix(in srgb, var(--sys3d-accent, var(--ui-primary)) 70%, transparent);
+}
+.sys3d-emblem {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  align-self: center;
+  margin: 0 5px 0 5px;
+  display: inline-block;
+  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--sys3d-accent, var(--ui-primary)) 60%, transparent));
+}
+.sys3d-emblem i { display: block; width: 100%; height: 100%; background: var(--sys3d-accent, var(--ui-primary)); }
+/* 势力徽记 = 六角盾（crest） */
+.sys3d-emblem-crest i { clip-path: polygon(50% 0, 96% 16%, 86% 70%, 50% 100%, 14% 70%, 4% 16%); }
+.sys3d-emblem-diamond i { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.sys3d-emblem-flag i { clip-path: polygon(0 0, 100% 30%, 0 64%, 0 100%, 22% 100%, 22% 0); }
+.sys3d-name {
+  align-self: center;
+  padding: 0 8px 0 0;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+.sys3d-label .sub,
+.sys3d-label .fac {
+  display: none;
+  align-self: center;
+  font-size: 12px;
+  color: var(--ui-space-ink-dim);
+  letter-spacing: 0.06em;
+  padding: 0 7px 0 6px;
+  margin-left: -2px;
+  border-left: 1px solid color-mix(in srgb, var(--ui-space-plate-line) 65%, transparent);
+}
+.sys3d-label .fac {
+  color: color-mix(in srgb, var(--sys3d-accent, var(--ui-primary)) 62%, var(--ui-space-ink));
+  padding-left: 6px;
+}
+/* 第 3 步交互收口：近景显类别/归属；选中牌放大；悬停高亮（远景只留名） */
+.sys3d-label.near .sub, .sys3d-label.near .fac,
+.sys3d-label.sel .sub, .sys3d-label.sel .fac { display: inline; }
+.sys3d-label.sel {
+  height: 25px;
+  font-size: 13px;
+  border-color: var(--sys3d-accent, var(--ui-primary));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--sys3d-accent, var(--ui-primary)) 55%, transparent),
+    0 2px 8px color-mix(in srgb, var(--ui-space-bg) 80%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--ui-space-ink) 10%, transparent);
+}
+.sys3d-label.sel .sys3d-emblem { width: 12px; height: 12px; }
+.sys3d-label.sel .sys3d-bar { width: 4px; }
+.sys3d-label.hov {
+  border-color: color-mix(in srgb, var(--sys3d-accent, var(--ui-primary)) 80%, var(--ui-space-ink) 20%);
+  background: color-mix(in srgb, var(--ui-space-plate) 88%, var(--ui-space-ink) 12%);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--sys3d-accent, var(--ui-primary)) 45%, transparent),
+    0 1px 4px color-mix(in srgb, var(--ui-space-bg) 80%, transparent);
+}
+/* 恒星名：图五式纯文字（无底板 / 无徽记，只有字 + 阴影） */
+.sys3d-label-star {
+  height: auto;
+  background: none;
+  border: none;
+  box-shadow: none;
+  overflow: visible;
+  font-family: var(--ui-font-serif);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.30em;
+  text-indent: 0.30em;
+  text-shadow: 0 1px 2px color-mix(in srgb, var(--ui-space-bg) 95%, transparent),
+    0 0 10px color-mix(in srgb, var(--ui-space-bg) 85%, transparent),
+    0 0 20px color-mix(in srgb, var(--ui-primary) 22%, transparent);
+}
+.sys3d-label-star .sys3d-name { padding: 0; letter-spacing: inherit; }
+/* 卫星：弱化小牌（小一号、半透明底、无左色条） */
+.sys3d-label-moon {
+  height: 18px;
+  opacity: 0.84;
+  background: color-mix(in srgb, var(--ui-space-plate) 72%, transparent);
+  border-color: color-mix(in srgb, var(--ui-space-plate-line) 55%, transparent);
+  box-shadow: none;
+  font-size: 12px;
+}
+.sys3d-label-moon .sys3d-bar { display: none; }
+.sys3d-label-moon .sys3d-emblem { width: 8px; height: 8px; margin: 0 4px 0 6px; filter: none; opacity: 0.8; }
+.sys3d-label-moon .sys3d-name { padding-right: 6px; font-weight: 400; }
+/* 部队：旗色牌（底色/边框掺势力色；无势力回落类型色） */
+.sys3d-label-fleet {
+  border-color: color-mix(in srgb, var(--sys3d-accent, var(--ui-primary)) 55%, var(--ui-space-plate-line));
+  background: color-mix(in srgb, var(--ui-space-plate) 88%, var(--sys3d-accent, var(--ui-primary)) 12%);
+}
+.sys3d-label-fleet .sys3d-name { font-weight: 600; }
+/* 太空标记：小菱形牌（弱一档，不抢天体） */
+.sys3d-label-marker {
+  height: 18px;
+  background: color-mix(in srgb, var(--ui-space-plate) 72%, transparent);
+  border-color: color-mix(in srgb, var(--ui-space-plate-line) 55%, transparent);
+  box-shadow: none;
+  font-size: 12px;
+  color: var(--ui-space-ink-dim);
+}
+.sys3d-label-marker .sys3d-bar { width: 2px; opacity: 0.6; }
+.sys3d-label-marker .sys3d-emblem { width: 8px; height: 8px; margin: 0 4px 0 5px; filter: none; opacity: 0.8; }
+.sys3d-label-marker .sys3d-name { padding-right: 6px; font-weight: 400; }
 
-/* E1/E2（2026-10-29）：点中行星后的卡片（改类型 / 下钻） */
+/* 编辑态行星球卡（原 sys3d-card，C 口径：跟在天体旁边的浮卡） */
 .sys3d-card {
   position: absolute;
-  left: 18px;
-  bottom: 18px;
-  min-width: 240px;
+  left: 0;
+  top: 0;
+  z-index: 40;
+  width: 252px;
+  max-height: calc(100% - 70px);
+  overflow-y: auto;
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   border: 1px solid var(--ui-border);
   border-radius: var(--radius-lg);
-  background: var(--ui-card);
-  backdrop-filter: blur(6px);
+  background: color-mix(in srgb, var(--ui-card) 94%, transparent);
+  backdrop-filter: blur(8px);
   color: var(--ui-card-foreground);
   font-size: 12px;
   box-shadow: var(--shadow-lg);
 }
-.sys3d-card-head { display: flex; align-items: baseline; gap: 8px; }
+.sys3d-card-head { display: flex; align-items: center; gap: 8px; }
 .sys3d-card-head strong { font-size: 15px; color: var(--ui-card-foreground); }
 .sys3d-card-sub { color: var(--ui-muted-foreground); font-size: 12px; }
 .sys3d-card-x {
@@ -1878,7 +2726,7 @@ defineExpose({
   padding: 2px 6px; font-size: 12px;
 }
 .sys3d-color {
-  width: 30px; height: 20px;
+  width: 26px; height: 20px;
   padding: 0; border: 1px solid var(--ui-input); border-radius: var(--radius-sm);
   background: transparent; cursor: pointer;
 }
@@ -1905,18 +2753,7 @@ defineExpose({
   padding: 5px 10px; font-size: 12px; cursor: pointer;
 }
 .sys3d-card-go:hover { background: color-mix(in srgb, var(--ui-primary) 86%, var(--ui-foreground)); }
-
-/* E5（2026-10-29）：自动降档提示（只在真的降了才出现） */
-.sys3d-quality {
-  position: absolute;
-  left: 18px;
-  top: 78px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  border: 1px solid var(--ui-warning);
-  background: color-mix(in srgb, var(--ui-warning) 20%, var(--ui-card));
-  color: var(--ui-warning);
-  font-size: 12px;
-  pointer-events: none;
-}
+.sys3d-card-btns { display: flex; gap: 6px; }
+.sys3d-card-btns .sys3d-card-act { flex: 1; justify-content: center; padding: 4px 4px; font-size: 12px; }
+.sys3d-card-del { color: var(--ui-destructive); border-color: var(--ui-destructive); }
 </style>

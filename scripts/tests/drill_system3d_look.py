@@ -189,7 +189,7 @@ def ring_cv(img, cx, cy, r_in, r_out, n_ang=180, n_rad=4):
     return math.sqrt(var) / m
 
 
-def diff_localization(img_a, img_b, cx, cy, r, box_mul=2.0, hot=8.0):
+def diff_localization(img_a, img_b, cx, cy, r, box_mul=1.75, hot=8.0):
     """两张图（只差一个开关）的差异**落在哪里**。
 
     判据 C 的口径：反向探针只许改动行星轮廓外那一圈，
@@ -199,8 +199,11 @@ def diff_localization(img_a, img_b, cx, cy, r, box_mul=2.0, hot=8.0):
     为什么不用"关掉后环带 ≈ 远处背景"：行星旁边可能正好是恒星的强光晕，
     远处背景环的亮度跟行星脚边的背景差着好几倍 —— 那个口径会假红（2026-11-25 踩过）。
 
-    ⚠️ 裁切盒只能取 **2R**：取 3R 时画面里另一颗行星（当时在 2.24R 处）也在盒子里，
-    而 `setAtmosphereScale(0)` 关的是**所有**行星的气 —— 它会合法地变，判据就成了假红。
+    ⚠️ 裁切盒取 **1.75R**（2027-01-02 起）：校验上限是 1.6R，1.75R 已留足余量；
+    旧值 2.0R 在行星视觉半径 ×1.55 后会伸到顶栏（y≈20px 的只读拒绝提示 / 顶栏状态变化），
+    把 App 外壳的 UI 变化当成"轮廓外变了"而假红（实测 32）。取 3R 更不行：另一颗行星
+    （当时在 2.24R 处）会落进盒里，而 `setAtmosphereScale(0)` 关的是**所有**行星的气。
+    `dist > box_mul` 的角区一律跳过（方盒的四个角伸到 √2·box_mul）。
     """
     left = max(0, int(cx - r * box_mul))
     top = max(0, int(cy - r * box_mul))
@@ -218,9 +221,9 @@ def diff_localization(img_a, img_b, cx, cy, r, box_mul=2.0, hot=8.0):
         x0 = idx % W
         y0 = idx // W
         dist = math.hypot(left + x0 - cx, top + y0 - cy) / max(1e-6, r)
-        # ⚠️ 只统计**半径 2R 以内**：裁切是方的，四个角伸到 2.83R ——
+        # ⚠️ 只统计**半径 box_mul 以内**：裁切是方的，四个角伸到 √2 倍 ——
         #    另一颗行星的运动会从那几个角漏进来（2026-11-25 就是这么假红的）。
-        if dist > 2.0:
+        if dist > box_mul:
             continue
         d = max(abs(pa[idx][0] - pb[idx][0]),
                 abs(pa[idx][1] - pb[idx][1]),
@@ -348,17 +351,7 @@ def main():
               f'viewLevel={info.get("level")}')
         time.sleep(1.2)
 
-        opened = jget(cdp, """(() => {
-          const b = document.querySelector('%s');
-          if (!b) return JSON.stringify({ fails: ['找不到 3D 观景按钮'] });
-          if (b.disabled) return JSON.stringify({ fails: ['按钮被禁用：' + (b.title||'')] });
-          b.click();
-          return JSON.stringify({ fails: [] });
-        })()""" % OPEN_SEL, desc='点 3D 观景')
-        if opened.get('fails'):
-            print(f'  ❌ {opened["fails"]}')
-            return 1
-
+        # 2026-12-26 起单系 3D 就是 system_detail 唯一主视图（没有“3D 观景”按钮）→ 直接等画布出现
         wait_for(cdp, f"!!document.querySelector('{CANVAS_SEL}')", timeout=30, desc='3D 画布出现')
         time.sleep(2.8)   # 等 three 下载 + 首帧 + 行星公转稳定
 
@@ -398,6 +391,35 @@ def main():
             'detail': f"atmospheres={atmo_n} planets={planet_n}",
         })
         print(f"   A 每颗行星都有大气：atmospheres={atmo_n} planets={planet_n} → {'✅' if ok_a else '❌'}")
+
+        # ── 判据 H（2027-01-02 第 3 步）：悬停高亮 ─────────────────────
+        # 鼠标移到一块**可见行星牌**对应的天体上 → 该牌必须带 .hov；移开后必须清掉。
+        hv = jget(cdp, _s3d("""
+          const lbls = Array.from(document.querySelectorAll('.sys3d-label-planet[data-body-id]'));
+          const lbl = lbls.find((e) => e.style.display !== 'none');
+          if (!lbl) return JSON.stringify({ fails: ['没有可见的行星牌'] });
+          const bid = lbl.dataset.bodyId;
+          const rct = ex.bodyScreenRect(bid);
+          if (!rct) return JSON.stringify({ fails: ['bodyScreenRect 为空'] });
+          return JSON.stringify({ fails: [], id: bid, text: lbl.textContent, x: rct.pageCx, y: rct.pageCy });
+        """), desc='取可见行星牌')
+        ok_h = False
+        hov_txt = ''
+        cleared = 0
+        if not hv.get('fails'):
+            cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': hv['x'], 'y': hv['y']})
+            time.sleep(0.3)
+            hov_txt = cdp.eval("(() => { const e = document.querySelector('.sys3d-label.hov'); return e ? (e.dataset.bodyId || '?') : ''; })()")
+            # 移开（离开画布 → pointerleave 清 hoveredId）
+            cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': 8, 'y': 300})
+            time.sleep(0.3)
+            cleared = cdp.eval("(() => { return document.querySelector('.sys3d-label.hov') ? 0 : 1; })()")
+            ok_h = (hov_txt == hv.get('id')) and cleared == 1
+        report['checks'].append({
+            'id': 'H', 'ok': ok_h,
+            'detail': f"hover={hov_txt or '无'} 期望={hv.get('id') or hv.get('fails')} 移开已清={cleared == 1}",
+        })
+        print(f"   H 悬停高亮：{'✅' if ok_h else '❌'}（hover={hov_txt or '无'} 期望={hv.get('id')}）")
 
         # ── 判据 A2/A3：卫星大气与云层（2026-11-25 第二轮）──────────────
         moon_atmo = stats.get('moonAtmospheres')
@@ -455,6 +477,14 @@ def main():
             return 1
         print(f"   聚焦：{focus.get('name')} rect={focus.get('rect')}")
         time.sleep(0.6)
+        # 2026-12-31 双态壳：后面 E 段要在编辑卡里改色 → 先切到编辑态**再拍基准图**，
+        # 否则 planet.png（观景壳）与 planet-off.png（编辑壳）会差出整条工具栏，判据 C 假红。
+        cdp.eval("""(() => {
+          const b = document.querySelector('[data-testid="sys3d-edit-toggle"]');
+          if (b && (b.textContent || '').trim() === '编辑') b.click();
+          return 1;
+        })()""")
+        time.sleep(0.35)
         shots.append(shoot(cdp, 'system3d-planet'))
 
         # 采样几何（开着大气那一张）
@@ -506,6 +536,16 @@ def main():
         #    这里把 `picked` 清空（与用户点 × 同一条路），让两张图都无卡片。
         cdp.eval(_s3d("try { st.picked = null; } catch (e) {}\nreturn 1;"))
         time.sleep(0.35)
+
+        # 2027-01-02：行星视觉半径 ×1.55 后，近景 2R 采样盒（约 450px）会碰到顶栏 ——
+        # 刚才改色触发的「只读：未打开项目」拒绝提示（顶栏 .status，5s 自动消失）正好落在
+        # 盒内的 x≈680..800 / y≈20..41（距行星 ≈2.0R），把判据 C 的外圈差假红成 32。
+        # 等它自动消失再拍 A/B 两张（两张都无提示 = 只差大气这一项）。
+        for _wait in range(30):
+            txt = cdp.eval("(() => { const e = document.querySelector('header .status'); return e ? e.textContent.trim() : ''; })()")
+            if not (isinstance(txt, str) and '被拒绝' in txt):
+                break
+            time.sleep(0.3)
 
         # ── 反向探针：只关**这一颗**行星的大气，同一机位再拍 ─────────────
         # ⚠️ 不能全局关：画面里还有别的行星和一颗卫星，它们的轮廓也会合法地变，

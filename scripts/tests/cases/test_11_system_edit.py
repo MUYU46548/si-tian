@@ -40,6 +40,13 @@ def run(cdp):
         return False, f'未进入单系视图 ({nav})'
     wait_for(cdp, "!!document.querySelector('.system-detail-3d-container')", desc='单系 3D 主视图挂载')
     time.sleep(0.8)  # 等 3D 首次挂载稳定
+    # 2026-12-31 双态壳：编辑入口（工具条 / 右键 / 拖轨道 / 编辑卡）只在编辑态可用 → 先点“编辑”
+    cdp.eval("""(() => {
+      const b = document.querySelector('[data-testid="sys3d-edit-toggle"]');
+      if (b && (b.textContent || '').trim() === '编辑') b.click();
+      return 1;
+    })()""")
+    time.sleep(0.35)
 
     # b) 2D 单系的编辑入口已随 SystemDetailView 退场（不假装做了）
     gone = _js_obj(cdp, """(() => {
@@ -134,8 +141,14 @@ def run(cdp):
     cdp.eval("document.querySelector('#app').__vue_app__._instance.setupState.store.undo()")  # 清场恢复
 
     # ===== G2（2026-12-29）：单系 3D 收尾的 4 个缺口 =====
-    # 先按 P 暂停公转：后面的屏幕坐标（bodyScreenRect / starScreenRect）才稳定
-    cdp.eval("window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyP' }))")
+    # 先暂停公转：后面的屏幕坐标（bodyScreenRect / starScreenRect）才稳定
+    # （2026-12-31：进编辑态已自动暂停，这里显式 setPaused(true) 防被 P 键切成“继续”）
+    cdp.eval("""(() => {
+      const el = document.querySelector('[data-testid="system-3d"]');
+      const ex = (el && el.__vueParentComponent && el.__vueParentComponent.exposed) || {};
+      if (typeof ex.setPaused === 'function') ex.setPaused(true);
+      return 1;
+    })()""")
     time.sleep(0.15)
 
     # e) 右键空白 → 3 项菜单
@@ -360,7 +373,12 @@ def run(cdp):
     cdp.eval("document.querySelector('#app').__vue_app__._instance.setupState.store.undo()")
     time.sleep(0.6)
     # 恢复公转
-    cdp.eval("window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyP' }))")
+    cdp.eval("""(() => {
+      const el = document.querySelector('[data-testid="system-3d"]');
+      const ex = (el && el.__vueParentComponent && el.__vueParentComponent.exposed) || {};
+      if (typeof ex.setPaused === 'function') ex.setPaused(false);
+      return 1;
+    })()""")
 
     return True, ('单系 3D 主视图编辑入口（＋天体×2 / 右键菜单 3 项 + 太空标记 / 部队卡片 / 右键天体 2 项 + '
                   '设为卫星 / 删除天体 / 拖轨道 → 写坐标+userMoved）全部通过')

@@ -39,13 +39,18 @@ ENTER_SYSTEM_JS = r"""(() => {
 })()"""
 
 # 3D 主视图里的行星卡片探针：喂 picked → 读卡片 DOM / 节点数据
-PICK_JS = r"""(() => {
+PICK_JS = r"""(async () => {
   const s = document.querySelector('#app').__vue_app__._instance.setupState.store;
   const planet = s.currentSystemPlanets.find((p) => p.layer === 'planet');
   const root = document.querySelector('[data-testid="system-3d"]');
   const pm = root && root.__vueParentComponent && root.__vueParentComponent.setupState;
   if (!planet || !pm) return JSON.stringify({ ok: false, why: 'setup', planet: !!planet, pm: !!pm });
   window.__pm3d = pm;
+  // 2026-12-31 双态壳：编辑卡只在编辑态出现 → 先点“编辑”开关（等 watch 跑完再喂 picked，
+  // 否则进入编辑态时清空选中态的 watch 会把刚喂进去的 picked 清掉）
+  const eb = document.querySelector('[data-testid="sys3d-edit-toggle"]');
+  if (eb && (eb.textContent || '').trim() === '编辑') eb.click();
+  await new Promise((r) => setTimeout(r, 180));
   pm.picked = { id: planet.id, name: planet.displayName || planet.name, classId: 'ocean', kind: 'planet' };
   return JSON.stringify({ ok: true, id: planet.id, name: planet.displayName || planet.name });
 })()"""

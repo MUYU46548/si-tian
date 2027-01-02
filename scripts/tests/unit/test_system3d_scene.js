@@ -248,7 +248,8 @@ async function main() {
     });
     const b = s.bodies[0];
     assert(b.kind === 'station', `kind 应为 station，实得 ${b.kind}`);
-    assert(b.size === S.SYS3D_GEOM.stationSize, `空间站尺寸应为 ${S.SYS3D_GEOM.stationSize}，实得 ${b.size}`);
+    const wantSize = S.SYS3D_GEOM.stationSize * S.SYS3D_GEOM.sizeExag;
+    assert(b.size === wantSize, `空间站尺寸应为 ${wantSize}（stationSize × sizeExag），实得 ${b.size}`);
     assert(s.counts.planets === 0 && s.counts.stations === 1, `counts 不对：${JSON.stringify(s.counts)}`);
     // “有 ≥1 颗行星”判据：只有空间站时按钮该灰禁 → hasPlanets 必须为 false
     assert(s.hasPlanets === false, '只有空间站时 hasPlanets 应为 false（按钮判据）');
@@ -276,8 +277,10 @@ async function main() {
       starName: '衡佑',
       planets: [planet('big', '巨星', 75, { sizeOverride: 14 })],
     });
-    assert(Math.abs(s.bodies[0].size - S.SYS3D_GEOM.planetBaseSize * 2) < 1e-9,
-      `sizeOverride=14（2×基准 7）应得 2×尺寸，实得 ${s.bodies[0].size}`);
+    // 2027-01-02 第 1 步比例重做：视觉半径统一 ×sizeExag（1.55），数据口径仍按 2D 半径倍数缩放
+    const wantSize = S.SYS3D_GEOM.planetBaseSize * 2 * S.SYS3D_GEOM.sizeExag;
+    assert(Math.abs(s.bodies[0].size - wantSize) < 1e-9,
+      `sizeOverride=14（2×基准 7）应得 2×尺寸×sizeExag，实得 ${s.bodies[0].size}`);
     return 'ok';
   });
 

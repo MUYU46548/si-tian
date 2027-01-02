@@ -129,13 +129,16 @@ def run(cdp):
       const s = document.querySelector('#app').__vue_app__._instance.setupState.store;
       const el = document.querySelector('.system-detail-3d-container');
       const btns = el ? Array.from(el.querySelectorAll('button')).map(b => (b.textContent || '').trim()) : [];
+      const editBtn = document.querySelector('[data-testid="sys3d-edit-toggle"]');
       return JSON.stringify({
         level: s.viewLevel,
         mounted: !!el,
         hasOpenBtn: !!document.querySelector('[data-testid="system-3d-open"]'),
         hasCloseBtn: !!document.querySelector('[data-testid="system-3d-close"]'),
-        hud: (document.querySelector('.sys3d-title') || {}).textContent || '',
-        sub: (document.querySelector('.sys3d-sub') || {}).textContent || '',
+        editToggle: !!editBtn,
+        editToggleText: editBtn ? (editBtn.textContent || '').trim() : '',
+        toolbar: !!document.querySelector('[data-testid="sys-shell-toolbar"]'),
+        viewCard: !!document.querySelector('[data-testid="sys3d-viewcard"]'),
         buttons: btns,
         planets: s.currentSystemPlanets.filter(p => p.layer === 'planet').length,
       });
@@ -148,10 +151,10 @@ def run(cdp):
         return False, '还留着“3D 观景”按钮（3D 已是主视图，不该再要按钮才进）'
     if gate.get('hasCloseBtn'):
         return False, '3D 主视图里还有关闭按钮（main-view 应隐藏它）'
-    if gate.get('hud') != '恒星系 3D':
-        return False, f'HUD 标题不对（应“恒星系 3D”）：{gate.get("hud")!r}'
-    if '返回 2D' in (gate.get('sub') or ''):
-        return False, f'HUD 副行还写着“返回 2D”：{gate.get("sub")!r}'
+    if not gate.get('editToggle') or gate.get('editToggleText') != '编辑':
+        return False, f'双态壳顶栏缺“编辑”开关：{gate}'
+    if gate.get('toolbar'):
+        return False, '观景态就露出了编辑工具条（应只在编辑态出现）'
     if gate.get('planets', 0) < 1:
         return False, f'该系行星数异常（{gate.get("planets")}），用例前提不成立'
 
@@ -249,6 +252,10 @@ def run(cdp):
       const root = document.querySelector('[data-testid="system-3d"]');
       const pm = root && root.__vueParentComponent && root.__vueParentComponent.setupState;
       if (!planet || !pm) return JSON.stringify({ stage: 'setup', planet: !!planet, pm: !!pm });
+      // 2026-12-31 双态壳：编辑卡只在编辑态出现 → 先点“编辑”
+      const eb = document.querySelector('[data-testid="sys3d-edit-toggle"]');
+      if (eb) eb.click();
+      await new Promise(r => setTimeout(r, 180));
       const before = (s.nodes.find((n) => n.id === planet.id) || {}).planetClass || null;
       pm.picked = { id: planet.id, name: planet.displayName || planet.name, classId: 'ocean', kind: 'planet' };
       await new Promise(r => setTimeout(r, 350));
@@ -316,6 +323,10 @@ def run(cdp):
       const pm = root && root.__vueParentComponent && root.__vueParentComponent.setupState;
       if (!planet || !pm) return JSON.stringify({ stage: 'setup', planet: !!planet, pm: !!pm });
       const out = { stage: 'g1' };
+      // 双态壳：编辑卡只在编辑态出现 → 先点“编辑”
+      const eb = document.querySelector('[data-testid="sys3d-edit-toggle"]');
+      if (eb && eb.textContent.trim() === '编辑') eb.click();
+      await new Promise((r) => setTimeout(r, 180));
       pm.picked = {
         id: planet.id,
         name: planet.displayName || planet.name,
