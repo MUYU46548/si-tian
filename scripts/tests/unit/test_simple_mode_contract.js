@@ -9,7 +9,7 @@
  *   ② **同一能力只一份实现**：画省份 / 导出 PNG 的入口只在剧本编辑器里，简易模式必须交回去，
  *      不许在这儿写第二份几何 / 导出逻辑。
  * 本仓的无头 CDP 用例这轮不可用（5180/9222 被占用），所以判据落在**源码**上：
- *   a) 四个步骤与四个动作的 data-testid 齐备（挂载后验得到的前提）；
+ *   a) 起步门（没有东西可画时才出现）的 data-testid 齐备（挂载后验得到的前提）；
  *   b) 每个 `store.xxx(` 调用都能在 store 的真实导出面（geodata.js / geodataModules）里找到，
  *      项目侧 `proj.xxx(` 同理（projectStore 的导出面）；
  *   c) 不出现 `window.sitianAPI` / `ipcRenderer` / `localStorage.setItem` / `sessionStorage.setItem`；
@@ -134,26 +134,31 @@ function main() {
     return 'ok';
   });
 
-  check('a2 四个步骤 / 四个动作的 data-testid 都是字面量（挂载后验得到）', () => {
+  check('a2 起步门的 data-testid 都是字面量（挂载后验得到）', () => {
     const src = read(SFC);
     const need = [
       'simple-mode', 'simple-status', 'simple-close',
-      'simple-step-1', 'simple-step-2', 'simple-step-3', 'simple-step-4',
-      'simple-action-1', 'simple-action-2', 'simple-action-3', 'simple-action-4',
+      'simple-step-1', 'simple-step-2',
+      'simple-action-1', 'simple-action-2', 'simple-action-open', 'simple-action-import',
     ];
     const miss = need.filter((t) => !src.includes(`data-testid="${t}"`));
     assert(!miss.length, `缺 testid：${miss.join(' / ')}`);
     // 必须是字面量（源码闸门要能直接读到），不许拼出来
     assert(!/data-testid="simple-(step|action)-['"`]\s*\+/.test(src), 'testid 不许用字符串拼接生成');
+    // 2027-01-02（用户纠偏）：不再是四步向导 —— 旧的 step-3 / step-4 / action-3 / action-4 不许再回来
+    for (const gone of ['simple-step-3', 'simple-step-4', 'simple-action-3', 'simple-action-4']) {
+      assert(!src.includes(`data-testid="${gone}"`), `四步向导的 ${gone} 又回来了（简易模式应直接进地图画布）`);
+    }
     return `${need.length} 个`;
   });
 
-  check('a3 “切换到完整模式”= emit(close)，且写明同一个 .sitian', () => {
+  check('a3 “切回完整模式”= emit(close)，且写明同一个 .sitian', () => {
     const src = read(SFC);
     assert(/defineEmits\(\s*\[[^\]]*'close'/.test(src), "defineEmits 里没有 'close'");
     assert(/emit\(\s*'close'\s*\)/.test(src), "没有 emit('close')（按钮会是死的）");
     assert(src.includes('.sitian'), '没有向用户说明"数据是同一个 .sitian 文件"');
-    assert(/emit\(\s*'enter-scenario'/.test(src), "没有 emit('enter-scenario')（画省份 / 导出 PNG 交不回剧本编辑器）");
+    assert(/emit\(\s*'ready'/.test(src), "没有 emit('ready')（做好地图后交不回地图画布）");
+    assert(!/emit\(\s*'enter-scenario'/.test(src), "还有 emit('enter-scenario')（四步向导的旧交接，应直接进地图画布）");
     return 'ok';
   });
 
@@ -261,14 +266,25 @@ function main() {
     return 'ok';
   });
 
-  check('d3 “画省份 / 导出”交回剧本编辑器：走 switchModule(scenario) 同一条入口', () => {
+  check('d3 简易模式 = 直接进地图画布（不弹四步向导、不经过星球层级）', () => {
     const app = codeOnly(read(APP));
-    assert(/function\s+handleSimpleEnterScenario/.test(app), 'App.vue 没有接 enter-scenario');
-    const fn = app.slice(app.indexOf('async function handleSimpleEnterScenario'));
-    const body = fn.slice(0, fn.indexOf('\n}\n') + 3);
-    assert(/switchModule\(\s*'scenario'\s*\)/.test(body),
-      "handleSimpleEnterScenario 没有走 switchModule('scenario')（那是顶部“历史剧本”的同一条调用）");
-    assert(!/window\.sitianAPI/.test(body), '这一跳里直接调了 sitianAPI（应只经既有入口）');
+    assert(/const\s+simpleActive\s*=\s*ref\(/.test(app), 'App.vue 没有 simpleActive（简易模式外壳状态）');
+    // 点“简易模式”直接去地图：openSimpleMode 里必须调 enterSimpleMap（无项目时才落到起步门）
+    const openAt = app.indexOf('async function openSimpleMode');
+    assert(openAt >= 0, 'App.vue 没有 async function openSimpleMode');
+    const openBody = app.slice(openAt, app.indexOf('\n}\n', openAt) + 3);
+    assert(/enterSimpleMap\s*\(/.test(openBody), 'openSimpleMode 没有直接进地图（enterSimpleMap）');
+    // 直接进地图 = 走既有 enterScenarioMode，并带 direct（跳过卡片墙）
+    const enterAt = app.indexOf('async function enterScenarioMode');
+    assert(enterAt >= 0, 'App.vue 没有 enterScenarioMode');
+    const enterBody = app.slice(enterAt, app.indexOf('\n}\n', enterAt) + 3);
+    assert(/opts\s*&&\s*opts\.direct/.test(enterBody), 'enterScenarioMode 没有 direct（跳过卡片墙直接挂地图）');
+    assert(/enterSimpleMap/.test(app) && /pickSimpleScenarioId/.test(app), 'App.vue 缺 enterSimpleMap / pickSimpleScenarioId');
+    // 简易模式期间不显示“世界观 / 历史剧本”模块页签，并有“切回完整模式”出口
+    assert(/<nav[^>]*module-switch[^>]*v-if="!simpleActive"/.test(read(APP)),
+      '简易模式期间模块页签没有隐藏（v-if="!simpleActive"）');
+    assert(app.includes('data-testid="simple-exit"'), '简易模式没有“切回完整模式”出口（simple-exit）');
+    assert(/function\s+closeSimpleMode/.test(app), 'App.vue 没有 closeSimpleMode');
     return 'ok';
   });
 

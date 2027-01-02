@@ -494,8 +494,8 @@ check('u13 主控车道 UI 迁移批 5：4 个收尾小件（骨架屏 / 加载�
       'var(--ui-input)', ':dismiss-on-escape="!isGate"', ':dismiss-on-outside-click="!isGate"',
       'data-testid="disclaimer-close"', 'data-testid="disclaimer-accept"'],
     'SimpleMode.vue': ['simple-mode', 'simple-status', 'simple-close', 'simple-step-1', 'simple-step-2',
-      'simple-step-3', 'simple-step-4', 'simple-action-1', 'simple-action-2', 'simple-action-3',
-      'simple-action-4', "emit('close')", "emit('enter-scenario')", 'z-[6500]', 'simple-gen-provinces',
+      'simple-action-1', 'simple-action-2', 'simple-action-open', 'simple-action-import',
+      "emit('close')", "emit('ready')", 'z-[6500]', 'simple-gen-provinces',
       'simple-gen-polities'],
   };
   for (const [f, list] of Object.entries(hooks)) {
@@ -509,7 +509,7 @@ check('u13 主控车道 UI 迁移批 5：4 个收尾小件（骨架屏 / 加载�
   const sm = R(comp + 'SimpleMode.vue');
   assert(!/\b(?:sky|slate|amber)-\d/.test(sm), 'SimpleMode 又出现 sky/slate/amber 非 token 配色');
   assert(!/style="[^"]*#[0-9a-fA-F]{3,8}/.test(sm), 'SimpleMode 又出现内联 hex 颜色');
-  for (const t of ['simple-close', 'simple-action-1', 'simple-action-2', 'simple-action-3', 'simple-action-4']) {
+  for (const t of ['simple-close', 'simple-action-1', 'simple-action-2', 'simple-action-open', 'simple-action-import']) {
     assert(sm.includes(`data-testid="${t}"`), `SimpleMode 丢了 data-testid="${t}"（test_188 / g1）`);
   }
   assert(!/<button[\s>]/.test(sm), 'SimpleMode 还有裸 <button>');

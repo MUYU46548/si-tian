@@ -17,7 +17,7 @@
              **App 级平级模块**：两个模块随时可切、当前模块高亮，剧本不再依附于世界页。
              ⚠️ 切换只改模块，不销毁对方的视口位置（退出剧本仍保留 viewLevel，见 test_118 f0）。
              卡片墙打开时整个 header 隐藏（它自己就是模块的入场页）。 -->
-        <nav class="module-switch" data-testid="module-switch" aria-label="模块切换">
+        <nav class="module-switch" v-if="!simpleActive" data-testid="module-switch" aria-label="模块切换">
           <Button variant="ghost" size="xs" :class="{ active: activeModule === 'world' }" data-testid="module-world"
                   title="世界观模块：世界 → 星域 → 星系 → 行星 → 区域 → 室内"
                   @click="switchModule('world')">世界观</Button>
@@ -29,9 +29,14 @@
              在剧本模块里它既用不上、又要把顶部栏挤爆（实测 test_129：多这 70px 之后
              搜索框与模块页签在 1280px 下重叠，卡片墙打开时“历史剧本”页签点不到）。
              title 里也**不许**出现 `.sitian`（test_48/49/58/75/76 靠它找项目面板入口）。 -->
-        <Button variant="ghost" size="xs" v-if="activeModule === 'world'" class="simple-mode-open" data-testid="simple-mode-open"
-                title="简易模式：四步画出第一张图（随时可切回完整模式）"
+        <Button variant="ghost" size="xs" v-if="!simpleActive && activeModule === 'world'" class="simple-mode-open" data-testid="simple-mode-open"
+                title="简易模式：点进去就是地图画布（不用先建世界 / 星球；随时可切回完整模式）"
                 @click="openSimpleMode">简易模式</Button>
+        <!-- 2027-01-02（用户纠偏）：简易模式 = 直接进地图画布，不再弹四步向导、不走 世界→星域→星系→恒星→行星；
+             简易模式期间顶栏只留“切回完整模式”，不显示模块页签（适用于不上天的世界观项目）。 -->
+        <Button variant="ghost" size="xs" v-if="simpleActive" class="simple-mode-exit" data-testid="simple-exit"
+                title="切回完整模式（同一个项目文件，数据不变）"
+                @click="closeSimpleMode">切回完整模式</Button>
         <span class="toolbar-divider"></span>
         <span class="toolbar-divider"></span>
         <Button variant="ghost" size="xs" @click="store.undo" :disabled="!store.canUndo" :title="undoTooltip">↶</Button>
@@ -139,7 +144,8 @@
     </div>
     
     <div class="app-body">
-      <tree-navigation />
+      <!-- 2027-01-02（简易模式纠偏）：简易模式不显示世界/星域/行星导航树（“不画行星、不考虑各种星球”） -->
+      <tree-navigation v-if="!simpleActive" />
       <main class="main-content">
         <world-selector
           v-if="store.viewLevel === 'world' && !scenarioMode"
@@ -280,7 +286,7 @@
     <simple-mode
       v-if="simpleOpen"
       @close="closeSimpleMode"
-      @enter-scenario="handleSimpleEnterScenario"
+      @ready="handleSimpleReady"
     />
 
     <node-detail-panel />
@@ -517,46 +523,98 @@ async function switchModule(m) {
   exitScenarioMode();
 }
 
-// ===== 简易模式（M3 / N3b-2，2026-11-02）=====
+// ===== 简易模式（2027-01-02 用户纠偏：直接进地图画布，不是四步向导）=====
 /**
- * 新手四步外壳的开 / 关。
+ * 简易模式 = “不上天”的地图工作台：点进去直接是地图画布（ScenarioMap，底图 / 省份 / 地形 / 导出），
+ * 不经过 世界→星域→星系→恒星→行星 层级，也不弹四步向导。
  *
- * 它**不是模块**：不占 activeModule 的值，也不改视图层级 —— 关掉就回到原来那一屏。
- * 面板自己从 store 读真实状态、调既有动作；App 这里只负责"壳"与“进剧本编辑器”这一步。
+ * 它不是新的数据模型：用的就是项目里已有的 baseMaps + scenarios（与“历史剧本”同一条入口链）。
+ *   · 有项目且有剧本 → 当场挂 ScenarioMap（跳过卡片墙）；
+ *   · 没有项目 / 没有剧本 → 只弹一个很小的起步门（新建 / 打开项目 / 一键生成），完成后直接落地图。
+ * `simpleActive` 只控制“简易模式外壳”（隐藏模块页签、显示切回按钮），不写持久化。
  */
+const simpleActive = ref(false);
 const simpleOpen = ref(false);
 /**
  * 打开简易模式。
  * ⚠️ 免责声明阻断态先挡住：面板的 z 高于 .toolbar（6000），而免责声明是 1200 ——
  *    不挡就等于给了新手一条"绕过免责声明继续干活"的路（免责声明的语义是首启确认）。
  */
-function openSimpleMode() {
+async function openSimpleMode() {
   if (isDisclaimerGateOpen.value) {
     statusText.value = '先读完并确认免责声明，再进简易模式';
     statusKind.value = 'warn';
     return;
   }
-  simpleOpen.value = true;
+  simpleActive.value = true;
+  if (store.isReadOnly) { simpleOpen.value = true; return; }
+  await enterSimpleMap();
 }
-function closeSimpleMode() { simpleOpen.value = false; }
+
+function closeSimpleMode() {
+  simpleOpen.value = false;
+  const wasActive = simpleActive.value;
+  simpleActive.value = false;
+  if (wasActive && activeModule.value === 'scenario') exitScenarioMode();
+}
+
+/** 起步门完成（新建/打开项目、一键生成、导入 .map）→ 直接落地图 */
+async function handleSimpleReady() {
+  simpleOpen.value = false;
+  if (!simpleActive.value) return;
+  await enterSimpleMap();
+}
+
+/** 简易模式挑剧本：优先当前底图（配置里上次用的那张），其次第一张底图，最后第一段剧本 */
+async function pickSimpleScenarioId() {
+  let savedKey = '';
+  try {
+    if (window.sitianAPI?.getCurrentBaseMapKey) savedKey = (await window.sitianAPI.getCurrentBaseMapKey()) || '';
+  } catch (e) { savedKey = ''; }
+  const all = store.scenarios || {};
+  const ids = Object.keys(all).filter((id) => all[id]);
+  if (!ids.length) return '';
+  if (savedKey) {
+    const hit = ids.find((id) => all[id].ownerKey === savedKey);
+    if (hit) return hit;
+  }
+  const firstBase = Object.keys(store.baseMaps || {})[0] || '';
+  if (firstBase) {
+    const hit = ids.find((id) => all[id].ownerKey === firstBase);
+    if (hit) return hit;
+  }
+  return ids[0];
+}
+
+/** 直接进地图画布（跳过卡片墙）；没有可画的剧本时回到起步门 */
+async function enterSimpleMap() {
+  if (!simpleActive.value) simpleActive.value = true;
+  if (store.viewLevel !== 'world') store.backToWorld();
+  if (activeModule.value === 'scenario' && !scenarioEntering.value) {
+    const id = await pickSimpleScenarioId();
+    if (!id) { simpleOpen.value = true; return; }
+    if (scenarioPickerVisible.value || !scenarioEditorVisible.value) {
+      const ownerKey = store.scenarios?.[id]?.ownerKey || '';
+      if (scenarioMapOwnerKey.value && ownerKey && ownerKey !== scenarioMapOwnerKey.value) {
+        scenarioMapInstanceKey.value += 1;
+      }
+      if (ownerKey) scenarioMapOwnerKey.value = ownerKey;
+      scenarioInitialId.value = id;
+      scenarioOpenManager.value = false;
+      scenarioPickerVisible.value = false;
+    }
+    return;
+  }
+  if (scenarioEntering.value) return;
+  await enterScenarioMode({ direct: true });
+}
 
 /**
- * 简易模式第③/④步：进历史剧本编辑器（画省份 / 导出 PNG 的入口只在那儿）。
- *
- * 走的就是顶部“历史剧本”页签那条 `switchModule('scenario')` → `enterScenarioMode()`，
- * 不另开第二条进入链 —— 否则“只补缺载入”“卡片墙”这些口径迟早分叉（本项目踩过）。
- * 进去之后由状态栏指路（简易模式不重复实现画布工具，也不重复实现导出）。
+ * 旧入口（保留给既有调用/用例）：简易模式里不再有“第③/④步交回剧本编辑器”，
+ * 现在点进去就在地图里；这个函数等价于“直接进地图”。
  */
-async function handleSimpleEnterScenario(payload = {}) {
-  closeSimpleMode();
-  await switchModule('scenario');
-  statusText.value = payload.intent === 'export'
-    ? '导出在剧本编辑器顶部工具栏：图片按钮 = 导出当前剧本 / 年份为 PNG'
-    : '在剧本编辑器左侧工具栏用“画省份 / 批量铺底”画 —— 画完等自动保存（或 Ctrl+S）';
-  statusKind.value = 'ok';
-  setTimeout(() => {
-    if (statusKind.value === 'ok') { statusText.value = ''; statusKind.value = ''; }
-  }, 6000);
+async function handleSimpleEnterScenario() {
+  await handleSimpleReady();
 }
 
 // ===== 剧本域与七层视图的**互斥**（2026-10-18 第十四修）=====
@@ -1626,7 +1684,7 @@ function handleLoadSampleWorld() {
 
 // ===== 剧本地图模式 =====
 
-async function enterScenarioMode() {
+async function enterScenarioMode(opts = {}) {
   // 模块入口 = 模块根（2026-10-21）：从行星/区域层点“历史剧本”时先把视口退回世界层。
   // 否则卡片墙选完剧本 → pickerVisible=false、viewLevel 仍是 planet → ScenarioMap 因层级门
   // 不挂载，用户看到的是"已离开历史剧本编辑器"的假态（模块进不去，只能靠浮标救）。
@@ -1663,7 +1721,21 @@ async function enterScenarioMode() {
     // harness 注入 `__SKIP_SCENARIO_PICKER` 时直达编辑器 —— 30+ 个既有用例的
     // “点历史剧本 → ScenarioMap 挂载”路径逐字不变（同免责声明种子的跳过开关手法）。
     scenarioEntering.value = false;
-    scenarioPickerVisible.value = !window.__SKIP_SCENARIO_PICKER;
+    if (opts && opts.direct) {
+      // 2027-01-02（简易模式纠偏）：简易模式直接落地图画布 —— 不弹卡片墙，选好剧本就挂编辑器。
+      const id = await pickSimpleScenarioId();
+      if (id) {
+        scenarioInitialId.value = id;
+        scenarioOpenManager.value = false;
+        scenarioPickerVisible.value = false;
+      } else {
+        // 简易模式没有可画的剧本 → 不弹卡片墙，改弹起步门（未建地图时唯一的界面）
+        scenarioPickerVisible.value = !simpleActive.value;
+        if (simpleActive.value) simpleOpen.value = true;
+      }
+    } else {
+      scenarioPickerVisible.value = !window.__SKIP_SCENARIO_PICKER;
+    }
   }
 }
 

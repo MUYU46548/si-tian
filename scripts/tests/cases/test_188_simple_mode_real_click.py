@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""用例 188：简易模式“切换到完整模式”按钮必须用**真实鼠标点击**能关掉（2026-12-18）
+"""用例 188：简易模式 = 直接进地图画布 + “切回完整模式”真实鼠标点击能关（2027-01-02 纠偏版）
 
 ## 为什么要有它
 
-用户 2026-12-17 安装版实测：“简易模式切换完整模式的按钮也是死按钮，点几次都没用，
-没有任何提示，没有任何反馈”。源码接线（`emit('close')` → `closeSimpleMode`）与
-`unit/test_simple_mode_contract.js` 的源码正则一直是绿的，但那只检查字符串在不在，
-不检查真实点击、命中遮挡与主线程是否排得上事件。
+- 2026-12-17 用户安装版实测：“简易模式切换完整模式的按钮也是死按钮，点几次都没用，
+  没有任何提示，没有任何反馈”。源码接线与 `unit/test_simple_mode_contract.js` 一直是绿的，
+  但那只检查字符串在不在，不检查真实点击、命中遮挡与主线程是否排得上事件。
+- 2027-01-02 用户纠偏：“这个简易模式根本他妈不是我要的东西。不画行星不用考虑各种星球，
+  进去直接从行星地图开始画。” → 简易模式不再弹四步向导：有项目且有剧本时，点「简易模式」
+  当场挂地图画布（ScenarioMap），顶栏只留「切回完整模式」；模块页签隐藏。
 
 本用例用 **CDP Input.dispatchMouseEvent 的真实鼠标按下/抬起**（不是 DOM `.click()`）：
-  a 简易模式入口按钮真实点得开（世界模块下）；
-  b 打开后，“切换到完整模式”按钮：可见、尺寸 ≥ 28×28、`elementFromPoint(中心)` 命中
-    按钮自己（没有被 UpdateNotification / 加载遮罩 / 导出遮罩等更高层吃掉）；
-  c 真实点击后 `.simple-mode` 消失、回到完整模式（工具栏与项目内容仍可用）；
+  a 在世界模块真实点击「简易模式」→ 直接出现地图画布（`.scenario-map-container`），
+    不出现四步向导面板（`[data-testid="simple-mode"]`）；
+  b 简易模式期间模块页签（世界观 / 历史剧本）隐藏，「切回完整模式」（simple-exit）在顶栏
+    可见、尺寸 ≥ 28×28、`elementFromPoint(中心)` 命中按钮自己；
+  c 真实点击后地图画布卸下、模块页签回来、顶栏与项目内容仍可用；
   d 重复开→关一次（防“只能关一次”的状态残留）；
-  e 导出进度遮罩的 z-index 不得压在简易模式之上（源码闸门：那是唯一可能让按钮
-    “无提示无反馈”地失效的固定层）。
+  e 源码闸门：入口 / 出口接线、简易模式期间模块页签隐藏、无四步向导残留。
 
 ## 踩过的坑
 
@@ -44,8 +46,9 @@ SMV = os.path.join(ROOT, 'src', 'renderer', 'src', 'components', 'SimpleMode.vue
 APPVUE = os.path.join(ROOT, 'src', 'renderer', 'src', 'App.vue')
 
 OPEN_BTN = '[data-testid="simple-mode-open"]'
-CLOSE_BTN = '[data-testid="simple-close"]'
+EXIT_BTN = '[data-testid="simple-exit"]'
 PANEL = '[data-testid="simple-mode"]'
+MAP = '.scenario-map-container'
 
 
 def _ev(cdp, js, desc):
@@ -98,6 +101,13 @@ def _real_click(cdp, sel, desc):
     return r
 
 
+def _in_simple(cdp):
+    """现在在简易模式吗？= 顶栏出口在 且 模块页签不在。"""
+    return bool(_ev(cdp, "(() => { return !!document.querySelector(%s)"
+                         " && !document.querySelector('[data-testid=\"module-switch\"]'); })()"
+                         % json.dumps(EXIT_BTN), '查简易模式状态'))
+
+
 def _source_gates():
     fails = []
     with open(SMV, encoding='utf-8') as f:
@@ -105,17 +115,25 @@ def _source_gates():
     with open(APPVUE, encoding='utf-8') as f:
         app = f.read()
     if 'data-testid="simple-close"' not in sm:
-        fails.append('🔴 SimpleMode 的“切换到完整模式”按钮没有 simple-close 测试 id')
+        fails.append('🔴 SimpleMode 起步门的“切回完整模式”按钮没有 simple-close 测试 id')
     if "emit('close')" not in sm:
         fails.append("🔴 SimpleMode 没有 emit('close')（按钮会是死接线）")
+    if "emit('ready')" not in sm:
+        fails.append("🔴 SimpleMode 没有 emit('ready')（起步门完成后交不回地图画布）")
+    if 'data-testid="simple-step-3"' in sm or 'data-testid="simple-step-4"' in sm:
+        fails.append('🔴 四步向导（step-3 / step-4）又回来了')
     if '@close="closeSimpleMode"' not in app:
         fails.append('🔴 App.vue 没接 @close="closeSimpleMode"（关不掉简易模式）')
     if 'data-testid="simple-mode-open"' not in app:
         fails.append('🔴 顶栏没有简易模式入口按钮')
-    # 简易模式根 z-[6500]：固定高层的遮挡清单里，加载遮罩 z9000 与更新通知 z10000 都比它高。
-    # 导出遮罩 z99998 是唯一在“导出中”之外的正常态也可能残留的层 —— 它必须只在导出期间存在。
+    if 'data-testid="simple-exit"' not in app:
+        fails.append('🔴 顶栏没有简易模式“切回完整模式”出口（simple-exit）')
+    if 'v-if="!simpleActive"' not in app:
+        fails.append('🔴 简易模式期间模块页签没有隐藏（v-if="!simpleActive"）')
+    if 'enterSimpleMap' not in app:
+        fails.append('🔴 简易模式入口没有直接进地图（enterSimpleMap）')
     if 'z-[6500]' not in sm:
-        fails.append('🔴 简易模式根节点不再是 z-[6500]（层叠口径变了，需重新核对遮挡清单）')
+        fails.append('🔴 起步门根节点不再是 z-[6500]（层叠口径变了，需重新核对遮挡清单）')
     return fails
 
 
@@ -131,64 +149,70 @@ def run(cdp):
              " if (b && !b.classList.contains('active')) b.click(); return 'ok'; })()", '回世界模块')
     time.sleep(0.4)
 
-    # ── a 真实点击打开简易模式 ──
+    # ── a 真实点击「简易模式」→ 直接进地图画布，不弹四步向导 ──
     r = _real_click(cdp, OPEN_BTN, '点简易模式')
     if not r:
         return False, '找不到/点不到简易模式入口按钮'
     try:
-        wait_for(cdp, "!!document.querySelector(%s)" % json.dumps(PANEL), timeout=10, desc='简易模式打开')
+        wait_for(cdp, "!!document.querySelector(%s)" % json.dumps(MAP), timeout=10, desc='地图画布挂载')
     except RuntimeError:
-        return False, '真实点击顶栏“简易模式”后简易模式没有打开'
-    notes.append('a 简易模式已打开')
+        return False, '真实点击顶栏“简易模式”后没有直接挂地图画布'
+    panel = _ev(cdp, "!!document.querySelector(%s)" % json.dumps(PANEL), '查四步向导')
+    if panel:
+        fails.append('点简易模式后仍弹出了四步向导面板（应直接进地图画布）')
+    notes.append('a 真实点击简易模式后直接挂地图画布（无向导面板）')
 
-    # ── b 按钮几何 + 命中（未遮挡）──
-    br = _rect(cdp, CLOSE_BTN)
+    # ── b 出口按钮几何 + 命中（未遮挡）；模块页签隐藏 ──
+    if not _in_simple(cdp):
+        fails.append('简易模式状态不对：顶栏缺 simple-exit 或模块页签未隐藏')
+    br = _rect(cdp, EXIT_BTN)
     if not br:
-        return False, '简易模式里找不到“切换到完整模式”按钮'
+        return False, '简易模式里找不到“切回完整模式”按钮'
     if br['w'] < 28 or br['h'] < 28:
         fails.append(f"按钮太小点不到（{round(br['w'])}×{round(br['h'])} < 28×28）")
-    hit = _hit_stack(cdp, CLOSE_BTN)
+    hit = _hit_stack(cdp, EXIT_BTN)
     if not hit.get('inButton'):
-        fails.append(f"“切换到完整模式”被盖住了：elementFromPoint 命中栈 {hit.get('stack')}")
+        fails.append(f"“切回完整模式”被盖住了：elementFromPoint 命中栈 {hit.get('stack')}")
     if hit.get('exportOverlay'):
         fails.append('简易模式打开时导出遮罩仍在（会无提示地吃掉点击）')
     notes.append(f"b 按钮 {round(br['w'])}×{round(br['h'])} / 命中在按钮内={hit.get('inButton')}")
 
-    # ── c 真实鼠标点击 → 简易模式关闭 ──
-    _real_click(cdp, CLOSE_BTN, '点切换到完整模式')
+    # ── c 真实鼠标点击 → 退出简易模式，回完整模式 ──
+    _real_click(cdp, EXIT_BTN, '点切回完整模式')
     closed = False
     for _ in range(30):
-        if not _ev(cdp, "!!document.querySelector(%s)" % json.dumps(PANEL), '查简易模式'):
+        if not _in_simple(cdp):
             closed = True
             break
         time.sleep(0.1)
     if not closed:
-        st = _hit_stack(cdp, CLOSE_BTN)
-        fails.append(f"真实点击“切换到完整模式”后简易模式仍开着（命中栈 {st.get('stack')}，"
+        st = _hit_stack(cdp, EXIT_BTN)
+        fails.append(f"真实点击“切回完整模式”后仍在简易模式（命中栈 {st.get('stack')}，"
                      f"loading={st.get('loading')}）")
     else:
-        # 回到完整模式：工具栏仍在、模块仍可用
         if not _ev(cdp, "!!document.querySelector('.toolbar')", '查工具栏'):
-            fails.append('关掉简易模式后顶栏不见了（回到的不是完整模式）')
+            fails.append('切回完整模式后顶栏不见了')
+        if _ev(cdp, "!!document.querySelector(%s)" % json.dumps(MAP), '查地图画布'):
+            fails.append('切回完整模式后地图画布仍盖在上面（应卸下）')
         notes.append('c 真实点击后简易模式关闭，回到完整模式')
 
     # ── d 再开再关一次（状态残留）──
     if closed:
         _real_click(cdp, OPEN_BTN, '再次点简易模式')
         try:
-            wait_for(cdp, "!!document.querySelector(%s)" % json.dumps(PANEL), timeout=10, desc='再次打开')
+            wait_for(cdp, "!!document.querySelector(%s)" % json.dumps(MAP), timeout=10, desc='再次进地图')
         except RuntimeError:
-            fails.append('第二次点简易模式没打开（入口状态残留）')
+            fails.append('第二次点简易模式没进地图（入口状态残留）')
         else:
-            _real_click(cdp, CLOSE_BTN, '再次点切换到完整模式')
+            _real_click(cdp, EXIT_BTN, '再次点切回完整模式')
             again = True
             for _ in range(30):
-                if not _ev(cdp, "!!document.querySelector(%s)" % json.dumps(PANEL), '查简易模式'):
+                if not _in_simple(cdp):
                     again = False
                     break
                 time.sleep(0.1)
             if again:
-                fails.append('第二次“切换到完整模式”又点不动了（重复开关后状态残留）')
+                fails.append('第二次“切回完整模式”又点不动了（重复开关后状态残留）')
             else:
                 notes.append('d 再开再关一次：正常')
 
