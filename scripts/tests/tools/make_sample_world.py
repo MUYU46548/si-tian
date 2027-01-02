@@ -8,6 +8,11 @@
 
 产物：`sample/示例世界.sitian`（入库；随安装包发布）。
 用法：python scripts/tests/tools/make_sample_world.py [--provinces 360] [--seed 20261105]
+
+2027-01-02（问卷 1232-sitian-terrain-vector-render S2=A）：示例世界重做到 **800×500**（spacing 2，
+世界 1600×1000 不变）。旧档 196×122 一格 8.16 世界单位，地形在 GL 逐像素下仍是数据没细节。
+保留 360 个陆省（不造海区，seaZoneArea 0）与两段剧本（generateCellsProvinces 只出第一时代，
+第二时代仍由本脚本按 8% 换主生成）；旧档备份在 build/backup-sample-world-20270102/。
 """
 import argparse
 import base64
@@ -115,6 +120,10 @@ def main():
     ap.add_argument('--provinces', type=int, default=360)
     ap.add_argument('--seed', type=int, default=20261105)
     ap.add_argument('--out', default='示例世界.sitian')
+    # 2027-01-02（S2=A）：800×500（spacing 2，世界 1600×1000）。旧值 196×122 太粗。
+    ap.add_argument('--spacing', type=float, default=2)
+    ap.add_argument('--width', type=float, default=1600)
+    ap.add_argument('--height', type=float, default=1000)
     # 2026-12-03：示例默认改走 **cells 生成器**（`generateCellsProvinces`：格点 → 沿格生长出
     # 非凸省形状 → 共享边链 → 环）。旧路 `voronoi`（凸块铺底 + 共享边碎化）留作对照/回退。
     # 为什么要换：凸 Voronoi 块的形状永远是"多边形细胞"，再怎么碎边都不像真地图；
@@ -166,6 +175,10 @@ def main():
             print('Electron CDP 未就绪')
             return 1
         cdp = CDP(port=CDP_PORT)
+        # 2027-01-02（S2 800×500）：generateCellsProvinces 在页面主线程里同步跑（800×500 / 360 省
+        # 约 1–2 分钟），发起它的 Runtime.evaluate 要等主线程空出来才回包；默认 15s 的 ws 超时
+        # 会在“还没开始”就抛 WebSocketTimeoutException（旧档 196×122 跑得快没暴露）。这里只放宽读超时。
+        cdp.ws.settimeout(600)
         wait_for(cdp, "!!document.querySelector('.app-layout')", timeout=90, desc='应用挂载')
         print('应用已挂载')
 
@@ -208,6 +221,9 @@ def main():
                 });
                 const r = S.st.generateCellsProvinces(S.KEY, {
                   provinces: %d, polities: 14, seed: %d, force: true, scenarioId: scId,
+                  spacing: %s, width: %s, height: %s,
+                  seaZoneArea: 0,   // 示例保持 360 陆省 / 0 海省（旧档口径）
+                  eras: 1,          // 第一时代由生成器出；第二时代由本脚本下面按 8%% 换主生成
                 });
                 window.__GEN__ = {
                   state: 'done', gen: 'cells',
@@ -232,7 +248,8 @@ def main():
             }
           })();
           return 'started';
-        })()""" % (args.provinces, args.seed, args.seed, args.provinces, args.seed))
+        })()""" % (args.provinces, args.seed, json.dumps(args.spacing), json.dumps(args.width),
+                  json.dumps(args.height), args.seed, args.provinces, args.seed))
         print('生成已发起:', started)
         gen = None
         t0 = time.time()
